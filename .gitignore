@@ -6,6 +6,8 @@ fixtures/local_raw/
 *.sav
 *.usmap
 *.pak
+__pycache__/
+*.pyc
 .DS_Store
 *.log
 .vscode/*

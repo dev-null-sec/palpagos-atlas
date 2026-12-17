@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import type { PalElementType, PalSpecies } from '@/contracts/game-data';
 import { getElementIcon } from '@/utils/work-icons';
 
@@ -17,6 +17,13 @@ const props = withDefaults(
 );
 
 const imgFailed = ref(false);
+
+watch(
+  () => props.species?.iconPath,
+  () => {
+    imgFailed.value = false;
+  }
+);
 
 const primaryElement = computed<PalElementType | undefined>(
   () => props.species?.elements?.[0]
@@ -37,7 +44,7 @@ const fallbackText = computed(() => {
       v-if="species?.iconPath && !imgFailed"
       :src="species.iconPath"
       :alt="species.nameZh"
-      loading="lazy"
+      decoding="sync"
       @error="imgFailed = true"
       style="width: 100%; height: 100%; object-fit: cover; border-radius: 50%; border: 1.5px solid rgba(148,163,184,0.35); background: #0f172a;"
     />

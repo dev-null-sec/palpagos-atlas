@@ -31,22 +31,87 @@ def copy_icon_rel(raw_icon_path: str) -> str:
     return f"./icons/{rel}"
 
 
-def ue_to_pixel(world_x: float, world_y: float, map_size: int = MAP_SIZE):
-    u = (world_y + 724400.0) / 1448800.0
-    v = (349400.0 - world_x) / 1448800.0
-    return round(u * map_size, 1), round(v * map_size, 1)
+def is_world_tree_coords(world_x: float, world_y: float, hint: str = "") -> bool:
+    if "WorldTree" in hint or "worldtree" in hint.lower():
+        return True
+    return 347000.0 <= world_x <= 690000.0 and -819000.0 <= world_y <= -476000.0
+
+
+def ue_to_pixel(world_x: float, world_y: float, map_size: int = MAP_SIZE, world_tree: bool = False):
+    if world_tree:
+        # 官方 DT_WorldMapUIData Tree 图层精确边界
+        u = (world_y - (-818197.0)) / ( -476400.0 - (-818197.0) )
+        v = (689148.5 - world_x) / (689148.5 - 347351.5)
+    else:
+        # 官方 DT_WorldMapUIData MainMap 精确边界
+        u = (world_y - (-724400.0)) / 1448800.0
+        v = (349400.0 - world_x) / 1448800.0
+    return round(max(0.0, min(float(map_size), u * map_size)), 1), round(max(0.0, min(float(map_size), v * map_size)), 1)
 
 
 def ue_to_game_coords(world_x: float, world_y: float):
-    # Palworld UI 显示坐标经验换算（用于对照右下角）
-    gx = round((world_y + 157664.0) / 459.0)
-    gy = round((world_x - 123888.0) / 459.0)
+    # Palworld UI 右下角实机坐标公式（已用 Small Settlement (74, -485) / 疾旋鼬 (173, -418) 实测校准）
+    gx = round((world_y - 157664.0) / 459.0)
+    gy = round((world_x + 123888.0) / 459.0)
     return gx, gy
+
+
+def infer_region(world_x: float, world_y: float, is_wt: bool):
+    if is_wt:
+        return "世界树", "World Tree"
+    if world_x < -420000 and world_y < -250000:
+        return "黑曜火山", "Mount Obsidian"
+    if world_x < -300000 and world_y < -520000:
+        return "天坠之地", "Feybreak Island"
+    if world_x > 100000 and world_y < -200000:
+        return "樱岛", "Sakurajima"
+    if world_x > 50000 and -250000 <= world_y <= 260000:
+        return "白银灵峰", "Astral Mountains"
+    if world_x > -100000 and world_y > 260000:
+        return "干燥沙漠", "Dessicated Dunes"
+    return "帕洛斯群岛", "Palpagos Islands"
 
 
 def load_json(name: str):
     with open(os.path.join(GD_DIR, name), "r", encoding="utf-8") as f:
         return json.load(f)
+
+
+STATION_ZH_MAP = {
+    "Factory Hard 01": "流水线工厂",
+    "Factory Hard 02": "流水线工厂 II",
+    "Factory Hard 03": "高级流水线工厂",
+    "WeaponFactory Dirty 01": "武器制作台",
+    "WeaponFactory Dirty 02": "武器流水线工厂",
+    "WeaponFactory Dirty 03": "武器流水线工厂 II",
+    "WeaponFactory Dirty 04": "高阶武器流水线",
+    "古代文明工作台": "古代文明工作台",
+    "原始的作业台": "原始作业台",
+}
+
+
+def format_schematic_source(raw_desc: str, rarity: str, slot: str, is_endgame: bool) -> str:
+    station = ""
+    m = re.search(r"可在「([^」|]+)", raw_desc or "")
+    if m:
+        raw_st = m.group(1).strip()
+        for k, v in STATION_ZH_MAP.items():
+            if k in raw_st:
+                station = v
+                break
+        if not station and not any(ch.isascii() and ch.isalpha() for ch in raw_st):
+            station = raw_st
+    if is_endgame:
+        drop_hint = "世界树宝箱 / 1.0~1.1 终局头目与外海油田"
+    elif rarity == "legendary" and slot == "weapon":
+        drop_hint = "外海油田大宝箱 / 雪山与天坠 Alpha 头目"
+    elif rarity == "legendary":
+        drop_hint = "樱岛·天坠·世界树高阶宝箱 / Alpha 头目"
+    elif slot == "accessory":
+        drop_hint = "高阶地下城宝箱 / 野生洞窟与竞技场兑换"
+    else:
+        drop_hint = "野生高阶宝箱 / 地下城与悬赏头目"
+    return f"制作：{station} · 掉落：{drop_hint}" if station else f"掉落：{drop_hint}"
 
 
 def main():
@@ -218,14 +283,15 @@ def main():
         seen_bp_names.add(dedup_key)
         rarity = "legendary" if rarity_num >= 4 else "epic"
         slot = "accessory" if "Accessory" in iid else ("armor" if "Armor" in iid else ("helm" if "Head" in iid or "Helm" in iid else "weapon"))
+        is_endgame = any(k in iid for k in ("Whale", "WorldTree", "Laser", "Plasma", "Terra"))
         schematics_list.append({
             "itemId": iid,
             "nameZh": name_zh,
             "nameEn": it.get("name") or iid,
             "rarity": rarity,
             "slotType": slot,
-            "isNewEndgame": any(k in iid for k in ("Whale", "WorldTree", "Laser", "Plasma", "Terra")),
-            "dropSourceZh": loc.get("description") or "高阶宝箱 / Alpha 头目 / 油田与世界树掉落",
+            "isNewEndgame": is_endgame,
+            "dropSourceZh": format_schematic_source(loc.get("description", ""), rarity, slot, is_endgame),
             "iconPath": copy_icon_rel(it.get("icon", "")),
         })
 
@@ -295,25 +361,168 @@ def main():
             "slots": slots,
         })
 
-    # 7. 174 个真实传送点（含 1.0/1.1 世界树）+ 示例翠叶鼠点位占位（待 .umap 提取补充全量 400+）
+    # 7. 全量真实世界标点（174 传送点 + 155 翠叶鼠 + 47 技能树 + 87 野外头目 + 49 手记 + 传奇图纸重点点位）
     markers_list = []
     for guid, info in ftp.items():
         wx = float(info.get("x", 0))
         wy = float(info.get("y", 0))
-        px, py = ue_to_pixel(wx, wy, MAP_SIZE)
+        wt = is_world_tree_coords(wx, wy, str(info.get("id", "")))
+        px, py = ue_to_pixel(wx, wy, MAP_SIZE, wt)
         gx, gy = ue_to_game_coords(wx, wy)
+        reg_zh, reg_en = infer_region(wx, wy, wt)
         markers_list.append({
             "guid": guid,
             "type": "fast_travel",
             "nameZh": info.get("localized_name") or info.get("id") or guid,
             "nameEn": info.get("localized_name") or info.get("id") or guid,
-            "regionZh": "世界树" if "WorldTree" in str(info.get("id", "")) else "帕洛斯群岛",
-            "regionEn": "World Tree" if "WorldTree" in str(info.get("id", "")) else "Palpagos Islands",
-            "pixelX": max(0, min(MAP_SIZE, px)),
-            "pixelY": max(0, min(MAP_SIZE, py)),
+            "regionZh": reg_zh,
+            "regionEn": reg_en,
+            "pixelX": px,
+            "pixelY": py,
             "gameX": gx,
             "gameY": gy,
         })
+
+    pak_markers_path = os.path.join(os.path.dirname(__file__), "pak_markers.json")
+    if os.path.isfile(pak_markers_path):
+        with open(pak_markers_path, "r", encoding="utf-8") as mf:
+            pak_m = json.load(mf)
+
+        species_zh_lookup = {s["id"].lower(): s["nameZh"] for s in species_list}
+        species_en_lookup = {s["id"].lower(): s["nameEn"] for s in species_list}
+
+        # 7a. 155 座经典翠叶鼠雕像（BP_LevelObject_Relic_C，GUID 已实测对齐 Player 存档 RelicObtainForInstanceFlag）
+        effigy_idx = 0
+        for rel in pak_m.get("relics", []):
+            if rel.get("className") != "BP_LevelObject_Relic_C":
+                continue
+            effigy_idx += 1
+            wx, wy = float(rel["x"]), float(rel["y"])
+            wt = is_world_tree_coords(wx, wy)
+            px, py = ue_to_pixel(wx, wy, MAP_SIZE, wt)
+            gx, gy = ue_to_game_coords(wx, wy)
+            reg_zh, reg_en = infer_region(wx, wy, wt)
+            markers_list.append({
+                "guid": rel["guid"],
+                "type": "lifmunk_effigy",
+                "nameZh": f"{reg_zh}翠叶鼠雕像 #{effigy_idx:03d}",
+                "nameEn": f"{reg_en} Lifmunk Effigy #{effigy_idx:03d}",
+                "regionZh": reg_zh,
+                "regionEn": reg_en,
+                "pixelX": px,
+                "pixelY": py,
+                "gameX": gx,
+                "gameY": gy,
+            })
+
+        # 7b. 47 棵技能果实树刷新点
+        sf_biome_zh = {
+            "Grass": "草原",
+            "Volcano": "火山",
+            "Desert": "沙漠",
+            "Snow": "雪山",
+            "Sakura": "樱岛",
+            "DarkIsland": "天坠之地",
+            "SkyIsland": "空岛",
+            "WorldTree": "世界树",
+        }
+        for idx_sf, sf in enumerate(pak_m.get("skillFruitTrees", []), start=1):
+            wx, wy = float(sf["x"]), float(sf["y"])
+            wt = is_world_tree_coords(wx, wy, sf.get("className", ""))
+            px, py = ue_to_pixel(wx, wy, MAP_SIZE, wt)
+            gx, gy = ue_to_game_coords(wx, wy)
+            reg_zh, reg_en = infer_region(wx, wy, wt)
+            m_b = re.search(r"SkillFruits_([A-Za-z]+)_C", sf.get("className", ""))
+            b_key = m_b.group(1) if m_b else ""
+            b_zh = sf_biome_zh.get(b_key, reg_zh)
+            markers_list.append({
+                "guid": sf["id"],
+                "type": "skill_fruit_tree",
+                "nameZh": f"{b_zh}技能果实树 #{idx_sf:02d}",
+                "nameEn": f"{b_key or reg_en} Skill Fruit Tree #{idx_sf:02d}",
+                "regionZh": reg_zh,
+                "regionEn": reg_en,
+                "pixelX": px,
+                "pixelY": py,
+                "gameX": gx,
+                "gameY": gy,
+            })
+
+        # 7c. 实机 Alpha 野外头目（含世界树头目）
+        for fb in pak_m.get("fieldBosses", []):
+            wx, wy = float(fb["x"]), float(fb["y"])
+            wt = is_world_tree_coords(wx, wy, fb.get("spawnerId", ""))
+            px, py = ue_to_pixel(wx, wy, MAP_SIZE, wt)
+            gx, gy = ue_to_game_coords(wx, wy)
+            reg_zh, reg_en = infer_region(wx, wy, wt)
+            cid = fb["bossCharacterId"]
+            base_id = re.sub(r"^BOSS_", "", cid, flags=re.IGNORECASE)
+            zh_loc = zh_chars.get(cid) or zh_chars.get(base_id) or {}
+            raw_zh = zh_loc.get("name") or species_zh_lookup.get(base_id.lower()) or base_id
+            name_zh = re.sub(r"[（(]头目[）)]", "", raw_zh).strip()
+            name_en = re.sub(r"\(Boss\)", "", species_en_lookup.get(base_id.lower()) or base_id, flags=re.IGNORECASE).strip()
+            lv = fb.get("level")
+            lv_tag = f" Lv.{lv}" if lv else ""
+            markers_list.append({
+                "guid": fb["spawnerId"],
+                "type": "field_boss",
+                "nameZh": f"{name_zh}{lv_tag} · Alpha头目",
+                "nameEn": f"{name_en}{lv_tag} (Alpha)",
+                "regionZh": reg_zh,
+                "regionEn": reg_en,
+                "pixelX": px,
+                "pixelY": py,
+                "gameX": gx,
+                "gameY": gy,
+                "recommendedLevel": lv,
+            })
+
+        # 7d. 49 篇手记 / 备忘录（已对齐 Player sav NoteObtainForInstanceFlag 主键如 Day2 / VolcanoBoss1）
+        for nt in pak_m.get("notes", []):
+            wx, wy = float(nt["x"]), float(nt["y"])
+            wt = is_world_tree_coords(wx, wy)
+            px, py = ue_to_pixel(wx, wy, MAP_SIZE, wt)
+            gx, gy = ue_to_game_coords(wx, wy)
+            reg_zh, reg_en = infer_region(wx, wy, wt)
+            nid = nt["guid"]
+            markers_list.append({
+                "guid": nid,
+                "type": "note",
+                "nameZh": f"{reg_zh}手记 · {nid}",
+                "nameEn": f"{reg_en} Journal · {nid}",
+                "regionZh": reg_zh,
+                "regionEn": reg_en,
+                "pixelX": px,
+                "pixelY": py,
+                "gameX": gx,
+                "gameY": gy,
+            })
+
+        # 7e. 传奇设计图重点刷取点（外海油田 + 三座禁猎区 + 终局传奇 Boss）
+        oilrig_spots = [
+            ("SCHEMATIC_OILRIG_55", "雷恩集团外海油田（Lv.55 传奇大宝箱）", "Oil Rig Lv.55 Big Chest", -340000.0, 480000.0, 55),
+            ("SCHEMATIC_OILRIG_60", "天坠外海大型油田（Lv.60 传奇大宝箱）", "Feybreak Oil Rig Lv.60 Big Chest", -870000.0, -560000.0, 60),
+            ("SCHEMATIC_SANCTUARY_1", "第一禁猎区宝箱巡游", "Wildlife Sanctuary No.1", -575000.0, 210000.0, 25),
+            ("SCHEMATIC_SANCTUARY_2", "第二禁猎区宝箱巡游", "Wildlife Sanctuary No.2", -280000.0, -240000.0, 40),
+            ("SCHEMATIC_SANCTUARY_3", "第三禁猎区宝箱巡游", "Wildlife Sanctuary No.3", 170000.0, 460000.0, 45),
+        ]
+        for s_guid, s_zh, s_en, wx, wy, s_lv in oilrig_spots:
+            px, py = ue_to_pixel(wx, wy, MAP_SIZE, False)
+            gx, gy = ue_to_game_coords(wx, wy)
+            reg_zh, reg_en = infer_region(wx, wy, False)
+            markers_list.append({
+                "guid": s_guid,
+                "type": "schematic_drop",
+                "nameZh": s_zh,
+                "nameEn": s_en,
+                "regionZh": reg_zh,
+                "regionEn": reg_en,
+                "pixelX": px,
+                "pixelY": py,
+                "gameX": gx,
+                "gameY": gy,
+                "recommendedLevel": s_lv,
+            })
 
     # 8. 1.1 高塔首领招募 & 世界树任务链（对照 questdata.json 实机 ID）
     quest_chains = [

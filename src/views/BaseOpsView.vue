@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { NAlert, NCard, NProgress, NSelect, NTag, NSpace } from 'naive-ui';
+import { Activity, AlertTriangle, BedDouble, Users } from 'lucide-vue-next';
 import type { GameDataBundle } from '@/contracts/game-data';
 import type { GuildSummary, ParsedSaveContract } from '@/contracts/save-schema';
 import type { BaseAuditFocus, BaseAuditResult } from '@/contracts/workers';
@@ -41,6 +42,14 @@ const focusOptions = [
 
 const speciesMap = computed(() => new Map(props.gameData.species.map((s) => [s.id, s])));
 const passiveMap = computed(() => new Map(props.gameData.passives.map((p) => [p.id, p])));
+
+const selectedCamp = computed(
+  () => guildCamps.value.find((b) => b.baseCampId === selectedBaseId.value) ?? guildCamps.value[0]
+);
+
+const issueCount = computed(
+  () => (result.value?.workBreakdown.filter((w) => w.status !== 'ok').length ?? 0)
+);
 
 watch(
   () => [selectedBaseId.value, focus.value, guildCamps.value],
@@ -92,7 +101,59 @@ watch(
       </div>
     </n-card>
 
-    <template v-if="result">
+    <template v-if="result && selectedCamp">
+      <div class="wb-kpi-grid">
+        <div class="wb-card wb-kpi-card" :class="result.healthScore >= 80 ? 'wb-kpi-emerald' : 'wb-kpi-gold'">
+          <div style="display: flex; justify-content: space-between; align-items: center;">
+            <span class="wb-muted">据点综合健康分</span>
+            <span class="wb-kpi-icon" style="color: var(--wb-emerald);"><Activity :size="15" /></span>
+          </div>
+          <div style="font-size: 28px; font-weight: 700; margin: 10px 0 4px;" class="tabular-nums">
+            <span :style="{ color: result.healthScore >= 80 ? 'var(--wb-emerald)' : 'var(--wb-gold)' }">{{ result.healthScore }}</span>
+            <span class="wb-muted" style="font-size: 14px;"> / 100</span>
+          </div>
+          <div class="wb-muted">按{{ focus === 'nocturnal_24h' ? '夜班 24h' : '日班' }}工种需求评估</div>
+        </div>
+
+        <div class="wb-card wb-kpi-card wb-kpi-sky">
+          <div style="display: flex; justify-content: space-between; align-items: center;">
+            <span class="wb-muted">在岗工人 / 世界人数上限</span>
+            <span class="wb-kpi-icon" style="color: var(--wb-accent);"><Users :size="15" /></span>
+          </div>
+          <div style="font-size: 28px; font-weight: 700; margin: 10px 0 4px;" class="tabular-nums">
+            <span style="color: var(--wb-accent);">{{ selectedCamp.workerPalIds.length }}</span>
+            <span class="wb-muted" style="font-size: 14px;"> / {{ save.worldMeta.baseCampWorkerMaxNum }}</span>
+          </div>
+          <div class="wb-muted">设施数 {{ selectedCamp.facilities.length }} 座 · 已按公会隔离</div>
+        </div>
+
+        <div class="wb-card wb-kpi-card" :class="selectedCamp.palBedCount >= selectedCamp.workerPalIds.length ? 'wb-kpi-emerald' : 'wb-kpi-gold'">
+          <div style="display: flex; justify-content: space-between; align-items: center;">
+            <span class="wb-muted">帕鲁床位覆盖</span>
+            <span class="wb-kpi-icon" style="color: var(--wb-violet);"><BedDouble :size="15" /></span>
+          </div>
+          <div style="font-size: 28px; font-weight: 700; margin: 10px 0 4px;" class="tabular-nums">
+            {{ selectedCamp.palBedCount }}
+            <span class="wb-muted" style="font-size: 14px;"> 张床</span>
+          </div>
+          <div class="wb-muted">
+            {{ selectedCamp.palBedCount >= selectedCamp.workerPalIds.length ? '床位充足，无 SAN 值跌落风险' : `短缺 ${selectedCamp.workerPalIds.length - selectedCamp.palBedCount} 张床位` }}
+          </div>
+        </div>
+
+        <div class="wb-card wb-kpi-card" :class="issueCount === 0 ? 'wb-kpi-emerald' : 'wb-kpi-gold'">
+          <div style="display: flex; justify-content: space-between; align-items: center;">
+            <span class="wb-muted">工种红黄灯告警</span>
+            <span class="wb-kpi-icon" style="color: var(--wb-gold);"><AlertTriangle :size="15" /></span>
+          </div>
+          <div style="font-size: 28px; font-weight: 700; margin: 10px 0 4px;" class="tabular-nums">
+            <span :style="{ color: issueCount === 0 ? 'var(--wb-emerald)' : 'var(--wb-danger)' }">{{ issueCount }}</span>
+            <span class="wb-muted" style="font-size: 14px;"> / {{ result.workBreakdown.length }} 项</span>
+          </div>
+          <div class="wb-muted">下方已为缺口筛出闲置 Top 3 替补</div>
+        </div>
+      </div>
+
       <n-alert
         v-for="(al, idx) in result.alerts"
         :key="idx"

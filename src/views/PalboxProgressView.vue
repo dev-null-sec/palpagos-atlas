@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { NCollapse, NCollapseItem, NInput, NSelect, NTabs, NTabPane, NTag, NSpace } from 'naive-ui';
-import type { GameDataBundle } from '@/contracts/game-data';
+import { NButton, NCollapse, NCollapseItem, NInput, NSelect, NSwitch, NTabs, NTabPane, NTag, NSpace } from 'naive-ui';
+import type { GameDataBundle, SchematicDef } from '@/contracts/game-data';
 import type { GuildSummary, ParsedPalInstance, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
 import PassiveBadge from '@/components/PassiveBadge.vue';
 import PalAvatar from '@/components/PalAvatar.vue';
@@ -16,24 +16,45 @@ const props = defineProps<{
 }>();
 
 const keyword = ref('');
-const schematicKeyword = ref('');
-const schematicFilter = ref<'all' | 'missing' | 'owned'>('all');
 const locationFilter = ref<'all' | 'palbox' | 'global_storage' | 'base' | 'party'>('all');
 const genderFilter = ref<'all' | 'Male' | 'Female'>('all');
+const endgameOnly = ref(false);
+const palSortBy = ref<'iv' | 'level' | 'awakening' | 'star'>('iv');
+
+const schematicKeyword = ref('');
+const schematicFilter = ref<'all' | 'missing' | 'owned'>('all');
+const schematicRarity = ref<'all' | 'legendary' | 'epic'>('all');
+const schematicSlot = ref<'all' | 'weapon' | 'armor' | 'helm' | 'accessory'>('all');
+const showAllSchematics = ref(false);
 
 const speciesMap = computed(() => new Map(props.gameData.species.map((s) => [s.id, s])));
 const passiveMap = computed(() => new Map(props.gameData.passives.map((p) => [p.id, p])));
 
+const palStats = computed(() => {
+  const total = props.save.pals.length;
+  const globalCount = props.save.pals.filter((p) => p.location.kind === 'global_storage').length;
+  const fourStar = props.save.pals.filter((p) => p.condensationStar >= 4).length;
+  const awakened = props.save.pals.filter((p) => p.awakeningTier > 0 || p.isMutated).length;
+  return { total, globalCount, fourStar, awakened };
+});
+
 const filteredPals = computed(() => {
   const kw = keyword.value.trim().toLowerCase();
-  return props.save.pals.filter((p) => {
+  const rows = props.save.pals.filter((p) => {
     if (locationFilter.value !== 'all' && p.location.kind !== locationFilter.value) return false;
     if (genderFilter.value !== 'all' && p.gender !== genderFilter.value) return false;
+    if (endgameOnly.value && p.awakeningTier === 0 && !p.isMutated) return false;
     if (!kw) return true;
     const sp = speciesMap.value.get(p.speciesId);
     const passiveNames = p.passiveIds.map((pid) => passiveMap.value.get(pid)?.nameZh ?? pid).join(' ');
     const hay = `${sp?.nameZh ?? ''} ${sp?.nameEn ?? ''} ${p.nickname ?? ''} ${p.mutationTag ?? ''} ${passiveNames}`.toLowerCase();
     return hay.includes(kw);
+  });
+  return [...rows].sort((a, b) => {
+    if (palSortBy.value === 'level') return b.level - a.level;
+    if (palSortBy.value === 'awakening') return b.awakeningTier - a.awakeningTier || b.level - a.level;
+    if (palSortBy.value === 'star') return b.condensationStar - a.condensationStar || b.level - a.level;
+    return (b.ivs.hp + b.ivs.shot + b.ivs.defense) - (a.ivs.hp + a.ivs.shot + a.ivs.defense);
   });
 });
 
@@ -48,16 +69,43 @@ const ownedSchematicSet = computed(() => {
   return set;
 });
 
+const ownedSchematicCount = computed(
+  () => props.gameData.schematics.filter((s) => ownedSchematicSet.value.has(s.itemId)).length
+);
+
 const filteredSchematics = computed(() => {
   const kw = schematicKeyword.value.trim().toLowerCase();
   return props.gameData.schematics.filter((sc) => {
     const owned = ownedSchematicSet.value.has(sc.itemId);
     if (schematicFilter.value === 'missing' && owned) return false;
     if (schematicFilter.value === 'owned' && !owned) return false;
+    if (schematicRarity.value !== 'all' && sc.rarity !== schematicRarity.value) return false;
+    if (schematicSlot.value !== 'all' && sc.slotType !== schematicSlot.value) return false;
     if (!kw) return true;
-    return `${sc.nameZh} ${sc.nameEn} ${sc.itemId}`.toLowerCase().includes(kw);
+    return `${sc.nameZh} ${sc.nameEn} ${sc.itemId} ${sc.dropSourceZh}`.toLowerCase().includes(kw);
   });
 });
+
+const displayedSchematics = computed(() =>
+  showAllSchematics.value ? filteredSchematics.value : filteredSchematics.value.slice(0, 60)
+);
+
+function slotLabel(slot: SchematicDef['slotType']): string {
+  switch (slot) {
+    case 'weapon':
+      return '武器';
+    case 'armor':
+      return '防具';
+    case 'helm':
+      return '头盔';
+    case 'shield':
+      return '护盾';
+    case 'accessory':
+      return '饰品';
+    default:
+      return '装备';
+  }
+}
 
 function formatLoc(p: ParsedPalInstance): string {
   if (p.location.kind === 'palbox') return `帕鲁箱 P${p.location.boxPage ?? '?'}-${p.location.boxSlot ?? '?'}`;
@@ -100,29 +148,57 @@ const condensationSummary = computed(() => {
     <n-tabs type="line" animated>
       <n-tab-pane name="palbox" tab="帕鲁箱与全局箱透视（觉醒/突变/IV）">
         <div style="display: flex; flex-direction: column; gap: 14px;">
-          <div class="wb-card" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px;">
-            <n-input v-model:value="keyword" placeholder="搜索物种 / 昵称 / 突变 / 词条（如 吸血鬼）" clearable />
-            <n-select
-              v-model:value="locationFilter"
-              :options="[
-                { label: '全部位置', value: 'all' },
-                { label: '帕鲁箱', value: 'palbox' },
-                { label: '跨世界全局箱', value: 'global_storage' },
-                { label: '据点在岗', value: 'base' },
-                { label: '随身队伍', value: 'party' },
-              ]"
-            />
-            <n-select
-              v-model:value="genderFilter"
-              :options="[
-                { label: '全部性别', value: 'all' },
-                { label: '仅雄性 ♂', value: 'Male' },
-                { label: '仅雌性 ♀', value: 'Female' },
-              ]"
-            />
+          <div class="wb-card" style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;">
+            <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
+              <span class="wb-pill-stat">入库总数：<b class="tabular-nums">{{ palStats.total }}</b></span>
+              <span class="wb-pill-stat">跨世界全局箱：<b class="tabular-nums" style="color: var(--wb-accent);">{{ palStats.globalCount }}</b></span>
+              <span class="wb-pill-stat">满 4 星浓缩：<b class="tabular-nums" style="color: var(--wb-gold);">{{ palStats.fourStar }}</b></span>
+              <span class="wb-pill-stat">1.0 觉醒/突变：<b class="tabular-nums" style="color: var(--wb-emerald);">{{ palStats.awakened }}</b></span>
+            </div>
+
+            <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
+              <n-input v-model:value="keyword" size="small" placeholder="搜物种 / 昵称 / 突变 / 词条" clearable style="width: 210px;" />
+              <n-select
+                v-model:value="locationFilter"
+                size="small"
+                style="width: 125px;"
+                :options="[
+                  { label: '全部位置', value: 'all' },
+                  { label: '帕鲁箱', value: 'palbox' },
+                  { label: '跨世界全局箱', value: 'global_storage' },
+                  { label: '据点在岗', value: 'base' },
+                  { label: '随身队伍', value: 'party' },
+                ]"
+              />
+              <n-select
+                v-model:value="genderFilter"
+                size="small"
+                style="width: 105px;"
+                :options="[
+                  { label: '全部性别', value: 'all' },
+                  { label: '仅雄性 ♂', value: 'Male' },
+                  { label: '仅雌性 ♀', value: 'Female' },
+                ]"
+              />
+              <n-select
+                v-model:value="palSortBy"
+                size="small"
+                style="width: 130px;"
+                :options="[
+                  { label: '按总 IV 降序', value: 'iv' },
+                  { label: '按等级降序', value: 'level' },
+                  { label: '按觉醒降序', value: 'awakening' },
+                  { label: '按星级降序', value: 'star' },
+                ]"
+              />
+              <div style="display: inline-flex; align-items: center; gap: 6px;">
+                <n-switch v-model:value="endgameOnly" size="small" />
+                <span class="wb-muted">仅觉醒/突变</span>
+              </div>
+            </div>
           </div>
 
-          <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 12px;">
+          <div class="wb-card-grid-4">
             <div
               v-for="pal in filteredPals"
               :key="pal.instanceId"
@@ -197,16 +273,43 @@ const condensationSummary = computed(() => {
 
       <n-tab-pane name="schematics" tab="传奇/史诗设计图实档查漏">
         <div style="display: flex; flex-direction: column; gap: 14px;">
-          <div class="wb-card" style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px;">
-            <div class="wb-muted">
-              已汇总「个人背包 + {{ guild?.guildName ?? '所属公会' }} 储物箱」设计图，共收录 {{ gameData.schematics.length }} 张（史诗/传奇）。
+          <div class="wb-card" style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px;">
+            <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px;">
+              <span class="wb-pill-stat">
+                已持有：<b class="tabular-nums" style="color: var(--wb-gold);">{{ ownedSchematicCount }}</b> / {{ gameData.schematics.length }}
+              </span>
+              <span class="wb-muted">
+                已合并「个人背包 + {{ guild?.guildName ?? '所属公会' }} 储物箱」· 当前命中 <b class="tabular-nums">{{ filteredSchematics.length }}</b> 张
+              </span>
             </div>
             <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-              <n-input v-model:value="schematicKeyword" size="small" placeholder="搜图纸名（如 突击步枪 / 鲸）" clearable style="width: 220px;" />
+              <n-input v-model:value="schematicKeyword" size="small" placeholder="搜图纸名 / 掉落来源" clearable style="width: 195px;" />
+              <n-select
+                v-model:value="schematicRarity"
+                size="small"
+                style="width: 112px;"
+                :options="[
+                  { label: '全部品质', value: 'all' },
+                  { label: '仅传奇', value: 'legendary' },
+                  { label: '仅史诗', value: 'epic' },
+                ]"
+              />
+              <n-select
+                v-model:value="schematicSlot"
+                size="small"
+                style="width: 112px;"
+                :options="[
+                  { label: '全部部位', value: 'all' },
+                  { label: '武器', value: 'weapon' },
+                  { label: '防具', value: 'armor' },
+                  { label: '头盔', value: 'helm' },
+                  { label: '饰品', value: 'accessory' },
+                ]"
+              />
               <n-select
                 v-model:value="schematicFilter"
                 size="small"
-                style="width: 130px;"
+                style="width: 118px;"
                 :options="[
                   { label: '全部图纸', value: 'all' },
                   { label: '仅看未获得', value: 'missing' },
@@ -216,36 +319,58 @@ const condensationSummary = computed(() => {
             </div>
           </div>
 
-          <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(295px, 1fr)); gap: 12px;">
+          <div class="wb-card-grid-4">
             <div
-              v-for="sc in filteredSchematics.slice(0, 60)"
+              v-for="sc in displayedSchematics"
               :key="sc.itemId"
               class="wb-card wb-card-interactive"
               style="display: flex; gap: 11px; align-items: flex-start;"
-              :style="ownedSchematicSet.has(sc.itemId) ? 'border-color: rgba(52,211,153,0.34);' : ''"
+              :style="ownedSchematicSet.has(sc.itemId) ? 'border-color: rgba(52,211,153,0.38);' : ''"
             >
               <img
                 v-if="sc.iconPath"
                 :src="sc.iconPath"
                 alt=""
-                loading="lazy"
-                style="width: 40px; height: 40px; border-radius: 9px; background: #09101c; border: 1px solid var(--wb-border); object-fit: contain; flex-shrink: 0; padding: 3px;"
+                decoding="async"
+                style="width: 42px; height: 42px; border-radius: 9px; background: #09101c; object-fit: contain; flex-shrink: 0; padding: 3px;"
+                :style="
+                  sc.rarity === 'legendary'
+                    ? 'border: 1.5px solid rgba(245,185,66,0.6); box-shadow: 0 0 12px rgba(245,185,66,0.16);'
+                    : 'border: 1.5px solid rgba(167,139,250,0.5);'
+                "
               />
               <div style="flex: 1; min-width: 0;">
-                <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 5px;">
-                  <strong style="font-size: 13.5px;">{{ lang === 'zh' ? sc.nameZh : sc.nameEn }}</strong>
-                  <n-tag size="tiny" :bordered="false" :type="ownedSchematicSet.has(sc.itemId) ? 'success' : 'error'">
+                <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 6px; margin-bottom: 6px;">
+                  <strong style="font-size: 13.5px; line-height: 1.3;">{{ lang === 'zh' ? sc.nameZh : sc.nameEn }}</strong>
+                  <n-tag size="tiny" :bordered="false" :type="ownedSchematicSet.has(sc.itemId) ? 'success' : 'error'" style="flex-shrink: 0;">
                     {{ ownedSchematicSet.has(sc.itemId) ? '已持有' : '未获得' }}
                   </n-tag>
                 </div>
-                <div class="wb-muted">
-                  <n-tag size="tiny" :bordered="false" :type="sc.rarity === 'legendary' ? 'warning' : 'info'" style="margin-right: 6px;">
+                <div style="display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px;">
+                  <n-tag size="tiny" :bordered="false" :type="sc.rarity === 'legendary' ? 'warning' : 'info'">
                     {{ sc.rarity === 'legendary' ? '传奇' : '史诗' }}
                   </n-tag>
+                  <n-tag size="tiny" :bordered="false" type="default">
+                    {{ slotLabel(sc.slotType) }}
+                  </n-tag>
+                </div>
+                <div class="wb-muted" style="font-size: 12px; line-height: 1.45;">
                   {{ sc.dropSourceZh }}
                 </div>
               </div>
             </div>
+          </div>
+
+          <div
+            v-if="filteredSchematics.length > 60"
+            style="display: flex; justify-content: center; align-items: center; gap: 12px; padding-top: 4px;"
+          >
+            <span class="wb-muted">
+              当前展示 {{ displayedSchematics.length }} / {{ filteredSchematics.length }} 张设计图
+            </span>
+            <n-button size="small" secondary type="info" @click="showAllSchematics = !showAllSchematics">
+              {{ showAllSchematics ? '收起至前 60 张' : `展开全部 ${filteredSchematics.length} 张` }}
+            </n-button>
           </div>
 
           <n-collapse>

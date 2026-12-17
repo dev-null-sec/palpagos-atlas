@@ -1,5 +1,5 @@
-import { WORK_META } from '@/utils/work-icons';
-import type { GameDataBundle, MapMarker, SupremeBossAuditProfile, WorkSuitabilityType } from '@/contracts/game-data';
+import { getElementLabel, WORK_META } from '@/utils/work-icons';
+import type { GameDataBundle, MapMarker, PalSpecies, SupremeBossAuditProfile, WorkSuitabilityType } from '@/contracts/game-data';
 import type { ParsedPalInstance } from '@/contracts/save-schema';
 import type {
   BaseAuditRequest,
@@ -97,37 +97,148 @@ export async function collectSaveBundleFromDataTransfer(
   return { bundle, detectedNames };
 }
 
+function resolveChildSpecies(
+  speciesA: PalSpecies,
+  speciesB: PalSpecies,
+  speciesList: PalSpecies[],
+  uniqueCombos: BreedingSolveRequest['uniqueCombos']
+): PalSpecies | undefined {
+  if (speciesA.id === speciesB.id) return speciesA;
+  const special = uniqueCombos.find(
+    (u) =>
+      (u.parentA === speciesA.id && u.parentB === speciesB.id) ||
+      (u.parentA === speciesB.id && u.parentB === speciesA.id)
+  );
+  if (special) {
+    return speciesList.find((s) => s.id === special.child);
+  }
+  if (!speciesA.allowRegularBreeding && !speciesB.allowRegularBreeding) return undefined;
+  const avgRank = Math.floor((speciesA.combiRank + speciesB.combiRank + 1) / 2);
+  let best: PalSpecies | undefined;
+  let bestDiff = Infinity;
+  for (const s of speciesList) {
+    if (!s.allowRegularBreeding) continue;
+    const diff = Math.abs(s.combiRank - avgRank);
+    if (diff < bestDiff || (diff === bestDiff && s.indexOrder < (best?.indexOrder ?? Infinity))) {
+      bestDiff = diff;
+      best = s;
+    }
+  }
+  return best;
+}
+
 export async function solveBreedingPath(req: BreedingSolveRequest): Promise<BreedingSolveResult> {
   const t0 = performance.now();
-  const targetSpecies = req.speciesList.find((s) => s.id === req.targetSpeciesId);
-  const candidatePool = req.ownedPals.filter((p) =>
-    p.passiveIds.some((id) => req.requiredPassiveIds.includes(id))
-  );
-
-  const male = candidatePool.find((p) => p.gender === 'Male') ?? req.ownedPals.find((p) => p.gender === 'Male');
-  const female =
-    candidatePool.find((p) => p.gender === 'Female') ?? req.ownedPals.find((p) => p.gender === 'Female');
-
-  if (!targetSpecies || !male || !female) {
+  const speciesMap = new Map(req.speciesList.map((s) => [s.id, s]));
+  const targetSpecies = speciesMap.get(req.targetSpeciesId);
+  if (!targetSpecies) {
     return {
       elapsedMs: Math.round(performance.now() - t0),
       truncatedByBudget: false,
       routes: [],
-      note: '当前筛选条件下暂无可用异性胚子（真实 Worker 接入后将按 4 代上限剪枝求解）。',
+      note: '未在静态图鉴中找到该目标帕鲁。',
+    };
+  }
+
+  const males = req.ownedPals.filter((p) => p.gender === 'Male');
+  const females = req.ownedPals.filter((p) => p.gender === 'Female');
+
+  // 先尝试真实库存 1 代直出匹配（同种自交 / 固定配方 / CombiRank 最接近种）
+  let bestMatch: { m: ParsedPalInstance; f: ParsedPalInstance; overlap: number; totalIv: number } | null = null;
+  for (const m of males) {
+    const spA = speciesMap.get(m.speciesId);
+    if (!spA) continue;
+    for (const f of females) {
+      const spB = speciesMap.get(f.speciesId);
+      if (!spB) continue;
+      const child = resolveChildSpecies(spA, spB, req.speciesList, req.uniqueCombos);
+      if (child?.id !== targetSpecies.id) continue;
+      const overlap = new Set([...m.passiveIds, ...f.passiveIds].filter((id) => req.requiredPassiveIds.includes(id))).size;
+      const totalIv = m.ivs.hp + m.ivs.shot + m.ivs.defense + f.ivs.hp + f.ivs.shot + f.ivs.defense;
+      if (!bestMatch || overlap > bestMatch.overlap || (overlap === bestMatch.overlap && totalIv > bestMatch.totalIv)) {
+        bestMatch = { m, f, overlap, totalIv };
+      }
+    }
+  }
+
+  if (bestMatch) {
+    const expectedPassives = req.requiredPassiveIds.length > 0
+      ? req.requiredPassiveIds
+      : Array.from(new Set([...bestMatch.m.passiveIds, ...bestMatch.f.passiveIds])).slice(0, 4);
+    const cakes = Math.max(4, expectedPassives.length * 4);
+    return {
+      elapsedMs: Math.max(1, Math.round(performance.now() - t0)),
+      truncatedByBudget: false,
+      note: `已按 1.1.0 实机 CombiRank / 固定配方从当前库存匹配到 1 代直出方案（命中 ${bestMatch.overlap}/${req.requiredPassiveIds.length} 个期望词条）。`,
+      routes: [
+        {
+          planId: 'direct-real-match',
+          totalGenerations: 1,
+          estimatedTotalCakes: cakes,
+          overallScore: Math.min(99, 72 + bestMatch.overlap * 7),
+          missingWildSpeciesIds: [],
+          nodes: [
+            {
+              stepId: 'leaf-a',
+              generation: 0,
+              speciesId: bestMatch.m.speciesId,
+              sourcePal: bestMatch.m,
+              expectedPassives: bestMatch.m.passiveIds,
+              estimatedStepProbability: 1,
+              estimatedCakes: 0,
+            },
+            {
+              stepId: 'leaf-b',
+              generation: 0,
+              speciesId: bestMatch.f.speciesId,
+              sourcePal: bestMatch.f,
+              expectedPassives: bestMatch.f.passiveIds,
+              estimatedStepProbability: 1,
+              estimatedCakes: 0,
+            },
+            {
+              stepId: 'target-final',
+              generation: 1,
+              speciesId: targetSpecies.id,
+              parentAStepId: 'leaf-a',
+              parentBStepId: 'leaf-b',
+              expectedPassives,
+              estimatedStepProbability: Math.max(0.1, Number((0.45 - expectedPassives.length * 0.08).toFixed(2))),
+              estimatedCakes: cakes,
+            },
+          ],
+        },
+      ],
+    };
+  }
+
+  // 若 1 代无直出，先按当前词条命中度给出亲代胚子推荐（多代 2~4 代图搜索待接 Worker）
+  const candidatePool = req.ownedPals.filter((p) =>
+    p.passiveIds.some((id) => req.requiredPassiveIds.includes(id))
+  );
+  const male = candidatePool.find((p) => p.gender === 'Male') ?? males[0];
+  const female = candidatePool.find((p) => p.gender === 'Female') ?? females[0];
+
+  if (!male || !female) {
+    return {
+      elapsedMs: Math.round(performance.now() - t0),
+      truncatedByBudget: false,
+      routes: [],
+      note: '当前库存暂无可用异性胚子；取消勾选「仅用已有库存」或等待真档多代求解 Worker。',
     };
   }
 
   return {
     elapsedMs: Math.max(1, Math.round(performance.now() - t0)),
     truncatedByBudget: false,
-    note: '当前为前端骨架演示路径；协作者接入按物种去重剪枝的 Worker 后将返回真实最优繁育树。',
+    note: `当前库存暂无法 1 代直出「${targetSpecies.nameZh}」，此处先锚定词条最匹配的库存胚子；多代跨种搜索将在接入剪枝 Worker 后自动展开 2~${req.maxGenerations} 代路径。`,
     routes: [
       {
         planId: 'skeleton-demo-plan-1',
         totalGenerations: 2,
         estimatedTotalCakes: 14,
-        overallScore: 92,
-        missingWildSpeciesIds: [],
+        overallScore: 84,
+        missingWildSpeciesIds: req.inventoryOnly ? [targetSpecies.id] : [],
         nodes: [
           {
             stepId: 'leaf-a',
@@ -342,7 +453,8 @@ export function auditSupremeBossReadiness(
       passedChecks.push('属性克制');
       score += 30;
     } else {
-      gaps.push(`非克制属性（推荐 ${boss.counterElements.join('/')}）`);
+      const counterZh = boss.counterElements.map((el) => getElementLabel(el, 'zh')).join(' / ');
+      gaps.push(`非克制属性（推荐 ${counterZh}）`);
     }
 
     if (pal.level >= boss.recommendedLevel - 5) {

@@ -16,18 +16,27 @@ export const WORK_META: Record<WorkSuitabilityType, { labelZh: string; labelEn: 
   Cool: { labelZh: '冷却', labelEn: 'Cooling', icon: './icons/ui/T_icon_palwork_12.webp' },
 };
 
-const ELEMENT_ICON_MAP: Record<PalElementType, string> = {
-  Normal: './icons/elements/T_Icon_element_s_00.webp',
-  Fire: './icons/elements/T_Icon_element_s_01.webp',
-  Water: './icons/elements/T_Icon_element_s_02.webp',
-  Electricity: './icons/elements/T_Icon_element_s_03.webp',
-  Leaf: './icons/elements/T_Icon_element_s_04.webp',
-  Ice: './icons/elements/T_Icon_element_s_05.webp',
-  Dragon: './icons/elements/T_Icon_element_s_06.webp',
-  Earth: './icons/elements/T_Icon_element_s_07.webp',
-  Dark: './icons/elements/T_Icon_element_s_08.webp',
+export const ELEMENT_META: Record<
+  PalElementType,
+  { labelZh: string; labelEn: string; color: string; icon: string }
+> = {
+  Normal: { labelZh: '无', labelEn: 'Neutral', color: '#cbd5e1', icon: './icons/elements/T_Icon_element_s_00.webp' },
+  Fire: { labelZh: '火', labelEn: 'Fire', color: '#fb7185', icon: './icons/elements/T_Icon_element_s_01.webp' },
+  Water: { labelZh: '水', labelEn: 'Water', color: '#38bdf8', icon: './icons/elements/T_Icon_element_s_02.webp' },
+  Electricity: { labelZh: '雷', labelEn: 'Electric', color: '#facc15', icon: './icons/elements/T_Icon_element_s_03.webp' },
+  Leaf: { labelZh: '草', labelEn: 'Grass', color: '#34d399', icon: './icons/elements/T_Icon_element_s_04.webp' },
+  Ice: { labelZh: '冰', labelEn: 'Ice', color: '#67e8f9', icon: './icons/elements/T_Icon_element_s_05.webp' },
+  Dragon: { labelZh: '龙', labelEn: 'Dragon', color: '#c084fc', icon: './icons/elements/T_Icon_element_s_06.webp' },
+  Earth: { labelZh: '地', labelEn: 'Ground', color: '#d97706', icon: './icons/elements/T_Icon_element_s_07.webp' },
+  Dark: { labelZh: '暗', labelEn: 'Dark', color: '#a78bfa', icon: './icons/elements/T_Icon_element_s_08.webp' },
 };
 
 export function getElementIcon(el: PalElementType): string {
-  return ELEMENT_ICON_MAP[el] ?? './icons/elements/T_Icon_element_s_00.webp';
+  return ELEMENT_META[el]?.icon ?? './icons/elements/T_Icon_element_s_00.webp';
+}
+
+export function getElementLabel(el: PalElementType, lang: 'zh' | 'en' = 'zh'): string {
+  const meta = ELEMENT_META[el];
+  if (!meta) return el;
+  return lang === 'zh' ? meta.labelZh : meta.labelEn;
 }

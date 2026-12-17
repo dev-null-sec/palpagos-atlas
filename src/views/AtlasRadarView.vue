@@ -45,7 +45,13 @@ const visibleMarkers = computed(() =>
   })
 );
 
-const fastTravelMarkers = computed(() => props.gameData.markers.filter((m) => m.type === 'fast_travel'));
+const fastTravelMarkers = computed(() =>
+  props.gameData.markers.filter((m) => {
+    if (m.type !== 'fast_travel') return false;
+    if (mapLayer.value === 'tree') return m.regionEn === 'World Tree';
+    return m.regionEn !== 'World Tree';
+  })
+);
 
 const groupedStops = computed(() => {
   const targetMarkers = visibleMarkers.value.filter((m) => m.type !== 'fast_travel');
@@ -69,6 +75,8 @@ function markerColor(t: MapMarkerType): string {
       return '#38bdf8';
     case 'field_boss':
       return '#f87171';
+    case 'note':
+      return '#2dd4bf';
     default:
       return '#cbd5e1';
   }
@@ -85,7 +93,9 @@ function markerTypeLabel(t: MapMarkerType): string {
     case 'fast_travel':
       return '传送点';
     case 'field_boss':
-      return '野外头目';
+      return '野外 Alpha 头目';
+    case 'note':
+      return '探索手记';
     default:
       return t;
   }
@@ -95,9 +105,8 @@ const mapImageSrc = computed(() =>
   mapLayer.value === 'tree' ? './data/game/tree_map.webp' : props.gameData.worldMap.imagePath
 );
 
-function pxCoord(val: number, marker: MapMarker): number {
-  const looksDemo = marker.type !== 'fast_travel' && props.gameData.worldMap.width > 1200;
-  return looksDemo ? val * scaleFactor.value : val;
+function pxCoord(val: number): number {
+  return val;
 }
 
 const nearestFastTravelForSelected = computed(() => {
@@ -105,8 +114,8 @@ const nearestFastTravelForSelected = computed(() => {
   if (!m || m.type === 'fast_travel' || fastTravelMarkers.value.length === 0) return null;
   let best: MapMarker | null = null;
   let bestD = Infinity;
-  const mx = pxCoord(m.pixelX, m);
-  const my = pxCoord(m.pixelY, m);
+  const mx = pxCoord(m.pixelX);
+  const my = pxCoord(m.pixelY);
   for (const wp of fastTravelMarkers.value) {
     const d = Math.hypot(mx - wp.pixelX, my - wp.pixelY);
     if (d < bestD) {
@@ -130,6 +139,9 @@ const nearestFastTravelForSelected = computed(() => {
         <h1 class="wb-page-title">全岛收集雷达</h1>
         <p class="wb-page-sub">实机 2048px 地形底图 + 174 传送点自动分组补漏（点击圆点或右侧条目定位坐标）</p>
       </div>
+      <div style="display: flex; align-items: center; gap: 8px;">
+        <span class="wb-pill-stat">当前图层可见标点：<b class="tabular-nums">{{ visibleMarkers.length }}</b> 个</span>
+      </div>
     </div>
 
     <n-card size="small" class="wb-card" :bordered="false">
@@ -138,9 +150,10 @@ const nearestFastTravelForSelected = computed(() => {
           <n-space>
             <n-checkbox value="lifmunk_effigy" label="翠叶鼠雕像" />
             <n-checkbox value="skill_fruit_tree" label="技能果实树" />
-            <n-checkbox value="schematic_drop" label="传奇图纸掉落点" />
+            <n-checkbox value="schematic_drop" label="传奇图纸点" />
             <n-checkbox value="fast_travel" :label="`传送点 (${fastTravelMarkers.length})`" />
             <n-checkbox value="field_boss" label="野外头目" />
+            <n-checkbox value="note" label="手记" />
           </n-space>
         </n-checkbox-group>
 
@@ -155,10 +168,10 @@ const nearestFastTravelForSelected = computed(() => {
       </div>
     </n-card>
 
-    <div style="display: grid; grid-template-columns: minmax(340px, 1.8fr) minmax(290px, 1.1fr); gap: 14px;">
+    <div class="wb-atlas-layout">
       <div class="wb-card" style="padding: 12px; position: relative;">
         <!-- 悬浮玻璃态地图控制与图例 HUD -->
-        <div style="position: relative; overflow: auto; max-height: 560px; border-radius: 12px; border: 1px solid var(--wb-border); background: #070b12;">
+        <div style="position: relative; overflow: auto; max-height: 640px; border-radius: 12px; border: 1px solid var(--wb-border); background: #070b12;">
           <div
             style="position: sticky; top: 10px; z-index: 10; display: flex; justify-content: space-between; align-items: center; padding: 0 10px; pointer-events: none;"
           >
@@ -168,6 +181,8 @@ const nearestFastTravelForSelected = computed(() => {
               <span><i style="color: #34d399; font-style: normal;">●</i> 翠叶鼠</span>
               <span><i style="color: #a855f7; font-style: normal;">●</i> 技能树</span>
               <span><i style="color: #f5b942; font-style: normal;">●</i> 图纸</span>
+              <span><i style="color: #f87171; font-style: normal;">●</i> 头目</span>
+              <span><i style="color: #2dd4bf; font-style: normal;">●</i> 手记</span>
               <span><i style="color: #38bdf8; font-style: normal;">●</i> 传送点</span>
             </span>
             <div
@@ -202,8 +217,8 @@ const nearestFastTravelForSelected = computed(() => {
             </g>
             <g v-for="(m, idx) in visibleMarkers" :key="m.guid ?? idx">
               <circle
-                :cx="pxCoord(m.pixelX, m)"
-                :cy="pxCoord(m.pixelY, m)"
+                :cx="pxCoord(m.pixelX)"
+                :cy="pxCoord(m.pixelY)"
                 :r="(selectedMarker === m ? 16 : m.type === 'fast_travel' ? 9 : 13) * (scaleFactor / zoom + 0.35)"
                 :fill="markerColor(m.type)"
                 :opacity="isCollected(m) ? 0.3 : 0.94"
@@ -231,7 +246,7 @@ const nearestFastTravelForSelected = computed(() => {
             类型：{{ markerTypeLabel(selectedMarker.type) }} · 区域：{{ selectedMarker.regionZh }}
           </div>
           <div class="wb-muted" style="margin-bottom: 6px;">
-            游戏内坐标：<b>({{ selectedMarker.gameX }}, {{ selectedMarker.gameY }})</b>
+            游戏内坐标：<b class="tabular-nums" style="color: var(--wb-text);">({{ selectedMarker.gameX }}, {{ selectedMarker.gameY }})</b>
           </div>
           <div v-if="nearestFastTravelForSelected" class="wb-muted">
             最近传送点：✈ {{ nearestFastTravelForSelected.marker.nameZh }}
@@ -242,7 +257,14 @@ const nearestFastTravelForSelected = computed(() => {
         </n-card>
 
         <n-card title="按最近传送点分组顺路清单" size="small" class="wb-card" :bordered="false" style="flex: 1;">
-          <div style="display: flex; flex-direction: column; gap: 12px; max-height: 400px; overflow: auto;">
+          <div style="display: flex; flex-direction: column; gap: 12px; max-height: 470px; overflow: auto;">
+            <div
+              v-if="groupedStops.groups.length === 0"
+              class="wb-muted"
+              style="padding: 18px; text-align: center;"
+            >
+              当前筛选下暂无未收集补漏点位（可取消勾选“隐藏已收集”或切换世界树图层查看）。
+            </div>
             <div
               v-for="(grp, gIdx) in groupedStops.groups"
               :key="gIdx"
@@ -258,11 +280,15 @@ const nearestFastTravelForSelected = computed(() => {
                 <div
                   v-for="(stop, sIdx) in grp.stops"
                   :key="stop.marker.guid ?? sIdx"
-                  style="font-size: 12.5px; display: flex; justify-content: space-between; gap: 8px; cursor: pointer;"
+                  style="font-size: 12.5px; display: flex; justify-content: space-between; gap: 8px; cursor: pointer; padding: 4px 6px; border-radius: 6px;"
+                  :style="selectedMarker === stop.marker ? 'background: rgba(56,189,248,0.14); color: #f0f9ff;' : ''"
                   @click="selectedMarker = stop.marker"
                 >
-                  <span>• {{ lang === 'zh' ? stop.marker.nameZh : stop.marker.nameEn }}</span>
-                  <span class="wb-muted">({{ stop.marker.gameX }}, {{ stop.marker.gameY }})</span>
+                  <span style="display: inline-flex; align-items: center; gap: 6px;">
+                    <i :style="{ color: markerColor(stop.marker.type), fontStyle: 'normal' }">●</i>
+                    {{ lang === 'zh' ? stop.marker.nameZh : stop.marker.nameEn }}
+                  </span>
+                  <span class="wb-muted tabular-nums">({{ stop.marker.gameX }}, {{ stop.marker.gameY }})</span>
                 </div>
               </div>
             </div>

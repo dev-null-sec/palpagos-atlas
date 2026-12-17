@@ -63,8 +63,6 @@ onMounted(async () => {
     const resp = await fetch('./data/game/game_data.json');
     if (resp.ok) {
       const realBundle = (await resp.json()) as GameDataBundle;
-      const extraDemoMarkers = DEMO_GAME_DATA.markers.filter((m) => m.type !== 'fast_travel');
-      realBundle.markers = [...realBundle.markers, ...extraDemoMarkers];
       gameData.value = realBundle;
       dataSourceLoaded.value = true;
     }

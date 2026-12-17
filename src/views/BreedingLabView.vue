@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { NAlert, NButton, NCard, NProgress, NSelect, NSwitch, NTabs, NTabPane, NTag, NSpace } from 'naive-ui';
+import { CheckCircle2, ShieldAlert } from 'lucide-vue-next';
 import type { GameDataBundle } from '@/contracts/game-data';
 import type { ParsedPalInstance, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
 import type { BreedingSolveResult, BreedingStepNode } from '@/contracts/workers';
 import { auditSupremeBossReadiness, solveBreedingPath } from '@/services/workbench-engine';
+import { getElementIcon, getElementLabel } from '@/utils/work-icons';
 import PassiveBadge from '@/components/PassiveBadge.vue';
 import PalAvatar from '@/components/PalAvatar.vue';
 
@@ -28,6 +30,13 @@ const solving = ref(false);
 const result = ref<BreedingSolveResult | null>(null);
 
 const selectedBossId = ref(props.gameData.supremeBosses[0]?.id ?? '');
+
+function applyPreset(speciesId: string, passives: string[]) {
+  targetSpeciesId.value = speciesId;
+  requiredPassiveIds.value = passives;
+}
+
+const targetSpeciesObj = computed(() => speciesMap.value.get(targetSpeciesId.value));
 
 const speciesOptions = computed(() =>
   props.gameData.species
@@ -136,6 +145,23 @@ function formatLocation(pal: ParsedPalInstance): string {
     <n-tab-pane name="breeding" tab="真库存多代配种规划">
       <div style="display: flex; flex-direction: column; gap: 16px;">
         <n-card size="small" class="wb-card" :bordered="false">
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--wb-border);">
+            <span class="wb-muted" style="font-weight: 600;">常用目标预设：</span>
+            <n-button size="tiny" secondary type="info" @click="applyPreset('Anubis', ['CraftSpeed_up2', 'CraftSpeed_up3'])">
+              工匠阿努比斯
+            </n-button>
+            <n-button size="tiny" secondary type="info" @click="applyPreset('JetDragon', ['MoveSpeed_up_3', 'Legend'])">
+              极速空涡龙
+            </n-button>
+            <n-button size="tiny" secondary type="warning" @click="applyPreset('KingWhale', ['PAL_ALLAttack_up2', 'Defense_up2'])">
+              「霸」备战奥沧鲸
+            </n-button>
+            <span v-if="targetSpeciesObj" class="wb-muted" style="margin-left: auto;">
+              目标 CombiRank：<b class="tabular-nums" style="color: var(--wb-text);">{{ targetSpeciesObj.combiRank }}</b>
+              · {{ targetSpeciesObj.allowRegularBreeding ? '支持常规配种合成' : '仅限同种自交/特殊配方' }}
+            </span>
+          </div>
+
           <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; align-items: end;">
             <div>
               <div class="wb-muted" style="margin-bottom: 6px;">目标子代帕鲁（{{ speciesOptions.length }} 种）</div>
@@ -243,52 +269,100 @@ function formatLocation(pal: ParsedPalInstance): string {
 
     <n-tab-pane name="supreme" tab="1.1「霸」难度备战体检">
       <div v-if="supremeAudit" style="display: flex; flex-direction: column; gap: 14px;">
-        <n-card size="small" class="wb-card" :bordered="false">
-          <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px;">
-            <div style="min-width: 260px;">
-              <div class="wb-muted" style="margin-bottom: 6px;">选择挑战目标（对比 Lv.80 满级 / 觉醒 / 突变 / 克制）</div>
+        <div class="wb-hero-strip">
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 14px; flex: 1; min-width: 280px;">
+            <div style="min-width: 260px; flex: 1; max-width: 340px;">
+              <div class="wb-muted" style="margin-bottom: 6px;">选择挑战目标（对比 Lv.80 / 觉醒 / 突变 / 克制）</div>
               <n-select
                 v-model:value="selectedBossId"
                 :options="gameData.supremeBosses.map((b) => ({ label: b.nameZh, value: b.id }))"
               />
             </div>
-            <n-tag :type="supremeAudit.overallReady ? 'success' : 'warning'" size="medium">
-              {{ supremeAudit.overallReady ? `备战就绪（${supremeAudit.readyCount} 只达标主力）` : `尚需打磨（仅 ${supremeAudit.readyCount} 只达标主力）` }}
-            </n-tag>
+            <div style="display: flex; flex-direction: column; gap: 6px;">
+              <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                <span class="wb-muted">Boss 属性：</span>
+                <span
+                  v-for="el in supremeAudit.boss.bossElements"
+                  :key="el"
+                  class="wb-pill-stat"
+                  style="padding: 2px 8px;"
+                >
+                  <img :src="getElementIcon(el)" alt="" style="width: 13px; height: 13px;" />
+                  {{ getElementLabel(el, lang) }}
+                </span>
+                <span class="wb-muted" style="margin-left: 6px;">推荐克制输出：</span>
+                <span
+                  v-for="el in supremeAudit.boss.counterElements"
+                  :key="`cnt-${el}`"
+                  class="wb-pill-stat"
+                  style="padding: 2px 8px; border-color: rgba(52,211,153,0.35); color: #6ee7b7;"
+                >
+                  <img :src="getElementIcon(el)" alt="" style="width: 13px; height: 13px;" />
+                  {{ getElementLabel(el, lang) }}
+                </span>
+              </div>
+              <div class="wb-muted">机制要点：{{ supremeAudit.boss.keyMechanicsTipZh }}</div>
+            </div>
           </div>
-          <div class="wb-muted" style="margin-top: 10px;">
-            机制要点：{{ supremeAudit.boss.keyMechanicsTipZh }}
-          </div>
-        </n-card>
 
-        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px;">
-          <div v-for="cand in supremeAudit.candidates" :key="cand.pal.instanceId" class="wb-card">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; gap: 10px;">
+          <n-tag :type="supremeAudit.overallReady ? 'success' : 'warning'" size="large" :bordered="false">
+            <template #icon>
+              <component :is="supremeAudit.overallReady ? CheckCircle2 : ShieldAlert" :size="15" />
+            </template>
+            {{ supremeAudit.overallReady ? `备战就绪（${supremeAudit.readyCount} 只达标主力）` : `尚需打磨（仅 ${supremeAudit.readyCount} 只达标主力）` }}
+          </n-tag>
+        </div>
+
+        <div class="wb-card-grid-3">
+          <div v-for="cand in supremeAudit.candidates" :key="cand.pal.instanceId" class="wb-card wb-card-interactive">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; gap: 10px;">
               <div style="display: flex; align-items: center; gap: 10px;">
                 <PalAvatar
                   :species="speciesMap.get(cand.pal.speciesId)"
                   :species-id="cand.pal.speciesId"
-                  :size="40"
+                  :size="42"
                 />
                 <div>
-                  <strong>{{ speciesMap.get(cand.pal.speciesId)?.nameZh ?? cand.pal.speciesId }}</strong>
-                  <div class="wb-muted">Lv.{{ cand.pal.level }} · 战备匹配度 {{ cand.score }}%</div>
+                  <strong style="font-size: 14.5px;">{{ speciesMap.get(cand.pal.speciesId)?.nameZh ?? cand.pal.speciesId }}</strong>
+                  <div class="wb-muted">
+                    Lv.{{ cand.pal.level }} · 觉醒 +{{ cand.pal.awakeningTier }} · {{ '★'.repeat(cand.pal.condensationStar) || '0星' }}
+                  </div>
                 </div>
               </div>
-              <n-button size="tiny" quaternary type="info" @click="emit('locate-pal', cand.pal)">定位 ↗</n-button>
+              <n-button size="tiny" secondary type="info" @click="emit('locate-pal', cand.pal)">定位 ↗</n-button>
+            </div>
+
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+              <span class="wb-muted">战备匹配度</span>
+              <b class="tabular-nums" :style="{ color: cand.score >= 70 ? 'var(--wb-emerald)' : 'var(--wb-gold)' }">
+                {{ cand.score }}%
+              </b>
             </div>
             <n-progress
               type="line"
               :percentage="cand.score"
+              :show-indicator="false"
               :status="cand.score >= 70 ? 'success' : 'warning'"
-              style="margin-bottom: 8px;"
+              style="margin-bottom: 10px;"
             />
-            <n-space size="small" style="margin-bottom: 6px;">
-              <n-tag v-for="ok in cand.passedChecks" :key="ok" size="tiny" type="success">{{ ok }}</n-tag>
-              <n-tag v-for="gap in cand.gaps" :key="gap" size="tiny" type="error">{{ gap }}</n-tag>
+
+            <n-space size="small" style="margin-bottom: 10px;">
+              <n-tag v-for="ok in cand.passedChecks" :key="ok" size="tiny" type="success" :bordered="false">✓ {{ ok }}</n-tag>
+              <n-tag v-for="gap in cand.gaps" :key="gap" size="tiny" type="error" :bordered="false">! {{ gap }}</n-tag>
             </n-space>
-            <div class="wb-muted">
-              当前配招：{{ cand.pal.equippedActiveSkills.join(' / ') || '未读取主动技' }}
+
+            <div style="padding-top: 8px; border-top: 1px solid var(--wb-border); display: flex; flex-wrap: wrap; gap: 6px; align-items: center;">
+              <span class="wb-muted">配招：</span>
+              <n-tag
+                v-for="sk in cand.pal.equippedActiveSkills"
+                :key="sk"
+                size="tiny"
+                :bordered="false"
+                style="background: rgba(56,189,248,0.1); color: #bae6fd;"
+              >
+                {{ sk }}
+              </n-tag>
+              <span v-if="cand.pal.equippedActiveSkills.length === 0" class="wb-muted">未读取主动技</span>
             </div>
           </div>
         </div>
