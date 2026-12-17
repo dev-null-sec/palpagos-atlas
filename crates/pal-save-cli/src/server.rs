@@ -182,7 +182,10 @@ pub fn start_bridge_server(config: ServerConfig) -> std::io::Result<RunningBridg
 }
 
 /// 阻塞运行只读本地伴侣微服务，直到进程被外部信号终止。
-pub fn run_bridge_server_blocking(config: ServerConfig) -> std::io::Result<()> {
+pub fn run_bridge_server_blocking<F>(config: ServerConfig, on_ready: F) -> std::io::Result<()>
+where
+    F: FnOnce(SocketAddr),
+{
     let bind_addr = SocketAddr::from(([127, 0, 0, 1], config.port));
     let listener = TcpListener::bind(bind_addr)?;
     let actual_addr = listener.local_addr()?;
@@ -197,8 +200,10 @@ pub fn run_bridge_server_blocking(config: ServerConfig) -> std::io::Result<()> {
     eprintln!("  监听地址: http://{actual_addr}（仅本机 127.0.0.1 可访问）");
     eprintln!("  存档根目录: {}（已发现 {} 个世界）", config.save_root.display(), worlds.len());
     eprintln!("  只读接口: GET /api/health | /api/worlds | /api/status | /api/save");
-    eprintln!("  按 Ctrl+C 停止服务");
+    eprintln!("  按 Ctrl+C 或关闭本窗口即可停止服务");
     eprintln!("================================================================");
+
+    on_ready(actual_addr);
 
     for incoming in listener.incoming() {
         match incoming {

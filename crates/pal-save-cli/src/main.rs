@@ -8,27 +8,71 @@ use server::{
 };
 use std::env;
 use std::fs;
+use std::io::{self, Read};
+use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::Duration;
+
+const PAGES_WORKBENCH_URL: &str = "https://dev-null-sec.github.io/palpagos-atlas/";
+const LOCAL_PREVIEW_ADDR: ([u8; 4], u16) = ([127, 0, 0, 1], 5173);
 
 fn print_usage() {
     eprintln!("用法:");
-    eprintln!("  pal-save-cli <存档目录 | .sav 文件> [--pretty] [--summary] [--header-only]");
-    eprintln!("  pal-save-cli serve [--dir <存档根目录|世界目录>] [--port <17865>] [--allow-origin <Origin>]");
+    eprintln!("  双击运行（无参数）              自动探测存档、开启 127.0.0.1:17865 跟进服务并打开工作台网页");
+    eprintln!("  pal-save-cli <存档目录 | .sav> [--pretty] [--summary] [--header-only]");
+    eprintln!("  pal-save-cli serve [--dir <存档根目录|世界目录>] [--port <17865>] [--allow-origin <Origin>] [--open]");
     eprintln!();
     eprintln!("说明:");
     eprintln!("  - 一次性解析：传入目录时自动扫描 Level.sav / LevelMeta.sav / WorldOption.sav / Players/*.sav / GlobalPalStorage.sav");
     eprintln!("  - 本地只读伴侣（serve / --serve）：仅监听 127.0.0.1，纯只读不改档，支持 F5 热刷新与脱敏多世界发现");
 }
 
-fn run_serve_command(args: &[String]) -> ! {
+fn pick_workbench_url() -> &'static str {
+    let preview_addr = SocketAddr::from(LOCAL_PREVIEW_ADDR);
+    if TcpStream::connect_timeout(&preview_addr, Duration::from_millis(200)).is_ok() {
+        "http://127.0.0.1:5173/"
+    } else {
+        PAGES_WORKBENCH_URL
+    }
+}
+
+fn open_browser_url(url: &str) {
+    #[cfg(target_os = "windows")]
+    let _ = Command::new("cmd").args(["/C", "start", "", url]).spawn();
+    #[cfg(target_os = "macos")]
+    let _ = Command::new("open").arg(url).spawn();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let _ = Command::new("xdg-open").arg(url).spawn();
+}
+
+fn pause_if_interactive(double_clicked: bool) {
+    if double_clicked {
+        eprintln!();
+        eprintln!("按 Enter 键退出...");
+        let mut buf = [0u8; 1];
+        let _ = io::stdin().read(&mut buf);
+    }
+}
+
+fn run_serve_command(args: &[String], double_clicked: bool) -> ! {
     let mut dir: Option<PathBuf> = None;
     let mut port: u16 = DEFAULT_BRIDGE_PORT;
     let mut extra_allowed_origins: Vec<String> = Vec::new();
+    let mut open_browser = double_clicked;
 
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
             "serve" | "--serve" => {
+                i += 1;
+            }
+            "--open" | "--browser" => {
+                open_browser = true;
+                i += 1;
+            }
+            "--no-browser" => {
+                open_browser = false;
                 i += 1;
             }
             "--dir" | "-d" => {
@@ -79,12 +123,14 @@ fn run_serve_command(args: &[String]) -> ! {
         None => {
             eprintln!("未自动探测到《幻兽帕鲁》默认存档目录（%LOCALAPPDATA%\\Pal\\Saved\\SaveGames）。");
             eprintln!("请通过 --dir <存档根目录或世界目录> 手动指定。");
+            pause_if_interactive(double_clicked);
             std::process::exit(1);
         }
     };
 
     if !save_root.exists() {
         eprintln!("指定的存档目录不存在: {}", save_root.display());
+        pause_if_interactive(double_clicked);
         std::process::exit(1);
     }
 
@@ -93,8 +139,21 @@ fn run_serve_command(args: &[String]) -> ! {
         port,
         extra_allowed_origins,
     };
-    if let Err(e) = run_bridge_server_blocking(config) {
+    if let Err(e) = run_bridge_server_blocking(config, |_addr| {
+        if open_browser {
+            let url = pick_workbench_url();
+            eprintln!("正在打开工作台网页: {url}");
+            open_browser_url(url);
+        }
+    }) {
+        if double_clicked && e.kind() == io::ErrorKind::AddrInUse {
+            let url = pick_workbench_url();
+            eprintln!("本机伴侣服务已在端口 {port} 运行中，直接为您打开工作台网页: {url}");
+            open_browser_url(url);
+            std::process::exit(0);
+        }
         eprintln!("本地伴侣微服务启动失败: {e}");
+        pause_if_interactive(double_clicked);
         std::process::exit(1);
     }
     std::process::exit(0);
@@ -110,15 +169,20 @@ fn read_if_exists(path: &Path) -> Option<Vec<u8>> {
 
 fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
-    if args.is_empty() || args.iter().any(|a| a == "-h" || a == "--help") {
+    if args.is_empty() {
+        // 无参数双击运行：直接作为独立伴侣启动只读微服并打开工作台网页（无需额外启动脚本）
+        run_serve_command(&[], true);
+    }
+
+    if args.iter().any(|a| a == "-h" || a == "--help") {
         print_usage();
-        std::process::exit(if args.is_empty() { 2 } else { 0 });
+        std::process::exit(0);
     }
 
     if args.first().is_some_and(|a| a == "serve" || a == "--serve")
         || args.iter().any(|a| a == "--serve")
     {
-        run_serve_command(&args);
+        run_serve_command(&args, false);
     }
 
     let pretty = args.iter().any(|a| a == "--pretty");

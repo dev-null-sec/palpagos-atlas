@@ -167,7 +167,7 @@ async function initOrRefreshBridge(manualProbe = false) {
       if (manualProbe) {
         uploadHintType.value = 'info';
         uploadHint.value =
-          '未检测到本机只读服务（127.0.0.1:17865）。请双击 Windows 便携包里的 start-palpagos-atlas.bat（或运行 pal-save-cli serve）后重试；未启动时仍可直接拖放世界目录。';
+          '未检测到本机只读服务（127.0.0.1:17865）。直接双击 palpagos-atlas.exe（或运行 cargo run -p pal-save-cli -- serve）即可开启自动跟进；未启动时仍可直接拖放世界目录。';
       }
       return;
     }

@@ -1,4 +1,4 @@
-name: Build Windows Portable Package
+name: Build Windows Portable Exe
 
 on:
   push:
@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   build-windows:
-    name: Windows x64 Portable Zip (pal-save-cli + Launcher)
+    name: Windows x64 Standalone Exe (palpagos-atlas.exe)
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -22,38 +22,18 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
-      - name: Build pal-save-cli.exe (release)
+      - name: Build standalone pal-save-cli.exe (release)
         run: cargo build --release -p pal-save-cli --locked
 
-      - name: Assemble Windows portable bundle
+      - name: Package standalone executable zip
         shell: pwsh
         run: |
-          $stage = "release-stage/palpagos-atlas-windows-x64"
+          $stage = "release-stage"
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
-          Copy-Item "target/release/pal-save-cli.exe" "$stage/pal-save-cli.exe"
-          Copy-Item "scripts/windows/start-palpagos-atlas.bat" "$stage/start-palpagos-atlas.bat"
-          Copy-Item "scripts/windows/start-palpagos-atlas.ps1" "$stage/start-palpagos-atlas.ps1"
+          Copy-Item "target/release/pal-save-cli.exe" "$stage/palpagos-atlas.exe"
+          Compress-Archive -Path "$stage/palpagos-atlas.exe" -DestinationPath "palpagos-atlas-windows-x64.zip" -Force
 
-          $readme = @"
-          《帕洛斯图志》(Palpagos Atlas) Windows 本机只读自动跟进包
-          ============================================================
-
-          1. 直接双击 start-palpagos-atlas.bat：
-             - 自动探测 %LOCALAPPDATA%\Pal\Saved\SaveGames 下的《幻兽帕鲁》世界存档；
-             - 启动 127.0.0.1:17865 纯只读微服务（不写入、不修改任何存档文件）；
-             - 自动打开工作台网页并持续跟进你的最新存档进度（抗游戏写盘撕裂重试）。
-
-          2. 如需指定非默认存档目录（如自定义服务器或移动硬盘备份）：
-             pal-save-cli.exe serve --dir "D:\Your\Palworld\SaveGames"
-
-          3. 仅用 CLI 导出 JSON：
-             pal-save-cli.exe "C:\...\SaveGames\...\WorldId" --pretty > save.json
-          "@
-          Set-Content -Path "$stage/README.txt" -Value $readme -Encoding UTF8
-
-          Compress-Archive -Path "$stage/*" -DestinationPath "palpagos-atlas-windows-x64.zip" -Force
-
-      - name: Upload portable zip artifact
+      - name: Upload standalone exe artifact
         uses: actions/upload-artifact@v4
         with:
           name: palpagos-atlas-windows-x64
