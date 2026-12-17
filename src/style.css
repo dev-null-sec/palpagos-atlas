@@ -374,6 +374,20 @@ body,
   color: #f0f9ff;
 }
 
+.wb-region-pill.is-active {
+  border-color: rgba(56, 189, 248, 0.72);
+  background: rgba(14, 34, 58, 0.92);
+  color: #f8fafc;
+}
+
+.wb-region-lv {
+  margin-left: 4px;
+  font-size: 10.5px;
+  color: #7dd3fc;
+  opacity: 0.86;
+  font-variant-numeric: tabular-nums;
+}
+
 @media (max-width: 1440px) {
   .wb-card-grid-4 {
     grid-template-columns: repeat(3, minmax(0, 1fr));

@@ -59,16 +59,19 @@ def ue_to_game_coords(world_x: float, world_y: float):
 def infer_region(world_x: float, world_y: float, is_wt: bool):
     if is_wt:
         return "世界树", "World Tree"
-    if world_x < -420000 and world_y < -250000:
-        return "黑曜火山", "Mount Obsidian"
-    if world_x < -300000 and world_y < -520000:
+    # 以下边界已与 T_WorldMap 2048px 实机像素坐标及传送点/头目群组逐一校准
+    if world_x < -513000 and world_y < -257000:
         return "天坠之地", "Feybreak Island"
-    if world_x > 100000 and world_y < -200000:
+    if -490000 <= world_x <= -202000 and -257000 <= world_y <= 15000:
+        return "黑曜火山", "Mount Obsidian"
+    if -118000 <= world_x <= 60000 and -201000 <= world_y <= 15000:
         return "樱岛", "Sakurajima"
-    if world_x > 50000 and -250000 <= world_y <= 260000:
+    if -19000 <= world_x <= 280000 and -35000 <= world_y <= 262000:
         return "白银灵峰", "Astral Mountains"
-    if world_x > -100000 and world_y > 260000:
+    if -132000 <= world_x <= 230000 and world_y > 262000:
         return "干燥沙漠", "Dessicated Dunes"
+    if -868000 <= world_x <= -697000 and -145000 <= world_y <= 82000:
+        return "天屿浮岛", "Sky Islands"
     return "帕洛斯群岛", "Palpagos Islands"
 
 
@@ -468,7 +471,13 @@ def main():
             "SkyIsland": "空岛",
             "WorldTree": "世界树",
         }
-        for idx_sf, sf in enumerate(pak_m.get("skillFruitTrees", []), start=1):
+        idx_sf = 0
+        for sf in pak_m.get("skillFruitTrees", []):
+            # 过滤地下城副本（MainGrid_L15_X0_Y0 等 z < -10000 或 z == 0 的副本内部树），仅保留大世界地表果实树
+            sf_z = float(sf.get("z", 0))
+            if sf_z < -10000.0 or abs(sf_z) < 1.0:
+                continue
+            idx_sf += 1
             wx, wy = float(sf["x"]), float(sf["y"])
             wt = is_world_tree_coords(wx, wy, sf.get("className", ""))
             px, py = ue_to_pixel(wx, wy, MAP_SIZE, wt)
@@ -546,13 +555,14 @@ def main():
                 "gameY": gy,
             })
 
-        # 7e. 传奇设计图重点刷取点（外海油田 + 三座禁猎区）
+        # 7e. 传奇设计图重点刷取点（外海三座油田 + 三座禁猎区，均已按实机 Pak 与高清底图校对）
         oilrig_spots = [
-            ("SCHEMATIC_OILRIG_55", "雷恩外海油田 · 55级传奇大宝箱", "Oil Rig Lv.55 Big Chest", -340000.0, 480000.0, 55),
-            ("SCHEMATIC_OILRIG_60", "天坠外海油田 · 60级传奇大宝箱", "Feybreak Oil Rig Lv.60 Big Chest", -870000.0, -560000.0, 60),
-            ("SCHEMATIC_SANCTUARY_1", "第一禁猎区高阶宝箱", "Wildlife Sanctuary No.1", -575000.0, 210000.0, 25),
-            ("SCHEMATIC_SANCTUARY_2", "第二禁猎区高阶宝箱", "Wildlife Sanctuary No.2", -280000.0, -240000.0, 40),
-            ("SCHEMATIC_SANCTUARY_3", "第三禁猎区高阶宝箱", "Wildlife Sanctuary No.3", 170000.0, 460000.0, 45),
+            ("SCHEMATIC_OILRIG_30", "新手近海油田 · 30级宝箱", "Syndicate Oil Rig Lv.30", -258241.0, 236647.0, 30),
+            ("SCHEMATIC_OILRIG_55", "雷恩外海油田 · 55级传奇大宝箱", "Oil Rig Lv.55 Big Chest", -318594.0, 430224.0, 55),
+            ("SCHEMATIC_OILRIG_60", "天坠外海油田 · 60级传奇大宝箱", "Feybreak Oil Rig Lv.60 Big Chest", -793024.0, -632299.0, 60),
+            ("SCHEMATIC_SANCTUARY_1", "第一禁猎区高阶宝箱", "Wildlife Sanctuary No.1", -434873.0, 183938.0, 25),
+            ("SCHEMATIC_SANCTUARY_2", "第二禁猎区高阶宝箱", "Wildlife Sanctuary No.2", -175083.0, -149650.0, 40),
+            ("SCHEMATIC_SANCTUARY_3", "第三禁猎区高阶宝箱", "Wildlife Sanctuary No.3", 166959.0, 461487.0, 45),
         ]
         for s_guid, s_zh, s_en, wx, wy, s_lv in oilrig_spots:
             px, py = ue_to_pixel(wx, wy, MAP_SIZE, False)

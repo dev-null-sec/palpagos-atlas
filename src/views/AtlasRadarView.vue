@@ -29,25 +29,33 @@ const LAYER_CONFIG: Array<{
   type: MapMarkerType;
   label: string;
   color: string;
-  shape: 'dot' | 'diamond';
+  icon: string;
 }> = [
-  { type: 'lifmunk_effigy', label: '翠叶鼠雕像', color: '#34d399', shape: 'dot' },
-  { type: 'skill_fruit_tree', label: '技能果实树', color: '#a855f7', shape: 'dot' },
-  { type: 'schematic_drop', label: '传奇图纸点', color: '#f5b942', shape: 'dot' },
-  { type: 'fast_travel', label: '传送点', color: '#38bdf8', shape: 'diamond' },
-  { type: 'field_boss', label: '野外头目', color: '#fb7185', shape: 'dot' },
-  { type: 'note', label: '探索手记', color: '#2dd4bf', shape: 'dot' },
+  { type: 'lifmunk_effigy', label: '翠叶鼠雕像', color: '#34d399', icon: './icons/map/lifmunk_effigy.webp' },
+  { type: 'skill_fruit_tree', label: '技能果实树', color: '#a855f7', icon: './icons/map/skill_fruit.webp' },
+  { type: 'schematic_drop', label: '传奇图纸点', color: '#f5b942', icon: './icons/map/treasure_chest.webp' },
+  { type: 'fast_travel', label: '传送点', color: '#38bdf8', icon: './icons/map/fast_travel.webp' },
+  { type: 'field_boss', label: '野外头目', color: '#fb7185', icon: './icons/pals/T_Anubis_icon_normal.webp' },
+  { type: 'note', label: '探索手记', color: '#2dd4bf', icon: './icons/map/note_journal.webp' },
 ];
 
-const WORLD_REGIONS: Array<{ label: string; pixelX: number; pixelY: number; zoom: number }> = [
-  { label: '全岛', pixelX: 1024, pixelY: 1024, zoom: 1 },
-  { label: '初始台地', pixelX: 1295, pixelY: 985, zoom: 4.0 },
-  { label: '黑曜火山', pixelX: 600, pixelY: 1280, zoom: 3.6 },
-  { label: '干燥沙漠', pixelX: 1520, pixelY: 560, zoom: 3.6 },
-  { label: '白银灵峰', pixelX: 1110, pixelY: 420, zoom: 3.8 },
-  { label: '樱岛', pixelX: 430, pixelY: 570, zoom: 4.2 },
-  { label: '天坠之地', pixelX: 410, pixelY: 1620, zoom: 3.8 },
+const WORLD_REGIONS: Array<{
+  label: string;
+  levelText: string;
+  pixelX: number;
+  pixelY: number;
+  zoom: number;
+}> = [
+  { label: '全岛', levelText: '', pixelX: 1024, pixelY: 1024, zoom: 1 },
+  { label: '初始台地', levelText: 'Lv.1-18级', pixelX: 1350, pixelY: 940, zoom: 4.4 },
+  { label: '黑曜火山', levelText: 'Lv.35-55级', pixelX: 885, pixelY: 960, zoom: 3.8 },
+  { label: '干燥沙漠', levelText: 'Lv.40-60级', pixelX: 1565, pixelY: 445, zoom: 3.6 },
+  { label: '白银灵峰', levelText: 'Lv.48-60级', pixelX: 1185, pixelY: 360, zoom: 3.8 },
+  { label: '樱岛', levelText: 'Lv.45-55级', pixelX: 900, pixelY: 530, zoom: 4.8 },
+  { label: '天坠之地', levelText: 'Lv.58-70级', pixelX: 470, pixelY: 1545, zoom: 3.2 },
+  { label: '天屿浮岛', levelText: 'Lv.65-70级', pixelX: 975, pixelY: 1600, zoom: 4.2 },
 ];
+const activeRegionLabel = ref<string>('全岛');
 
 const selectedTypes = ref<MapMarkerType[]>([
   'lifmunk_effigy',
@@ -196,12 +204,14 @@ function setZoom(nextZ: number, anchorClientX?: number, anchorClientY?: number) 
 }
 
 function resetViewport() {
+  activeRegionLabel.value = '全岛';
   zoom.value = 1;
   viewCenterX.value = mapSize.value / 2;
   viewCenterY.value = mapSize.value / 2;
 }
 
-function jumpToRegion(r: { pixelX: number; pixelY: number; zoom: number }) {
+function jumpToRegion(r: { label: string; pixelX: number; pixelY: number; zoom: number }) {
+  activeRegionLabel.value = r.label;
   const z = Math.min(MAX_ZOOM, r.zoom);
   zoom.value = z;
   const c = clampCenter(r.pixelX, r.pixelY, z);
@@ -350,6 +360,19 @@ function markerColor(t: MapMarkerType): string {
   return LAYER_CONFIG.find((c) => c.type === t)?.color ?? '#cbd5e1';
 }
 
+function markerIconSrc(m: MapMarker): string {
+  if (m.type === 'field_boss') {
+    return m.iconPath || './icons/T_icon_unknown.webp';
+  }
+  if (m.type === 'schematic_drop') {
+    if (m.guid?.startsWith('SCHEMATIC_OILRIG')) {
+      return './icons/map/oil_rig.webp';
+    }
+    return './icons/map/treasure_chest.webp';
+  }
+  return LAYER_CONFIG.find((c) => c.type === m.type)?.icon ?? './icons/T_icon_unknown.webp';
+}
+
 // 按屏幕实际 CSS 像素恒定尺寸反推 SVG 缩放比，确保放大后图标清晰可辨（1x->4x 平滑过渡）
 const svgUnitsPerCssPx = computed(() => viewBoxRect.value.w / Math.max(1, boxWidth.value));
 
@@ -361,20 +384,20 @@ function bossPinScale(): number {
   return (targetDiameterPx * svgUnitsPerCssPx.value) / 28;
 }
 
-function teardropPinScale(): number {
-  // 1x 时高 15px -> 4x+ 时高 26px（基准水滴高 27 SVG units）
-  const targetHeightPx = 15 + 11 * zoomProgress.value;
-  return (targetHeightPx * svgUnitsPerCssPx.value) / 27;
+function iconPinScale(): number {
+  // 1x 时直径 16px -> 4x+ 时直径 28px（基圆直径 26 SVG units）
+  const targetDiameterPx = 16 + 12 * zoomProgress.value;
+  return (targetDiameterPx * svgUnitsPerCssPx.value) / 26;
 }
 
 function fastTravelPinScale(): number {
-  // 1x 时对角 12px -> 4x+ 时对角 20px（基准菱形 24 SVG units）
-  const targetSizePx = 12 + 8 * zoomProgress.value;
+  // 1x 时 15px -> 4x+ 时 26px（原版鹰徽图标基尺寸 24 SVG units）
+  const targetSizePx = 15 + 11 * zoomProgress.value;
   return (targetSizePx * svgUnitsPerCssPx.value) / 24;
 }
 
 function baseCampPinRadius(): number {
-  return (18 + 14 * zoomProgress.value) * svgUnitsPerCssPx.value;
+  return (16 + 12 * zoomProgress.value) * svgUnitsPerCssPx.value;
 }
 
 function selectionRingProps(m: MapMarker) {
@@ -383,15 +406,53 @@ function selectionRingProps(m: MapMarker) {
     return { cx: m.pixelX, cy: m.pixelY, r, sw: 2.2 * svgUnitsPerCssPx.value };
   }
   if (m.type === 'fast_travel') {
-    const r = (14 + 4 * zoomProgress.value) * svgUnitsPerCssPx.value;
+    const r = (16 + 4 * zoomProgress.value) * svgUnitsPerCssPx.value;
     return { cx: m.pixelX, cy: m.pixelY, r, sw: 2.2 * svgUnitsPerCssPx.value };
   }
-  const s = teardropPinScale();
-  return { cx: m.pixelX, cy: m.pixelY - 16 * s, r: 16 * s, sw: 2.2 * svgUnitsPerCssPx.value };
+  const r = (17 + 4 * zoomProgress.value) * svgUnitsPerCssPx.value;
+  return { cx: m.pixelX, cy: m.pixelY, r, sw: 2.2 * svgUnitsPerCssPx.value };
 }
 
 function markerTypeLabel(t: MapMarkerType): string {
   return LAYER_CONFIG.find((c) => c.type === t)?.label ?? t;
+}
+
+function markerStatusInfo(m: MapMarker): { text: string; color: string; hint?: string } {
+  if (m.type === 'fast_travel') {
+    return isCollected(m)
+      ? { text: '已解锁', color: 'var(--wb-muted)' }
+      : { text: '未解锁', color: '#fbbf24' };
+  }
+  if (m.type === 'lifmunk_effigy' || m.type === 'note') {
+    return isCollected(m)
+      ? { text: '已收集', color: 'var(--wb-muted)' }
+      : { text: '待收集', color: 'var(--wb-emerald)' };
+  }
+  if (m.type === 'field_boss') {
+    if (isCollected(m)) {
+      return { text: '已击败（可重复挑战）', color: '#7dd3fc' };
+    }
+    const captured = m.speciesId ? (props.player.palCaptureCounts[m.speciesId] ?? 0) : 0;
+    const text =
+      captured > 0
+        ? `可重复挑战 · 该物种已收图鉴 ${captured} 只`
+        : `可重复挑战${m.recommendedLevel ? ` · Lv.${m.recommendedLevel}` : ''}`;
+    return {
+      text,
+      color: '#fda4af',
+      hint: '1.0/1.1 存档不再单独写入单个野外头目击败状态，挑战后不会自动隐藏。',
+    };
+  }
+  if (m.type === 'skill_fruit_tree') {
+    return { text: '可周期采集', color: '#c4b5fd' };
+  }
+  if (m.type === 'schematic_drop') {
+    return {
+      text: `可周期刷取${m.recommendedLevel ? ` · 推荐 Lv.${m.recommendedLevel}` : ''}`,
+      color: '#fcd34d',
+    };
+  }
+  return { text: '已标记', color: 'var(--wb-muted)' };
 }
 
 const mapImageSrc = computed(() =>
@@ -413,7 +474,7 @@ const nearestFastTravelForSelected = computed(() => {
   return best
     ? {
         marker: best,
-        unlocked: Boolean(best.guid && props.player.unlockedFastTravelGuids.includes(best.guid)),
+        unlocked: Boolean(best.guid && unlockedFastTravelSet.value.has(best.guid.toUpperCase())),
       }
     : null;
 });
@@ -456,15 +517,11 @@ const nearestFastTravelForSelected = computed(() => {
           "
           @click="toggleType(cfg.type)"
         >
-          <span
-            v-if="cfg.shape === 'diamond'"
-            style="width: 8px; height: 8px; transform: rotate(45deg); display: inline-block; flex-shrink: 0;"
-            :style="{ background: selectedTypes.includes(cfg.type) ? cfg.color : '#64748b' }"
-          />
-          <span
-            v-else
-            style="width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex-shrink: 0;"
-            :style="{ background: selectedTypes.includes(cfg.type) ? cfg.color : '#64748b' }"
+          <img
+            :src="cfg.icon"
+            alt=""
+            style="width: 16px; height: 16px; object-fit: contain; border-radius: 3px; flex-shrink: 0;"
+            :style="{ opacity: selectedTypes.includes(cfg.type) ? 1 : 0.45, filter: selectedTypes.includes(cfg.type) ? 'none' : 'grayscale(0.75)' }"
           />
           <span>{{ cfg.label }}</span>
           <span class="tabular-nums" style="font-size: 11px; opacity: 0.72;">{{ typeCounts[cfg.type] ?? 0 }}</span>
@@ -499,20 +556,22 @@ const nearestFastTravelForSelected = computed(() => {
           @pointerup="onPointerUp"
           @pointerleave="onPointerUp"
         >
-          <!-- 左上角地区速跳条（不挡地图正中） -->
+          <!-- 左上角地区速跳条（不挡地图正中，附带各区域建议等级范围） -->
           <div
             v-if="mapLayer === 'world'"
-            style="position: absolute; top: 10px; left: 10px; z-index: 10; display: flex; flex-wrap: wrap; gap: 5px; max-width: calc(100% - 170px); pointer-events: none;"
+            style="position: absolute; top: 10px; left: 10px; z-index: 10; display: flex; flex-wrap: wrap; gap: 5px; max-width: calc(100% - 175px); pointer-events: none;"
           >
             <button
               v-for="reg in WORLD_REGIONS"
               :key="reg.label"
               type="button"
               class="wb-region-pill"
+              :class="{ 'is-active': activeRegionLabel === reg.label }"
               style="pointer-events: auto;"
               @click.stop="jumpToRegion(reg)"
             >
-              {{ reg.label }}
+              <span>{{ reg.label }}</span>
+              <span v-if="reg.levelText" class="wb-region-lv">{{ reg.levelText }}</span>
             </button>
           </div>
 
@@ -568,7 +627,7 @@ const nearestFastTravelForSelected = computed(() => {
               :height="tile.size"
             />
 
-            <!-- 据点圈（pixelX/pixelY 已对齐 2048 地图基准坐标系） -->
+            <!-- 据点圈（pixelX/pixelY 已对齐 2048 地图基准坐标系，叠加游戏内原版据点图标） -->
             <g v-for="(camp, cIdx) in save.baseCamps" :key="camp.baseCampId">
               <circle
                 :cx="camp.pixelX"
@@ -577,45 +636,58 @@ const nearestFastTravelForSelected = computed(() => {
                 fill="rgba(56,189,248,0.16)"
                 stroke="#38bdf8"
                 :stroke-width="2 * svgUnitsPerCssPx"
-              >
-                <title>{{ formatBaseCampName(camp.name, cIdx, lang) }} ({{ camp.gameX }}, {{ camp.gameY }})</title>
-              </circle>
+              />
+              <image
+                :href="'./icons/map/base_camp.webp'"
+                :x="camp.pixelX - baseCampPinRadius() * 0.78"
+                :y="camp.pixelY - baseCampPinRadius() * 0.78"
+                :width="baseCampPinRadius() * 1.56"
+                :height="baseCampPinRadius() * 1.56"
+              />
+              <title>{{ formatBaseCampName(camp.name, cIdx, lang) }} ({{ camp.gameX }}, {{ camp.gameY }})</title>
             </g>
 
-            <!-- 1. 传送点与水滴标点 -->
+            <!-- 1. 传送点与原版游戏内图标标点（翠叶鼠 / 果实树 / 宝箱油田 / 探索手记） -->
             <g
               v-for="(m, idx) in visibleMarkers.filter((x) => x.type !== 'field_boss')"
               :key="`pin-${m.guid ?? idx}`"
-              :transform="`translate(${m.pixelX}, ${m.pixelY}) scale(${m.type === 'fast_travel' ? fastTravelPinScale() : teardropPinScale()})`"
+              :transform="`translate(${m.pixelX}, ${m.pixelY}) scale(${m.type === 'fast_travel' ? fastTravelPinScale() : iconPinScale()})`"
               style="cursor: pointer;"
               @click.stop="onMarkerClick(m)"
             >
-              <!-- 传送点菱形光标 -->
-              <g v-if="m.type === 'fast_travel'" :opacity="isCollected(m) ? 0.55 : 0.96">
-                <rect
-                  x="-9"
-                  y="-9"
-                  width="18"
-                  height="18"
-                  rx="3"
-                  transform="rotate(45)"
-                  fill="#0b1526"
-                  :stroke="selectedMarker === m ? '#ffffff' : '#38bdf8'"
-                  :stroke-width="selectedMarker === m ? 3.2 : 2.2"
+              <!-- 游戏原版传送点鹰徽图标 -->
+              <g v-if="m.type === 'fast_travel'" :opacity="isCollected(m) ? 0.68 : 0.98">
+                <circle
+                  r="11.5"
+                  fill="rgba(7, 13, 24, 0.74)"
+                  :stroke="selectedMarker === m ? '#ffffff' : isCollected(m) ? 'rgba(56,189,248,0.7)' : 'rgba(251,191,36,0.8)'"
+                  :stroke-width="selectedMarker === m ? 2.4 : 1.5"
                 />
-                <circle r="3.5" fill="#7dd3fc" />
+                <image
+                  :href="markerIconSrc(m)"
+                  x="-11"
+                  y="-11"
+                  width="22"
+                  height="22"
+                />
               </g>
 
-              <!-- 水滴形精致 SVG 标点（翠叶鼠 / 技能树 / 图纸 / 手记） -->
-              <g v-else :opacity="isCollected(m) ? 0.38 : 0.96">
-                <path
-                  d="M 0 3 C -7 -5 -11 -11 -11 -16 A 11 11 0 1 1 11 -16 C 11 -11 7 -5 0 3 Z"
-                  :fill="markerColor(m.type)"
-                  :stroke="selectedMarker === m ? '#ffffff' : '#060a12'"
+              <!-- 翠叶鼠 / 果实树 / 传奇宝箱·油田 / 手记：圆形徽章 + 原版游戏图标 -->
+              <g v-else :opacity="isCollected(m) ? 0.38 : 0.98">
+                <circle
+                  r="13"
+                  fill="rgba(8, 13, 24, 0.88)"
+                  :stroke="selectedMarker === m ? '#ffffff' : markerColor(m.type)"
                   :stroke-width="selectedMarker === m ? 2.6 : 1.8"
                 />
-                <circle cy="-16" r="4.2" fill="#070c16" opacity="0.72" />
-                <circle cy="-16" r="2.2" fill="#ffffff" opacity="0.9" />
+                <image
+                  :href="markerIconSrc(m)"
+                  x="-10"
+                  y="-10"
+                  width="20"
+                  height="20"
+                  clip-path="url(#atlas-boss-avatar-clip)"
+                />
               </g>
               <title>{{ m.nameZh }} ({{ m.gameX }}, {{ m.gameY }})</title>
             </g>
@@ -670,11 +742,11 @@ const nearestFastTravelForSelected = computed(() => {
           >
             <div style="display: flex; align-items: flex-start; gap: 10px;">
               <img
-                v-if="selectedMarker.iconPath"
-                :src="selectedMarker.iconPath"
+                :src="markerIconSrc(selectedMarker)"
                 alt=""
                 decoding="sync"
-                style="width: 38px; height: 38px; border-radius: 50%; border: 1.5px solid rgba(251,113,133,0.6); background: #0b1220; flex-shrink: 0;"
+                style="width: 38px; height: 38px; border-radius: 50%; background: #0b1220; flex-shrink: 0; object-fit: contain; padding: 2px;"
+                :style="{ border: `1.5px solid ${markerColor(selectedMarker.type)}` }"
               />
               <div style="flex: 1; min-width: 0;">
                 <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
@@ -690,9 +762,16 @@ const nearestFastTravelForSelected = computed(() => {
                 </div>
                 <div class="wb-muted" style="font-size: 11.5px; margin-top: 2px;">
                   {{ markerTypeLabel(selectedMarker.type) }} · {{ selectedMarker.regionZh }}
-                  <span :style="{ color: isCollected(selectedMarker) ? 'var(--wb-muted)' : 'var(--wb-emerald)', marginLeft: '6px' }">
-                    {{ isCollected(selectedMarker) ? '· 已收集' : '· 待收集' }}
+                  <span :style="{ color: markerStatusInfo(selectedMarker).color, marginLeft: '6px' }">
+                    · {{ markerStatusInfo(selectedMarker).text }}
                   </span>
+                </div>
+                <div
+                  v-if="markerStatusInfo(selectedMarker).hint"
+                  class="wb-muted"
+                  style="font-size: 11px; margin-top: 3px; opacity: 0.84; line-height: 1.35;"
+                >
+                  {{ markerStatusInfo(selectedMarker).hint }}
                 </div>
               </div>
             </div>
@@ -778,12 +857,10 @@ const nearestFastTravelForSelected = computed(() => {
               >
                 <span style="display: inline-flex; align-items: center; gap: 6px; min-width: 0; flex: 1;">
                   <img
-                    v-if="stop.marker.iconPath"
-                    :src="stop.marker.iconPath"
+                    :src="markerIconSrc(stop.marker)"
                     alt=""
-                    style="width: 16px; height: 16px; border-radius: 50%; flex-shrink: 0;"
+                    style="width: 17px; height: 17px; border-radius: 50%; object-fit: contain; flex-shrink: 0;"
                   />
-                  <i v-else :style="{ color: markerColor(stop.marker.type), fontStyle: 'normal', flexShrink: 0 }">●</i>
                   <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
                     {{ stop.marker.nameZh }}
                   </span>
