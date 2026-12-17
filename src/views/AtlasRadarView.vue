@@ -163,9 +163,12 @@ const nearestFastTravelForSelected = computed(() => {
             style="position: sticky; top: 10px; z-index: 10; display: flex; justify-content: space-between; align-items: center; padding: 0 10px; pointer-events: none;"
           >
             <span
-              style="pointer-events: auto; padding: 4px 10px; border-radius: 999px; font-size: 11.5px; background: rgba(9,14,24,0.82); backdrop-filter: blur(8px); border: 1px solid var(--wb-border); color: #cbd5e1;"
+              style="pointer-events: auto; display: inline-flex; align-items: center; gap: 10px; padding: 4px 11px; border-radius: 999px; font-size: 11.5px; background: rgba(9,14,24,0.84); backdrop-filter: blur(8px); border: 1px solid var(--wb-border); color: #cbd5e1;"
             >
-              ● 绿:翠叶鼠 · ● 紫:技能树 · ● 金:图纸 · ● 蓝:传送点
+              <span><i style="color: #34d399; font-style: normal;">●</i> 翠叶鼠</span>
+              <span><i style="color: #a855f7; font-style: normal;">●</i> 技能树</span>
+              <span><i style="color: #f5b942; font-style: normal;">●</i> 图纸</span>
+              <span><i style="color: #38bdf8; font-style: normal;">●</i> 传送点</span>
             </span>
             <div
               style="pointer-events: auto; display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: 999px; background: rgba(9,14,24,0.82); backdrop-filter: blur(8px); border: 1px solid var(--wb-border);"

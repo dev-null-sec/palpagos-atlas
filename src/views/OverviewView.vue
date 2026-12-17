@@ -81,6 +81,29 @@ const ownedSchematicCount = computed(
 
 const globalBoxCount = computed(() => props.save.pals.filter((p) => p.location.kind === 'global_storage').length);
 
+const worldTreeQuest = computed(() =>
+  props.gameData.questChains.find((q) => q.category === 'world_tree_memory')
+);
+
+const towerQuests = computed(() =>
+  props.gameData.questChains.filter((q) => q.category === 'tower_recruit')
+);
+
+function shortTowerTitle(qc: { id: string; titleZh: string; titleEn: string }): string {
+  if (props.lang !== 'zh') return qc.titleEn;
+  const map: Record<string, string> = {
+    Sub_TowerBossAwaken_GrassBoss: '佐伊 · 暴电熊',
+    Sub_TowerBossAwaken_Lily: '莉莉 · 百合女王',
+    Sub_TowerBossAwaken_ElectricBoss: '阿克塞尔 · 波鲁杰克斯',
+    Sub_TowerBossAwaken_DesertBoss: '马库斯 · 荷鲁斯',
+    Sub_TowerBossAwaken_SnowBoss: '维克多 · 异构格里芬',
+    Sub_TowerBossAwaken_SakurajimaBoss: '纱夜 · 辉月伊',
+    Sub_TowerBossAwaken_VikingBoss: '比约恩 · 冰棘兽',
+    Sub_TowerBossAwaken_SorajimaBoss: '空岛塔主 · 终局高塔',
+  };
+  return map[qc.id] ?? qc.titleZh;
+}
+
 const completedQuestCount = computed(
   () =>
     props.gameData.questChains.filter((qc) => props.player.questProgress[qc.id]?.status === 'completed').length
@@ -224,19 +247,70 @@ const cleanWorldName = computed(() => props.save.worldMeta.worldName.replace(/�
       </div>
     </div>
 
-    <!-- 1.1 版本核心追踪矩阵（3列高质感卡片 + 搭档头像） -->
+    <!-- 1.1 版本核心追踪矩阵（1 张全宽世界树主线卡 + 工整 4×2 塔主网格，彻底消除 4+4+1 孤立行） -->
     <div class="wb-card">
       <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; flex-wrap: wrap; gap: 8px;">
         <div style="display: flex; align-items: center; gap: 8px;">
           <Sparkles :size="16" style="color: var(--wb-accent);" />
           <strong style="font-size: 15px;">1.1 高塔首领招募 &amp; 世界树「遗失的记忆」追踪矩阵</strong>
         </div>
-        <span class="wb-muted">已收编 {{ completedQuestCount }} / {{ gameData.questChains.length }} · 老玩家回流必查</span>
+        <span class="wb-muted">已收编/完成 {{ completedQuestCount }} / {{ gameData.questChains.length }} · 老玩家回流必查</span>
       </div>
 
-      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 12px;">
+      <!-- 世界树主线独占一行横幅卡 -->
+      <div
+        v-if="worldTreeQuest"
+        style="padding: 13px 16px; border-radius: 12px; background: linear-gradient(135deg, rgba(56,189,248,0.1), rgba(16,185,129,0.06)); border: 1px solid rgba(56,189,248,0.28); margin-bottom: 12px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px;"
+      >
+        <div style="display: flex; align-items: center; gap: 12px;">
+          <PalAvatar
+            :species="speciesMap.get('WorldTreeDragon')"
+            species-id="WorldTreeDragon"
+            :size="44"
+          />
+          <div>
+            <div style="display: flex; align-items: center; gap: 8px;">
+              <strong style="font-size: 14px;">{{ lang === 'zh' ? worldTreeQuest.titleZh : worldTreeQuest.titleEn }}</strong>
+              <n-tag
+                size="tiny"
+                :bordered="false"
+                :type="player.questProgress[worldTreeQuest.id]?.status === 'completed' ? 'success' : player.questProgress[worldTreeQuest.id]?.status === 'in_progress' ? 'warning' : 'default'"
+              >
+                {{
+                  player.questProgress[worldTreeQuest.id]?.status === 'completed'
+                    ? '已完成'
+                    : player.questProgress[worldTreeQuest.id]?.status === 'in_progress'
+                      ? '推进中'
+                      : '未触发'
+                }}
+              </n-tag>
+            </div>
+            <div class="wb-muted" style="font-size: 12px; margin-top: 2px;">{{ worldTreeQuest.rewardSummaryZh }}</div>
+          </div>
+        </div>
+
+        <div style="display: flex; flex-wrap: wrap; gap: 12px;">
+          <div
+            v-for="st in worldTreeQuest.steps"
+            :key="st.stepId"
+            style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; padding: 4px 10px; border-radius: 999px; background: rgba(10,16,27,0.6); border: 1px solid var(--wb-border);"
+            :style="player.questProgress[worldTreeQuest.id]?.completedStepIds.includes(st.stepId) ? 'color: #a7f3d0; border-color: rgba(52,211,153,0.35);' : 'color: var(--wb-muted);'"
+          >
+            <CheckCircle2
+              v-if="player.questProgress[worldTreeQuest.id]?.completedStepIds.includes(st.stepId)"
+              :size="13"
+              style="color: var(--wb-emerald);"
+            />
+            <Circle v-else :size="13" style="color: var(--wb-dim);" />
+            <span>{{ st.labelZh }}</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 8 位高塔首领工整 4×2 网格 -->
+      <div class="wb-tower-grid">
         <div
-          v-for="qc in gameData.questChains"
+          v-for="qc in towerQuests"
           :key="qc.id"
           style="padding: 13px 14px; border-radius: 12px; background: var(--wb-surface-2); border: 1px solid var(--wb-border); display: flex; flex-direction: column; gap: 10px;"
           :style="
@@ -247,15 +321,17 @@ const cleanWorldName = computed(() => props.save.worldMeta.worldName.replace(/�
                 : ''
           "
         >
-          <div style="display: flex; align-items: center; gap: 11px;">
+          <div style="display: flex; align-items: center; gap: 10px;">
             <PalAvatar
               :species="speciesMap.get(QUEST_PARTNER_PAL[qc.id] ?? '')"
               :species-id="QUEST_PARTNER_PAL[qc.id] ?? 'Anubis'"
-              :size="42"
+              :size="40"
             />
             <div style="flex: 1; min-width: 0;">
-              <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
-                <strong style="font-size: 13.5px; line-height: 1.3;">{{ lang === 'zh' ? qc.titleZh : qc.titleEn }}</strong>
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
+                <strong style="font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+                  {{ shortTowerTitle(qc) }}
+                </strong>
                 <n-tag
                   size="tiny"
                   :bordered="false"
@@ -276,11 +352,13 @@ const cleanWorldName = computed(() => props.save.worldMeta.worldName.replace(/�
                   }}
                 </n-tag>
               </div>
-              <div class="wb-muted" style="font-size: 11.5px; margin-top: 2px;">{{ qc.rewardSummaryZh }}</div>
+              <div class="wb-muted" style="font-size: 11.5px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+                {{ qc.rewardSummaryZh }}
+              </div>
             </div>
           </div>
 
-          <div style="display: flex; flex-direction: column; gap: 5px; padding-top: 4px; border-top: 1px solid rgba(148,163,184,0.1);">
+          <div style="display: flex; flex-direction: column; gap: 5px; padding-top: 6px; border-top: 1px solid rgba(148,163,184,0.1);">
             <div
               v-for="st in qc.steps"
               :key="st.stepId"

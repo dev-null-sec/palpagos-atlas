@@ -38,4 +38,6 @@
    ```
 3. 提交 Pull Request 到 `main`，确保 GitHub Actions 的 `frontend` 与 `rust-core` 两项 CI 全部变绿后等待 Review 合并。
 
-> ⚠️ **安全红线**：严禁将玩家个人 `.sav` 存档、含本机用户名/SteamID 的路径或密钥提交进 Git。
+> ⚠️ **安全与协议红线**：
+> 1. 严禁将玩家个人 `.sav` 存档、含本机用户名/SteamID 的路径或密钥提交进 Git。
+> 2. 本仓库为 **MIT License**，所有新增 Rust/TS 代码与依赖必须兼容 MIT/Apache-2.0（例如 Oodle 解压请使用纯 Rust MIT 的 `oozextract`），严禁抄录或直译 GPLv3 源码。
