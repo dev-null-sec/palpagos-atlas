@@ -6,6 +6,7 @@ import type { GameDataBundle } from '@/contracts/game-data';
 import type { ParsedPalInstance, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
 import type { BreedingSolveResult, BreedingStepNode } from '@/contracts/workers';
 import { auditSupremeBossReadiness, solveBreedingPath } from '@/services/workbench-engine';
+import { buildSpeciesLookup } from '@/workers/base-audit.core';
 import { getElementIcon, getElementLabel } from '@/utils/work-icons';
 import PassiveBadge from '@/components/PassiveBadge.vue';
 import PalAvatar from '@/components/PalAvatar.vue';
@@ -54,7 +55,7 @@ const passiveOptions = computed(() =>
   }))
 );
 
-const speciesMap = computed(() => new Map(props.gameData.species.map((s) => [s.id, s])));
+const speciesMap = computed(() => buildSpeciesLookup(props.gameData.species));
 const passiveMap = computed(() => new Map(props.gameData.passives.map((p) => [p.id, p])));
 
 const supremeAudit = computed(() => {
@@ -65,10 +66,13 @@ const supremeAudit = computed(() => {
   return auditSupremeBossReadiness(boss, props.save.pals, { species: props.gameData.species });
 });
 
+let solveSeq = 0;
+
 async function runSolve() {
+  const seq = ++solveSeq;
   solving.value = true;
   try {
-    result.value = await solveBreedingPath({
+    const res = await solveBreedingPath({
       targetSpeciesId: targetSpeciesId.value,
       requiredPassiveIds: requiredPassiveIds.value.slice(0, 4),
       inventoryOnly: inventoryOnly.value,
@@ -78,8 +82,13 @@ async function runSolve() {
       speciesList: props.gameData.species,
       uniqueCombos: props.gameData.uniqueCombos,
     });
+    if (seq === solveSeq) {
+      result.value = res;
+    }
   } finally {
-    solving.value = false;
+    if (seq === solveSeq) {
+      solving.value = false;
+    }
   }
 }
 
@@ -202,6 +211,9 @@ function formatLocation(pal: ParsedPalInstance): string {
               <n-tag type="info">总代数：{{ route.totalGenerations }} 代</n-tag>
               <n-tag type="warning">预估蛋糕：{{ route.estimatedTotalCakes }} 个</n-tag>
               <n-tag type="success">综合评分：{{ route.overallScore }}</n-tag>
+              <n-tag v-if="route.missingWildSpeciesIds.length > 0" type="error">
+                需野外补抓：{{ route.missingWildSpeciesIds.length }} 种亲代
+              </n-tag>
             </n-space>
 
             <!-- 分代水平繁育树 -->
@@ -209,13 +221,25 @@ function formatLocation(pal: ParsedPalInstance): string {
               <template v-for="(col, cIdx) in groupNodesByGen(route.nodes)" :key="col.gen">
                 <div style="min-width: 265px; flex: 1; display: flex; flex-direction: column; gap: 10px;">
                   <div class="wb-muted" style="font-weight: 600; letter-spacing: 0.4px;">
-                    {{ col.gen === 0 ? 'G0 · 仓库现成亲代' : `G${col.gen} · 合成子代` }}
+                    {{
+                      col.gen === 0
+                        ? col.items.some((n) => !n.sourcePal)
+                          ? 'G0 · 亲代来源（含野外补抓）'
+                          : 'G0 · 仓库现成亲代'
+                        : `G${col.gen} · 合成子代`
+                    }}
                   </div>
                   <div
                     v-for="node in col.items"
                     :key="node.stepId"
                     style="padding: 12px; border-radius: 10px; background: var(--wb-surface-2); border: 1px solid var(--wb-border);"
-                    :style="!node.sourcePal ? 'border-color: rgba(52, 211, 153, 0.42);' : ''"
+                    :style="
+                      node.generation === 0 && !node.sourcePal
+                        ? 'border-color: rgba(245, 158, 11, 0.5);'
+                        : !node.sourcePal
+                          ? 'border-color: rgba(52, 211, 153, 0.42);'
+                          : ''
+                    "
                   >
                     <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 8px;">
                       <PalAvatar
@@ -236,10 +260,13 @@ function formatLocation(pal: ParsedPalInstance): string {
                         <div v-else-if="node.sourcePal" class="wb-muted">
                           {{ formatLocation(node.sourcePal) }}
                         </div>
+                        <div v-else-if="node.generation === 0" class="wb-muted" style="color: var(--wb-gold);">
+                          野外补抓 · 建议抓任意白板亲代
+                        </div>
                       </div>
                     </div>
 
-                    <n-space size="small" style="margin-bottom: 8px;">
+                    <n-space v-if="node.expectedPassives.length > 0" size="small" style="margin-bottom: 8px;">
                       <PassiveBadge v-for="pid in node.expectedPassives" :key="pid" :skill-id="pid" :skill-map="passiveMap" :lang="lang" />
                     </n-space>
 
@@ -247,6 +274,9 @@ function formatLocation(pal: ParsedPalInstance): string {
                       <n-button size="tiny" secondary type="info" @click="emit('locate-pal', node.sourcePal)">
                         在帕鲁箱定位 ↗
                       </n-button>
+                    </div>
+                    <div v-else-if="node.generation === 0" class="wb-muted">
+                      当前库存缺少该亲代物种，前往帕洛斯群岛捕捉 1~2 只即可开孵
                     </div>
                     <div v-else class="wb-muted">
                       单步遗传率 ~{{ Math.round(node.estimatedStepProbability * 100) }}% · 预计 {{ node.estimatedCakes }} 蛋糕

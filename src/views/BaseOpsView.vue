@@ -6,6 +6,7 @@ import type { GameDataBundle } from '@/contracts/game-data';
 import type { GuildSummary, ParsedSaveContract } from '@/contracts/save-schema';
 import type { BaseAuditFocus, BaseAuditResult } from '@/contracts/workers';
 import { auditBaseCamp } from '@/services/workbench-engine';
+import { buildSpeciesLookup } from '@/workers/base-audit.core';
 import { WORK_META } from '@/utils/work-icons';
 import PassiveBadge from '@/components/PassiveBadge.vue';
 import PalAvatar from '@/components/PalAvatar.vue';
@@ -40,7 +41,7 @@ const focusOptions = [
   { label: '均衡综合体检', value: 'balanced' },
 ];
 
-const speciesMap = computed(() => new Map(props.gameData.species.map((s) => [s.id, s])));
+const speciesMap = computed(() => buildSpeciesLookup(props.gameData.species));
 const passiveMap = computed(() => new Map(props.gameData.passives.map((p) => [p.id, p])));
 
 const selectedCamp = computed(
