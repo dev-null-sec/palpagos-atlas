@@ -1,11 +1,34 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { NAlert, NButton, NCard, NProgress, NTag, NSpace } from 'naive-ui';
+import { NAlert, NButton, NProgress, NTag } from 'naive-ui';
+import {
+  Activity,
+  ArrowUpRight,
+  CheckCircle2,
+  Circle,
+  Compass,
+  Factory,
+  GitFork,
+  ScrollText,
+  Sparkles,
+} from 'lucide-vue-next';
 import type { GameDataBundle } from '@/contracts/game-data';
 import type { GuildSummary, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
 import PalAvatar from '@/components/PalAvatar.vue';
 
 export type WorkbenchTab = 'overview' | 'breeding' | 'base' | 'atlas' | 'palbox';
+
+const QUEST_PARTNER_PAL: Record<string, string> = {
+  Sub_TowerBossAwaken_GrassBoss: 'ElecPanda',
+  Sub_TowerBossAwaken_Lily: 'LilyQueen',
+  Sub_TowerBossAwaken_ElectricBoss: 'ThunderDragonMan',
+  Sub_TowerBossAwaken_DesertBoss: 'Horus',
+  Sub_TowerBossAwaken_SnowBoss: 'BlackGriffon',
+  Sub_TowerBossAwaken_SakurajimaBoss: 'MoonQueen',
+  Sub_TowerBossAwaken_VikingBoss: 'WhiteTiger',
+  Sub_TowerBossAwaken_SorajimaBoss: 'IceHorse',
+  WorldTree_Main_LostMemory: 'WorldTreeDragon',
+};
 
 const props = defineProps<{
   save: ParsedSaveContract;
@@ -19,6 +42,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'navigate', tab: WorkbenchTab): void;
 }>();
+
+const speciesMap = computed(() => new Map(props.gameData.species.map((s) => [s.id, s])));
 
 const relicMarkers = computed(() => props.gameData.markers.filter((m) => m.type === 'lifmunk_effigy'));
 const collectedRelicCount = computed(
@@ -55,144 +80,260 @@ const ownedSchematicCount = computed(
 );
 
 const globalBoxCount = computed(() => props.save.pals.filter((p) => p.location.kind === 'global_storage').length);
+
+const completedQuestCount = computed(
+  () =>
+    props.gameData.questChains.filter((qc) => props.player.questProgress[qc.id]?.status === 'completed').length
+);
+
+const cleanWorldName = computed(() => props.save.worldMeta.worldName.replace(/（Skeleton Demo）|\(Skeleton Demo\)/g, '').trim());
 </script>
 
 <template>
-  <div style="display: flex; flex-direction: column; gap: 16px;">
-    <n-alert
-      v-if="!save.worldMeta.loadedParts.hasPlayerSav"
-      type="error"
-      :bordered="false"
-    >
-      <strong>未检测到玩家个人存档（Players/*.sav）：</strong>
-      翠叶鼠雕像、12 捕计数、传送点与 1.1 塔主招募进度存在个人存档中。请直接拖入整个世界目录或补拖 <code>Players/*.sav</code>，工作台不会静音显示为 0。
+  <div style="display: flex; flex-direction: column; gap: 18px;">
+    <div class="wb-page-header" style="margin-bottom: 0;">
+      <div>
+        <h1 class="wb-page-title">牧场总览与版本进度</h1>
+        <p class="wb-page-sub">一屏扫清 1.1 高塔招募进度、传奇设计图缺口、翠叶鼠补漏与据点隐患</p>
+      </div>
+      <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+        <span class="wb-pill-stat">第 {{ save.worldMeta.inGameDay }} 天</span>
+        <span class="wb-pill-stat">据点上限 {{ save.worldMeta.baseCampWorkerMaxNum ?? 15 }} 只</span>
+        <span class="wb-pill-stat">掉落物 {{ save.health.dynamicDroppedItemCount }} · 幽灵实体 {{ save.health.orphanPalCount }}</span>
+      </div>
+    </div>
+
+    <n-alert v-if="!save.worldMeta.loadedParts.hasPlayerSav" type="error" :bordered="false">
+      <strong>未检测到玩家个人存档：</strong>
+      翠叶鼠雕像、12 捕计数、传送点与 1.1 高塔招募进度存放在个人存档中，请拖入整个世界目录或补拖 <code>Players/*.sav</code>。
     </n-alert>
 
-    <n-alert type="info" :bordered="false" style="background: rgba(56, 189, 248, 0.08);">
-      <strong>100% 本地只读工作台：</strong>
-      世界 <b>{{ save.worldMeta.worldName }}</b>（第 {{ save.worldMeta.inGameDay }} 天 · 据点工人上限
-      {{ save.worldMeta.baseCampWorkerMaxNum ?? '默认 15' }} · 解析 {{ save.worldMeta.parseDurationMs }} ms）·
-      地面掉落物 {{ save.health.dynamicDroppedItemCount }} 件 / 幽灵实体 {{ save.health.orphanPalCount }} 只。
-    </n-alert>
+    <!-- 世界遥测 Hero 条 -->
+    <div class="wb-hero-strip">
+      <div style="display: flex; align-items: center; gap: 14px;">
+        <div
+          style="width: 44px; height: 44px; border-radius: 12px; display: flex; align-items: center; justify-content: center; background: rgba(56,189,248,0.14); border: 1px solid rgba(56,189,248,0.35); color: #7dd3fc;"
+        >
+          <Activity :size="22" />
+        </div>
+        <div>
+          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <strong style="font-size: 16px; color: #f8fafc;">{{ cleanWorldName }}</strong>
+            <n-tag size="tiny" type="info" :bordered="false">Oodle · {{ save.worldMeta.parseDurationMs }} ms</n-tag>
+            <n-tag size="tiny" type="success" :bordered="false">健康状态良好</n-tag>
+          </div>
+          <div class="wb-muted" style="margin-top: 3px;">
+            当前视角：{{ player.nickname }} · {{ guild?.guildName ?? '单人公会' }} · 已完成 {{ completedQuestCount }} / {{ gameData.questChains.length }} 条 1.1 核心支线
+          </div>
+        </div>
+      </div>
 
+      <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+        <n-button size="small" secondary type="info" @click="emit('navigate', 'breeding')">
+          配种 &amp;「霸」战备
+        </n-button>
+        <n-button size="small" secondary type="success" @click="emit('navigate', 'atlas')">
+          打开全岛雷达
+        </n-button>
+      </div>
+    </div>
+
+    <!-- 4 列对称 KPI 指标卡 -->
     <div class="wb-kpi-grid">
-      <div class="wb-card">
-        <div class="wb-muted">翠叶鼠雕像（背包未花：{{ player.relicPossessNum }}）</div>
-        <div style="font-size: 26px; font-weight: 700; margin: 6px 0; color: var(--wb-emerald);">
-          {{ collectedRelicCount }} / {{ relicMarkers.length }}
+      <div class="wb-card wb-card-interactive wb-kpi-card wb-kpi-emerald">
+        <div>
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+            <span class="wb-muted">翠叶鼠雕像进度</span>
+            <span class="wb-kpi-icon" style="color: var(--wb-emerald);"><Compass :size="16" /></span>
+          </div>
+          <div class="tabular-nums" style="font-size: 28px; font-weight: 700; line-height: 1.1; color: var(--wb-emerald);">
+            {{ collectedRelicCount }} <span style="font-size: 15px; font-weight: 500; color: var(--wb-muted);">/ {{ relicMarkers.length }}</span>
+          </div>
+          <div style="margin-top: 10px;">
+            <n-progress
+              type="line"
+              :percentage="relicMarkers.length ? Math.round((collectedRelicCount / relicMarkers.length) * 100) : 0"
+              :show-indicator="false"
+              status="success"
+            />
+          </div>
         </div>
-        <n-progress
-          type="line"
-          :percentage="relicMarkers.length ? Math.round((collectedRelicCount / relicMarkers.length) * 100) : 0"
-          :show-indicator="false"
-          status="success"
-        />
-        <div style="margin-top: 10px;">
-          <n-button size="small" secondary type="success" @click="emit('navigate', 'atlas')">
-            按最近传送点补漏 ↗
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 12px;">
+          <span class="wb-muted">背包未花费 {{ player.relicPossessNum }} 个</span>
+          <n-button size="tiny" quaternary type="success" @click="emit('navigate', 'atlas')">
+            补漏 <ArrowUpRight :size="13" />
           </n-button>
         </div>
       </div>
 
-      <div class="wb-card">
-        <div class="wb-muted">传奇 / 史诗设计图实档查漏</div>
-        <div style="font-size: 26px; font-weight: 700; margin: 6px 0; color: var(--wb-gold);">
-          {{ ownedSchematicCount }} / {{ gameData.schematics.length }}
+      <div class="wb-card wb-card-interactive wb-kpi-card wb-kpi-gold">
+        <div>
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+            <span class="wb-muted">传奇 / 史诗设计图</span>
+            <span class="wb-kpi-icon" style="color: var(--wb-gold);"><ScrollText :size="16" /></span>
+          </div>
+          <div class="tabular-nums" style="font-size: 28px; font-weight: 700; line-height: 1.1; color: var(--wb-gold);">
+            {{ ownedSchematicCount }} <span style="font-size: 15px; font-weight: 500; color: var(--wb-muted);">/ {{ gameData.schematics.length }}</span>
+          </div>
+          <div class="wb-muted" style="margin-top: 10px;">已合并个人背包与公会据点储物箱</div>
         </div>
-        <div class="wb-muted">已合并个人背包 + 公会据点箱子（ItemContainer）</div>
-        <div style="margin-top: 10px;">
-          <n-button size="small" secondary type="warning" @click="emit('navigate', 'palbox')">
-            查看缺哪张图纸 ↗
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 12px;">
+          <span class="wb-muted">待刷 {{ gameData.schematics.length - ownedSchematicCount }} 张</span>
+          <n-button size="tiny" quaternary type="warning" @click="emit('navigate', 'palbox')">
+            查缺口 <ArrowUpRight :size="13" />
           </n-button>
         </div>
       </div>
 
-      <div class="wb-card">
-        <div class="wb-muted">帕鲁全库与「霸」难度备战</div>
-        <div style="font-size: 26px; font-weight: 700; margin: 6px 0; color: var(--wb-accent);">
-          {{ save.pals.length }} 只
+      <div class="wb-card wb-card-interactive wb-kpi-card wb-kpi-sky">
+        <div>
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+            <span class="wb-muted">帕鲁全库与「霸」备战</span>
+            <span class="wb-kpi-icon" style="color: var(--wb-accent);"><GitFork :size="16" /></span>
+          </div>
+          <div class="tabular-nums" style="font-size: 28px; font-weight: 700; line-height: 1.1; color: var(--wb-accent);">
+            {{ save.pals.length }} <span style="font-size: 15px; font-weight: 500; color: var(--wb-muted);">只</span>
+          </div>
+          <div class="wb-muted" style="margin-top: 10px;">含跨世界全局箱 {{ globalBoxCount }} 只，可参与配种</div>
         </div>
-        <div class="wb-muted">含跨世界全局箱 {{ globalBoxCount }} 只，支持觉醒/突变与配种计算</div>
-        <div style="margin-top: 10px;">
-          <n-space size="small">
-            <n-button size="small" secondary type="info" @click="emit('navigate', 'breeding')">配种 &amp; 「霸」体检 ↗</n-button>
-          </n-space>
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 12px;">
+          <span class="wb-muted">支持觉醒 / 突变体检</span>
+          <n-button size="tiny" quaternary type="info" @click="emit('navigate', 'breeding')">
+            去规划 <ArrowUpRight :size="13" />
+          </n-button>
         </div>
       </div>
 
-      <div class="wb-card">
-        <div class="wb-muted">所属公会据点体检</div>
-        <div style="font-size: 26px; font-weight: 700; margin: 6px 0; color: #c084fc;">
-          {{ guildCamps.length }} 个据点
+      <div class="wb-card wb-card-interactive wb-kpi-card wb-kpi-violet">
+        <div>
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+            <span class="wb-muted">公会据点红灯体检</span>
+            <span class="wb-kpi-icon" style="color: var(--wb-violet);"><Factory :size="16" /></span>
+          </div>
+          <div class="tabular-nums" style="font-size: 28px; font-weight: 700; line-height: 1.1; color: var(--wb-violet);">
+            {{ guildCamps.length }} <span style="font-size: 15px; font-weight: 500; color: var(--wb-muted);">座据点</span>
+          </div>
+          <div class="wb-muted" style="margin-top: 10px;">已按 {{ guild?.guildName ?? '当前公会' }} 隔离他人据点</div>
         </div>
-        <div class="wb-muted">已按 {{ guild?.guildName ?? '当前公会' }} 隔离他人据点</div>
-        <div style="margin-top: 10px;">
-          <n-button size="small" secondary @click="emit('navigate', 'base')">进入红灯体检 ↗</n-button>
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 12px;">
+          <span class="wb-muted">排查夜班停工与床位</span>
+          <n-button size="tiny" quaternary @click="emit('navigate', 'base')">
+            体检 <ArrowUpRight :size="13" />
+          </n-button>
         </div>
       </div>
     </div>
 
-    <!-- 1.1 最吸睛新机制：塔主招募支线 & 世界树遗失的记忆 -->
-    <n-card title="1.1 版本核心追踪 · 高塔首领招募 &amp; 世界树「遗失的记忆」" size="small" class="wb-card" :bordered="false">
-      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px;">
+    <!-- 1.1 版本核心追踪矩阵（3列高质感卡片 + 搭档头像） -->
+    <div class="wb-card">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; flex-wrap: wrap; gap: 8px;">
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <Sparkles :size="16" style="color: var(--wb-accent);" />
+          <strong style="font-size: 15px;">1.1 高塔首领招募 &amp; 世界树「遗失的记忆」追踪矩阵</strong>
+        </div>
+        <span class="wb-muted">已收编 {{ completedQuestCount }} / {{ gameData.questChains.length }} · 老玩家回流必查</span>
+      </div>
+
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 12px;">
         <div
           v-for="qc in gameData.questChains"
           :key="qc.id"
-          style="padding: 12px; border-radius: 10px; background: var(--wb-surface-2); border: 1px solid var(--wb-border);"
+          style="padding: 13px 14px; border-radius: 12px; background: var(--wb-surface-2); border: 1px solid var(--wb-border); display: flex; flex-direction: column; gap: 10px;"
+          :style="
+            player.questProgress[qc.id]?.status === 'completed'
+              ? 'border-color: rgba(52, 211, 153, 0.36); background: linear-gradient(180deg, rgba(16,185,129,0.08), rgba(20,30,48,0.95));'
+              : player.questProgress[qc.id]?.status === 'in_progress'
+                ? 'border-color: rgba(245, 185, 66, 0.35);'
+                : ''
+          "
         >
-          <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px;">
-            <strong>{{ lang === 'zh' ? qc.titleZh : qc.titleEn }}</strong>
-            <n-tag
-              size="tiny"
-              :type="
-                player.questProgress[qc.id]?.status === 'completed'
-                  ? 'success'
-                  : player.questProgress[qc.id]?.status === 'in_progress'
-                    ? 'warning'
-                    : 'default'
-              "
-            >
-              {{
-                player.questProgress[qc.id]?.status === 'completed'
-                  ? '已收编/完成'
-                  : player.questProgress[qc.id]?.status === 'in_progress'
-                    ? '推进中'
-                    : '未触发'
-              }}
-            </n-tag>
+          <div style="display: flex; align-items: center; gap: 11px;">
+            <PalAvatar
+              :species="speciesMap.get(QUEST_PARTNER_PAL[qc.id] ?? '')"
+              :species-id="QUEST_PARTNER_PAL[qc.id] ?? 'Anubis'"
+              :size="42"
+            />
+            <div style="flex: 1; min-width: 0;">
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
+                <strong style="font-size: 13.5px; line-height: 1.3;">{{ lang === 'zh' ? qc.titleZh : qc.titleEn }}</strong>
+                <n-tag
+                  size="tiny"
+                  :bordered="false"
+                  :type="
+                    player.questProgress[qc.id]?.status === 'completed'
+                      ? 'success'
+                      : player.questProgress[qc.id]?.status === 'in_progress'
+                        ? 'warning'
+                        : 'default'
+                  "
+                >
+                  {{
+                    player.questProgress[qc.id]?.status === 'completed'
+                      ? '已完成'
+                      : player.questProgress[qc.id]?.status === 'in_progress'
+                        ? '推进中'
+                        : '未触发'
+                  }}
+                </n-tag>
+              </div>
+              <div class="wb-muted" style="font-size: 11.5px; margin-top: 2px;">{{ qc.rewardSummaryZh }}</div>
+            </div>
           </div>
-          <div class="wb-muted" style="margin-bottom: 8px;">奖励：{{ qc.rewardSummaryZh }}</div>
-          <div style="display: flex; flex-direction: column; gap: 4px;">
-            <div v-for="st in qc.steps" :key="st.stepId" class="wb-muted" style="font-size: 12px;">
-              {{ player.questProgress[qc.id]?.completedStepIds.includes(st.stepId) ? '✅' : '⬜' }}
-              {{ st.labelZh }}
-              <span style="opacity: 0.75;">（{{ st.hintZh }}）</span>
+
+          <div style="display: flex; flex-direction: column; gap: 5px; padding-top: 4px; border-top: 1px solid rgba(148,163,184,0.1);">
+            <div
+              v-for="st in qc.steps"
+              :key="st.stepId"
+              style="display: flex; align-items: center; gap: 7px; font-size: 12px;"
+              :style="player.questProgress[qc.id]?.completedStepIds.includes(st.stepId) ? 'color: #a7f3d0;' : 'color: var(--wb-muted);'"
+            >
+              <CheckCircle2
+                v-if="player.questProgress[qc.id]?.completedStepIds.includes(st.stepId)"
+                :size="14"
+                style="color: var(--wb-emerald); flex-shrink: 0;"
+              />
+              <Circle v-else :size="14" style="color: var(--wb-dim); flex-shrink: 0;" />
+              <span>{{ st.labelZh }}</span>
             </div>
           </div>
         </div>
       </div>
-    </n-card>
+    </div>
 
-    <n-card title="临门一脚：差几只拿满 12 捕经验加成" size="small" class="wb-card" :bordered="false">
+    <!-- 12 捕经验缺口 -->
+    <div class="wb-card">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+        <strong style="font-size: 15px;">临门一脚 · 差几只拿满 12 捕经验加成</strong>
+        <span class="wb-muted">共 {{ nearTwelveSpecies.length }} 种接近满捕</span>
+      </div>
       <div v-if="nearTwelveSpecies.length === 0" class="wb-muted">当前可见图鉴均已抓满 12 只或尚未开抓。</div>
-      <div v-else style="display: flex; flex-wrap: wrap; gap: 10px;">
+      <div v-else style="display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px;">
         <div
           v-for="item in nearTwelveSpecies"
           :key="item.species.id"
-          style="padding: 8px 12px; border-radius: 8px; background: var(--wb-surface-2); border: 1px solid var(--wb-border); min-width: 215px; display: flex; align-items: center; gap: 10px;"
+          style="padding: 10px 12px; border-radius: 10px; background: var(--wb-surface-2); border: 1px solid var(--wb-border); display: flex; align-items: center; gap: 10px;"
         >
-          <PalAvatar :species="item.species" :species-id="item.species.id" :size="38" />
+          <PalAvatar :species="item.species" :species-id="item.species.id" :size="40" />
           <div style="flex: 1; min-width: 0;">
             <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
-              <strong>{{ lang === 'zh' ? item.species.nameZh : item.species.nameEn }}</strong>
-              <n-tag size="tiny" :type="item.count >= 9 ? 'warning' : 'default'">
-                {{ item.count }} / 12
-              </n-tag>
+              <strong style="font-size: 13.5px;">{{ lang === 'zh' ? item.species.nameZh : item.species.nameEn }}</strong>
+              <span class="tabular-nums" style="font-size: 12px; font-weight: 600; color: var(--wb-gold);">
+                {{ item.count }}/12
+              </span>
             </div>
-            <div class="wb-muted" style="margin-top: 3px;">还差 {{ 12 - item.count }} 只拿满额外经验</div>
+            <div class="wb-iv-track" style="margin-top: 6px;">
+              <div
+                class="wb-iv-fill"
+                :style="{
+                  width: `${Math.round((item.count / 12) * 100)}%`,
+                  background: item.count >= 9 ? 'var(--wb-gold)' : 'var(--wb-accent)',
+                }"
+              />
+            </div>
+            <div class="wb-muted" style="margin-top: 4px; font-size: 11.5px;">还差 {{ 12 - item.count }} 只满额经验</div>
           </div>
         </div>
       </div>
-    </n-card>
+    </div>
   </div>
 </template>

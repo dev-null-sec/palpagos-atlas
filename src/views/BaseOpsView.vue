@@ -72,7 +72,14 @@ watch(
 
 <template>
   <div style="display: flex; flex-direction: column; gap: 16px;">
-    <n-card title="据点红灯体检仪 &amp; 闲置高阶替补筛选（尊重专精据点，不强拆流水线）" size="small" class="wb-card" :bordered="false">
+    <div class="wb-page-header" style="margin-bottom: 0;">
+      <div>
+        <h1 class="wb-page-title">据点红灯体检仪</h1>
+        <p class="wb-page-sub">尊重专精据点流水线，只报夜班断工、床位不足与工种缺口，并推荐闲置高阶替补</p>
+      </div>
+    </div>
+
+    <n-card size="small" class="wb-card" :bordered="false">
       <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px;">
         <div>
           <div class="wb-muted" style="margin-bottom: 6px;">选择所属公会据点</div>

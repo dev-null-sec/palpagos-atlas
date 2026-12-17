@@ -124,7 +124,15 @@ function formatLocation(pal: ParsedPalInstance): string {
 </script>
 
 <template>
-  <n-tabs type="line" animated>
+  <div style="display: flex; flex-direction: column; gap: 16px;">
+    <div class="wb-page-header" style="margin-bottom: 0;">
+      <div>
+        <h1 class="wb-page-title">配种与「霸」难度实验室</h1>
+        <p class="wb-page-sub">基于真实仓库库存规划最短多代繁育树，并审计奥沧鲸等终局高难战力达标情况</p>
+      </div>
+    </div>
+
+    <n-tabs type="line" animated>
     <n-tab-pane name="breeding" tab="真库存多代配种规划">
       <div style="display: flex; flex-direction: column; gap: 16px;">
         <n-card size="small" class="wb-card" :bordered="false">
@@ -287,4 +295,5 @@ function formatLocation(pal: ParsedPalInstance): string {
       </div>
     </n-tab-pane>
   </n-tabs>
+  </div>
 </template>

@@ -7,7 +7,7 @@ import {
   NConfigProvider,
   NSelect,
   NSwitch,
-  NTag,
+  type GlobalThemeOverrides,
 } from 'naive-ui';
 import {
   ArrowLeft,
@@ -17,6 +17,7 @@ import {
   GitFork,
   LayoutDashboard,
   ShieldCheck,
+  Sparkles,
   Upload,
 } from 'lucide-vue-next';
 import { DEMO_GAME_DATA, DEMO_SAVE_SNAPSHOT } from '@/services/demo-data';
@@ -30,6 +31,18 @@ import BaseOpsView from '@/views/BaseOpsView.vue';
 import AtlasRadarView from '@/views/AtlasRadarView.vue';
 import PalboxProgressView from '@/views/PalboxProgressView.vue';
 
+const themeOverrides: GlobalThemeOverrides = {
+  common: {
+    primaryColor: '#38bdf8',
+    primaryColorHover: '#7dd3fc',
+    primaryColorPressed: '#0284c7',
+    cardColor: '#0e1522',
+    modalColor: '#0e1522',
+    popoverColor: '#131d2f',
+    borderRadius: '10px',
+  },
+};
+
 const activeTab = ref<WorkbenchTab>('overview');
 const backTabStack = ref<WorkbenchTab[]>([]);
 const highlightedPalId = ref<string | undefined>(undefined);
@@ -37,29 +50,28 @@ const highlightedPalId = ref<string | undefined>(undefined);
 const lang = ref<'zh' | 'en'>('zh');
 const techFilterEnabled = ref(false);
 const gameData = ref<GameDataBundle>(DEMO_GAME_DATA);
-const dataSourceLabel = ref('Demo 骨架');
+const dataSourceLoaded = ref(false);
 const currentSave = ref<ParsedSaveContract>(DEMO_SAVE_SNAPSHOT);
+const selectedPlayerUid = ref(DEMO_SAVE_SNAPSHOT.defaultPlayerUid);
+const fileInputRef = ref<HTMLInputElement | null>(null);
+const draggingOver = ref(false);
+const pendingBundle = ref<SaveInputFileBundle>({ playerSavs: [] });
+const uploadHint = ref<string | null>(null);
 
 onMounted(async () => {
   try {
     const resp = await fetch('./data/game/game_data.json');
     if (resp.ok) {
       const realBundle = (await resp.json()) as GameDataBundle;
-      // 保留示范点位中的翠叶鼠/技能树/图纸点，合并真实 174 传送点
       const extraDemoMarkers = DEMO_GAME_DATA.markers.filter((m) => m.type !== 'fast_travel');
       realBundle.markers = [...realBundle.markers, ...extraDemoMarkers];
       gameData.value = realBundle;
-      dataSourceLabel.value = `1.1.0 实机表 (${realBundle.species.length}帕鲁 / ${realBundle.schematics.length}图纸)`;
+      dataSourceLoaded.value = true;
     }
   } catch {
-    // 离线 file:// 场景回退内置 DEMO_GAME_DATA
+    // 离线 file:// 回退内置示范数据
   }
 });
-const selectedPlayerUid = ref(DEMO_SAVE_SNAPSHOT.defaultPlayerUid);
-const fileInputRef = ref<HTMLInputElement | null>(null);
-const draggingOver = ref(false);
-const pendingBundle = ref<SaveInputFileBundle>({ playerSavs: [] });
-const uploadHint = ref<string | null>(null);
 
 const activePlayer = computed(
   () =>
@@ -74,18 +86,45 @@ const activeGuild = computed(() =>
 
 const playerOptions = computed(() =>
   currentSave.value.players.map((p) => ({
-    label: `${p.nickname} (Lv.${p.level})`,
+    label: `${p.nickname} · Lv.${p.level}`,
     value: p.playerUid,
   }))
 );
 
-const navItems: Array<{ id: WorkbenchTab; labelZh: string; labelEn: string; icon: unknown }> = [
-  { id: 'overview', labelZh: '牧场总览', labelEn: 'Overview', icon: LayoutDashboard },
-  { id: 'breeding', labelZh: '配种与「霸」体检', labelEn: 'Breeding & Supreme', icon: GitFork },
-  { id: 'base', labelZh: '据点红灯体检', labelEn: 'Base Audit', icon: Factory },
-  { id: 'atlas', labelZh: '全岛收集雷达', labelEn: 'Atlas Radar', icon: Compass },
-  { id: 'palbox', labelZh: '全库与设计图查漏', labelEn: 'Palbox & Schematics', icon: Database },
-];
+const coreNavItems = computed(() => [
+  { id: 'overview' as WorkbenchTab, labelZh: '牧场总览', labelEn: 'Overview', icon: LayoutDashboard, badge: undefined },
+  {
+    id: 'breeding' as WorkbenchTab,
+    labelZh: '配种与「霸」体检',
+    labelEn: 'Breeding & Supreme',
+    icon: GitFork,
+    badge: `${gameData.value.uniqueCombos.length}`,
+  },
+  {
+    id: 'base' as WorkbenchTab,
+    labelZh: '据点红灯体检',
+    labelEn: 'Base Audit',
+    icon: Factory,
+    badge: `${currentSave.value.baseCamps.length}`,
+  },
+]);
+
+const atlasNavItems = computed(() => [
+  {
+    id: 'atlas' as WorkbenchTab,
+    labelZh: '全岛收集雷达',
+    labelEn: 'Atlas Radar',
+    icon: Compass,
+    badge: `${gameData.value.markers.length}`,
+  },
+  {
+    id: 'palbox' as WorkbenchTab,
+    labelZh: '全库与设计图查漏',
+    labelEn: 'Palbox & Schematics',
+    icon: Database,
+    badge: `${gameData.value.schematics.length}`,
+  },
+]);
 
 function switchTab(next: WorkbenchTab, pushBack = false) {
   if (pushBack && activeTab.value !== next) {
@@ -135,7 +174,7 @@ function mergePickedFiles(files: FileList) {
     }
   }
   pendingBundle.value = next;
-  uploadHint.value = `已累积识别存档组件（待接入 Rust WASM 解码器）：Level=${Boolean(next.levelSav)} / Players=${next.playerSavs.length} / GlobalPal=${Boolean(next.globalPalStorageSav)} / WorldOption=${Boolean(next.worldOptionSav)}。`;
+  uploadHint.value = `已识别本地存档组件（待接入 Rust WASM 解码器）：Level=${Boolean(next.levelSav)} · Players=${next.playerSavs.length} · GlobalPal=${Boolean(next.globalPalStorageSav)} · WorldOption=${Boolean(next.worldOptionSav)}。`;
 }
 
 function onFilePicked(e: Event) {
@@ -151,13 +190,13 @@ async function onGlobalDrop(e: DragEvent) {
   const { bundle, detectedNames } = await collectSaveBundleFromDataTransfer(e.dataTransfer, pendingBundle.value);
   pendingBundle.value = bundle;
   if (detectedNames.length > 0) {
-    uploadHint.value = `已通过文件夹/多文件拖放捕获 ${detectedNames.length} 个 .sav 文件（待接入 Rust WASM 解析）。`;
+    uploadHint.value = `已递归捕获 ${detectedNames.length} 个 .sav 文件（待接入 Rust WASM 解析）。`;
   }
 }
 </script>
 
 <template>
-  <n-config-provider :theme="darkTheme">
+  <n-config-provider :theme="darkTheme" :theme-overrides="themeOverrides">
     <div
       class="wb-shell"
       @dragover.prevent="draggingOver = true"
@@ -173,49 +212,51 @@ async function onGlobalDrop(e: DragEvent) {
         @change="onFilePicked"
       />
 
+      <!-- 单行 SaaS 指挥顶栏 -->
       <header class="wb-topbar">
-        <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
-          <strong style="font-size: 15px; letter-spacing: 0.2px;">
-            {{ lang === 'zh' ? '《帕洛斯图志》' : 'Palpagos Atlas' }}
-          </strong>
-          <n-tag size="small" type="success" :bordered="false">
-            <template #icon><ShieldCheck :size="14" /></template>
-            {{ lang === 'zh' ? '100% 本地只读' : 'Read-Only Local' }}
-          </n-tag>
-          <n-tag size="tiny" type="info" :bordered="false">{{ dataSourceLabel }}</n-tag>
-
-          <!-- 4 份离散存档文件状态胶囊 -->
-          <n-tag size="tiny" :type="currentSave.worldMeta.loadedParts.hasLevelSav ? 'info' : 'default'">
-            {{ currentSave.worldMeta.loadedParts.hasLevelSav ? '✓' : '+' }} Level.sav
-          </n-tag>
-          <n-tag size="tiny" :type="currentSave.worldMeta.loadedParts.hasPlayerSav ? 'info' : 'error'">
-            {{ currentSave.worldMeta.loadedParts.hasPlayerSav ? '✓' : '!' }} 玩家存档
-          </n-tag>
-          <n-tag size="tiny" :type="currentSave.worldMeta.loadedParts.hasGlobalPalStorage ? 'success' : 'default'">
-            {{ currentSave.worldMeta.loadedParts.hasGlobalPalStorage ? '✓' : '+' }} 全局箱
-          </n-tag>
-          <n-tag size="tiny" :type="currentSave.worldMeta.loadedParts.hasWorldOptionSav ? 'success' : 'default'">
-            {{ currentSave.worldMeta.loadedParts.hasWorldOptionSav ? '✓' : '+' }} WorldOption
-          </n-tag>
+        <div class="wb-brand">
+          <div class="wb-brand-mark">
+            <Sparkles :size="17" />
+          </div>
+          <div style="display: flex; align-items: baseline; gap: 8px;">
+            <strong style="font-size: 15.5px; letter-spacing: -0.01em; color: #f8fafc;">
+              {{ lang === 'zh' ? '《帕洛斯图志》' : 'Palpagos Atlas' }}
+            </strong>
+            <span class="wb-muted" style="font-size: 11.5px;">v1.1 Companion</span>
+          </div>
+          <span class="wb-pill-stat" style="border-color: rgba(52,211,153,0.3); color: #6ee7b7; background: rgba(16,185,129,0.08);">
+            <ShieldCheck :size="13" />
+            {{ lang === 'zh' ? '本地只读不改档' : 'Read-Only' }}
+          </span>
         </div>
 
-        <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
-          <n-button key="pick-save-btn" size="small" type="info" secondary @click="triggerFileSelect">
-            <template #icon><Upload :size="14" /></template>
-            {{ lang === 'zh' ? '拖入世界目录 / 选 .sav' : 'Drop World Folder / .sav' }}
-          </n-button>
+        <div style="display: flex; align-items: center; gap: 10px; flex-wrap: nowrap;">
+          <div class="wb-save-pills" title="当前载入的 4 份离散存档文件状态">
+            <span class="wb-save-pill" :class="currentSave.worldMeta.loadedParts.hasLevelSav ? 'is-ok' : ''">
+              {{ currentSave.worldMeta.loadedParts.hasLevelSav ? '✓' : '+' }} Level
+            </span>
+            <span class="wb-save-pill" :class="currentSave.worldMeta.loadedParts.hasPlayerSav ? 'is-ok' : 'is-miss'">
+              {{ currentSave.worldMeta.loadedParts.hasPlayerSav ? '✓' : '!' }} 玩家
+            </span>
+            <span class="wb-save-pill" :class="currentSave.worldMeta.loadedParts.hasGlobalPalStorage ? 'is-ok' : ''">
+              {{ currentSave.worldMeta.loadedParts.hasGlobalPalStorage ? '✓' : '+' }} 全局箱
+            </span>
+            <span class="wb-save-pill" :class="currentSave.worldMeta.loadedParts.hasWorldOptionSav ? 'is-ok' : ''">
+              {{ currentSave.worldMeta.loadedParts.hasWorldOptionSav ? '✓' : '+' }} 规则
+            </span>
+          </div>
 
           <n-select
             v-if="playerOptions.length > 0"
             v-model:value="selectedPlayerUid"
             size="small"
-            style="width: 195px;"
+            style="width: 170px;"
             :options="playerOptions"
           />
 
-          <div style="display: flex; align-items: center; gap: 6px;">
+          <div style="display: inline-flex; align-items: center; gap: 6px; padding: 0 4px;">
             <n-switch v-model:value="techFilterEnabled" size="small" />
-            <span class="wb-muted">{{ lang === 'zh' ? '按当前等级过滤' : 'Level Filter' }}</span>
+            <span class="wb-muted" style="white-space: nowrap;">{{ lang === 'zh' ? '按等级过滤' : 'Lv Filter' }}</span>
           </div>
 
           <n-button
@@ -226,22 +267,72 @@ async function onGlobalDrop(e: DragEvent) {
           >
             {{ lang === 'zh' ? 'EN' : '中文' }}
           </n-button>
+
+          <n-button key="pick-save-btn" size="small" type="info" @click="triggerFileSelect">
+            <template #icon><Upload :size="14" /></template>
+            {{ lang === 'zh' ? '导入存档 / 目录' : 'Import Save' }}
+          </n-button>
         </div>
       </header>
 
       <div class="wb-body">
         <aside class="wb-rail">
-          <button
-            v-for="item in navItems"
-            :key="item.id"
-            type="button"
-            class="wb-nav-btn"
-            :class="{ 'is-active': activeTab === item.id }"
-            @click="switchTab(item.id)"
-          >
-            <component :is="item.icon" :size="17" />
-            <span>{{ lang === 'zh' ? item.labelZh : item.labelEn }}</span>
-          </button>
+          <div style="display: flex; flex-direction: column; gap: 14px;">
+            <div>
+              <div class="wb-rail-group-title">存档诊断与配种</div>
+              <div style="display: flex; flex-direction: column; gap: 4px;">
+                <button
+                  v-for="item in coreNavItems"
+                  :key="item.id"
+                  type="button"
+                  class="wb-nav-btn"
+                  :class="{ 'is-active': activeTab === item.id }"
+                  @click="switchTab(item.id)"
+                >
+                  <span style="display: inline-flex; align-items: center; gap: 9px;">
+                    <component :is="item.icon" :size="16" />
+                    <span>{{ lang === 'zh' ? item.labelZh : item.labelEn }}</span>
+                  </span>
+                  <span v-if="item.badge" class="wb-nav-badge">{{ item.badge }}</span>
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <div class="wb-rail-group-title">群岛雷达与资产库</div>
+              <div style="display: flex; flex-direction: column; gap: 4px;">
+                <button
+                  v-for="item in atlasNavItems"
+                  :key="item.id"
+                  type="button"
+                  class="wb-nav-btn"
+                  :class="{ 'is-active': activeTab === item.id }"
+                  @click="switchTab(item.id)"
+                >
+                  <span style="display: inline-flex; align-items: center; gap: 9px;">
+                    <component :is="item.icon" :size="16" />
+                    <span>{{ lang === 'zh' ? item.labelZh : item.labelEn }}</span>
+                  </span>
+                  <span v-if="item.badge" class="wb-nav-badge">{{ item.badge }}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 左侧底部数据版本与当前状态锚定卡 -->
+          <div class="wb-rail-footer">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+              <span style="font-size: 12px; font-weight: 600; color: #e2e8f0;">
+                {{ dataSourceLoaded ? '1.1.0 实机数据库' : '离线示范库' }}
+              </span>
+              <span style="font-size: 10.5px; color: #34d399;">● Ready</span>
+            </div>
+            <div class="wb-muted" style="font-size: 11.5px; line-height: 1.55;">
+              <div>• 帕鲁图鉴：{{ gameData.species.length }} 种</div>
+              <div>• 传奇/史诗图纸：{{ gameData.schematics.length }} 张</div>
+              <div>• 示范存档预览中（支持直拖）</div>
+            </div>
+          </div>
         </aside>
 
         <main class="wb-main">

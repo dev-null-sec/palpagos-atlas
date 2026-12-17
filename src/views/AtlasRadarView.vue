@@ -125,7 +125,14 @@ const nearestFastTravelForSelected = computed(() => {
 
 <template>
   <div style="display: flex; flex-direction: column; gap: 16px;">
-    <n-card title="全岛收集雷达 · 实机底图 + 174 传送点分组补漏" size="small" class="wb-card" :bordered="false">
+    <div class="wb-page-header" style="margin-bottom: 0;">
+      <div>
+        <h1 class="wb-page-title">全岛收集雷达</h1>
+        <p class="wb-page-sub">实机 2048px 地形底图 + 174 传送点自动分组补漏（点击圆点或右侧条目定位坐标）</p>
+      </div>
+    </div>
+
+    <n-card size="small" class="wb-card" :bordered="false">
       <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px;">
         <n-checkbox-group v-model:value="selectedTypes">
           <n-space>
@@ -149,20 +156,28 @@ const nearestFastTravelForSelected = computed(() => {
     </n-card>
 
     <div style="display: grid; grid-template-columns: minmax(340px, 1.8fr) minmax(290px, 1.1fr); gap: 14px;">
-      <div class="wb-card" style="padding: 12px;">
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; gap: 8px;">
-          <span class="wb-muted">点击地图圆点或右侧条目查看坐标与最近传送点</span>
-          <n-space size="small">
-            <n-button size="tiny" secondary @click="zoom = Math.max(1, Number((zoom - 0.5).toFixed(1)))">-</n-button>
-            <span class="wb-muted">{{ zoom }}x</span>
-            <n-button size="tiny" secondary @click="zoom = Math.min(4, Number((zoom + 0.5).toFixed(1)))">+</n-button>
-          </n-space>
-        </div>
-
-        <div style="overflow: auto; max-height: 540px; border-radius: 10px; border: 1px solid var(--wb-border); background: #091019;">
+      <div class="wb-card" style="padding: 12px; position: relative;">
+        <!-- 悬浮玻璃态地图控制与图例 HUD -->
+        <div style="position: relative; overflow: auto; max-height: 560px; border-radius: 12px; border: 1px solid var(--wb-border); background: #070b12;">
+          <div
+            style="position: sticky; top: 10px; z-index: 10; display: flex; justify-content: space-between; align-items: center; padding: 0 10px; pointer-events: none;"
+          >
+            <span
+              style="pointer-events: auto; padding: 4px 10px; border-radius: 999px; font-size: 11.5px; background: rgba(9,14,24,0.82); backdrop-filter: blur(8px); border: 1px solid var(--wb-border); color: #cbd5e1;"
+            >
+              ● 绿:翠叶鼠 · ● 紫:技能树 · ● 金:图纸 · ● 蓝:传送点
+            </span>
+            <div
+              style="pointer-events: auto; display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: 999px; background: rgba(9,14,24,0.82); backdrop-filter: blur(8px); border: 1px solid var(--wb-border);"
+            >
+              <n-button size="tiny" quaternary @click="zoom = Math.max(1, Number((zoom - 0.5).toFixed(1)))">-</n-button>
+              <span class="tabular-nums" style="font-size: 12px; min-width: 30px; text-align: center;">{{ zoom }}x</span>
+              <n-button size="tiny" quaternary @click="zoom = Math.min(4, Number((zoom + 0.5).toFixed(1)))">+</n-button>
+            </div>
+          </div>
           <svg
             :viewBox="`0 0 ${gameData.worldMap.width} ${gameData.worldMap.height}`"
-            :style="{ width: `${zoom * 100}%`, display: 'block' }"
+            :style="{ width: `${zoom * 100}%`, display: 'block', marginTop: '-26px' }"
           >
             <image
               v-if="mapImageSrc"
