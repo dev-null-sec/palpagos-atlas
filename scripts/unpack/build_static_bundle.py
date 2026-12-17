@@ -212,15 +212,21 @@ def main():
 
     pal_info = bd.get("pal_info", {})
 
-    # 2. 规范化帕鲁物种（过滤掉 BOSS_/GYM_/NPC_ 等非标准帕鲁条目前缀，保留正式图鉴与亚种）
+    # 2. 规范化帕鲁物种（过滤掉 BOSS_/GYM_/NPC_/SUMMON_/*_Tower 等内部条目，保留正式图鉴与可区分亚种）
+    VARIANT_NAME_OVERRIDES = {
+        "ChickenPal_Gold": ("皮皮鸡（黄金变体）", "Chikipi (Gold)"),
+        "PlantSlime_Flower": ("叶泥泥（花朵变体）", "Gumoss (Flower)"),
+    }
     species_list = []
     seen_ids = set()
     for idx, p in enumerate(chars.get("pals", []), start=1):
         pid = p.get("asset", "")
         if not pid or pid in seen_ids:
             continue
-        if pid.startswith(("BOSS_", "GYM_", "RAID_", "Predator_", "Quest_")) or any(
-            suf in pid for suf in ("_Oilrig", "_Arena", "_Summon", "_NPC", "_Test")
+        if (
+            pid.startswith(("BOSS_", "GYM_", "RAID_", "Predator_", "Quest_", "SUMMON_"))
+            or pid.endswith(("_Tower", "_MAX"))
+            or any(suf in pid for suf in ("_Oilrig", "_Arena", "_Summon", "_NPC", "_Test"))
         ):
             continue
         seen_ids.add(pid)
@@ -241,12 +247,13 @@ def main():
                 if wid and wid != "None":
                     pal_learn.append({"skillId": wid, "level": int(entry.get("level", 1) or 1)})
 
+        ov_zh, ov_en = VARIANT_NAME_OVERRIDES.get(pid, (None, None))
         species_list.append({
             "id": pid,
             "zukanIndex": str(zukan),
             "indexOrder": idx,
-            "nameZh": loc_zh.get("name") or p.get("name") or pid,
-            "nameEn": p.get("name") or pid,
+            "nameZh": ov_zh or loc_zh.get("name") or p.get("name") or pid,
+            "nameEn": ov_en or p.get("name") or pid,
             "elements": elems or ["Normal"],
             "combiRank": int(binfo.get("combi_rank", 9999)),
             "allowRegularBreeding": not bool(binfo.get("ignore_combi", False)),
@@ -280,12 +287,17 @@ def main():
             "child": u["child"],
         })
 
-    # 4. 被动词条（过滤出玩家实际可见的常规/虹色/负面词条）
+    # 4. 被动词条（严格按官方 EPalPassiveCategory::SortDisplayable 过滤，彻底剔除饰品/护甲/测试废案词条）
     passives_list = []
     seen_p = set()
     for s in skills.get("passives", []):
         sid = s.get("asset", "")
-        if not sid or sid in seen_p or "PartnerSkill" in sid or "Test" in sid:
+        if (
+            not sid
+            or sid in seen_p
+            or s.get("category") != "EPalPassiveCategory::SortDisplayable"
+            or "PartnerSkill" in sid
+        ):
             continue
         loc = zh_passives.get(sid)
         if not loc or not loc.get("name"):
@@ -301,22 +313,36 @@ def main():
         else:
             tier = "white"
 
-        eff1_type = str(s.get("efftype1", ""))
-        eff1_val = float(s.get("effect1", 0) or 0)
+        eff_types = [str(s.get(f"efftype{i}", "")) for i in range(1, 5)]
+        eff_vals = [float(s.get(f"effect{i}", 0) or 0) for i in range(1, 5)]
         effects = {}
         tags = []
-        if "CraftSpeed" in eff1_type:
-            effects["workSpeedPct"] = eff1_val
-            tags.append("work_speed")
-        if "MoveSpeed" in eff1_type:
-            effects["moveSpeedPct"] = eff1_val
-            tags.append("move_speed")
-        if "ShotAttack" in eff1_type or "MeleeAttack" in eff1_type:
-            effects["attackPct"] = eff1_val
-            tags.append("attack")
-        if "Defense" in eff1_type:
-            effects["defensePct"] = eff1_val
-            tags.append("defense")
+        for et, ev in zip(eff_types, eff_vals):
+            if "CraftSpeed" in et:
+                effects["workSpeedPct"] = effects.get("workSpeedPct", 0) + ev
+                if "work_speed" not in tags:
+                    tags.append("work_speed")
+            if "MoveSpeed" in et:
+                effects["moveSpeedPct"] = effects.get("moveSpeedPct", 0) + ev
+                if "move_speed" not in tags:
+                    tags.append("move_speed")
+            if "ShotAttack" in et or "MeleeAttack" in et:
+                if "attackPct" not in effects:
+                    effects["attackPct"] = ev
+                if "attack" not in tags:
+                    tags.append("attack")
+            if "Defense" in et:
+                effects["defensePct"] = effects.get("defensePct", 0) + ev
+                if "defense" not in tags:
+                    tags.append("defense")
+            if "Sanity" in et:
+                effects["sanDropReducePct"] = abs(ev)
+                if "san_save" not in tags:
+                    tags.append("san_save")
+            if "FullStomach" in et:
+                effects["hungerReducePct"] = abs(ev)
+                if "hunger_save" not in tags:
+                    tags.append("hunger_save")
         if "NonSleep" in sid or "Nocturnal" in sid or "Vampire" in sid:
             effects["grantsNocturnal"] = True
             tags.append("nocturnal")
@@ -406,12 +432,12 @@ def main():
             "durability": int((base_it or it).get("durability") or 0),
         })
 
-    # 6. 核心据点设施（从 world.json structures 提炼并标注工作适应性需求）
+    # 6. 核心据点设施（对齐真实 Palworld 机制：原油泵依赖发电、补全农田/牧场/厨房/制药并修复伐木分类）
     facilities_list = []
     seen_fac = set()
     for st in world.get("structures", []):
         fid = st.get("asset", "")
-        if not fid or fid in seen_fac or fid == "---":
+        if not fid or fid in seen_fac or fid == "---" or fid.startswith("EnemyCamp_"):
             continue
         type_b = str(st.get("type_b", ""))
         req_work = None
@@ -419,20 +445,36 @@ def main():
         slots = 1
         cat = "production"
 
-        if "BreedFarm" in fid:
+        if "BreedFarm" in fid or "Hatching" in fid:
             cat = "breeding"
-            slots = 2
-        elif "Prod_Furnace" in type_b or "Furnace" in fid:
-            req_work = "EmitFlame"
-            min_lv = 3 if "3" in fid else 2
-            cat = "production"
-        elif "Oil" in fid:
-            req_work = "OilExtraction"
+            slots = 2 if "BreedFarm" in fid else 1
+        elif "MonsterFarm" in fid:
+            req_work = "MonsterFarm"
+            min_lv = 1
+            slots = 4
+            cat = "farming"
+        elif "OilPump" in fid:
+            # 游戏内全图鉴没有直接采油的帕鲁，原油提炼机靠发电机供电运转
+            req_work = "GenerateElectricity"
             min_lv = 3
+            slots = 1
             cat = "mining"
+        elif "Deforest" in fid or "Stump" in fid:
+            req_work = "Deforest"
+            min_lv = 2 if ("2" in fid or "3" in fid) else 1
+            slots = 3
+            cat = "mining"
+        elif "Prod_Furnace" in type_b or "Furnace" in fid or "Cooking" in fid or "Kitchen" in fid or "CampFire" in fid:
+            req_work = "EmitFlame"
+            min_lv = 3 if ("3" in fid or "4" in fid or "Electric" in fid) else (2 if "Huge" in fid or "2" in fid else 1)
+            cat = "production"
+        elif "Medicine" in fid or "Cauldron" in fid:
+            req_work = "ProductMedicine"
+            min_lv = 2 if ("02" in fid or "03" in fid) else 1
+            cat = "production"
         elif "Prod_Resource" in type_b or "Pit" in fid or "Mining" in fid:
             req_work = "Mining"
-            min_lv = 2 if ("_2" in fid or "Copper" in fid or "SkyIsland" in fid) else 1
+            min_lv = 2 if ("_2" in fid or "Copper" in fid or "SkyIsland" in fid or "Crystal" in fid or "Coal" in fid or "Quartz" in fid or "Sulfur" in fid) else 1
             slots = 3
             cat = "mining"
         elif "GeneratePower" in type_b or "Generator" in fid:
@@ -447,15 +489,18 @@ def main():
             req_work = "Watering"
             min_lv = 2
             cat = "production"
-        elif "Factory" in fid or "WorkBench" in fid:
+        elif "SphereFactory" in fid or "Factory" in fid or "WorkBench" in fid or "RepairBench" in fid or "CompositeDesk" in fid:
             req_work = "Handcraft"
-            min_lv = 3 if ("03" in fid or "Hard" in fid) else 2
+            min_lv = 3 if ("03" in fid or "04" in fid or "Hard" in fid) else 2
             slots = 2
             cat = "production"
-        elif "Prod_Farm" in type_b or "Farm_" in fid:
+        elif "FarmBlock" in fid or "Prod_Farm" in type_b or "Farm_" in fid:
             req_work = "Seeding"
-            min_lv = 2
+            min_lv = 1
+            slots = 2
             cat = "farming"
+        elif fid in ("Lab", "Expedition", "Altar", "PalBoxV2", "GlobalPalStorage"):
+            cat = "infra"
         else:
             continue
 

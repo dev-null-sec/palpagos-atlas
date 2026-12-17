@@ -107,10 +107,10 @@ function pickTopIdleCandidates(
       const weight = WORK_LEVEL_WEIGHT[effectiveLevel] ?? effectiveLevel;
       // 综合分：工种有效等级权重 > 夜行不断工（24h 模式）> 词条工速加成 > 闲置箱位优先
       const nightBonus =
-        isNocturnal && focus === 'nocturnal_24h'
-          ? 14
-          : isNocturnal && focus === 'balanced'
-            ? 5
+        focus === 'nocturnal_24h'
+          ? (isNocturnal ? 28 : -10)
+          : focus === 'balanced' && isNocturnal
+            ? 8
             : 0;
       const speedBonus = Math.max(-8, Math.min(12, Math.round(workSpeedPct / 15)));
       const boxBonus =

@@ -14,7 +14,7 @@ import {
   X,
 } from 'lucide-vue-next';
 import type { GameDataBundle, MapMarker, MapMarkerType } from '@/contracts/game-data';
-import type { ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
+import type { BaseCampSummary, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
 import { groupMarkersByFastTravel } from '@/services/workbench-engine';
 import { formatBaseCampName } from '@/utils/display-names';
 
@@ -26,6 +26,11 @@ const props = defineProps<{
   focusMarkerGuid?: string;
   lang: 'zh' | 'en';
 }>();
+
+const emit = defineEmits<{
+  (e: 'navigate-base', baseCampId: string): void;
+}>();
+
 const isZh = computed(() => props.lang === 'zh');
 
 const LAYER_CONFIG: Array<{
@@ -266,7 +271,15 @@ function onPointerUp() {
 
 function onMarkerClick(m: MapMarker) {
   if (movedDuringDrag) return;
+  selectedBaseCamp.value = null;
   selectedMarker.value = m;
+}
+
+const selectedBaseCamp = ref<{ camp: BaseCampSummary; idx: number } | null>(null);
+function onBaseCampClick(camp: BaseCampSummary, idx: number) {
+  if (movedDuringDrag) return;
+  selectedMarker.value = null;
+  selectedBaseCamp.value = { camp, idx };
 }
 
 function toggleType(t: MapMarkerType) {
@@ -338,8 +351,25 @@ watch(
   () => props.focusMarkerGuid,
   (guid) => {
     if (!guid) return;
+    if (guid.startsWith('camp:')) {
+      const cid = guid.slice(5);
+      const idx = props.save.baseCamps.findIndex((b) => b.baseCampId === cid);
+      if (idx >= 0) {
+        const camp = props.save.baseCamps[idx];
+        mapLayer.value = 'world';
+        selectedMarker.value = null;
+        selectedBaseCamp.value = { camp, idx };
+        const z = Math.min(MAX_ZOOM, Math.max(zoom.value, 4.5));
+        zoom.value = z;
+        const c = clampCenter(camp.pixelX, camp.pixelY, z);
+        viewCenterX.value = c.cx;
+        viewCenterY.value = c.cy;
+      }
+      return;
+    }
     const target = props.gameData.markers.find((m) => m.guid?.toUpperCase() === guid.toUpperCase());
     if (!target) return;
+    selectedBaseCamp.value = null;
     mapLayer.value = target.regionEn === 'World Tree' ? 'tree' : 'world';
     if (!selectedTypes.value.includes(target.type)) {
       selectedTypes.value = [...selectedTypes.value, target.type];
@@ -347,6 +377,19 @@ watch(
     focusMarker(target);
   },
   { immediate: true }
+);
+
+const allEffigyMarkers = computed(() =>
+  props.gameData.markers.filter((m) => m.type === 'lifmunk_effigy')
+);
+const matchedEffigyCount = computed(
+  () =>
+    allEffigyMarkers.value.filter(
+      (m) => m.guid && obtainedRelicSet.value.has(m.guid.toUpperCase())
+    ).length
+);
+const legacyEffigyExtra = computed(() =>
+  Math.max(0, props.player.obtainedRelicGuids.length - matchedEffigyCount.value)
 );
 
 const typeCounts = computed(() => {
@@ -572,6 +615,17 @@ const nearestFastTravelForSelected = computed(() => {
           <span class="wb-muted">{{ isZh ? '隐藏已收集' : 'Hide Collected' }}</span>
         </label>
       </div>
+      <div
+        v-if="legacyEffigyExtra > 0"
+        class="wb-muted"
+        style="width: 100%; font-size: 11.5px; padding-top: 6px; border-top: 1px solid rgba(148,163,184,0.12);"
+      >
+        {{
+          isZh
+            ? `翠叶鼠说明：新版 1.1 地图已消 ${matchedEffigyCount} / ${allEffigyMarkers.length} 座（余 ${allEffigyMarkers.length - matchedEffigyCount} 座可收集）；个人存档内另有 ${legacyEffigyExtra} 条跨版本地图重置前的历史 GUID 记录。`
+            : `Effigies: ${matchedEffigyCount}/${allEffigyMarkers.length} cleared on 1.1 map (+${legacyEffigyExtra} legacy GUIDs from pre-1.0 versions).`
+        }}
+      </div>
     </div>
 
     <div class="wb-atlas-layout" :class="{ 'is-panel-collapsed': !showRoutePanel }">
@@ -658,15 +712,20 @@ const nearestFastTravelForSelected = computed(() => {
               :height="tile.size"
             />
 
-            <!-- 据点圈（pixelX/pixelY 已对齐 2048 地图基准坐标系，叠加游戏内原版据点图标） -->
-            <g v-for="(camp, cIdx) in save.baseCamps" :key="camp.baseCampId">
+            <!-- 据点圈（pixelX/pixelY 已对齐 2048 地图基准坐标系，支持点击查看与跳转体检） -->
+            <g
+              v-for="(camp, cIdx) in save.baseCamps"
+              :key="camp.baseCampId"
+              style="cursor: pointer;"
+              @click.stop="onBaseCampClick(camp, cIdx)"
+            >
               <circle
                 :cx="camp.pixelX"
                 :cy="camp.pixelY"
                 :r="baseCampPinRadius()"
-                fill="rgba(56,189,248,0.16)"
-                stroke="#38bdf8"
-                :stroke-width="2 * svgUnitsPerCssPx"
+                fill="rgba(56,189,248,0.18)"
+                :stroke="selectedBaseCamp?.camp.baseCampId === camp.baseCampId ? '#ffffff' : '#38bdf8'"
+                :stroke-width="(selectedBaseCamp?.camp.baseCampId === camp.baseCampId ? 2.8 : 2) * svgUnitsPerCssPx"
               />
               <image
                 :href="'./icons/map/base_camp.webp'"
@@ -766,9 +825,47 @@ const nearestFastTravelForSelected = computed(() => {
             />
           </svg>
 
+          <!-- 左下角悬浮据点详情卡 -->
+          <div
+            v-if="selectedBaseCamp"
+            style="position: absolute; left: 12px; bottom: 12px; z-index: 12; width: min(340px, calc(100% - 24px)); padding: 12px 14px; border-radius: 12px; background: rgba(9, 15, 27, 0.92); backdrop-filter: blur(12px); border: 1px solid rgba(56, 189, 248, 0.45); box-shadow: 0 12px 32px rgba(2, 6, 14, 0.65);"
+          >
+            <div style="display: flex; align-items: flex-start; gap: 10px;">
+              <img
+                :src="'./icons/map/base_camp.webp'"
+                alt=""
+                style="width: 38px; height: 38px; border-radius: 50%; background: #0b1220; border: 1.5px solid #38bdf8; flex-shrink: 0; padding: 3px;"
+              />
+              <div style="flex: 1; min-width: 0;">
+                <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
+                  <strong style="font-size: 13.5px; color: #f8fafc;">
+                    {{ formatBaseCampName(selectedBaseCamp.camp.name, selectedBaseCamp.idx, lang) }}
+                  </strong>
+                  <button
+                    type="button"
+                    aria-label="关闭"
+                    style="background: transparent; border: none; color: var(--wb-muted); cursor: pointer; padding: 2px;"
+                    @click.stop="selectedBaseCamp = null"
+                  >
+                    <X :size="14" />
+                  </button>
+                </div>
+                <div class="wb-muted tabular-nums" style="font-size: 11.5px; margin-top: 3px;">
+                  ({{ Math.round(selectedBaseCamp.camp.gameX) }}, {{ Math.round(selectedBaseCamp.camp.gameY) }}) ·
+                  {{ isZh ? `在岗 ${selectedBaseCamp.camp.workerPalIds.length} 只 · 设施 ${selectedBaseCamp.camp.facilities.length} 座` : `${selectedBaseCamp.camp.workerPalIds.length} pals · ${selectedBaseCamp.camp.facilities.length} built` }}
+                </div>
+              </div>
+            </div>
+            <div style="margin-top: 10px; display: flex; justify-content: flex-end;">
+              <n-button size="tiny" type="info" secondary @click.stop="emit('navigate-base', selectedBaseCamp.camp.baseCampId)">
+                {{ isZh ? '进入该据点红灯体检' : 'Open Base Audit' }}
+              </n-button>
+            </div>
+          </div>
+
           <!-- 左下角悬浮标点详情卡（点击标点即刻弹出，不占侧栏） -->
           <div
-            v-if="selectedMarker"
+            v-else-if="selectedMarker"
             style="position: absolute; left: 12px; bottom: 12px; z-index: 12; width: min(340px, calc(100% - 24px)); padding: 12px 14px; border-radius: 12px; background: rgba(9, 15, 27, 0.92); backdrop-filter: blur(12px); border: 1px solid rgba(56, 189, 248, 0.32); box-shadow: 0 12px 32px rgba(2, 6, 14, 0.65);"
           >
             <div style="display: flex; align-items: flex-start; gap: 10px;">

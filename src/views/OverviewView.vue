@@ -52,8 +52,8 @@ const matchedRelicCount = computed(
       (m) => m.guid && obtainedRelicGuidSet.value.has(m.guid.toUpperCase())
     ).length
 );
-const totalCollectedRelics = computed(() =>
-  Math.max(matchedRelicCount.value, props.player.obtainedRelicGuids.length)
+const legacyRelicOffset = computed(() =>
+  Math.max(0, props.player.obtainedRelicGuids.length - matchedRelicCount.value)
 );
 
 const nearTwelveSpecies = computed(() => {
@@ -115,6 +115,13 @@ const completedQuestCount = computed(
     props.gameData.questChains.filter((qc) => props.player.questProgress[qc.id]?.status === 'completed').length
 );
 
+const displayGuildName = computed(() => {
+  const raw = (props.guild?.guildName ?? '').trim();
+  if (!raw || raw === '无名公会' || raw === 'Unnamed Guild') {
+    return isZh.value ? '个人默认公会' : 'Solo Guild';
+  }
+  return raw;
+});
 const cleanWorldName = computed(() => props.save.worldMeta.worldName.replace(/（Skeleton Demo）|\(Skeleton Demo\)/g, '').trim());
 </script>
 
@@ -169,7 +176,7 @@ const cleanWorldName = computed(() => props.save.worldMeta.worldName.replace(/�
             <n-tag size="tiny" type="success" :bordered="false">健康状态良好</n-tag>
           </div>
           <div class="wb-muted" style="margin-top: 4px; color: #cbd5e1;">
-            当前视角：{{ player.nickname }} · {{ guild?.guildName ?? '单人公会' }} · 已完成 {{ completedQuestCount }} / {{ gameData.questChains.length }} 条 1.1 核心支线
+            {{ isZh ? `当前视角：${player.nickname} · ${displayGuildName} · 已完成 ${completedQuestCount} / ${gameData.questChains.length} 条 1.1 核心支线` : `${player.nickname} · ${displayGuildName} · ${completedQuestCount}/${gameData.questChains.length} 1.1 quests` }}
           </div>
         </div>
       </div>
@@ -198,20 +205,20 @@ const cleanWorldName = computed(() => props.save.worldMeta.worldName.replace(/�
             </span>
           </div>
           <div class="tabular-nums" style="font-size: 28px; font-weight: 700; line-height: 1.1; color: var(--wb-emerald);">
-            {{ totalCollectedRelics }} <span style="font-size: 15px; font-weight: 500; color: var(--wb-muted);">/ {{ Math.max(relicMarkers.length, totalCollectedRelics) }}</span>
+            {{ matchedRelicCount }} <span style="font-size: 15px; font-weight: 500; color: var(--wb-muted);">/ {{ relicMarkers.length || 155 }}</span>
           </div>
           <div style="margin-top: 10px;">
             <n-progress
               type="line"
-              :percentage="relicMarkers.length ? Math.min(100, Math.round((totalCollectedRelics / Math.max(relicMarkers.length, totalCollectedRelics)) * 100)) : 0"
+              :percentage="relicMarkers.length ? Math.min(100, Math.round((matchedRelicCount / relicMarkers.length) * 100)) : 0"
               :show-indicator="false"
               status="success"
             />
           </div>
         </div>
         <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 12px; gap: 6px;">
-          <span class="wb-muted">
-            背包未花 {{ player.relicPossessNum }} 个<template v-if="totalCollectedRelics > matchedRelicCount"> · 地图已消 {{ matchedRelicCount }}/{{ relicMarkers.length }}</template>
+          <span class="wb-muted" style="font-size: 11.5px; line-height: 1.35;">
+            {{ isZh ? `背包未花 ${player.relicPossessNum} 个` : `${player.relicPossessNum} unspent` }}<template v-if="legacyRelicOffset > 0">{{ isZh ? ` · 含 ${legacyRelicOffset} 条旧版重置前记录` : ` · ${legacyRelicOffset} legacy` }}</template>
           </span>
           <n-button size="tiny" quaternary type="success" @click="emit('navigate', 'atlas')">
             补漏 <ArrowUpRight :size="13" />
@@ -272,7 +279,7 @@ const cleanWorldName = computed(() => props.save.worldMeta.worldName.replace(/�
           <div class="tabular-nums" style="font-size: 28px; font-weight: 700; line-height: 1.1; color: var(--wb-violet);">
             {{ guildCamps.length }} <span style="font-size: 15px; font-weight: 500; color: var(--wb-muted);">座据点</span>
           </div>
-          <div class="wb-muted" style="margin-top: 10px;">已按 {{ guild?.guildName ?? '当前公会' }} 隔离他人据点</div>
+          <div class="wb-muted" style="margin-top: 10px;">{{ isZh ? `已按 ${displayGuildName} 隔离他人据点` : `Scoped to ${displayGuildName}` }}</div>
         </div>
         <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 12px;">
           <span class="wb-muted">排查夜班停工与床位</span>

@@ -144,7 +144,7 @@ async function generatePoster() {
     const relicMarkers = props.gameData.markers.filter((m) => m.type === 'lifmunk_effigy');
     const relSet = new Set(props.player.obtainedRelicGuids.map((g) => g.toUpperCase()));
     const relicMatched = relicMarkers.filter((m) => m.guid && relSet.has(m.guid.toUpperCase())).length;
-    const relicTotal = Math.max(relicMatched, props.player.obtainedRelicGuids.length);
+    const relicTotal = relicMatched;
 
     const guildCamps = props.guild
       ? props.save.baseCamps.filter((b) => b.guildId === props.guild?.guildId)

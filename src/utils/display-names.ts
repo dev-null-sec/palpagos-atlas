@@ -73,7 +73,7 @@ export function formatBaseCampName(rawName: string | undefined, index: number, l
 /** 清理 Unreal RichText 富文本标签（如 `<NumBlue_13>+20.0%</>`、`</>`）。 */
 export function stripUeRichText(text: string | undefined): string {
   if (!text) return '';
-  return text.replace(/<\/?[A-Za-z0-9_]+>/g, '').trim();
+  return text.replace(/<\/?[A-Za-z0-9_]*>/g, '').trim();
 }
 
 export function formatPalContainerLabel(

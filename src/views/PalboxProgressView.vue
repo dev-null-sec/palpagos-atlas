@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { NCollapse, NCollapseItem, NInput, NPagination, NRadioButton, NRadioGroup, NSelect, NSwitch, NTabs, NTabPane, NTag, NSpace } from 'naive-ui';
+import { NButton, NCollapse, NCollapseItem, NInput, NPagination, NRadioButton, NRadioGroup, NSelect, NSwitch, NTabs, NTabPane, NTag, NSpace } from 'naive-ui';
 import type { GameDataBundle, SchematicDef } from '@/contracts/game-data';
 import type { GuildSummary, ParsedPalInstance, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
 import { buildSpeciesLookup } from '@/workers/base-audit.core';
@@ -18,6 +18,10 @@ const props = defineProps<{
   lang: 'zh' | 'en';
 }>();
 const isZh = computed(() => props.lang === 'zh');
+
+const emit = defineEmits<{
+  (e: 'locate-schematic', relatedMarkerGuid?: string): void;
+}>();
 
 const keyword = ref('');
 const locationFilter = ref<'all' | 'palbox' | 'global_storage' | 'base' | 'party'>('all');
@@ -63,7 +67,10 @@ const filteredPals = computed(() => {
     if (palSortBy.value === 'level') return b.level - a.level;
     if (palSortBy.value === 'awakening') return b.awakeningTier - a.awakeningTier || b.level - a.level;
     if (palSortBy.value === 'star') return b.condensationStar - a.condensationStar || b.level - a.level;
-    return (b.ivs.hp + b.ivs.shot + b.ivs.defense) - (a.ivs.hp + a.ivs.shot + a.ivs.defense);
+    return (
+      (b.ivs.hp + Math.max(b.ivs.shot, b.ivs.melee) + b.ivs.defense) -
+      (a.ivs.hp + Math.max(a.ivs.shot, a.ivs.melee) + a.ivs.defense)
+    );
   });
 });
 
@@ -424,6 +431,11 @@ const condensationSummary = computed(() => {
                 <div class="wb-muted" style="font-size: 12px; line-height: 1.45;">
                   {{ sc.dropSourceZh }}
                 </div>
+                <div style="margin-top: 6px;">
+                  <n-button size="tiny" secondary type="info" @click="emit('locate-schematic', sc.relatedMarkerGuid)">
+                    在雷达看掉落宝箱
+                  </n-button>
+                </div>
               </div>
             </div>
           </div>
@@ -467,17 +479,6 @@ const condensationSummary = computed(() => {
               </div>
             </n-collapse-item>
           </n-collapse>
-          <div
-            v-if="filteredPals.length > palPageSize"
-            style="display: flex; justify-content: center; padding-top: 4px;"
-          >
-            <n-pagination
-              v-model:page="palPage"
-              :page-size="palPageSize"
-              :item-count="filteredPals.length"
-              size="small"
-            />
-          </div>
         </div>
       </n-tab-pane>
     </n-tabs>

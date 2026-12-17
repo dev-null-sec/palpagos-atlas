@@ -18,7 +18,8 @@ const sha256 = crypto.createHash('sha256').update(raw).digest('hex');
 
 assert(Array.isArray(bundle.species) && bundle.species.length >= 250, `Expected >=250 species, got ${bundle.species?.length}`);
 assert(Array.isArray(bundle.uniqueCombos) && bundle.uniqueCombos.length >= 200, `Expected >=200 uniqueCombos, got ${bundle.uniqueCombos?.length}`);
-assert(Array.isArray(bundle.passives) && bundle.passives.length >= 400, `Expected >=400 passives, got ${bundle.passives?.length}`);
+assert(Array.isArray(bundle.passives) && bundle.passives.length >= 100 && bundle.passives.length <= 200, `Expected 100..200 pure Pal passives, got ${bundle.passives?.length}`);
+assert(!bundle.passives.some((p) => p.id.startsWith('AirDash_') || p.id.includes('_ACC_')), 'Found leaked non-Pal equipment/cut-content passives in bundle.passives');
 assert(Array.isArray(bundle.activeSkills) && bundle.activeSkills.length >= 250, `Expected >=250 activeSkills, got ${bundle.activeSkills?.length}`);
 assert(Array.isArray(bundle.schematics) && bundle.schematics.length >= 200, `Expected >=200 schematics, got ${bundle.schematics?.length}`);
 assert(Array.isArray(bundle.markers) && bundle.markers.length >= 400, `Expected >=400 markers, got ${bundle.markers?.length}`);

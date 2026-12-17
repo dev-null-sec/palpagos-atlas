@@ -200,12 +200,8 @@ async function initOrRefreshBridge(manualProbe = false) {
           bridgeLastSyncLabel.value = formatSyncTime();
           applyParsedSaveContract(contract, 'bridge', worldId || selectedBridgeWorldId.value);
         },
-        onStatusChange: (connected, detail) => {
+        onStatusChange: (connected) => {
           bridgeConnected.value = connected;
-          if (!connected && detail) {
-            uploadHintType.value = 'warning';
-            uploadHint.value = `本机伴侣服务连接已断开（${detail}），可继续拖放本地文件或重新探测。`;
-          }
         },
       });
     } else if (targetWorldId) {
@@ -831,6 +827,8 @@ onBeforeUnmount(() => {
             :tech-filter-enabled="techFilterEnabled"
             :player-level="activePlayer.level"
             :lang="lang"
+            @locate-camp="(camp) => { atlasFocusMarkerGuid = `camp:${camp.baseCampId}`; switchTab('atlas', true); }"
+            @locate-pal="handleLocatePal"
           />
           <AtlasRadarView
             v-else-if="activeTab === 'atlas'"
@@ -840,6 +838,7 @@ onBeforeUnmount(() => {
             :tech-filter-enabled="techFilterEnabled"
             :focus-marker-guid="atlasFocusMarkerGuid"
             :lang="lang"
+            @navigate-base="() => switchTab('base', true)"
           />
           <PalboxProgressView
             v-else-if="activeTab === 'palbox'"
@@ -850,6 +849,7 @@ onBeforeUnmount(() => {
             :highlighted-pal-id="highlightedPalId"
             :tech-filter-enabled="techFilterEnabled"
             :lang="lang"
+            @locate-schematic="handleCodexLocateSchematic"
           />
           <WikiCodexView
             v-else-if="activeTab === 'codex'"

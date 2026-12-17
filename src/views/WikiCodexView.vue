@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { NButton, NCard, NEmpty, NInput, NModal, NRadioButton, NRadioGroup, NSelect, NSwitch, NTabs, NTabPane, NTag } from 'naive-ui';
+import { NButton, NCard, NEmpty, NInput, NModal, NPagination, NRadioButton, NRadioGroup, NSwitch, NTabs, NTabPane, NTag } from 'naive-ui';
 import {
   ArrowRight,
   Compass,
@@ -13,7 +13,7 @@ import {
 import type { ActiveSkillDef, GameDataBundle, PalElementType, PalSpecies, PassiveRankTier, WorkSuitabilityType } from '@/contracts/game-data';
 import type { GuildSummary, ParsedPalInstance, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
 import { buildSpeciesLookup } from '@/workers/base-audit.core';
-import { formatPalContainerLabel, formatSpeciesDisplayName } from '@/utils/display-names';
+import { formatPalContainerLabel, formatSpeciesDisplayName, stripUeRichText } from '@/utils/display-names';
 import { ELEMENT_META, WORK_META, getElementIcon, getElementLabel, getWorkIcon, getWorkLabel } from '@/utils/work-icons';
 import PalAvatar from '@/components/PalAvatar.vue';
 import PalPickerModal from '@/components/PalPickerModal.vue';
@@ -83,21 +83,8 @@ const showPalDetailModal = ref(false);
 const paldexPage = ref(1);
 const PALDEX_PAGE_SIZE = 36;
 
-const elementFilterOptions = computed(() => [
-  { label: props.lang === 'zh' ? '全部属性' : 'All Elements', value: 'all' },
-  ...(Object.keys(ELEMENT_META) as PalElementType[]).map((el) => ({
-    label: getElementLabel(el, props.lang),
-    value: el,
-  })),
-]);
-
-const workFilterOptions = computed(() => [
-  { label: props.lang === 'zh' ? '全部工种' : 'All Work', value: 'all' },
-  ...(Object.keys(WORK_META) as WorkSuitabilityType[]).map((wk) => ({
-    label: getWorkLabel(wk, props.lang),
-    value: wk,
-  })),
-]);
+const ELEMENT_KEYS = Object.keys(ELEMENT_META) as PalElementType[];
+const WORK_KEYS = (Object.keys(WORK_META) as WorkSuitabilityType[]).filter((w) => w !== 'OilExtraction');
 
 const filteredSpecies = computed(() => {
   const kw = palSearch.value.trim().toLowerCase();
@@ -340,38 +327,89 @@ const isZh = computed(() => props.lang === 'zh');
     <n-tabs v-model:value="subTab" type="segment" animated>
       <!-- Tab 1: 帕鲁全图鉴 -->
       <n-tab-pane name="paldex" :tab="isZh ? `帕鲁全图鉴 (${filteredSpecies.length})` : `Paldex (${filteredSpecies.length})`">
-        <div class="wb-card" style="padding: 12px 14px; margin-bottom: 14px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center;">
-          <n-input
-            v-model:value="palSearch"
-            size="small"
-            clearable
-            style="width: 240px;"
-            :placeholder="isZh ? '搜名称 / 编号 / 伙伴技能...' : 'Search Pal / No. / Partner Skill...'"
-            @update:value="paldexPage = 1"
-          >
-            <template #prefix><Search :size="13" /></template>
-          </n-input>
-          <n-select
-            v-model:value="palElementFilter"
-            size="small"
-            style="width: 140px;"
-            :options="elementFilterOptions"
-            @update:value="paldexPage = 1"
-          />
-          <n-select
-            v-model:value="palWorkFilter"
-            size="small"
-            style="width: 150px;"
-            :options="workFilterOptions"
-            @update:value="paldexPage = 1"
-          />
-          <label
-            style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer; user-select: none;"
-            @click="palIncompleteTwelveOnly = !palIncompleteTwelveOnly; paldexPage = 1"
-          >
-            <n-switch :value="palIncompleteTwelveOnly" size="small" @update:value="(v) => { palIncompleteTwelveOnly = v; paldexPage = 1; }" @click.stop />
-            <span class="wb-muted" style="font-size: 12px;">{{ isZh ? '仅看未满 12 捕' : 'Capture < 12' }}</span>
-          </label>
+        <div class="wb-card" style="padding: 12px 14px; margin-bottom: 14px; display: flex; flex-direction: column; gap: 10px;">
+          <div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between;">
+            <n-input
+              v-model:value="palSearch"
+              size="small"
+              clearable
+              style="width: 280px;"
+              :placeholder="isZh ? '搜名称 / 编号 / 伙伴技能...' : 'Search Pal / No. / Partner Skill...'"
+              @update:value="paldexPage = 1"
+            >
+              <template #prefix><Search :size="13" /></template>
+            </n-input>
+            <div style="display: flex; align-items: center; gap: 12px;">
+              <label
+                style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer; user-select: none;"
+                @click="palIncompleteTwelveOnly = !palIncompleteTwelveOnly; paldexPage = 1"
+              >
+                <n-switch :value="palIncompleteTwelveOnly" size="small" @update:value="(v) => { palIncompleteTwelveOnly = v; paldexPage = 1; }" @click.stop />
+                <span class="wb-muted" style="font-size: 12px;">{{ isZh ? '仅看未满 12 捕' : 'Capture < 12' }}</span>
+              </label>
+              <n-button
+                v-if="palElementFilter !== 'all' || palWorkFilter !== 'all' || palSearch || palIncompleteTwelveOnly"
+                size="tiny"
+                quaternary
+                type="info"
+                @click="palElementFilter = 'all'; palWorkFilter = 'all'; palSearch = ''; palIncompleteTwelveOnly = false; paldexPage = 1;"
+              >
+                {{ isZh ? '重置筛选' : 'Reset' }}
+              </n-button>
+            </div>
+          </div>
+
+          <!-- 属性图标平铺快选（对齐配种弹窗直观交互） -->
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px;">
+            <span class="wb-muted" style="font-size: 11.5px; min-width: 34px;">{{ isZh ? '属性' : 'Elem' }}</span>
+            <button
+              type="button"
+              class="wb-layer-chip"
+              :class="{ 'is-active': palElementFilter === 'all' }"
+              style="padding: 3px 9px; font-size: 11.5px;"
+              @click="palElementFilter = 'all'; paldexPage = 1"
+            >
+              {{ isZh ? '全部' : 'All' }}
+            </button>
+            <button
+              v-for="el in ELEMENT_KEYS"
+              :key="el"
+              type="button"
+              class="wb-layer-chip"
+              :class="{ 'is-active': palElementFilter === el }"
+              style="padding: 3px 9px; font-size: 11.5px;"
+              @click="palElementFilter = palElementFilter === el ? 'all' : el; paldexPage = 1"
+            >
+              <img :src="getElementIcon(el)" alt="" style="width: 14px; height: 14px;" />
+              <span>{{ getElementLabel(el, lang) }}</span>
+            </button>
+          </div>
+
+          <!-- 工作适应性图标平铺快选 -->
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px;">
+            <span class="wb-muted" style="font-size: 11.5px; min-width: 34px;">{{ isZh ? '工种' : 'Work' }}</span>
+            <button
+              type="button"
+              class="wb-layer-chip"
+              :class="{ 'is-active': palWorkFilter === 'all' }"
+              style="padding: 3px 9px; font-size: 11.5px;"
+              @click="palWorkFilter = 'all'; paldexPage = 1"
+            >
+              {{ isZh ? '全部' : 'All' }}
+            </button>
+            <button
+              v-for="wk in WORK_KEYS"
+              :key="wk"
+              type="button"
+              class="wb-layer-chip"
+              :class="{ 'is-active': palWorkFilter === wk }"
+              style="padding: 3px 9px; font-size: 11.5px;"
+              @click="palWorkFilter = palWorkFilter === wk ? 'all' : wk; paldexPage = 1"
+            >
+              <img :src="getWorkIcon(wk)" alt="" style="width: 14px; height: 14px;" />
+              <span>{{ getWorkLabel(wk, lang) }}</span>
+            </button>
+          </div>
         </div>
 
         <div class="wb-card-grid-4">
@@ -429,21 +467,13 @@ const isZh = computed(() => props.lang === 'zh');
           </n-card>
         </div>
 
-        <div v-if="filteredSpecies.length > PALDEX_PAGE_SIZE" style="display: flex; justify-content: center; gap: 8px; margin-top: 14px; align-items: center;">
-          <n-button size="small" secondary :disabled="paldexPage <= 1" @click="paldexPage--">
-            {{ isZh ? '上一页' : 'Prev' }}
-          </n-button>
-          <span class="wb-muted tabular-nums" style="font-size: 12px;">
-            {{ paldexPage }} / {{ Math.ceil(filteredSpecies.length / PALDEX_PAGE_SIZE) }}
-          </span>
-          <n-button
+        <div v-if="filteredSpecies.length > PALDEX_PAGE_SIZE" style="display: flex; justify-content: center; margin-top: 14px;">
+          <n-pagination
+            v-model:page="paldexPage"
+            :page-size="PALDEX_PAGE_SIZE"
+            :item-count="filteredSpecies.length"
             size="small"
-            secondary
-            :disabled="paldexPage >= Math.ceil(filteredSpecies.length / PALDEX_PAGE_SIZE)"
-            @click="paldexPage++"
-          >
-            {{ isZh ? '下一页' : 'Next' }}
-          </n-button>
+          />
         </div>
       </n-tab-pane>
 
@@ -545,26 +575,21 @@ const isZh = computed(() => props.lang === 'zh');
         </div>
 
         <!-- 3A. 被动词条 + 仓库反查 -->
-        <div v-if="skillSubMode === 'passive'" class="wb-grid-2" style="align-items: start;">
-          <n-card :title="isZh ? '全词条图鉴（点击反查持宠）' : 'Passive Directory (Click to Find Owned Pals)'">
-            <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px;">
+        <div v-if="skillSubMode === 'passive'" class="wb-card-grid-2" style="align-items: start;">
+          <n-card :title="isZh ? '纯帕鲁词条图鉴（已剔除装备与废案，点击反查持宠）' : 'Pal Passives Directory (Click to Find Owned Pals)'">
+            <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; align-items: center;">
               <n-input v-model:value="passiveSearch" size="small" clearable style="flex: 1; min-width: 160px;" :placeholder="isZh ? '搜词条名或效果...' : 'Search passive...'" />
-              <n-select
-                v-model:value="passiveTierFilter"
-                size="small"
-                style="width: 120px;"
-                :options="[
-                  { label: isZh ? '全部品质' : 'All Tiers', value: 'all' },
-                  { label: isZh ? '虹色词条' : 'Rainbow', value: 'rainbow' },
-                  { label: isZh ? '金色词条' : 'Gold', value: 'gold' },
-                  { label: isZh ? '白色词条' : 'White', value: 'white' },
-                  { label: isZh ? '负面词条' : 'Negative', value: 'negative' },
-                ]"
-              />
+              <n-radio-group v-model:value="passiveTierFilter" size="small">
+                <n-radio-button value="all">{{ isZh ? '全部' : 'All' }}</n-radio-button>
+                <n-radio-button value="rainbow">{{ isZh ? '虹色' : 'Rainbow' }}</n-radio-button>
+                <n-radio-button value="gold">{{ isZh ? '金色' : 'Gold' }}</n-radio-button>
+                <n-radio-button value="white">{{ isZh ? '白色' : 'White' }}</n-radio-button>
+                <n-radio-button value="negative">{{ isZh ? '负面' : 'Neg' }}</n-radio-button>
+              </n-radio-group>
             </div>
             <div style="max-height: 480px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px;">
               <div
-                v-for="p in filteredPassives.slice(0, 120)"
+                v-for="p in filteredPassives.slice(0, 140)"
                 :key="p.id"
                 style="padding: 8px 10px; border-radius: 8px; cursor: pointer; border: 1px solid var(--wb-border); background: var(--wb-surface-2);"
                 :style="focusedPassiveId === p.id ? { borderColor: '#38bdf8' } : {}"
@@ -575,7 +600,7 @@ const isZh = computed(() => props.lang === 'zh');
                   <span class="wb-muted" style="font-size: 11px;">{{ p.id }}</span>
                 </div>
                 <div class="wb-muted" style="font-size: 11.5px; margin-top: 4px;">
-                  {{ isZh ? p.descZh : p.descEn }}
+                  {{ stripUeRichText(isZh ? p.descZh : p.descEn) }}
                 </div>
               </div>
             </div>
@@ -609,16 +634,40 @@ const isZh = computed(() => props.lang === 'zh');
 
         <!-- 3B. 主动技能与技能果实 -->
         <div v-else>
-          <div class="wb-card" style="padding: 12px 14px; margin-bottom: 12px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center;">
-            <n-input v-model:value="activeSearch" size="small" clearable style="width: 240px;" :placeholder="isZh ? '搜技能名或说明...' : 'Search skill...'" />
-            <n-select v-model:value="activeElementFilter" size="small" style="width: 140px;" :options="elementFilterOptions" />
-            <label
-              style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer; user-select: none;"
-              @click="activeFruitOnly = !activeFruitOnly"
-            >
-              <n-switch :value="activeFruitOnly" size="small" @update:value="(v) => (activeFruitOnly = v)" @click.stop />
-              <span class="wb-muted" style="font-size: 12px;">{{ isZh ? '仅看技能果实可学' : 'Has Skill Fruit' }}</span>
-            </label>
+          <div class="wb-card" style="padding: 12px 14px; margin-bottom: 12px; display: flex; flex-direction: column; gap: 10px;">
+            <div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between;">
+              <n-input v-model:value="activeSearch" size="small" clearable style="width: 260px;" :placeholder="isZh ? '搜技能名或说明...' : 'Search skill...'" />
+              <label
+                style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer; user-select: none;"
+                @click="activeFruitOnly = !activeFruitOnly"
+              >
+                <n-switch :value="activeFruitOnly" size="small" @update:value="(v) => (activeFruitOnly = v)" @click.stop />
+                <span class="wb-muted" style="font-size: 12px;">{{ isZh ? '仅看技能果实可学' : 'Has Skill Fruit' }}</span>
+              </label>
+            </div>
+            <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px;">
+              <button
+                type="button"
+                class="wb-layer-chip"
+                :class="{ 'is-active': activeElementFilter === 'all' }"
+                style="padding: 3px 9px; font-size: 11.5px;"
+                @click="activeElementFilter = 'all'"
+              >
+                {{ isZh ? '全部属性' : 'All' }}
+              </button>
+              <button
+                v-for="el in ELEMENT_KEYS"
+                :key="el"
+                type="button"
+                class="wb-layer-chip"
+                :class="{ 'is-active': activeElementFilter === el }"
+                style="padding: 3px 9px; font-size: 11.5px;"
+                @click="activeElementFilter = activeElementFilter === el ? 'all' : el"
+              >
+                <img :src="getElementIcon(el)" alt="" style="width: 14px; height: 14px;" />
+                <span>{{ getElementLabel(el, lang) }}</span>
+              </button>
+            </div>
           </div>
           <div class="wb-card-grid-3">
             <n-card v-for="sk in filteredActiveSkills.slice(0, 90)" :key="sk.id" size="small">
@@ -651,30 +700,20 @@ const isZh = computed(() => props.lang === 'zh');
       <n-tab-pane name="gear" :tab="isZh ? `高阶图纸与装备数据 (${filteredSchematics.length})` : `Schematics & Gear (${filteredSchematics.length})`">
         <div class="wb-card" style="padding: 12px 14px; margin-bottom: 12px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center;">
           <n-input v-model:value="gearSearch" size="small" clearable style="width: 240px;" :placeholder="isZh ? '搜图纸或掉落来源...' : 'Search gear / drop source...'" />
-          <n-select
-            v-model:value="gearRarity"
-            size="small"
-            style="width: 130px;"
-            :options="[
-              { label: isZh ? '全部品质' : 'All Rarities', value: 'all' },
-              { label: isZh ? '传奇图纸' : 'Legendary', value: 'legendary' },
-              { label: isZh ? '史诗图纸' : 'Epic', value: 'epic' },
-            ]"
-          />
-          <n-select
-            v-model:value="gearSlot"
-            size="small"
-            style="width: 130px;"
-            :options="[
-              { label: isZh ? '全部部位' : 'All Slots', value: 'all' },
-              { label: isZh ? '武器' : 'Weapon', value: 'weapon' },
-              { label: isZh ? '防具' : 'Armor', value: 'armor' },
-              { label: isZh ? '头盔' : 'Helm', value: 'helm' },
-              { label: isZh ? '饰品' : 'Accessory', value: 'accessory' },
-            ]"
-          />
+          <n-radio-group v-model:value="gearRarity" size="small">
+            <n-radio-button value="all">{{ isZh ? '全部品质' : 'All' }}</n-radio-button>
+            <n-radio-button value="legendary">{{ isZh ? '传奇' : 'Legendary' }}</n-radio-button>
+            <n-radio-button value="epic">{{ isZh ? '史诗' : 'Epic' }}</n-radio-button>
+          </n-radio-group>
+          <n-radio-group v-model:value="gearSlot" size="small">
+            <n-radio-button value="all">{{ isZh ? '全部部位' : 'All' }}</n-radio-button>
+            <n-radio-button value="weapon">{{ isZh ? '武器' : 'Weapon' }}</n-radio-button>
+            <n-radio-button value="armor">{{ isZh ? '防具' : 'Armor' }}</n-radio-button>
+            <n-radio-button value="helm">{{ isZh ? '头盔' : 'Helm' }}</n-radio-button>
+            <n-radio-button value="accessory">{{ isZh ? '饰品' : 'Accessory' }}</n-radio-button>
+          </n-radio-group>
         </div>
-        <div class="wb-grid-3">
+        <div class="wb-card-grid-3">
           <n-card v-for="sc in filteredSchematics.slice(0, 90)" :key="sc.itemId" size="small">
             <div style="display: flex; gap: 10px; align-items: flex-start;">
               <img

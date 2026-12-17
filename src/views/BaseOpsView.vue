@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { NAlert, NCard, NProgress, NRadioButton, NRadioGroup, NTag, NSpace } from 'naive-ui';
-import { Activity, AlertTriangle, BedDouble, Users } from 'lucide-vue-next';
-import type { GameDataBundle } from '@/contracts/game-data';
-import type { GuildSummary, ParsedSaveContract } from '@/contracts/save-schema';
+import { NAlert, NButton, NCard, NProgress, NRadioButton, NRadioGroup, NTag, NSpace } from 'naive-ui';
+import { Activity, AlertTriangle, BedDouble, Compass, Hammer, MapPin, Moon, Sun, Users } from 'lucide-vue-next';
+import type { GameDataBundle, WorkSuitabilityType } from '@/contracts/game-data';
+import type { BaseCampSummary, GuildSummary, ParsedPalInstance, ParsedSaveContract } from '@/contracts/save-schema';
 import type { BaseAuditFocus, BaseAuditResult } from '@/contracts/workers';
 import { auditBaseCamp } from '@/services/workbench-engine';
 import { buildSpeciesLookup } from '@/workers/base-audit.core';
-import { formatBaseCampName, formatSpeciesDisplayName } from '@/utils/display-names';
-import { WORK_META } from '@/utils/work-icons';
+import { formatPalContainerLabel, formatSpeciesDisplayName } from '@/utils/display-names';
+import { WORK_META, getWorkIcon, getWorkLabel } from '@/utils/work-icons';
 import PassiveBadge from '@/components/PassiveBadge.vue';
 import PalAvatar from '@/components/PalAvatar.vue';
 
@@ -21,6 +21,13 @@ const props = defineProps<{
   lang: 'zh' | 'en';
 }>();
 
+const emit = defineEmits<{
+  (e: 'locate-camp', camp: BaseCampSummary): void;
+  (e: 'locate-pal', pal: ParsedPalInstance): void;
+}>();
+
+const isZh = computed(() => props.lang === 'zh');
+
 const guildCamps = computed(() =>
   props.guild
     ? props.save.baseCamps.filter((b) => b.guildId === props.guild?.guildId)
@@ -31,15 +38,125 @@ const selectedBaseId = ref(guildCamps.value[0]?.baseCampId ?? '');
 const focus = ref<BaseAuditFocus>('nocturnal_24h');
 const result = ref<BaseAuditResult | null>(null);
 
+const speciesMap = computed(() => buildSpeciesLookup(props.gameData.species));
+const passiveMap = computed(() => new Map(props.gameData.passives.map((p) => [p.id, p])));
+const facilityMap = computed(() => {
+  const m = new Map<string, string>();
+  for (const f of props.gameData.facilities) {
+    m.set(f.id.toLowerCase(), isZh.value ? f.nameZh : f.nameEn);
+  }
+  return m;
+});
+
+function inferRegionFromCoords(pixelX: number, pixelY: number): string {
+  if (pixelX < 660 && pixelY > 1220) return isZh.value ? '天坠之地' : 'Feybreak';
+  if (pixelX >= 660 && pixelX <= 1045 && pixelY >= 780 && pixelY <= 1180) return isZh.value ? '黑曜火山' : 'Mt. Obsidian';
+  if (pixelX >= 740 && pixelX <= 1045 && pixelY >= 410 && pixelY <= 660) return isZh.value ? '樱岛' : 'Sakurajima';
+  if (pixelX >= 975 && pixelX <= 1395 && pixelY >= 100 && pixelY <= 520) return isZh.value ? '白银灵峰' : 'Astral Mts';
+  if (pixelX >= 1395 && pixelY >= 180 && pixelY <= 680) return isZh.value ? '干燥沙漠' : 'Desert';
+  return isZh.value ? '帕洛斯群岛' : 'Palpagos';
+}
+
+function summarizeBaseIdentity(camp: BaseCampSummary, idx: number): {
+  title: string;
+  roleTag: string;
+  region: string;
+  facilityChips: Array<{ id: string; label: string; count: number }>;
+} {
+  const counts = new Map<string, number>();
+  for (const f of camp.facilities) {
+    counts.set(f.objectId, (counts.get(f.objectId) ?? 0) + 1);
+  }
+  const oilCount = (counts.get('OilPump') ?? 0) + (counts.get('OilPump02') ?? 0);
+  const breedCount = counts.get('BreedFarm') ?? 0;
+  const ranchCount = counts.get('MonsterFarm') ?? 0;
+  let farmCount = 0;
+  let mineCount = 0;
+  let factoryCount = 0;
+  for (const [oid, c] of counts.entries()) {
+    if (oid.includes('FarmBlock')) farmCount += c;
+    if (oid.includes('Pit') || oid.includes('Mining')) mineCount += c;
+    if (oid.includes('Factory') || oid.includes('Furnace')) factoryCount += c;
+  }
+
+  let roleTag = isZh.value ? '综合据点' : 'General Base';
+  if (oilCount > 0 && factoryCount === 0 && farmCount === 0) {
+    roleTag = isZh.value ? `原油矿场 · ${oilCount} 台采油机` : `Oil Rig Base · ${oilCount} Pumps`;
+  } else if (breedCount > 0 && farmCount === 0 && mineCount === 0) {
+    roleTag = isZh.value ? `配种基地 · ${breedCount} 座配种场` : `Breeding Base · ${breedCount} Pens`;
+  } else if (ranchCount >= 2 && factoryCount === 0 && mineCount === 0) {
+    roleTag = isZh.value ? `牧场基地 · ${ranchCount} 座畜牧场` : `Ranch Base · ${ranchCount} Ranches`;
+  } else if (farmCount > 0 || factoryCount > 0) {
+    roleTag = isZh.value
+      ? `主生产/制造基地${farmCount > 0 ? ` · ${farmCount} 块农田` : ''}`
+      : `Production Hub${farmCount > 0 ? ` · ${farmCount} Farms` : ''}`;
+  } else if (mineCount > 0) {
+    roleTag = isZh.value ? `矿石采集据点` : `Mining Outpost`;
+  }
+
+  const region = inferRegionFromCoords(camp.pixelX, camp.pixelY);
+  const rawTrim = (camp.name ?? '').trim();
+  const isDefaultName = !rawTrim || /^新規生成拠点テンプレート名\d*\(仮\)$/.test(rawTrim);
+  const title = isDefaultName
+    ? `${region}据点 #${idx + 1}`
+    : rawTrim;
+
+  const IGNORED_DECOR = new Set(['PalBoxV2', 'MedicalPalBed_03', 'MedicalPalBed_04', 'MedicalPalBed_05', 'PalFoodBox', 'CoolerPalFoodBox']);
+  const FRIENDLY_NAMES: Record<string, string> = {
+    OilPump: '原油提炼机',
+    OilPump02: '高压采油机',
+    ElectricGenerator: '发电机',
+    ElectricGenerator_Large: '大型发电机',
+    MonsterFarm: '家畜牧场',
+    BreedFarm: '配种牧场',
+    BlastFurnace4: '巨型熔炉',
+    HugeKitchen: '巨大电气厨房',
+    CookingStove: '料理锅',
+    Factory_Hard_04: '高等文明工厂',
+    WeaponFactory_Dirty_04: '高阶武器流水线',
+    SphereFactory_Black_04: '高阶帕鲁球工厂',
+    MedicineFacility_03: '高级制药台',
+    StationDeforest2: '伐木场',
+    CopperPit_2: '金属矿场 II',
+    Stonepit: '采石场',
+    CoalPit: '石炭矿场',
+    SulfurPit: '硫磺矿场',
+    QuartzPit: '纯水晶矿场',
+    CrystalPit: '六棱晶矿场',
+    Refrigerator: '冰箱',
+    Spa2: '高阶温泉',
+    HatchingPalEgg: '孵蛋器',
+    Lab: '帕鲁研究所',
+    Expedition: '远征站',
+    GlobalPalStorage: '跨界终端',
+  };
+
+  const mergedLabels = new Map<string, number>();
+  for (const [oid, c] of counts.entries()) {
+    if (IGNORED_DECOR.has(oid) || oid.startsWith('ItemChest') || oid.startsWith('Container')) continue;
+    let label = oid.startsWith('FarmBlock')
+      ? (isZh.value ? '农田种植园' : 'Plantation')
+      : (FRIENDLY_NAMES[oid] ?? facilityMap.value.get(oid.toLowerCase()) ?? '');
+    if (!label) continue;
+    mergedLabels.set(label, (mergedLabels.get(label) ?? 0) + c);
+  }
+  const facilityChips = Array.from(mergedLabels.entries())
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 12)
+    .map(([label, count], i) => ({ id: `${i}_${label}`, label, count }));
+
+  return { title, roleTag, region, facilityChips };
+}
+
 const baseOptions = computed(() =>
   guildCamps.value.map((b, idx) => ({
     camp: b,
-    label: formatBaseCampName(b.name, idx, props.lang),
+    meta: summarizeBaseIdentity(b, idx),
   }))
 );
 
 const focusOptions = computed<Array<{ label: string; value: BaseAuditFocus }>>(() =>
-  props.lang === 'zh'
+  isZh.value
     ? [
         { label: '夜间 24h 不断工', value: 'nocturnal_24h' },
         { label: '白昼产能', value: 'daytime_output' },
@@ -52,19 +169,50 @@ const focusOptions = computed<Array<{ label: string; value: BaseAuditFocus }>>((
       ]
 );
 
-const speciesMap = computed(() => buildSpeciesLookup(props.gameData.species));
-const passiveMap = computed(() => new Map(props.gameData.passives.map((p) => [p.id, p])));
-
-const selectedCamp = computed(
-  () => guildCamps.value.find((b) => b.baseCampId === selectedBaseId.value) ?? guildCamps.value[0]
+const selectedCampEntry = computed(
+  () => baseOptions.value.find((o) => o.camp.baseCampId === selectedBaseId.value) ?? baseOptions.value[0]
 );
+const selectedCamp = computed(() => selectedCampEntry.value?.camp);
+
+const currentCampWorkers = computed(() => {
+  const camp = selectedCamp.value;
+  if (!camp) return [];
+  const workerSet = new Set(camp.workerPalIds);
+  return props.save.pals
+    .filter((p) => workerSet.has(p.instanceId))
+    .map((pal) => {
+      const sp = speciesMap.value.get(pal.speciesId);
+      const works: Array<{ work: WorkSuitabilityType; level: number }> = [];
+      if (sp) {
+        for (const [wk, lv] of Object.entries(sp.workSuitability)) {
+          const bonus = pal.workSuitabilityBonus?.[wk as WorkSuitabilityType] ?? 0;
+          const total = (lv ?? 0) + bonus;
+          if (total > 0) works.push({ work: wk as WorkSuitabilityType, level: total });
+        }
+        works.sort((a, b) => b.level - a.level);
+      }
+      const hasVampireOrNocturnal = pal.passiveIds.some(
+        (pid) => /Nocturnal|NonSleep|Vampire/i.test(pid)
+      );
+      const isNocturnal = Boolean(sp?.isNocturnal || hasVampireOrNocturnal);
+      return { pal, sp, works: works.slice(0, 4), isNocturnal };
+    });
+});
+
+function findDaytimeWorkerToReplace(workType: WorkSuitabilityType): string | null {
+  const sleeping = currentCampWorkers.value.find(
+    (w) => !w.isNocturnal && w.works.some((wk) => wk.work === workType)
+  );
+  if (!sleeping) return null;
+  return formatSpeciesDisplayName(sleeping.pal.speciesId, speciesMap.value, props.lang);
+}
 
 const issueCount = computed(
   () => (result.value?.workBreakdown.filter((w) => w.status !== 'ok').length ?? 0)
 );
 
 watch(
-  () => [selectedBaseId.value, focus.value, guildCamps.value],
+  () => [selectedBaseId.value, focus.value, guildCamps.value, props.gameData.facilities],
   async () => {
     const camp = guildCamps.value.find((b) => b.baseCampId === selectedBaseId.value) ?? guildCamps.value[0];
     if (!camp) {
@@ -95,32 +243,43 @@ watch(
   <div style="display: flex; flex-direction: column; gap: 16px;">
     <div class="wb-page-header" style="margin-bottom: 0;">
       <div>
-        <h1 class="wb-page-title">据点红灯体检仪</h1>
-        <p class="wb-page-sub">尊重专精据点流水线，只报夜班断工、床位不足与工种缺口，并推荐闲置高阶替补</p>
+        <h1 class="wb-page-title">{{ isZh ? '据点红灯体检仪' : 'Base Camp Operations Audit' }}</h1>
+        <p class="wb-page-sub">
+          {{
+            isZh
+              ? '自动按坐标与建筑识别每个据点用途，列出当前在岗帕鲁名单、设施缺口与可直接替换的高阶帕鲁'
+              : 'Auto-identifies each base role by coords & structures, showing on-duty pals, night gaps & idle replacements'
+          }}
+        </p>
       </div>
     </div>
 
+    <!-- 据点识别切换条（带区域+职能+坐标+工人） -->
     <n-card size="small" class="wb-card" :bordered="false">
-      <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px;">
-        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px;">
-          <span class="wb-muted" style="margin-right: 4px;">所属公会据点：</span>
+      <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;">
+        <div style="display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px;">
           <button
             v-for="opt in baseOptions"
             :key="opt.camp.baseCampId"
             type="button"
             class="wb-layer-chip"
             :class="{ 'is-active': selectedCamp?.baseCampId === opt.camp.baseCampId }"
+            style="padding: 7px 11px; flex-direction: column; align-items: flex-start; gap: 2px;"
             @click="selectedBaseId = opt.camp.baseCampId"
           >
-            <span>{{ opt.label }}</span>
-            <span class="wb-muted tabular-nums" style="font-size: 11px;">
-              Lv.{{ opt.camp.level }} · {{ opt.camp.workerPalIds.length }}只
-            </span>
+            <div style="display: flex; align-items: center; gap: 6px; font-weight: 600;">
+              <MapPin :size="13" style="color: #38bdf8;" />
+              <span>{{ opt.meta.title }}</span>
+              <span class="wb-muted tabular-nums" style="font-size: 11px;">({{ Math.round(opt.camp.gameX) }}, {{ Math.round(opt.camp.gameY) }})</span>
+            </div>
+            <div class="wb-muted" style="font-size: 11px;">
+              {{ opt.meta.roleTag }} · {{ opt.camp.workerPalIds.length }} {{ isZh ? '只' : 'pals' }}
+            </div>
           </button>
         </div>
 
         <div style="display: flex; align-items: center; gap: 8px;">
-          <span class="wb-muted">体检侧重：</span>
+          <span class="wb-muted">{{ isZh ? '体检侧重：' : 'Focus:' }}</span>
           <n-radio-group v-model:value="focus" size="small">
             <n-radio-button v-for="fo in focusOptions" :key="fo.value" :value="fo.value">
               {{ fo.label }}
@@ -130,58 +289,136 @@ watch(
       </div>
     </n-card>
 
-    <template v-if="result && selectedCamp">
+    <template v-if="result && selectedCamp && selectedCampEntry">
+      <!-- 基地实机身份与设施概览卡 -->
+      <div class="wb-card" style="padding: 13px 16px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 10px;">
+          <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+            <strong style="font-size: 15px; color: #f8fafc;">{{ selectedCampEntry.meta.title }}</strong>
+            <n-tag size="tiny" type="info" :bordered="false">{{ selectedCampEntry.meta.roleTag }}</n-tag>
+            <span class="wb-muted tabular-nums" style="font-size: 12px;">
+              {{ isZh ? '游戏坐标' : 'Coords' }} ({{ Math.round(selectedCamp.gameX) }}, {{ Math.round(selectedCamp.gameY) }})
+            </span>
+          </div>
+          <n-button size="tiny" secondary type="info" @click="emit('locate-camp', selectedCamp)">
+            <template #icon><Compass :size="12" /></template>
+            {{ isZh ? '在地图雷达查看据点位置' : 'Locate on Map' }}
+          </n-button>
+        </div>
+
+        <div v-if="selectedCampEntry.meta.facilityChips.length > 0" style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px;">
+          <span class="wb-muted" style="font-size: 11.5px; display: inline-flex; align-items: center; gap: 4px;">
+            <Hammer :size="12" /> {{ isZh ? '关键生产设施：' : 'Key Facilities:' }}
+          </span>
+          <span
+            v-for="fc in selectedCampEntry.meta.facilityChips"
+            :key="fc.id"
+            class="wb-pill-stat tabular-nums"
+            style="font-size: 11.5px; padding: 2px 8px;"
+          >
+            {{ fc.label }} ×{{ fc.count }}
+          </span>
+        </div>
+      </div>
+
       <div class="wb-kpi-grid">
         <div class="wb-card wb-kpi-card" :class="result.healthScore >= 80 ? 'wb-kpi-emerald' : 'wb-kpi-gold'">
           <div style="display: flex; justify-content: space-between; align-items: center;">
-            <span class="wb-muted">据点综合健康分</span>
+            <span class="wb-muted">{{ isZh ? '据点综合健康分' : 'Base Health' }}</span>
             <span class="wb-kpi-icon" style="color: var(--wb-emerald);"><Activity :size="15" /></span>
           </div>
           <div style="font-size: 28px; font-weight: 700; margin: 10px 0 4px;" class="tabular-nums">
             <span :style="{ color: result.healthScore >= 80 ? 'var(--wb-emerald)' : 'var(--wb-gold)' }">{{ result.healthScore }}</span>
             <span class="wb-muted" style="font-size: 14px;"> / 100</span>
           </div>
-          <div class="wb-muted">按{{ focus === 'nocturnal_24h' ? '夜班 24h' : '日班' }}工种需求评估</div>
+          <div class="wb-muted">{{ focus === 'nocturnal_24h' ? (isZh ? '按夜班 24h 工种需求评估' : '24h night shift eval') : (isZh ? '按日班工种需求评估' : 'Daytime eval') }}</div>
         </div>
 
         <div class="wb-card wb-kpi-card wb-kpi-sky">
           <div style="display: flex; justify-content: space-between; align-items: center;">
-            <span class="wb-muted">在岗工人 / 世界人数上限</span>
+            <span class="wb-muted">{{ isZh ? '在岗工人 / 世界人数上限' : 'Workers / World Cap' }}</span>
             <span class="wb-kpi-icon" style="color: var(--wb-accent);"><Users :size="15" /></span>
           </div>
           <div style="font-size: 28px; font-weight: 700; margin: 10px 0 4px;" class="tabular-nums">
             <span style="color: var(--wb-accent);">{{ selectedCamp.workerPalIds.length }}</span>
-            <span class="wb-muted" style="font-size: 14px;"> / {{ save.worldMeta.baseCampWorkerMaxNum }}</span>
+            <span class="wb-muted" style="font-size: 14px;"> / {{ save.worldMeta.baseCampWorkerMaxNum ?? 15 }}</span>
           </div>
-          <div class="wb-muted">设施数 {{ selectedCamp.facilities.length }} 座 · 已按公会隔离</div>
+          <div class="wb-muted">{{ isZh ? `实建设施 ${selectedCamp.facilities.length} 座 · 温泉 ${selectedCamp.hotSpringCount} 座` : `${selectedCamp.facilities.length} objects · ${selectedCamp.hotSpringCount} springs` }}</div>
         </div>
 
         <div class="wb-card wb-kpi-card" :class="selectedCamp.palBedCount >= selectedCamp.workerPalIds.length ? 'wb-kpi-emerald' : 'wb-kpi-gold'">
           <div style="display: flex; justify-content: space-between; align-items: center;">
-            <span class="wb-muted">帕鲁床位覆盖</span>
+            <span class="wb-muted">{{ isZh ? '帕鲁床位覆盖' : 'Pal Bed Coverage' }}</span>
             <span class="wb-kpi-icon" style="color: var(--wb-violet);"><BedDouble :size="15" /></span>
           </div>
           <div style="font-size: 28px; font-weight: 700; margin: 10px 0 4px;" class="tabular-nums">
             {{ selectedCamp.palBedCount }}
-            <span class="wb-muted" style="font-size: 14px;"> 张床</span>
+            <span class="wb-muted" style="font-size: 14px;"> {{ isZh ? '张床' : 'beds' }}</span>
           </div>
           <div class="wb-muted">
-            {{ selectedCamp.palBedCount >= selectedCamp.workerPalIds.length ? '床位充足，无 SAN 值跌落风险' : `短缺 ${selectedCamp.workerPalIds.length - selectedCamp.palBedCount} 张床位` }}
+            {{
+              selectedCamp.palBedCount >= selectedCamp.workerPalIds.length
+                ? (isZh ? '床位充足，无 SAN 值跌落风险' : 'Beds sufficient')
+                : (isZh ? `短缺 ${selectedCamp.workerPalIds.length - selectedCamp.palBedCount} 张床位` : `Short ${selectedCamp.workerPalIds.length - selectedCamp.palBedCount} beds`)
+            }}
           </div>
         </div>
 
         <div class="wb-card wb-kpi-card" :class="issueCount === 0 ? 'wb-kpi-emerald' : 'wb-kpi-gold'">
           <div style="display: flex; justify-content: space-between; align-items: center;">
-            <span class="wb-muted">工种红黄灯告警</span>
+            <span class="wb-muted">{{ isZh ? '工种红黄灯告警' : 'Work Warnings' }}</span>
             <span class="wb-kpi-icon" style="color: var(--wb-gold);"><AlertTriangle :size="15" /></span>
           </div>
           <div style="font-size: 28px; font-weight: 700; margin: 10px 0 4px;" class="tabular-nums">
             <span :style="{ color: issueCount === 0 ? 'var(--wb-emerald)' : 'var(--wb-danger)' }">{{ issueCount }}</span>
-            <span class="wb-muted" style="font-size: 14px;"> / {{ result.workBreakdown.length }} 项</span>
+            <span class="wb-muted" style="font-size: 14px;"> / {{ result.workBreakdown.length }}</span>
           </div>
-          <div class="wb-muted">下方已为缺口筛出闲置 Top 3 替补</div>
+          <div class="wb-muted">{{ isZh ? '下方列出在岗名单与可直接替换人选' : 'See on-duty roster & replacements below' }}</div>
         </div>
       </div>
+
+      <!-- 当前在岗打工帕鲁名单（先让玩家看清基地里站着谁） -->
+      <n-card :title="isZh ? `当前驻扎在岗帕鲁 (${currentCampWorkers.length} 只)` : `On-Duty Base Pals (${currentCampWorkers.length})`" size="small" class="wb-card" :bordered="false">
+        <div v-if="currentCampWorkers.length === 0" class="wb-muted">
+          {{ isZh ? '当前据点尚未部署任何在岗帕鲁。' : 'No Pals currently assigned to this base.' }}
+        </div>
+        <div v-else class="wb-card-grid-4">
+          <div
+            v-for="w in currentCampWorkers"
+            :key="w.pal.instanceId"
+            style="padding: 9px 10px; border-radius: 9px; background: var(--wb-surface-2); border: 1px solid var(--wb-border); display: flex; flex-direction: column; gap: 6px; cursor: pointer;"
+            @click="emit('locate-pal', w.pal)"
+          >
+            <div style="display: flex; align-items: center; gap: 9px;">
+              <PalAvatar :species="w.sp" :species-id="w.pal.speciesId" :size="36" :show-element="false" />
+              <div style="flex: 1; min-width: 0;">
+                <div style="display: flex; justify-content: space-between; align-items: center; gap: 4px;">
+                  <strong style="font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                    {{ formatSpeciesDisplayName(w.pal.speciesId, speciesMap, lang) }}
+                  </strong>
+                  <n-tag size="tiny" :bordered="false" :type="w.isNocturnal ? 'info' : 'default'">
+                    <template #icon><component :is="w.isNocturnal ? Moon : Sun" :size="10" /></template>
+                    {{ w.isNocturnal ? (isZh ? '夜行' : '24h') : (isZh ? '白班' : 'Day') }}
+                  </n-tag>
+                </div>
+                <div style="display: flex; gap: 5px; flex-wrap: wrap; margin-top: 3px;">
+                  <span
+                    v-for="wk in w.works"
+                    :key="wk.work"
+                    style="display: inline-flex; align-items: center; gap: 2px; font-size: 11px; color: #cbd5e1;"
+                  >
+                    <img :src="getWorkIcon(wk.work)" :title="getWorkLabel(wk.work, lang)" style="width: 12px; height: 12px;" />
+                    {{ wk.level }}
+                  </span>
+                </div>
+              </div>
+            </div>
+            <div v-if="w.pal.passiveIds.length > 0" style="display: flex; flex-wrap: wrap; gap: 4px;">
+              <PassiveBadge v-for="pid in w.pal.passiveIds" :key="pid" :skill-id="pid" :skill-map="passiveMap" :lang="lang" />
+            </div>
+          </div>
+        </div>
+      </n-card>
 
       <n-alert
         v-for="(al, idx) in result.alerts"
@@ -192,8 +429,8 @@ watch(
         <strong>{{ al.title }}：</strong>{{ al.detail }}
       </n-alert>
 
-      <n-card :title="`工种供需红灯体检（健康度 ${result.healthScore} 分）`" size="small" class="wb-card" :bordered="false">
-        <div style="display: flex; flex-direction: column; gap: 14px;">
+      <n-card :title="isZh ? `工种供需诊断与替补建议（健康度 ${result.healthScore} 分）` : `Workforce Demand Audit (${result.healthScore}/100)`" size="small" class="wb-card" :bordered="false">
+        <div style="display: flex; flex-direction: column; gap: 12px;">
           <div
             v-for="gap in result.workBreakdown"
             :key="gap.workType"
@@ -201,13 +438,11 @@ watch(
           >
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; flex-wrap: wrap; gap: 8px;">
               <span style="display: inline-flex; align-items: center; gap: 6px;">
-                <img
-                  :src="WORK_META[gap.workType].icon"
-                  alt=""
-                  style="width: 18px; height: 18px; object-fit: contain;"
-                />
-                <b>{{ WORK_META[gap.workType]?.labelZh ?? gap.workType }}</b>
-                <span class="wb-muted">（要求 Lv.{{ gap.requiredMinLevel }} / 当前最高 Lv.{{ gap.currentMaxLevel }}）</span>
+                <img :src="WORK_META[gap.workType].icon" alt="" style="width: 18px; height: 18px; object-fit: contain;" />
+                <b>{{ getWorkLabel(gap.workType, lang) }}</b>
+                <span class="wb-muted">
+                  （{{ isZh ? `设施需求 Lv.${gap.requiredMinLevel} / 当前最高 Lv.${gap.currentMaxLevel}` : `Req Lv.${gap.requiredMinLevel} / Max Lv.${gap.currentMaxLevel}` }}）
+                </span>
               </span>
               <n-tag
                 size="tiny"
@@ -215,12 +450,12 @@ watch(
               >
                 {{
                   gap.status === 'ok'
-                    ? '正常'
+                    ? (isZh ? '正常' : 'OK')
                     : gap.status === 'missing'
-                      ? '红灯：无人负责'
+                      ? (isZh ? '红灯：无人负责' : 'Missing')
                       : gap.status === 'night_halt'
-                        ? '黄灯：夜间停工'
-                        : '黄灯：等级偏低'
+                        ? (isZh ? '黄灯：夜间停工' : 'Night Halt')
+                        : (isZh ? '黄灯：等级偏低' : 'Understaffed')
                 }}
               </n-tag>
             </div>
@@ -231,16 +466,23 @@ watch(
               :status="gap.nightCoverageRatio >= 0.5 ? 'success' : 'warning'"
               style="margin-bottom: 8px;"
             >
-              <span class="wb-muted">夜班 {{ Math.round(gap.nightCoverageRatio * 100) }}%</span>
+              <span class="wb-muted">{{ isZh ? '夜班覆盖' : 'Night' }} {{ Math.round(gap.nightCoverageRatio * 100) }}%</span>
             </n-progress>
 
-            <div v-if="gap.topIdleCandidates.length > 0">
-              <div class="wb-muted" style="margin-bottom: 6px;">仓库闲置高阶候选（可进游戏用基地一键替换）：</div>
+            <div v-if="gap.topIdleCandidates.length > 0 && gap.status !== 'ok'">
+              <div class="wb-muted" style="margin-bottom: 6px;">
+                {{
+                  findDaytimeWorkerToReplace(gap.workType) && gap.status === 'night_halt'
+                    ? (isZh ? `建议从箱内调出以下闲置帕鲁，替换当前会睡觉的【${findDaytimeWorkerToReplace(gap.workType)}】：` : `Replace sleeping [${findDaytimeWorkerToReplace(gap.workType)}] with:`)
+                    : (isZh ? '仓库闲置高阶候选（标明了所在页格，可直接去基地替换）：' : 'Top idle candidates from box:')
+                }}
+              </div>
               <div style="display: flex; flex-wrap: wrap; gap: 8px;">
                 <div
                   v-for="cand in gap.topIdleCandidates"
                   :key="cand.pal.instanceId"
-                  style="padding: 8px 10px; border-radius: 8px; background: rgba(15, 23, 42, 0.7); border: 1px solid var(--wb-border); display: flex; align-items: center; gap: 10px;"
+                  style="padding: 8px 10px; border-radius: 8px; background: rgba(15, 23, 42, 0.7); border: 1px solid var(--wb-border); display: flex; align-items: center; gap: 10px; cursor: pointer;"
+                  @click="emit('locate-pal', cand.pal)"
                 >
                   <PalAvatar
                     :species="speciesMap.get(cand.pal.speciesId)"
@@ -248,9 +490,11 @@ watch(
                     :size="36"
                   />
                   <div>
-                    <div style="font-size: 13px; font-weight: 600; margin-bottom: 4px;">
+                    <div style="font-size: 13px; font-weight: 600; margin-bottom: 3px;">
                       {{ formatSpeciesDisplayName(cand.pal.speciesId, speciesMap, lang) }}
-                      <span class="wb-muted">({{ cand.reason }})</span>
+                      <span class="wb-muted" style="font-weight: 400; font-size: 11.5px;">
+                        · {{ formatPalContainerLabel(cand.pal.location, lang) }} ({{ cand.reason }})
+                      </span>
                     </div>
                     <n-space size="small">
                       <PassiveBadge v-for="pid in cand.pal.passiveIds" :key="pid" :skill-id="pid" :skill-map="passiveMap" :lang="lang" />
