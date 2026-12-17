@@ -146,19 +146,19 @@ function formatLocation(pal: ParsedPalInstance): string {
       <div style="display: flex; flex-direction: column; gap: 16px;">
         <n-card size="small" class="wb-card" :bordered="false">
           <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--wb-border);">
-            <span class="wb-muted" style="font-weight: 600;">常用目标预设：</span>
-            <n-button size="tiny" secondary type="info" @click="applyPreset('Anubis', ['CraftSpeed_up2', 'CraftSpeed_up3'])">
+            <span class="wb-muted">常用目标：</span>
+            <n-button size="tiny" quaternary type="info" @click="applyPreset('Anubis', ['CraftSpeed_up2', 'CraftSpeed_up3'])">
               工匠阿努比斯
             </n-button>
-            <n-button size="tiny" secondary type="info" @click="applyPreset('JetDragon', ['MoveSpeed_up_3', 'Legend'])">
+            <n-button size="tiny" quaternary type="info" @click="applyPreset('JetDragon', ['MoveSpeed_up_3', 'Legend'])">
               极速空涡龙
             </n-button>
-            <n-button size="tiny" secondary type="warning" @click="applyPreset('KingWhale', ['PAL_ALLAttack_up2', 'Defense_up2'])">
+            <n-button size="tiny" quaternary type="warning" @click="applyPreset('KingWhale', ['PAL_ALLAttack_up2', 'Defense_up2'])">
               「霸」备战奥沧鲸
             </n-button>
             <span v-if="targetSpeciesObj" class="wb-muted" style="margin-left: auto;">
-              目标 CombiRank：<b class="tabular-nums" style="color: var(--wb-text);">{{ targetSpeciesObj.combiRank }}</b>
-              · {{ targetSpeciesObj.allowRegularBreeding ? '支持常规配种合成' : '仅限同种自交/特殊配方' }}
+              目标配种值：<b class="tabular-nums" style="color: var(--wb-text);">{{ targetSpeciesObj.combiRank }}</b>
+              · {{ targetSpeciesObj.allowRegularBreeding ? '支持常规合成' : '仅限同种/固定配方' }}
             </span>
           </div>
 
@@ -256,9 +256,12 @@ function formatLocation(pal: ParsedPalInstance): string {
 
                 <div
                   v-if="cIdx < groupNodesByGen(route.nodes).length - 1"
-                  style="display: flex; align-items: center; justify-content: center; color: var(--wb-muted); font-size: 20px; padding: 0 2px;"
+                  style="display: flex; align-items: center; justify-content: center; padding: 0 4px; flex-shrink: 0;"
                 >
-                  ──▶
+                  <svg width="36" height="24" viewBox="0 0 36 24" fill="none" aria-hidden="true">
+                    <path d="M2 12H31" stroke="rgba(56, 189, 248, 0.55)" stroke-width="1.8" stroke-linecap="round" stroke-dasharray="3 3" />
+                    <path d="M25 6L32 12L25 18" stroke="#38bdf8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+                  </svg>
                 </div>
               </template>
             </div>

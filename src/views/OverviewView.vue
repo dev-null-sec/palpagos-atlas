@@ -5,7 +5,6 @@ import {
   ArrowUpRight,
   CheckCircle2,
   Circle,
-  Sparkles,
 } from 'lucide-vue-next';
 import type { GameDataBundle } from '@/contracts/game-data';
 import type { GuildSummary, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
@@ -267,14 +266,14 @@ const cleanWorldName = computed(() => props.save.worldMeta.worldName.replace(/�
       </div>
     </div>
 
-    <!-- 1.1 版本核心追踪矩阵（1 张全宽世界树主线卡 + 工整 4×2 塔主网格，彻底消除 4+4+1 孤立行） -->
+    <!-- 1.1 版本核心追踪矩阵（1 张全宽世界树主线卡 + 工整 4×2 塔主网格） -->
     <div class="wb-card">
       <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; flex-wrap: wrap; gap: 8px;">
         <div style="display: flex; align-items: center; gap: 8px;">
-          <Sparkles :size="16" style="color: var(--wb-accent);" />
+          <span style="width: 3px; height: 15px; border-radius: 99px; background: var(--wb-accent);" />
           <strong style="font-size: 15px;">1.1 高塔首领招募 &amp; 世界树「遗失的记忆」追踪矩阵</strong>
         </div>
-        <span class="wb-muted">已收编/完成 {{ completedQuestCount }} / {{ gameData.questChains.length }} · 老玩家回流必查</span>
+        <span class="wb-muted">已收编 / 完成 <b class="tabular-nums" style="color: var(--wb-text);">{{ completedQuestCount }} / {{ gameData.questChains.length }}</b></span>
       </div>
 
       <!-- 世界树主线独占一行横幅卡 -->
@@ -372,8 +371,8 @@ const cleanWorldName = computed(() => props.save.worldMeta.worldName.replace(/�
                   }}
                 </n-tag>
               </div>
-              <div class="wb-muted" style="font-size: 11.5px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
-                {{ qc.rewardSummaryZh }}
+              <div class="wb-muted" style="font-size: 11.5px; margin-top: 2px;">
+                {{ qc.id === 'Sub_TowerBossAwaken_GrassBoss' ? '收编入队 + 解锁化妆台服装' : '收编塔主入队 + 解锁服装' }}
               </div>
             </div>
           </div>
@@ -405,9 +404,9 @@ const cleanWorldName = computed(() => props.save.worldMeta.worldName.replace(/�
         <span class="wb-muted">共 {{ nearTwelveSpecies.length }} 种接近满捕</span>
       </div>
       <div v-if="nearTwelveSpecies.length === 0" class="wb-muted">当前可见图鉴均已抓满 12 只或尚未开抓。</div>
-      <div v-else style="display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px;">
+      <div v-else class="wb-grid-6">
         <div
-          v-for="item in nearTwelveSpecies"
+          v-for="item in nearTwelveSpecies.slice(0, 12)"
           :key="item.species.id"
           style="padding: 10px 12px; border-radius: 10px; background: var(--wb-surface-2); border: 1px solid var(--wb-border); display: flex; align-items: center; gap: 10px;"
         >

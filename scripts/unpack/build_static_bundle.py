@@ -265,7 +265,27 @@ def main():
             "effects": effects,
         })
 
-    # 5. 传奇 / 史诗设计图清单（items.json 中的 Blueprint 筛选，剔除 _fix / Test 重复）
+    # 5. 传奇 / 史诗设计图清单（items.json 中的 Blueprint 筛选，剔除 _fix / Test 重复，并匹配本体装备图标）
+    items_by_id = {it.get("asset", ""): it for it in items.get("items", []) if it.get("asset")}
+
+    def resolve_schematic_icon(blueprint_id: str, fallback_icon: str) -> str:
+        raw = blueprint_id[len("Blueprint_"):] if blueprint_id.startswith("Blueprint_") else blueprint_id
+        cands = [
+            raw,
+            re.sub(r"_[0-9]+$", "", raw),
+            re.sub(r"_Default[0-9]+$", "_Default", raw),
+            re.sub(r"_[0-9]+$", "", raw) + "_Default",
+            re.sub(r"_[0-9]+$", "_1", raw),
+            re.sub(r"_1$", "", raw),
+        ]
+        for cand in cands:
+            base_it = items_by_id.get(cand)
+            if base_it and base_it.get("icon"):
+                p = copy_icon_rel(base_it["icon"])
+                if p:
+                    return p
+        return copy_icon_rel(fallback_icon)
+
     schematics_list = []
     seen_bp_names = set()
     for it in items.get("items", []):
@@ -292,7 +312,7 @@ def main():
             "slotType": slot,
             "isNewEndgame": is_endgame,
             "dropSourceZh": format_schematic_source(loc.get("description", ""), rarity, slot, is_endgame),
-            "iconPath": copy_icon_rel(it.get("icon", "")),
+            "iconPath": resolve_schematic_icon(iid, it.get("icon", "")),
         })
 
     # 6. 核心据点设施（从 world.json structures 提炼并标注工作适应性需求）

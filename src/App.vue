@@ -7,6 +7,7 @@ import {
   NConfigProvider,
   NSelect,
   NSwitch,
+  NTooltip,
   type GlobalThemeOverrides,
 } from 'naive-ui';
 import {
@@ -35,10 +36,27 @@ const themeOverrides: GlobalThemeOverrides = {
     primaryColor: '#38bdf8',
     primaryColorHover: '#7dd3fc',
     primaryColorPressed: '#0284c7',
+    infoColor: '#38bdf8',
+    infoColorHover: '#7dd3fc',
+    infoColorPressed: '#0284c7',
+    successColor: '#34d399',
+    warningColor: '#f5b942',
+    errorColor: '#fb7185',
+    bodyColor: '#070b12',
     cardColor: '#0e1522',
     modalColor: '#0e1522',
     popoverColor: '#131d2f',
+    inputColor: '#0b1220',
+    borderColor: 'rgba(148, 163, 184, 0.16)',
     borderRadius: '10px',
+  },
+  Button: {
+    borderRadiusSmall: '8px',
+    borderRadiusMedium: '9px',
+    fontWeight: '500',
+  },
+  Tag: {
+    borderRadius: '6px',
   },
 };
 
@@ -83,7 +101,7 @@ const activeGuild = computed(() =>
 
 const playerOptions = computed(() =>
   currentSave.value.players.map((p) => ({
-    label: `${p.nickname} · Lv.${p.level}`,
+    label: `Lv.${p.level} · ${p.nickname.replace(/（Lv\.\d+）/g, '').trim()}`,
     value: p.playerUid,
   }))
 );
@@ -252,27 +270,26 @@ async function onGlobalDrop(e: DragEvent) {
             v-if="playerOptions.length > 0"
             v-model:value="selectedPlayerUid"
             size="small"
-            style="width: 170px;"
+            style="width: 196px;"
             :options="playerOptions"
           />
 
-          <div style="display: inline-flex; align-items: center; gap: 6px; padding: 0 4px;">
-            <n-switch v-model:value="techFilterEnabled" size="small" />
-            <span class="wb-muted" style="white-space: nowrap;">{{ lang === 'zh' ? '按等级过滤' : 'Lv Filter' }}</span>
-          </div>
-
-          <n-button
-            key="lang-toggle"
-            size="small"
-            quaternary
-            @click="lang = lang === 'zh' ? 'en' : 'zh'"
-          >
-            {{ lang === 'zh' ? 'EN' : '中文' }}
-          </n-button>
+          <n-tooltip trigger="hover" placement="bottom">
+            <template #trigger>
+              <label
+                style="display: inline-flex; align-items: center; gap: 6px; padding: 0 4px; cursor: pointer; user-select: none;"
+                @click="techFilterEnabled = !techFilterEnabled"
+              >
+                <n-switch :value="techFilterEnabled" size="small" @update:value="(v) => (techFilterEnabled = v)" @click.stop />
+                <span class="wb-muted" style="white-space: nowrap;">按等级过滤</span>
+              </label>
+            </template>
+            仅显示当前角色等级可解锁的图鉴与配种目标
+          </n-tooltip>
 
           <n-button key="pick-save-btn" size="small" type="info" @click="triggerFileSelect">
             <template #icon><Upload :size="14" /></template>
-            {{ lang === 'zh' ? '导入存档 / 目录' : 'Import Save' }}
+            导入存档 / 目录
           </n-button>
         </div>
       </header>

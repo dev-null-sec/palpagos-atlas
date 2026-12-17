@@ -327,18 +327,28 @@ const condensationSummary = computed(() => {
               style="display: flex; gap: 11px; align-items: flex-start;"
               :style="ownedSchematicSet.has(sc.itemId) ? 'border-color: rgba(52,211,153,0.38);' : ''"
             >
-              <img
-                v-if="sc.iconPath"
-                :src="sc.iconPath"
-                alt=""
-                decoding="async"
-                style="width: 42px; height: 42px; border-radius: 9px; background: #09101c; object-fit: contain; flex-shrink: 0; padding: 3px;"
+              <div
+                style="position: relative; width: 46px; height: 46px; border-radius: 10px; background: #09101c; flex-shrink: 0; display: flex; align-items: center; justify-content: center; padding: 4px;"
                 :style="
                   sc.rarity === 'legendary'
-                    ? 'border: 1.5px solid rgba(245,185,66,0.6); box-shadow: 0 0 12px rgba(245,185,66,0.16);'
-                    : 'border: 1.5px solid rgba(167,139,250,0.5);'
+                    ? 'border: 1.5px solid rgba(245,185,66,0.62); box-shadow: 0 0 14px rgba(245,185,66,0.16);'
+                    : 'border: 1.5px solid rgba(167,139,250,0.48);'
                 "
-              />
+              >
+                <img
+                  v-if="sc.iconPath"
+                  :src="sc.iconPath"
+                  :alt="sc.nameZh"
+                  decoding="sync"
+                  style="width: 100%; height: 100%; object-fit: contain;"
+                />
+                <img
+                  :src="'./icons/items/T_itemicon_Material_Blueprint.webp'"
+                  alt=""
+                  decoding="sync"
+                  style="position: absolute; right: -4px; bottom: -4px; width: 17px; height: 17px; border-radius: 4px; background: #0b1220; border: 1px solid rgba(148,163,184,0.35); padding: 1px;"
+                />
+              </div>
               <div style="flex: 1; min-width: 0;">
                 <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 6px; margin-bottom: 6px;">
                   <strong style="font-size: 13.5px; line-height: 1.3;">{{ lang === 'zh' ? sc.nameZh : sc.nameEn }}</strong>
