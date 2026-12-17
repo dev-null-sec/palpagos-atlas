@@ -45,7 +45,15 @@ const desc = computed(() => {
         style="cursor: help; user-select: none;"
         :style="skill?.tier === 'rainbow' ? 'border-color: rgba(167,139,250,0.65); color: #ddd6fe; background: rgba(139,92,246,0.16);' : ''"
       >
-        {{ label }}
+        <span style="display: inline-flex; align-items: center; gap: 4px;">
+          <img
+            v-if="skill?.iconPath"
+            :src="skill.iconPath"
+            alt=""
+            style="width: 12px; height: 12px; object-fit: contain;"
+          />
+          <span>{{ label }}</span>
+        </span>
       </n-tag>
     </template>
     <div style="max-width: 260px;">

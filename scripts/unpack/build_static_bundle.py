@@ -1,14 +1,34 @@
 import json
 import os
 import re
+import shutil
 from PIL import Image
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 REF_ROOT = os.environ.get("PST_REF_ROOT", os.path.join(REPO_ROOT, "scripts", "unpack", "cache", "pst_ref"))
 GD_DIR = os.path.join(REF_ROOT, "resources", "game_data")
 MAPS_DIR = os.path.join(REF_ROOT, "resources", "assets", "maps")
+ICONS_SRC = os.path.join(GD_DIR, "icons")
 OUT_DIR = os.path.join(REPO_ROOT, "public", "data", "game")
+ICONS_OUT = os.path.join(REPO_ROOT, "public", "icons")
 MAP_SIZE = 2048
+
+
+def copy_icon_rel(raw_icon_path: str) -> str:
+    """将 /icons/... 映射并复制到 public/icons/...，返回前端可直接加载的 ./icons/... 路径"""
+    if not raw_icon_path:
+        return ""
+    rel = raw_icon_path.lstrip("/")
+    if rel.startswith("icons/"):
+        rel = rel[len("icons/"):]
+    src = os.path.join(ICONS_SRC, rel.replace("/", os.sep))
+    if not os.path.isfile(src):
+        return ""
+    dst = os.path.join(ICONS_OUT, rel.replace("/", os.sep))
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    if not os.path.exists(dst):
+        shutil.copy2(src, dst)
+    return f"./icons/{rel}"
 
 
 def ue_to_pixel(world_x: float, world_y: float, map_size: int = MAP_SIZE):
@@ -31,6 +51,17 @@ def load_json(name: str):
 
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
+    os.makedirs(ICONS_OUT, exist_ok=True)
+
+    # 复制全套元素/词条等级/UI工种图标（体积极小，共约 90 KB）
+    for sub in ("elements", "passives", "ui"):
+        src_sub = os.path.join(ICONS_SRC, sub)
+        dst_sub = os.path.join(ICONS_OUT, sub)
+        if os.path.isdir(src_sub):
+            shutil.copytree(src_sub, dst_sub, dirs_exist_ok=True)
+    unknown_src = os.path.join(ICONS_SRC, "T_icon_unknown.webp")
+    if os.path.isfile(unknown_src):
+        shutil.copy2(unknown_src, os.path.join(ICONS_OUT, "T_icon_unknown.webp"))
 
     # 1. 导出缩放后的实机地图底图（2048x2048 WebP，兼顾高清与加载速度）
     for src_name, dst_name in [("T_WorldMap.webp", "world_map.webp"), ("T_TreeMap.webp", "tree_map.webp")]:
@@ -64,7 +95,9 @@ def main():
         pid = p.get("asset", "")
         if not pid or pid in seen_ids:
             continue
-        if pid.startswith(("BOSS_", "GYM_", "RAID_", "Predator_")):
+        if pid.startswith(("BOSS_", "GYM_", "RAID_", "Predator_", "Quest_")) or any(
+            suf in pid for suf in ("_Oilrig", "_Arena", "_Summon", "_NPC", "_Test")
+        ):
             continue
         seen_ids.add(pid)
         stats = p.get("stats", {})
@@ -93,7 +126,7 @@ def main():
             "workSuitability": work_clean,
             "canAwaken": True,
             "unlockTechLevel": min(80, max(1, int(stats.get("rarity", 1) or 1) * 4)),
-            "iconPath": p.get("icon", ""),
+            "iconPath": copy_icon_rel(p.get("icon", "")),
             "partnerSkillNameZh": loc_zh.get("partner_skill") or p.get("partner_skill") or "",
             "partnerSkillDescZh": loc_zh.get("description") or p.get("description") or "",
         })
@@ -162,6 +195,7 @@ def main():
             "descZh": desc_zh,
             "descEn": desc_en,
             "tier": tier,
+            "iconPath": copy_icon_rel(s.get("icon", "")),
             "tags": tags,
             "effects": effects,
         })
@@ -186,6 +220,7 @@ def main():
             "slotType": slot,
             "isNewEndgame": any(k in iid for k in ("Whale", "WorldTree", "Laser", "Plasma", "Terra")),
             "dropSourceZh": loc.get("description") or "高阶宝箱 / Alpha 头目 / 油田与世界树掉落",
+            "iconPath": copy_icon_rel(it.get("icon", "")),
         })
 
     # 6. 核心据点设施（从 world.json structures 提炼关键工作站）

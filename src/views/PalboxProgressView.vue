@@ -4,6 +4,7 @@ import { NCard, NCollapse, NCollapseItem, NInput, NSelect, NTabs, NTabPane, NTag
 import type { GameDataBundle } from '@/contracts/game-data';
 import type { GuildSummary, ParsedPalInstance, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
 import PassiveBadge from '@/components/PassiveBadge.vue';
+import PalAvatar from '@/components/PalAvatar.vue';
 
 const props = defineProps<{
   save: ParsedSaveContract;
@@ -109,7 +110,7 @@ const condensationSummary = computed(() => {
           </div>
         </n-card>
 
-        <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(295px, 1fr)); gap: 12px;">
+        <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px;">
           <div
             v-for="pal in filteredPals"
             :key="pal.instanceId"
@@ -120,12 +121,19 @@ const condensationSummary = computed(() => {
                 : ''
             "
           >
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-              <div>
-                <strong>{{ speciesMap.get(pal.speciesId)?.nameZh ?? pal.speciesId }}</strong>
-                <span class="wb-muted" style="margin-left: 6px;">
-                  {{ pal.gender === 'Male' ? '♂' : pal.gender === 'Female' ? '♀' : '?' }} Lv.{{ pal.level }}
-                </span>
+            <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 8px; gap: 10px;">
+              <div style="display: flex; align-items: center; gap: 10px;">
+                <PalAvatar
+                  :species="speciesMap.get(pal.speciesId)"
+                  :species-id="pal.speciesId"
+                  :size="42"
+                />
+                <div>
+                  <strong>{{ speciesMap.get(pal.speciesId)?.nameZh ?? pal.speciesId }}</strong>
+                  <div class="wb-muted">
+                    {{ pal.gender === 'Male' ? '♂' : pal.gender === 'Female' ? '♀' : '?' }} Lv.{{ pal.level }}
+                  </div>
+                </div>
               </div>
               <n-tag size="tiny" type="info">{{ formatLoc(pal) }}</n-tag>
             </div>
@@ -170,19 +178,28 @@ const condensationSummary = computed(() => {
           </div>
         </div>
 
-        <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 12px;">
-          <div v-for="sc in filteredSchematics.slice(0, 60)" :key="sc.itemId" class="wb-card">
-            <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px;">
-              <strong>{{ lang === 'zh' ? sc.nameZh : sc.nameEn }}</strong>
-              <n-tag size="tiny" :type="ownedSchematicSet.has(sc.itemId) ? 'success' : 'error'">
-                {{ ownedSchematicSet.has(sc.itemId) ? '已持有' : '未获得' }}
-              </n-tag>
-            </div>
-            <div class="wb-muted">
-              <n-tag size="tiny" :type="sc.rarity === 'legendary' ? 'warning' : 'info'" style="margin-right: 6px;">
-                {{ sc.rarity === 'legendary' ? '传奇' : '史诗' }}
-              </n-tag>
-              {{ sc.dropSourceZh }}
+        <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(295px, 1fr)); gap: 12px;">
+          <div v-for="sc in filteredSchematics.slice(0, 60)" :key="sc.itemId" class="wb-card" style="display: flex; gap: 10px; align-items: flex-start;">
+            <img
+              v-if="sc.iconPath"
+              :src="sc.iconPath"
+              alt=""
+              loading="lazy"
+              style="width: 38px; height: 38px; border-radius: 8px; background: #0f172a; border: 1px solid var(--wb-border); object-fit: contain; flex-shrink: 0;"
+            />
+            <div style="flex: 1; min-width: 0;">
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 5px;">
+                <strong style="font-size: 13.5px;">{{ lang === 'zh' ? sc.nameZh : sc.nameEn }}</strong>
+                <n-tag size="tiny" :type="ownedSchematicSet.has(sc.itemId) ? 'success' : 'error'">
+                  {{ ownedSchematicSet.has(sc.itemId) ? '已持有' : '未获得' }}
+                </n-tag>
+              </div>
+              <div class="wb-muted">
+                <n-tag size="tiny" :type="sc.rarity === 'legendary' ? 'warning' : 'info'" style="margin-right: 6px;">
+                  {{ sc.rarity === 'legendary' ? '传奇' : '史诗' }}
+                </n-tag>
+                {{ sc.dropSourceZh }}
+              </div>
             </div>
           </div>
         </div>
@@ -193,16 +210,19 @@ const condensationSummary = computed(() => {
               <div
                 v-for="row in condensationSummary"
                 :key="row.species.id"
-                style="padding: 10px; border-radius: 8px; background: var(--wb-surface-2); border: 1px solid var(--wb-border);"
+                style="padding: 10px; border-radius: 8px; background: var(--wb-surface-2); border: 1px solid var(--wb-border); display: flex; align-items: center; gap: 10px;"
               >
-                <div style="display: flex; justify-content: space-between;">
-                  <strong>{{ lang === 'zh' ? row.species.nameZh : row.species.nameEn }}</strong>
-                  <n-tag size="tiny" :type="row.captured >= 12 ? 'success' : 'warning'">
-                    捕获 {{ row.captured }}/12
-                  </n-tag>
-                </div>
-                <div class="wb-muted" style="margin-top: 4px;">
-                  现存 {{ row.owned }} 只 · 距 4 星满浓缩差 {{ Math.max(0, 116 - row.owned) }} 只
+                <PalAvatar :species="row.species" :species-id="row.species.id" :size="34" :show-element="false" />
+                <div style="flex: 1; min-width: 0;">
+                  <div style="display: flex; justify-content: space-between;">
+                    <strong>{{ lang === 'zh' ? row.species.nameZh : row.species.nameEn }}</strong>
+                    <n-tag size="tiny" :type="row.captured >= 12 ? 'success' : 'warning'">
+                      捕获 {{ row.captured }}/12
+                    </n-tag>
+                  </div>
+                  <div class="wb-muted" style="margin-top: 3px;">
+                    现存 {{ row.owned }} 只 · 距 4 星满浓缩差 {{ Math.max(0, 116 - row.owned) }} 只
+                  </div>
                 </div>
               </div>
             </div>

@@ -67,6 +67,7 @@ export interface PassiveSkill {
   descZh: string;
   descEn: string;
   tier: PassiveRankTier;
+  iconPath?: string;
   tags: Array<'work_speed' | 'move_speed' | 'attack' | 'defense' | 'san_save' | 'hunger_save' | 'nocturnal' | 'player_buff'>;
   effects: {
     workSpeedPct?: number;
@@ -126,6 +127,7 @@ export interface SchematicDef {
   isNewEndgame?: boolean;
   /** 掉落来源提示（如油田大宝箱 / 世界树宝箱 / 某 Alpha 头目） */
   dropSourceZh: string;
+  iconPath?: string;
   relatedMarkerGuid?: string;
 }
 

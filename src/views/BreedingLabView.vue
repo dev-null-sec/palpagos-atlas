@@ -3,9 +3,10 @@ import { computed, ref, watch } from 'vue';
 import { NAlert, NButton, NCard, NProgress, NSelect, NSwitch, NTabs, NTabPane, NTag, NSpace } from 'naive-ui';
 import type { GameDataBundle } from '@/contracts/game-data';
 import type { ParsedPalInstance, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
-import type { BreedingSolveResult } from '@/contracts/workers';
+import type { BreedingSolveResult, BreedingStepNode } from '@/contracts/workers';
 import { auditSupremeBossReadiness, solveBreedingPath } from '@/services/workbench-engine';
 import PassiveBadge from '@/components/PassiveBadge.vue';
+import PalAvatar from '@/components/PalAvatar.vue';
 
 const props = defineProps<{
   save: ParsedSaveContract;
@@ -87,14 +88,36 @@ watch(
   { immediate: true }
 );
 
+function groupNodesByGen(nodes: BreedingStepNode[]): Array<{ gen: number; items: BreedingStepNode[] }> {
+  const map = new Map<number, BreedingStepNode[]>();
+  for (const n of nodes) {
+    const arr = map.get(n.generation) ?? [];
+    arr.push(n);
+    map.set(n.generation, arr);
+  }
+  return Array.from(map.entries())
+    .sort((a, b) => a[0] - b[0])
+    .map(([gen, items]) => ({ gen, items }));
+}
+
+function nodeParentNames(node: BreedingStepNode, allNodes: BreedingStepNode[]): string | null {
+  if (!node.parentAStepId || !node.parentBStepId) return null;
+  const pa = allNodes.find((x) => x.stepId === node.parentAStepId);
+  const pb = allNodes.find((x) => x.stepId === node.parentBStepId);
+  if (!pa || !pb) return null;
+  const na = speciesMap.value.get(pa.speciesId)?.nameZh ?? pa.speciesId;
+  const nb = speciesMap.value.get(pb.speciesId)?.nameZh ?? pb.speciesId;
+  return `${na} × ${nb}`;
+}
+
 function formatLocation(pal: ParsedPalInstance): string {
   if (pal.location.kind === 'palbox') {
-    return `帕鲁箱 第${pal.location.boxPage ?? '?'}页 第${pal.location.boxSlot ?? '?'}格`;
+    return `帕鲁箱 P${pal.location.boxPage ?? '?'}-${pal.location.boxSlot ?? '?'}`;
   }
   if (pal.location.kind === 'global_storage') {
-    return `全局箱 第${pal.location.boxPage ?? '?'}页 第${pal.location.boxSlot ?? '?'}格`;
+    return `全局箱 P${pal.location.boxPage ?? '?'}-${pal.location.boxSlot ?? '?'}`;
   }
-  if (pal.location.kind === 'base') return '据点在岗中';
+  if (pal.location.kind === 'base') return '据点在岗';
   if (pal.location.kind === 'party') return '随身队伍';
   return '其他位置';
 }
@@ -107,7 +130,7 @@ function formatLocation(pal: ParsedPalInstance): string {
         <n-card size="small" class="wb-card" :bordered="false">
           <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; align-items: end;">
             <div>
-              <div class="wb-muted" style="margin-bottom: 6px;">目标子代帕鲁</div>
+              <div class="wb-muted" style="margin-bottom: 6px;">目标子代帕鲁（{{ speciesOptions.length }} 种）</div>
               <n-select v-model:value="targetSpeciesId" filterable :options="speciesOptions" />
             </div>
             <div>
@@ -141,45 +164,69 @@ function formatLocation(pal: ParsedPalInstance): string {
 
         <div v-if="result && result.routes.length > 0" style="display: flex; flex-direction: column; gap: 12px;">
           <div v-for="route in result.routes" :key="route.planId" class="wb-card">
-            <n-space align="center" style="margin-bottom: 12px;">
+            <n-space align="center" style="margin-bottom: 14px;">
               <n-tag type="info">总代数：{{ route.totalGenerations }} 代</n-tag>
               <n-tag type="warning">预估蛋糕：{{ route.estimatedTotalCakes }} 个</n-tag>
               <n-tag type="success">综合评分：{{ route.overallScore }}</n-tag>
             </n-space>
 
-            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px;">
-              <div
-                v-for="node in route.nodes"
-                :key="node.stepId"
-                style="padding: 12px; border-radius: 10px; background: var(--wb-surface-2); border: 1px solid var(--wb-border);"
-              >
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-                  <n-tag size="tiny" :type="node.sourcePal ? 'default' : 'success'">
-                    {{ node.sourcePal ? '仓库现成胚子 (G0)' : `第 ${node.generation} 代合成` }}
-                  </n-tag>
-                  <span v-if="!node.sourcePal" class="wb-muted">
-                    遗传率 ~{{ Math.round(node.estimatedStepProbability * 100) }}% · {{ node.estimatedCakes }} 蛋糕
-                  </span>
+            <!-- 分代水平繁育树 -->
+            <div style="display: flex; gap: 14px; overflow-x: auto; align-items: stretch; padding-bottom: 4px;">
+              <template v-for="(col, cIdx) in groupNodesByGen(route.nodes)" :key="col.gen">
+                <div style="min-width: 265px; flex: 1; display: flex; flex-direction: column; gap: 10px;">
+                  <div class="wb-muted" style="font-weight: 600; letter-spacing: 0.4px;">
+                    {{ col.gen === 0 ? 'G0 · 仓库现成亲代' : `G${col.gen} · 合成子代` }}
+                  </div>
+                  <div
+                    v-for="node in col.items"
+                    :key="node.stepId"
+                    style="padding: 12px; border-radius: 10px; background: var(--wb-surface-2); border: 1px solid var(--wb-border);"
+                    :style="!node.sourcePal ? 'border-color: rgba(52, 211, 153, 0.42);' : ''"
+                  >
+                    <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 8px;">
+                      <PalAvatar
+                        :species="speciesMap.get(node.speciesId)"
+                        :species-id="node.speciesId"
+                        :size="42"
+                      />
+                      <div style="flex: 1; min-width: 0;">
+                        <div style="font-weight: 600; font-size: 14.5px;">
+                          {{ speciesMap.get(node.speciesId)?.nameZh ?? node.speciesId }}
+                          <span v-if="node.sourcePal" class="wb-muted">
+                            ({{ node.sourcePal.gender === 'Male' ? '♂' : '♀' }} Lv.{{ node.sourcePal.level }})
+                          </span>
+                        </div>
+                        <div v-if="nodeParentNames(node, route.nodes)" class="wb-muted" style="color: var(--wb-emerald);">
+                          配方：{{ nodeParentNames(node, route.nodes) }}
+                        </div>
+                        <div v-else-if="node.sourcePal" class="wb-muted">
+                          {{ formatLocation(node.sourcePal) }}
+                        </div>
+                      </div>
+                    </div>
+
+                    <n-space size="small" style="margin-bottom: 8px;">
+                      <PassiveBadge v-for="pid in node.expectedPassives" :key="pid" :skill-id="pid" :skill-map="passiveMap" :lang="lang" />
+                    </n-space>
+
+                    <div v-if="node.sourcePal" style="display: flex; justify-content: flex-end;">
+                      <n-button size="tiny" secondary type="info" @click="emit('locate-pal', node.sourcePal)">
+                        在帕鲁箱定位 ↗
+                      </n-button>
+                    </div>
+                    <div v-else class="wb-muted">
+                      单步遗传率 ~{{ Math.round(node.estimatedStepProbability * 100) }}% · 预计 {{ node.estimatedCakes }} 蛋糕
+                    </div>
+                  </div>
                 </div>
 
-                <div style="font-weight: 600; font-size: 15px; margin-bottom: 6px;">
-                  {{ speciesMap.get(node.speciesId)?.nameZh ?? node.speciesId }}
-                  <span v-if="node.sourcePal" class="wb-muted">
-                    ({{ node.sourcePal.gender === 'Male' ? '♂' : '♀' }} Lv.{{ node.sourcePal.level }})
-                  </span>
+                <div
+                  v-if="cIdx < groupNodesByGen(route.nodes).length - 1"
+                  style="display: flex; align-items: center; justify-content: center; color: var(--wb-muted); font-size: 20px; padding: 0 2px;"
+                >
+                  ──▶
                 </div>
-
-                <n-space size="small" style="margin-bottom: 8px;">
-                  <PassiveBadge v-for="pid in node.expectedPassives" :key="pid" :skill-id="pid" :skill-map="passiveMap" :lang="lang" />
-                </n-space>
-
-                <div v-if="node.sourcePal" style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
-                  <span class="wb-muted">{{ formatLocation(node.sourcePal) }}</span>
-                  <n-button size="tiny" secondary type="info" @click="emit('locate-pal', node.sourcePal)">
-                    在帕鲁箱定位 ↗
-                  </n-button>
-                </div>
-              </div>
+              </template>
             </div>
           </div>
         </div>
@@ -208,11 +255,18 @@ function formatLocation(pal: ParsedPalInstance): string {
 
         <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px;">
           <div v-for="cand in supremeAudit.candidates" :key="cand.pal.instanceId" class="wb-card">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-              <strong>
-                {{ speciesMap.get(cand.pal.speciesId)?.nameZh ?? cand.pal.speciesId }}
-                <span class="wb-muted">Lv.{{ cand.pal.level }}</span>
-              </strong>
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; gap: 10px;">
+              <div style="display: flex; align-items: center; gap: 10px;">
+                <PalAvatar
+                  :species="speciesMap.get(cand.pal.speciesId)"
+                  :species-id="cand.pal.speciesId"
+                  :size="40"
+                />
+                <div>
+                  <strong>{{ speciesMap.get(cand.pal.speciesId)?.nameZh ?? cand.pal.speciesId }}</strong>
+                  <div class="wb-muted">Lv.{{ cand.pal.level }} · 战备匹配度 {{ cand.score }}%</div>
+                </div>
+              </div>
               <n-button size="tiny" quaternary type="info" @click="emit('locate-pal', cand.pal)">定位 ↗</n-button>
             </div>
             <n-progress

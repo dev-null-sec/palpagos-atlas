@@ -22,7 +22,7 @@ const selectedTypes = ref<MapMarkerType[]>([
 const uncollectedOnly = ref(true);
 const mapLayer = ref<'world' | 'tree'>('world');
 const zoom = ref(1);
-const hoveredMarker = ref<MapMarker | null>(null);
+const selectedMarker = ref<MapMarker | null>(null);
 
 function isCollected(m: MapMarker): boolean {
   if (!m.guid) return false;
@@ -43,13 +43,14 @@ const visibleMarkers = computed(() =>
   })
 );
 
+const fastTravelMarkers = computed(() => props.gameData.markers.filter((m) => m.type === 'fast_travel'));
+
 const groupedStops = computed(() => {
-  const fastTravels = props.gameData.markers.filter((m) => m.type === 'fast_travel');
   const targetMarkers = visibleMarkers.value.filter((m) => m.type !== 'fast_travel');
   return groupMarkersByFastTravel({
     includeTypes: selectedTypes.value,
     uncollectedMarkers: targetMarkers,
-    fastTravelMarkers: fastTravels,
+    fastTravelMarkers: fastTravelMarkers.value,
     unlockedFastTravelGuids: props.player.unlockedFastTravelGuids,
   });
 });
@@ -71,15 +72,53 @@ function markerColor(t: MapMarkerType): string {
   }
 }
 
+function markerTypeLabel(t: MapMarkerType): string {
+  switch (t) {
+    case 'lifmunk_effigy':
+      return '翠叶鼠雕像';
+    case 'skill_fruit_tree':
+      return '技能果实树';
+    case 'schematic_drop':
+      return '传奇图纸掉落点';
+    case 'fast_travel':
+      return '传送点';
+    case 'field_boss':
+      return '野外头目';
+    default:
+      return t;
+  }
+}
+
 const mapImageSrc = computed(() =>
   mapLayer.value === 'tree' ? './data/game/tree_map.webp' : props.gameData.worldMap.imagePath
 );
 
 function pxCoord(val: number, marker: MapMarker): number {
-  // 示范点位基于 1000x1000 坐标系，真实导出的 fast_travel 基于 worldMap.width (2048)
   const looksDemo = marker.type !== 'fast_travel' && props.gameData.worldMap.width > 1200;
   return looksDemo ? val * scaleFactor.value : val;
 }
+
+const nearestFastTravelForSelected = computed(() => {
+  const m = selectedMarker.value;
+  if (!m || m.type === 'fast_travel' || fastTravelMarkers.value.length === 0) return null;
+  let best: MapMarker | null = null;
+  let bestD = Infinity;
+  const mx = pxCoord(m.pixelX, m);
+  const my = pxCoord(m.pixelY, m);
+  for (const wp of fastTravelMarkers.value) {
+    const d = Math.hypot(mx - wp.pixelX, my - wp.pixelY);
+    if (d < bestD) {
+      bestD = d;
+      best = wp;
+    }
+  }
+  return best
+    ? {
+        marker: best,
+        unlocked: Boolean(best.guid && props.player.unlockedFastTravelGuids.includes(best.guid)),
+      }
+    : null;
+});
 </script>
 
 <template>
@@ -91,7 +130,7 @@ function pxCoord(val: number, marker: MapMarker): number {
             <n-checkbox value="lifmunk_effigy" label="翠叶鼠雕像" />
             <n-checkbox value="skill_fruit_tree" label="技能果实树" />
             <n-checkbox value="schematic_drop" label="传奇图纸掉落点" />
-            <n-checkbox value="fast_travel" label="传送点 (174)" />
+            <n-checkbox value="fast_travel" :label="`传送点 (${fastTravelMarkers.length})`" />
             <n-checkbox value="field_boss" label="野外头目" />
           </n-space>
         </n-checkbox-group>
@@ -107,12 +146,10 @@ function pxCoord(val: number, marker: MapMarker): number {
       </div>
     </n-card>
 
-    <div style="display: grid; grid-template-columns: minmax(340px, 1.8fr) minmax(280px, 1.1fr); gap: 14px;">
+    <div style="display: grid; grid-template-columns: minmax(340px, 1.8fr) minmax(290px, 1.1fr); gap: 14px;">
       <div class="wb-card" style="padding: 12px;">
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-          <span class="wb-muted">
-            {{ hoveredMarker ? `${hoveredMarker.nameZh} · (${hoveredMarker.gameX}, ${hoveredMarker.gameY})` : '悬停圆点查看传送点/收集物详情' }}
-          </span>
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; gap: 8px;">
+          <span class="wb-muted">点击地图圆点或右侧条目查看坐标与最近传送点</span>
           <n-space size="small">
             <n-button size="tiny" secondary @click="zoom = Math.max(1, Number((zoom - 0.5).toFixed(1)))">-</n-button>
             <span class="wb-muted">{{ zoom }}x</span>
@@ -147,13 +184,13 @@ function pxCoord(val: number, marker: MapMarker): number {
               <circle
                 :cx="pxCoord(m.pixelX, m)"
                 :cy="pxCoord(m.pixelY, m)"
-                :r="(m.type === 'fast_travel' ? 9 : 13) * (scaleFactor / zoom + 0.35)"
+                :r="(selectedMarker === m ? 16 : m.type === 'fast_travel' ? 9 : 13) * (scaleFactor / zoom + 0.35)"
                 :fill="markerColor(m.type)"
-                :opacity="isCollected(m) ? 0.3 : 0.92"
-                stroke="#070b12"
-                stroke-width="2.5"
+                :opacity="isCollected(m) ? 0.3 : 0.94"
+                :stroke="selectedMarker === m ? '#ffffff' : '#070b12'"
+                :stroke-width="selectedMarker === m ? 4 : 2.5"
                 style="cursor: pointer;"
-                @mouseenter="hoveredMarker = m"
+                @click="selectedMarker = m"
               >
                 <title>{{ m.nameZh }} ({{ m.gameX }}, {{ m.gameY }})</title>
               </circle>
@@ -162,32 +199,56 @@ function pxCoord(val: number, marker: MapMarker): number {
         </div>
       </div>
 
-      <n-card title="按最近传送点分组顺路清单" size="small" class="wb-card" :bordered="false">
-        <div style="display: flex; flex-direction: column; gap: 12px; max-height: 540px; overflow: auto;">
-          <div
-            v-for="(grp, gIdx) in groupedStops.groups"
-            :key="gIdx"
-            style="padding: 10px; border-radius: 10px; background: var(--wb-surface-2); border: 1px solid var(--wb-border);"
-          >
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-              <strong>✈ {{ grp.anchorFastTravel?.nameZh ?? '未绑定传送点' }}</strong>
-              <n-tag size="tiny" :type="grp.anchorUnlocked ? 'info' : 'warning'">
-                {{ grp.anchorUnlocked ? '已开传送点' : '未开传送点' }}
-              </n-tag>
-            </div>
-            <div style="display: flex; flex-direction: column; gap: 6px;">
-              <div
-                v-for="(stop, sIdx) in grp.stops"
-                :key="stop.marker.guid ?? sIdx"
-                style="font-size: 12.5px; display: flex; justify-content: space-between; gap: 8px;"
-              >
-                <span>• {{ lang === 'zh' ? stop.marker.nameZh : stop.marker.nameEn }}</span>
-                <span class="wb-muted">({{ stop.marker.gameX }}, {{ stop.marker.gameY }})</span>
+      <div style="display: flex; flex-direction: column; gap: 12px;">
+        <n-card v-if="selectedMarker" title="标点详情" size="small" class="wb-card" :bordered="false">
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px;">
+            <strong>{{ lang === 'zh' ? selectedMarker.nameZh : selectedMarker.nameEn }}</strong>
+            <n-tag size="tiny" :type="isCollected(selectedMarker) ? 'default' : 'success'">
+              {{ isCollected(selectedMarker) ? '已收集/已开' : '未收集' }}
+            </n-tag>
+          </div>
+          <div class="wb-muted" style="margin-bottom: 4px;">
+            类型：{{ markerTypeLabel(selectedMarker.type) }} · 区域：{{ selectedMarker.regionZh }}
+          </div>
+          <div class="wb-muted" style="margin-bottom: 6px;">
+            游戏内坐标：<b>({{ selectedMarker.gameX }}, {{ selectedMarker.gameY }})</b>
+          </div>
+          <div v-if="nearestFastTravelForSelected" class="wb-muted">
+            最近传送点：✈ {{ nearestFastTravelForSelected.marker.nameZh }}
+            <n-tag size="tiny" :type="nearestFastTravelForSelected.unlocked ? 'info' : 'warning'" style="margin-left: 4px;">
+              {{ nearestFastTravelForSelected.unlocked ? '已解锁' : '未解锁' }}
+            </n-tag>
+          </div>
+        </n-card>
+
+        <n-card title="按最近传送点分组顺路清单" size="small" class="wb-card" :bordered="false" style="flex: 1;">
+          <div style="display: flex; flex-direction: column; gap: 12px; max-height: 400px; overflow: auto;">
+            <div
+              v-for="(grp, gIdx) in groupedStops.groups"
+              :key="gIdx"
+              style="padding: 10px; border-radius: 10px; background: var(--wb-surface-2); border: 1px solid var(--wb-border);"
+            >
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+                <strong>✈ {{ grp.anchorFastTravel?.nameZh ?? '未绑定传送点' }}</strong>
+                <n-tag size="tiny" :type="grp.anchorUnlocked ? 'info' : 'warning'">
+                  {{ grp.anchorUnlocked ? '已开传送点' : '未开传送点' }}
+                </n-tag>
+              </div>
+              <div style="display: flex; flex-direction: column; gap: 6px;">
+                <div
+                  v-for="(stop, sIdx) in grp.stops"
+                  :key="stop.marker.guid ?? sIdx"
+                  style="font-size: 12.5px; display: flex; justify-content: space-between; gap: 8px; cursor: pointer;"
+                  @click="selectedMarker = stop.marker"
+                >
+                  <span>• {{ lang === 'zh' ? stop.marker.nameZh : stop.marker.nameEn }}</span>
+                  <span class="wb-muted">({{ stop.marker.gameX }}, {{ stop.marker.gameY }})</span>
+                </div>
               </div>
             </div>
           </div>
-        </div>
-      </n-card>
+        </n-card>
+      </div>
     </div>
   </div>
 </template>

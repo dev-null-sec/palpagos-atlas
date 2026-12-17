@@ -1,27 +1,13 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { NAlert, NCard, NProgress, NSelect, NTag, NSpace } from 'naive-ui';
-import type { GameDataBundle, WorkSuitabilityType } from '@/contracts/game-data';
+import type { GameDataBundle } from '@/contracts/game-data';
 import type { GuildSummary, ParsedSaveContract } from '@/contracts/save-schema';
 import type { BaseAuditFocus, BaseAuditResult } from '@/contracts/workers';
 import { auditBaseCamp } from '@/services/workbench-engine';
+import { WORK_META } from '@/utils/work-icons';
 import PassiveBadge from '@/components/PassiveBadge.vue';
-
-const WORK_LABEL_ZH: Record<WorkSuitabilityType, string> = {
-  EmitFlame: '生火',
-  Watering: '浇水',
-  Seeding: '播种',
-  GenerateElectricity: '发电',
-  Handcraft: '手工',
-  Collection: '采集',
-  Deforest: '伐木',
-  Mining: '采矿',
-  OilExtraction: '采油',
-  ProductMedicine: '制药',
-  Cool: '冷却',
-  Transport: '搬运',
-  MonsterFarm: '牧场',
-};
+import PalAvatar from '@/components/PalAvatar.vue';
 
 const props = defineProps<{
   save: ParsedSaveContract;
@@ -117,8 +103,13 @@ watch(
             style="padding: 12px; border-radius: 10px; background: var(--wb-surface-2); border: 1px solid var(--wb-border);"
           >
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; flex-wrap: wrap; gap: 8px;">
-              <span>
-                <b>{{ WORK_LABEL_ZH[gap.workType] ?? gap.workType }}</b>
+              <span style="display: inline-flex; align-items: center; gap: 6px;">
+                <img
+                  :src="WORK_META[gap.workType].icon"
+                  alt=""
+                  style="width: 18px; height: 18px; object-fit: contain;"
+                />
+                <b>{{ WORK_META[gap.workType]?.labelZh ?? gap.workType }}</b>
                 <span class="wb-muted">（要求 Lv.{{ gap.requiredMinLevel }} / 当前最高 Lv.{{ gap.currentMaxLevel }}）</span>
               </span>
               <n-tag
@@ -152,15 +143,22 @@ watch(
                 <div
                   v-for="cand in gap.topIdleCandidates"
                   :key="cand.pal.instanceId"
-                  style="padding: 6px 10px; border-radius: 8px; background: rgba(15, 23, 42, 0.7); border: 1px solid var(--wb-border);"
+                  style="padding: 8px 10px; border-radius: 8px; background: rgba(15, 23, 42, 0.7); border: 1px solid var(--wb-border); display: flex; align-items: center; gap: 10px;"
                 >
-                  <div style="font-size: 13px; font-weight: 600; margin-bottom: 4px;">
-                    {{ speciesMap.get(cand.pal.speciesId)?.nameZh ?? cand.pal.speciesId }}
-                    <span class="wb-muted">({{ cand.reason }})</span>
+                  <PalAvatar
+                    :species="speciesMap.get(cand.pal.speciesId)"
+                    :species-id="cand.pal.speciesId"
+                    :size="36"
+                  />
+                  <div>
+                    <div style="font-size: 13px; font-weight: 600; margin-bottom: 4px;">
+                      {{ speciesMap.get(cand.pal.speciesId)?.nameZh ?? cand.pal.speciesId }}
+                      <span class="wb-muted">({{ cand.reason }})</span>
+                    </div>
+                    <n-space size="small">
+                      <PassiveBadge v-for="pid in cand.pal.passiveIds" :key="pid" :skill-id="pid" :skill-map="passiveMap" :lang="lang" />
+                    </n-space>
                   </div>
-                  <n-space size="small">
-                    <PassiveBadge v-for="pid in cand.pal.passiveIds" :key="pid" :skill-id="pid" :skill-map="passiveMap" :lang="lang" />
-                  </n-space>
                 </div>
               </div>
             </div>

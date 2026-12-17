@@ -3,6 +3,7 @@ import { computed } from 'vue';
 import { NAlert, NButton, NCard, NProgress, NTag, NSpace } from 'naive-ui';
 import type { GameDataBundle } from '@/contracts/game-data';
 import type { GuildSummary, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
+import PalAvatar from '@/components/PalAvatar.vue';
 
 export type WorkbenchTab = 'overview' | 'breeding' | 'base' | 'atlas' | 'palbox';
 
@@ -178,15 +179,18 @@ const globalBoxCount = computed(() => props.save.pals.filter((p) => p.location.k
         <div
           v-for="item in nearTwelveSpecies"
           :key="item.species.id"
-          style="padding: 8px 12px; border-radius: 8px; background: var(--wb-surface-2); border: 1px solid var(--wb-border); min-width: 190px;"
+          style="padding: 8px 12px; border-radius: 8px; background: var(--wb-surface-2); border: 1px solid var(--wb-border); min-width: 215px; display: flex; align-items: center; gap: 10px;"
         >
-          <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
-            <strong>{{ lang === 'zh' ? item.species.nameZh : item.species.nameEn }}</strong>
-            <n-tag size="tiny" :type="item.count >= 9 ? 'warning' : 'default'">
-              {{ item.count }} / 12
-            </n-tag>
+          <PalAvatar :species="item.species" :species-id="item.species.id" :size="38" />
+          <div style="flex: 1; min-width: 0;">
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
+              <strong>{{ lang === 'zh' ? item.species.nameZh : item.species.nameEn }}</strong>
+              <n-tag size="tiny" :type="item.count >= 9 ? 'warning' : 'default'">
+                {{ item.count }} / 12
+              </n-tag>
+            </div>
+            <div class="wb-muted" style="margin-top: 3px;">还差 {{ 12 - item.count }} 只拿满额外经验</div>
           </div>
-          <div class="wb-muted" style="margin-top: 4px;">还差 {{ 12 - item.count }} 只拿满额外经验</div>
         </div>
       </div>
     </n-card>
