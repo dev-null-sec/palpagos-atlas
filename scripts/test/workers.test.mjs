@@ -8,6 +8,7 @@ import {
   solveBreedingCore,
   estimateStepInheritance,
   resolveChildSpeciesWithCombo,
+  DEFAULT_NODE_BUDGET,
 } from '../../src/workers/breeding-solver.core.ts';
 import { auditBaseCampCore, buildSpeciesLookup } from '../../src/workers/base-audit.core.ts';
 
@@ -229,6 +230,109 @@ test('多代剪枝配种：跨 2~3 代从库存合成目标物种并汇集词条
   );
 });
 
+test('部分必带词条缺失：按库存可达掩码提前收敛并提示中文词条名', () => {
+  const requiredPassiveIds = ['Legend', 'CraftSpeed_up3', 'CraftSpeed_up2', 'Vampire'];
+  const inventoryPassiveIds = requiredPassiveIds.slice(0, 3);
+  const owned = [
+    makePal({ instanceId: 'PARTIAL_JET', speciesId: 'JetDragon', gender: 'Female', passiveIds: ['Legend'] }),
+    makePal({ instanceId: 'PARTIAL_CATMAGE', speciesId: 'CatMage', gender: 'Male', passiveIds: ['CraftSpeed_up3'] }),
+    makePal({ instanceId: 'PARTIAL_MANTICORE', speciesId: 'Manticore', gender: 'Male', passiveIds: ['CraftSpeed_up3'] }),
+    makePal({ instanceId: 'PARTIAL_UMIHEBI', speciesId: 'Umihebi', gender: 'Female', passiveIds: ['CraftSpeed_up2'] }),
+    makePal({ instanceId: 'PARTIAL_SHEEP', speciesId: 'SheepBall', gender: 'Male', passiveIds: ['Nocturnal'] }),
+  ];
+
+  for (const inventoryOnly of [true, false]) {
+    const res = solveBreedingCore({
+      targetSpeciesId: 'Anubis',
+      requiredPassiveIds,
+      inventoryOnly,
+      maxGenerations: 4,
+      prioritizeHighIv: true,
+      ownedPals: owned,
+      speciesList: gameData.species,
+      uniqueCombos: gameData.uniqueCombos,
+    });
+
+    assert.ok(res.routes.length > 0, `inventoryOnly=${inventoryOnly} 时应返回目标物种路线`);
+    const best = res.routes[0];
+    assertRouteLegality(best, 'Anubis');
+    const target = best.nodes.find((node) => node.generation === best.totalGenerations);
+    assert.ok(target);
+    for (const passiveId of inventoryPassiveIds) {
+      assert.ok(
+        target.expectedPassives.includes(passiveId),
+        `最优路线应命中库存词条 ${passiveId}，实际=${JSON.stringify(target.expectedPassives)}`
+      );
+    }
+    assert.equal(
+      target.expectedPassives.filter((id) => requiredPassiveIds.includes(id)).length,
+      3,
+      '四个必带词条中应恰好命中库存持有的三个'
+    );
+    assert.equal(best.missingWildSpeciesIds.length, 0, '更短的野外补抓路线不应抢占纯库存最优解');
+    assert.equal(res.truncatedByBudget, false, `不可达词条不应触发预算熔断：${res.note}`);
+    assert.ok(res.note?.includes('仓库暂缺'));
+    assert.ok(res.note?.includes('吸血鬼'), '缺失词条应显示 gameData.passives 中的中文名');
+    assert.ok(res.note?.includes('以下按当前最高可凑齐词条规划'));
+    const expandedMatch = res.note?.match(/扩展 (\d+) 节点/);
+    assert.ok(expandedMatch, 'note 应保留扩展节点数说明');
+    assert.ok(
+      Number(expandedMatch[1]) < DEFAULT_NODE_BUDGET,
+      `应在覆盖 achievableMask 后收敛，而非盲扩至预算上限：${res.note}`
+    );
+  }
+});
+
+test('全部必带词条缺失：按零可达掩码收敛并列出中文词条名', () => {
+  const requiredPassiveIds = ['Legend', 'Vampire'];
+  const owned = [
+    makePal({ instanceId: 'ZERO_SHEEP_M', speciesId: 'SheepBall', gender: 'Male', passiveIds: ['CraftSpeed_up2'] }),
+    makePal({ instanceId: 'ZERO_SHEEP_F', speciesId: 'SheepBall', gender: 'Female', passiveIds: ['CraftSpeed_up3'] }),
+  ];
+
+  for (const inventoryOnly of [true, false]) {
+    const res = solveBreedingCore({
+      targetSpeciesId: 'SheepBall',
+      requiredPassiveIds,
+      inventoryOnly,
+      maxGenerations: 4,
+      prioritizeHighIv: false,
+      ownedPals: owned,
+      speciesList: gameData.species,
+      uniqueCombos: gameData.uniqueCombos,
+    });
+
+    assert.ok(res.routes.length > 0);
+    assertRouteLegality(res.routes[0], 'SheepBall');
+    assert.equal(res.routes[0].totalGenerations, 1, '零可达掩码应在最短目标物种路线收敛');
+    assert.equal(res.truncatedByBudget, false, `全部词条缺失不应触发预算熔断：${res.note}`);
+    assert.ok(res.note?.includes('仓库暂缺全部必带词条'));
+    assert.ok(res.note?.includes('传说'));
+    assert.ok(res.note?.includes('吸血鬼'));
+    assert.ok(res.note?.includes('以下仅按目标物种规划合成路径'));
+    const target = res.routes[0].nodes.find((node) => node.generation === 1);
+    assert.deepEqual(target?.expectedPassives, [], '野生白板或无关库存词条不应虚构必带词条');
+  }
+
+  // 验证 passiveLabels 外部覆盖以及未知词条 ID 回退原始 ID
+  const customRes = solveBreedingCore(
+    {
+      targetSpeciesId: 'SheepBall',
+      requiredPassiveIds: ['Custom_New_Passive', 'Unknown_Future_Id'],
+      inventoryOnly: true,
+      maxGenerations: 4,
+      prioritizeHighIv: false,
+      ownedPals: owned,
+      speciesList: gameData.species,
+      uniqueCombos: gameData.uniqueCombos,
+    },
+    { passiveLabels: { Custom_New_Passive: '测试新词条' } }
+  );
+  assert.equal(customRes.truncatedByBudget, false);
+  assert.ok(customRes.note?.includes('测试新词条'), '应优先使用 passiveLabels 传入的中文名');
+  assert.ok(customRes.note?.includes('Unknown_Future_Id'), '未知词条应安全回退原始 ID');
+});
+
 test('库存代表去重、4 代封顶与预算熔断保护', () => {
   // 40 只同种同性别同词条棉悠悠 + 不同 IV/杂词条 -> 去重后应挑出最纯净/最高 IV 代表
   const dupOwned = [];
@@ -264,6 +368,7 @@ test('库存代表去重、4 代封顶与预算熔断保护', () => {
     uniqueCombos: gameData.uniqueCombos,
   });
   assert.ok(cleanRes.routes.length > 0);
+  assert.ok(!cleanRes.note?.includes('仓库暂缺'), '词条齐全时不应显示缺失提示');
   assert.equal(cleanRes.routes[0].totalGenerations, 1);
   const pickedMale = cleanRes.routes[0].nodes.find((n) => n.sourcePal?.gender === 'Male');
   assert.equal(pickedMale?.sourcePal?.instanceId, 'SHEEP_27', '代表去重应优先选无杂词条最高 IV 个体');

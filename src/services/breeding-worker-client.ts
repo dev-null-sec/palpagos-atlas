@@ -1,5 +1,5 @@
 import type { BreedingSolveRequest, BreedingSolveResult } from '@/contracts/workers';
-import { solveBreedingCore } from '@/workers/breeding-solver.core';
+import { solveBreedingCore, type BreedingSolveBudgetOptions } from '@/workers/breeding-solver.core';
 import type {
   BreedingWorkerRequestMessage,
   BreedingWorkerResponseMessage,
@@ -105,23 +105,36 @@ function getBreedingWorker(): Worker | null {
  * 在非浏览器环境（Node 单测）或受限 file:// 协议下自动回退至同源核心算法。
  */
 export async function solveBreedingInWorker(
-  req: BreedingSolveRequest
+  req: BreedingSolveRequest,
+  options?: BreedingSolveBudgetOptions
 ): Promise<BreedingSolveResult> {
   const plainReq = stripReactivity(req);
+  const plainOptions: BreedingSolveBudgetOptions | undefined = options
+    ? {
+        timeBudgetMs: options.timeBudgetMs,
+        nodeBudget: options.nodeBudget,
+        maxRoutes: options.maxRoutes,
+        passiveLabels: options.passiveLabels ? { ...options.passiveLabels } : undefined,
+      }
+    : undefined;
   const worker = getBreedingWorker();
   if (!worker) {
-    return solveBreedingCore(plainReq);
+    return solveBreedingCore(plainReq, plainOptions);
   }
 
   const requestId = nextRequestId++;
   try {
     return await new Promise<BreedingSolveResult>((resolve, reject) => {
       pendingResolvers.set(requestId, { resolve, reject });
-      const msg: BreedingWorkerRequestMessage = { requestId, request: plainReq };
+      const msg: BreedingWorkerRequestMessage = {
+        requestId,
+        request: plainReq,
+        options: plainOptions,
+      };
       worker.postMessage(msg);
     });
   } catch {
-    return solveBreedingCore(plainReq);
+    return solveBreedingCore(plainReq, plainOptions);
   }
 }
 

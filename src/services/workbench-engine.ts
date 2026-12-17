@@ -14,6 +14,7 @@ import type {
 } from '@/contracts/workers';
 import { solveBreedingInWorker } from '@/services/breeding-worker-client';
 import { auditBaseCampCore, buildSpeciesLookup } from '@/workers/base-audit.core';
+import type { BreedingSolveBudgetOptions } from '@/workers/breeding-solver.core';
 
 /**
  * 递归识别拖入的文件与文件夹（支持玩家直接把整个世界目录拖进网页，自动归位 4 份离散文件）
@@ -93,8 +94,11 @@ export async function collectSaveBundleFromDataTransfer(
 /**
  * 多代剪枝配种路径求解（运行在独立 Web Worker，4 重防爆炸剪枝 + 800ms 预算熔断）。
  */
-export async function solveBreedingPath(req: BreedingSolveRequest): Promise<BreedingSolveResult> {
-  return solveBreedingInWorker(req);
+export async function solveBreedingPath(
+  req: BreedingSolveRequest,
+  options?: BreedingSolveBudgetOptions
+): Promise<BreedingSolveResult> {
+  return solveBreedingInWorker(req, options);
 }
 
 /**
