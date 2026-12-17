@@ -2,6 +2,7 @@
 import { computed } from 'vue';
 import { NTag, NTooltip } from 'naive-ui';
 import type { PassiveSkill } from '@/contracts/game-data';
+import { stripUeRichText } from '@/utils/display-names';
 
 const props = defineProps<{
   skillId: string;
@@ -31,7 +32,7 @@ const label = computed(() => {
 
 const desc = computed(() => {
   if (!skill.value) return '待解包词条说明';
-  return props.lang === 'zh' ? skill.value.descZh : skill.value.descEn;
+  return stripUeRichText(props.lang === 'zh' ? skill.value.descZh : skill.value.descEn);
 });
 </script>
 

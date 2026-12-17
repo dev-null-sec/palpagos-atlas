@@ -1,0 +1,300 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue';
+import { NButton, NInput, NModal, NPagination, NSwitch, NTag } from 'naive-ui';
+import { Check, Lock, Search, Trash2, X } from 'lucide-vue-next';
+import type { PassiveRankTier, PassiveSkill } from '@/contracts/game-data';
+import { stripUeRichText } from '@/utils/display-names';
+import PassiveBadge from '@/components/PassiveBadge.vue';
+
+const props = withDefaults(
+  defineProps<{
+    show: boolean;
+    passives: PassiveSkill[];
+    selectedIds: string[];
+    ownedPassiveCounts: Record<string, number>;
+    maxCount?: number;
+    lang: 'zh' | 'en';
+  }>(),
+  {
+    maxCount: 4,
+  }
+);
+
+const emit = defineEmits<{
+  (e: 'update:show', v: boolean): void;
+  (e: 'update:selectedIds', ids: string[]): void;
+}>();
+
+const keyword = ref('');
+const tierFilter = ref<'all' | PassiveRankTier>('all');
+const tagFilter = ref<'all' | 'work_speed' | 'move_speed' | 'attack' | 'defense' | 'nocturnal'>('all');
+const ownedOnly = ref(false);
+const page = ref(1);
+const pageSize = 30;
+
+const passiveMap = computed(() => new Map(props.passives.map((p) => [p.id, p])));
+const isFull = computed(() => props.selectedIds.length >= props.maxCount);
+
+const TIER_ORDER: Record<PassiveRankTier, number> = {
+  rainbow: 0,
+  gold: 1,
+  white: 2,
+  negative: 3,
+};
+
+const filteredPassives = computed(() => {
+  const kw = keyword.value.trim().toLowerCase();
+  return [...props.passives]
+    .filter((p) => {
+      if (tierFilter.value !== 'all' && p.tier !== tierFilter.value) return false;
+      if (tagFilter.value !== 'all' && !p.tags.includes(tagFilter.value)) return false;
+      if (ownedOnly.value && (props.ownedPassiveCounts[p.id] ?? 0) <= 0) return false;
+      if (!kw) return true;
+      const hay = `${p.nameZh} ${p.nameEn} ${p.descZh} ${p.descEn} ${p.id}`.toLowerCase();
+      return hay.includes(kw);
+    })
+    .sort((a, b) => {
+      const aSel = props.selectedIds.includes(a.id) ? 0 : 1;
+      const bSel = props.selectedIds.includes(b.id) ? 0 : 1;
+      if (aSel !== bSel) return aSel - bSel;
+      const tierDiff = (TIER_ORDER[a.tier] ?? 9) - (TIER_ORDER[b.tier] ?? 9);
+      if (tierDiff !== 0) return tierDiff;
+      return (props.ownedPassiveCounts[b.id] ?? 0) - (props.ownedPassiveCounts[a.id] ?? 0);
+    });
+});
+
+const pagedPassives = computed(() => {
+  const start = (page.value - 1) * pageSize;
+  return filteredPassives.value.slice(start, start + pageSize);
+});
+
+watch([keyword, tierFilter, tagFilter, ownedOnly], () => {
+  page.value = 1;
+});
+
+watch(
+  () => props.show,
+  (open) => {
+    if (open) page.value = 1;
+  }
+);
+
+function togglePassive(id: string) {
+  if (props.selectedIds.includes(id)) {
+    emit(
+      'update:selectedIds',
+      props.selectedIds.filter((x) => x !== id)
+    );
+    return;
+  }
+  if (props.selectedIds.length >= props.maxCount) {
+    return;
+  }
+  emit('update:selectedIds', [...props.selectedIds, id]);
+}
+
+function removePassive(id: string) {
+  emit(
+    'update:selectedIds',
+    props.selectedIds.filter((x) => x !== id)
+  );
+}
+
+function clearAll() {
+  emit('update:selectedIds', []);
+}
+
+function tierMeta(tier: PassiveRankTier): { label: string; type: 'info' | 'warning' | 'default' | 'error' } {
+  switch (tier) {
+    case 'rainbow':
+      return { label: '虹色词条', type: 'info' };
+    case 'gold':
+      return { label: '金色词条', type: 'warning' };
+    case 'negative':
+      return { label: '负面词条', type: 'error' };
+    default:
+      return { label: '常规词条', type: 'default' };
+  }
+}
+</script>
+
+<template>
+  <n-modal
+    :show="show"
+    preset="card"
+    :bordered="false"
+    style="width: min(940px, 94vw); background: #0c1322; border: 1px solid rgba(148, 163, 184, 0.2);"
+    :title="`选择期望必带词条（严格上限 ${maxCount} 个）`"
+    @update:show="(v) => emit('update:show', v)"
+  >
+    <div style="display: flex; flex-direction: column; gap: 12px;">
+      <!-- 已选 4 格槽位固定展示区 -->
+      <div
+        style="padding: 10px 12px; border-radius: 10px; background: rgba(15, 23, 42, 0.8); border: 1px solid var(--wb-border); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;"
+      >
+        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px;">
+          <span class="wb-muted" style="font-size: 12px;">
+            已选槽位（<b class="tabular-nums" :style="{ color: isFull ? 'var(--wb-gold)' : 'var(--wb-accent)' }">{{ selectedIds.length }}/{{ maxCount }}</b>）：
+          </span>
+          <span
+            v-for="pid in selectedIds"
+            :key="pid"
+            style="display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px 2px 4px; border-radius: 8px; background: rgba(30, 41, 59, 0.85); border: 1px solid rgba(148,163,184,0.22);"
+          >
+            <PassiveBadge :skill-id="pid" :skill-map="passiveMap" :lang="lang" />
+            <button
+              type="button"
+              style="border: none; background: transparent; color: #94a3b8; cursor: pointer; padding: 2px; display: inline-flex;"
+              title="移除词条"
+              @click="removePassive(pid)"
+            >
+              <X :size="12" />
+            </button>
+          </span>
+          <span
+            v-for="emptyIdx in Math.max(0, maxCount - selectedIds.length)"
+            :key="`empty-${emptyIdx}`"
+            style="padding: 3px 10px; border-radius: 6px; border: 1px dashed rgba(148, 163, 184, 0.25); font-size: 11.5px; color: var(--wb-dim);"
+          >
+            空槽位
+          </span>
+        </div>
+
+        <n-button v-if="selectedIds.length > 0" size="tiny" quaternary type="error" @click="clearAll">
+          <template #icon><Trash2 :size="12" /></template>
+          清空已选
+        </n-button>
+      </div>
+
+      <!-- 搜索与仓库过滤 -->
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px;">
+        <n-input
+          v-model:value="keyword"
+          clearable
+          placeholder="搜索词条名称或属性效果（如 工匠、传说、移速、夜行）"
+          style="flex: 1; min-width: 240px;"
+        >
+          <template #prefix><Search :size="14" style="color: var(--wb-muted);" /></template>
+        </n-input>
+
+        <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer; user-select: none;">
+          <n-switch v-model:value="ownedOnly" size="small" />
+          <span class="wb-muted">仅看我仓库持有的词条</span>
+        </label>
+      </div>
+
+      <!-- 品质 + 用途快捷标签 -->
+      <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;">
+        <div style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center;">
+          <span class="wb-muted" style="font-size: 12px;">品质：</span>
+          <button
+            v-for="item in [
+              { id: 'all', label: '全部' },
+              { id: 'rainbow', label: '虹色' },
+              { id: 'gold', label: '金色' },
+              { id: 'white', label: '常规' },
+              { id: 'negative', label: '负面' },
+            ]"
+            :key="item.id"
+            type="button"
+            class="wb-layer-chip"
+            :class="{ 'is-active': tierFilter === item.id }"
+            @click="tierFilter = item.id as typeof tierFilter"
+          >
+            {{ item.label }}
+          </button>
+        </div>
+
+        <div style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center;">
+          <span class="wb-muted" style="font-size: 12px;">用途：</span>
+          <button
+            v-for="item in [
+              { id: 'all', label: '全部' },
+              { id: 'work_speed', label: '工速' },
+              { id: 'move_speed', label: '移速' },
+              { id: 'attack', label: '攻击' },
+              { id: 'defense', label: '防御' },
+              { id: 'nocturnal', label: '夜行' },
+            ]"
+            :key="item.id"
+            type="button"
+            class="wb-layer-chip"
+            :class="{ 'is-active': tagFilter === item.id }"
+            @click="tagFilter = item.id as typeof tagFilter"
+          >
+            {{ item.label }}
+          </button>
+        </div>
+      </div>
+
+      <!-- 分页头 -->
+      <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+        <span class="wb-muted" style="font-size: 12px;">
+          共 <b class="tabular-nums" style="color: var(--wb-text);">{{ filteredPassives.length }}</b> 个词条
+          <template v-if="isFull"> · <span style="color: var(--wb-gold);">已达 {{ maxCount }} 个上限，取消任一已选词条后可替换</span></template>
+        </span>
+        <n-pagination
+          v-if="filteredPassives.length > pageSize"
+          v-model:page="page"
+          :page-size="pageSize"
+          :item-count="filteredPassives.length"
+          size="small"
+        />
+      </div>
+
+      <!-- 词条卡片网格 -->
+      <div
+        style="display: grid; grid-template-columns: repeat(auto-fill, minmax(265px, 1fr)); gap: 9px; max-height: 46vh; overflow-y: auto; padding-right: 4px;"
+      >
+        <button
+          v-for="p in pagedPassives"
+          :key="p.id"
+          type="button"
+          class="wb-card"
+          :disabled="isFull && !selectedIds.includes(p.id)"
+          style="text-align: left; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; transition: border-color 0.15s, opacity 0.15s;"
+          :style="
+            selectedIds.includes(p.id)
+              ? 'cursor: pointer; border-color: rgba(56,189,248,0.85); background: rgba(56,189,248,0.12);'
+              : isFull
+                ? 'cursor: not-allowed; opacity: 0.45;'
+                : 'cursor: pointer;'
+          "
+          @click="togglePassive(p.id)"
+        >
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px;">
+            <div style="display: flex; align-items: center; gap: 6px; min-width: 0;">
+              <img v-if="p.iconPath" :src="p.iconPath" alt="" style="width: 14px; height: 14px; object-fit: contain; flex-shrink: 0;" />
+              <strong style="font-size: 13.5px; color: #f8fafc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+                {{ lang === 'zh' ? p.nameZh : p.nameEn }}
+              </strong>
+            </div>
+
+            <div style="display: flex; align-items: center; gap: 5px; flex-shrink: 0;">
+              <n-tag size="tiny" :type="tierMeta(p.tier).type" :bordered="false">{{ tierMeta(p.tier).label }}</n-tag>
+              <Check v-if="selectedIds.includes(p.id)" :size="14" style="color: var(--wb-accent);" />
+              <Lock v-else-if="isFull" :size="13" style="color: var(--wb-dim);" />
+            </div>
+          </div>
+
+          <div class="wb-muted" style="font-size: 12px; line-height: 1.4;">
+            {{ stripUeRichText(lang === 'zh' ? p.descZh : p.descEn) }}
+          </div>
+
+          <div v-if="(ownedPassiveCounts[p.id] ?? 0) > 0" style="font-size: 11px; color: var(--wb-emerald);">
+            当前存档持有 {{ ownedPassiveCounts[p.id] }} 只帕鲁带有此词条
+          </div>
+          <div v-else style="font-size: 11px; color: var(--wb-dim);">
+            当前存档暂未持有此词条
+          </div>
+        </button>
+      </div>
+
+      <div style="display: flex; justify-content: flex-end; gap: 8px; padding-top: 4px; border-top: 1px solid var(--wb-border);">
+        <n-button type="info" size="small" @click="emit('update:show', false)">
+          完成（已选 {{ selectedIds.length }}/{{ maxCount }}）
+        </n-button>
+      </div>
+    </div>
+  </n-modal>
+</template>

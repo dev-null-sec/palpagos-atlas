@@ -373,12 +373,19 @@ onBeforeUnmount(() => {
           </n-tooltip>
 
           <n-select
-            v-if="playerOptions.length > 0"
+            v-if="playerOptions.length > 1"
             v-model:value="selectedPlayerUid"
             size="small"
             style="width: 176px;"
             :options="playerOptions"
           />
+          <span
+            v-else-if="playerOptions.length === 1"
+            class="wb-pill-stat"
+            style="height: 28px; white-space: nowrap;"
+          >
+            {{ playerOptions[0].label }}
+          </span>
 
           <n-tooltip trigger="hover" placement="bottom">
             <template #trigger>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { NAlert, NCard, NProgress, NSelect, NTag, NSpace } from 'naive-ui';
+import { NAlert, NCard, NProgress, NRadioButton, NRadioGroup, NTag, NSpace } from 'naive-ui';
 import { Activity, AlertTriangle, BedDouble, Users } from 'lucide-vue-next';
 import type { GameDataBundle } from '@/contracts/game-data';
 import type { GuildSummary, ParsedSaveContract } from '@/contracts/save-schema';
@@ -31,15 +31,15 @@ const result = ref<BaseAuditResult | null>(null);
 
 const baseOptions = computed(() =>
   guildCamps.value.map((b, idx) => ({
-    label: `${formatBaseCampName(b.name, idx, props.lang)} (Lv.${b.level} · 在岗 ${b.workerPalIds.length} 只)`,
-    value: b.baseCampId,
+    camp: b,
+    label: formatBaseCampName(b.name, idx, props.lang),
   }))
 );
 
-const focusOptions = [
-  { label: '夜间 24h 不断工体检（熔炉/发电/流水线推荐）', value: 'nocturnal_24h' },
-  { label: '白昼产能体检', value: 'daytime_output' },
-  { label: '均衡综合体检', value: 'balanced' },
+const focusOptions: Array<{ label: string; value: BaseAuditFocus }> = [
+  { label: '夜间 24h 不断工', value: 'nocturnal_24h' },
+  { label: '白昼产能', value: 'daytime_output' },
+  { label: '均衡体检', value: 'balanced' },
 ];
 
 const speciesMap = computed(() => buildSpeciesLookup(props.gameData.species));
@@ -91,14 +91,31 @@ watch(
     </div>
 
     <n-card size="small" class="wb-card" :bordered="false">
-      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px;">
-        <div>
-          <div class="wb-muted" style="margin-bottom: 6px;">选择所属公会据点</div>
-          <n-select v-model:value="selectedBaseId" :options="baseOptions" />
+      <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px;">
+        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px;">
+          <span class="wb-muted" style="margin-right: 4px;">所属公会据点：</span>
+          <button
+            v-for="opt in baseOptions"
+            :key="opt.camp.baseCampId"
+            type="button"
+            class="wb-layer-chip"
+            :class="{ 'is-active': selectedCamp?.baseCampId === opt.camp.baseCampId }"
+            @click="selectedBaseId = opt.camp.baseCampId"
+          >
+            <span>{{ opt.label }}</span>
+            <span class="wb-muted tabular-nums" style="font-size: 11px;">
+              Lv.{{ opt.camp.level }} · {{ opt.camp.workerPalIds.length }}只
+            </span>
+          </button>
         </div>
-        <div>
-          <div class="wb-muted" style="margin-bottom: 6px;">体检侧重点</div>
-          <n-select v-model:value="focus" :options="focusOptions" />
+
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <span class="wb-muted">体检侧重：</span>
+          <n-radio-group v-model:value="focus" size="small">
+            <n-radio-button v-for="fo in focusOptions" :key="fo.value" :value="fo.value">
+              {{ fo.label }}
+            </n-radio-button>
+          </n-radio-group>
         </div>
       </div>
     </n-card>

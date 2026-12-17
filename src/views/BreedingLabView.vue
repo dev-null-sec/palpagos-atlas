@@ -1,15 +1,18 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { NAlert, NButton, NCard, NProgress, NSelect, NSwitch, NTabs, NTabPane, NTag, NSpace } from 'naive-ui';
-import { CheckCircle2, ShieldAlert } from 'lucide-vue-next';
+import { NAlert, NButton, NCard, NProgress, NRadioButton, NRadioGroup, NSwitch, NTabs, NTabPane, NTag, NSpace } from 'naive-ui';
+import { CheckCircle2, ChevronDown, Plus, ShieldAlert, SlidersHorizontal, X } from 'lucide-vue-next';
 import type { GameDataBundle } from '@/contracts/game-data';
 import type { ParsedPalInstance, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
 import type { BreedingSolveResult, BreedingStepNode } from '@/contracts/workers';
 import { auditSupremeBossReadiness, solveBreedingPath } from '@/services/workbench-engine';
 import { buildSpeciesLookup } from '@/workers/base-audit.core';
+import { formatSpeciesDisplayName } from '@/utils/display-names';
 import { getElementIcon, getElementLabel } from '@/utils/work-icons';
 import PassiveBadge from '@/components/PassiveBadge.vue';
 import PalAvatar from '@/components/PalAvatar.vue';
+import PalPickerModal from '@/components/PalPickerModal.vue';
+import PassivePickerModal from '@/components/PassivePickerModal.vue';
 
 const props = defineProps<{
   save: ParsedSaveContract;
@@ -26,7 +29,10 @@ const emit = defineEmits<{
 const targetSpeciesId = ref('Anubis');
 const requiredPassiveIds = ref<string[]>(['CraftSpeed_up2', 'CraftSpeed_up3']);
 const inventoryOnly = ref(true);
-const maxGenerations = ref<1 | 2 | 3 | 4>(3);
+const prioritizeHighIv = ref(false);
+const maxGenerations = ref<2 | 3 | 4>(3);
+const showPalPicker = ref(false);
+const showPassivePicker = ref(false);
 const solving = ref(false);
 const result = ref<BreedingSolveResult | null>(null);
 
@@ -34,26 +40,44 @@ const selectedBossId = ref(props.gameData.supremeBosses[0]?.id ?? '');
 
 function applyPreset(speciesId: string, passives: string[]) {
   targetSpeciesId.value = speciesId;
-  requiredPassiveIds.value = passives;
+  requiredPassiveIds.value = passives.slice(0, 4);
 }
 
 const targetSpeciesObj = computed(() => speciesMap.value.get(targetSpeciesId.value));
 
-const speciesOptions = computed(() =>
-  props.gameData.species
-    .filter((s) => !props.techFilterEnabled || (s.unlockTechLevel ?? 1) <= props.player.level + 8)
-    .map((s) => ({
-      label: `#${s.zukanIndex} ${props.lang === 'zh' ? s.nameZh : s.nameEn} (Rank ${s.combiRank})`,
-      value: s.id,
-    }))
+const filteredSpeciesList = computed(() =>
+  props.gameData.species.filter(
+    (s) => !props.techFilterEnabled || (s.unlockTechLevel ?? 1) <= props.player.level + 8
+  )
 );
 
-const passiveOptions = computed(() =>
-  props.gameData.passives.map((p) => ({
-    label: `${props.lang === 'zh' ? p.nameZh : p.nameEn} · ${props.lang === 'zh' ? p.descZh : p.descEn}`,
-    value: p.id,
-  }))
-);
+const ownedSpeciesCounts = computed(() => {
+  const map: Record<string, number> = {};
+  for (const pal of props.save.pals) {
+    const key = speciesMap.value.get(pal.speciesId)?.id ?? pal.speciesId;
+    map[key] = (map[key] ?? 0) + 1;
+  }
+  return map;
+});
+
+const ownedPassiveCounts = computed(() => {
+  const map: Record<string, number> = {};
+  for (const pal of props.save.pals) {
+    const uniq = new Set(pal.passiveIds);
+    for (const pid of uniq) {
+      map[pid] = (map[pid] ?? 0) + 1;
+    }
+  }
+  return map;
+});
+
+function removeRequiredPassive(pid: string) {
+  requiredPassiveIds.value = requiredPassiveIds.value.filter((x) => x !== pid);
+}
+
+function updateRequiredPassives(nextIds: string[]) {
+  requiredPassiveIds.value = Array.from(new Set(nextIds)).slice(0, 4);
+}
 
 const speciesMap = computed(() => buildSpeciesLookup(props.gameData.species));
 const passiveMap = computed(() => new Map(props.gameData.passives.map((p) => [p.id, p])));
@@ -77,7 +101,7 @@ async function runSolve() {
       requiredPassiveIds: requiredPassiveIds.value.slice(0, 4),
       inventoryOnly: inventoryOnly.value,
       maxGenerations: maxGenerations.value,
-      prioritizeHighIv: false,
+      prioritizeHighIv: prioritizeHighIv.value,
       ownedPals: props.save.pals,
       speciesList: props.gameData.species,
       uniqueCombos: props.gameData.uniqueCombos,
@@ -97,6 +121,7 @@ watch(
     targetSpeciesId.value,
     requiredPassiveIds.value.join(','),
     inventoryOnly.value,
+    prioritizeHighIv.value,
     maxGenerations.value,
     props.save.pals.length,
   ],
@@ -154,52 +179,166 @@ function formatLocation(pal: ParsedPalInstance): string {
     <n-tab-pane name="breeding" tab="真库存多代配种规划">
       <div style="display: flex; flex-direction: column; gap: 16px;">
         <n-card size="small" class="wb-card" :bordered="false">
-          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--wb-border);">
+          <!-- 快捷预设栏（带实机头像） -->
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 14px; padding-bottom: 10px; border-bottom: 1px solid var(--wb-border);">
             <span class="wb-muted">常用目标：</span>
-            <n-button size="tiny" quaternary type="info" @click="applyPreset('Anubis', ['CraftSpeed_up2', 'CraftSpeed_up3'])">
-              工匠阿努比斯
-            </n-button>
-            <n-button size="tiny" quaternary type="info" @click="applyPreset('JetDragon', ['MoveSpeed_up_3', 'Legend'])">
-              极速空涡龙
-            </n-button>
-            <n-button size="tiny" quaternary type="warning" @click="applyPreset('KingWhale', ['PAL_ALLAttack_up2', 'Defense_up2'])">
-              「霸」备战奥沧鲸
-            </n-button>
+            <button
+              type="button"
+              class="wb-layer-chip"
+              :class="{ 'is-active': targetSpeciesId === 'Anubis' }"
+              @click="applyPreset('Anubis', ['CraftSpeed_up2', 'CraftSpeed_up3'])"
+            >
+              <PalAvatar :species="speciesMap.get('Anubis')" species-id="Anubis" :size="20" :show-element="false" />
+              <span>工匠阿努比斯</span>
+            </button>
+            <button
+              type="button"
+              class="wb-layer-chip"
+              :class="{ 'is-active': targetSpeciesId === 'JetDragon' }"
+              @click="applyPreset('JetDragon', ['MoveSpeed_up_3', 'Legend'])"
+            >
+              <PalAvatar :species="speciesMap.get('JetDragon')" species-id="JetDragon" :size="20" :show-element="false" />
+              <span>极速空涡龙</span>
+            </button>
+            <button
+              type="button"
+              class="wb-layer-chip"
+              :class="{ 'is-active': targetSpeciesId === 'KingWhale' }"
+              @click="applyPreset('KingWhale', ['PAL_ALLAttack_up2', 'Defense_up2'])"
+            >
+              <PalAvatar :species="speciesMap.get('KingWhale')" species-id="KingWhale" :size="20" :show-element="false" />
+              <span>「霸」备战奥沧鲸</span>
+            </button>
             <span v-if="targetSpeciesObj" class="wb-muted" style="margin-left: auto;">
-              目标配种值：<b class="tabular-nums" style="color: var(--wb-text);">{{ targetSpeciesObj.combiRank }}</b>
+              配种值 <b class="tabular-nums" style="color: var(--wb-text);">{{ targetSpeciesObj.combiRank }}</b>
               · {{ targetSpeciesObj.allowRegularBreeding ? '支持常规合成' : '仅限同种/固定配方' }}
             </span>
           </div>
 
-          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; align-items: end;">
-            <div>
-              <div class="wb-muted" style="margin-bottom: 6px;">目标子代帕鲁（{{ speciesOptions.length }} 种）</div>
-              <n-select v-model:value="targetSpeciesId" filterable :options="speciesOptions" />
+          <!-- 两列可视化触发器：左侧目标帕鲁弹窗卡 + 右侧 4 词条槽位面板 -->
+          <div style="display: grid; grid-template-columns: minmax(260px, 1fr) minmax(320px, 1.45fr); gap: 14px; align-items: stretch;">
+            <!-- 目标帕鲁弹窗按钮 -->
+            <div style="display: flex; flex-direction: column; gap: 6px;">
+              <div class="wb-muted">目标子代帕鲁（点击弹窗按头像 / 属性 / 工种筛选）</div>
+              <button
+                type="button"
+                class="wb-card-interactive"
+                style="flex: 1; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border-radius: 10px; background: rgba(15, 23, 42, 0.72); border: 1px solid rgba(56, 189, 248, 0.32); cursor: pointer; text-align: left;"
+                @click="showPalPicker = true"
+              >
+                <div style="display: flex; align-items: center; gap: 11px; min-width: 0;">
+                  <PalAvatar :species="targetSpeciesObj" :species-id="targetSpeciesId" :size="44" />
+                  <div style="min-width: 0;">
+                    <div style="display: flex; align-items: center; gap: 6px;">
+                      <strong style="font-size: 14.5px; color: #f8fafc;">
+                        {{ formatSpeciesDisplayName(targetSpeciesId, speciesMap, lang) }}
+                      </strong>
+                      <span v-if="targetSpeciesObj" class="wb-muted tabular-nums" style="font-size: 11.5px;">
+                        #{{ targetSpeciesObj.zukanIndex }}
+                      </span>
+                    </div>
+                    <div class="wb-muted" style="font-size: 12px; margin-top: 2px;">
+                      仓库现有 {{ ownedSpeciesCounts[targetSpeciesObj?.id ?? targetSpeciesId] ?? 0 }} 只 ·
+                      配种值 {{ targetSpeciesObj?.combiRank ?? '?' }}
+                    </div>
+                  </div>
+                </div>
+                <span style="display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--wb-accent); white-space: nowrap; flex-shrink: 0;">
+                  更换 <ChevronDown :size="14" />
+                </span>
+              </button>
             </div>
-            <div>
-              <div class="wb-muted" style="margin-bottom: 6px;">期望必带词条（最多 4 个）</div>
-              <n-select v-model:value="requiredPassiveIds" multiple :max-tag-count="3" filterable :options="passiveOptions" />
-            </div>
-            <div>
-              <div class="wb-muted" style="margin-bottom: 6px;">搜索深度剪枝上限</div>
-              <n-select
-                v-model:value="maxGenerations"
-                :options="[
-                  { label: '最多 2 代（极速）', value: 2 },
-                  { label: '最多 3 代（推荐）', value: 3 },
-                  { label: '最多 4 代（硬上限）', value: 4 },
-                ]"
-              />
-            </div>
-            <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px;">
-              <n-space align="center">
-                <n-switch v-model:value="inventoryOnly" />
-                <span class="wb-muted">仅用已有库存</span>
-              </n-space>
-              <n-button type="info" :loading="solving" @click="runSolve">重新求解</n-button>
+
+            <!-- 期望必带词条 4 槽位区 -->
+            <div style="display: flex; flex-direction: column; gap: 6px;">
+              <div style="display: flex; justify-content: space-between; align-items: center;">
+                <span class="wb-muted">
+                  期望必带词条（严格上限 <b class="tabular-nums" style="color: var(--wb-text);">{{ requiredPassiveIds.length }}/4</b>）
+                </span>
+                <n-button size="tiny" secondary type="info" @click="showPassivePicker = true">
+                  <template #icon><SlidersHorizontal :size="12" /></template>
+                  选择 / 调整词条
+                </n-button>
+              </div>
+              <div
+                style="flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 10px; background: rgba(15, 23, 42, 0.72); border: 1px solid var(--wb-border);"
+              >
+                <span
+                  v-for="pid in requiredPassiveIds"
+                  :key="pid"
+                  style="display: inline-flex; align-items: center; gap: 3px; padding: 2px 5px 2px 3px; border-radius: 8px; background: rgba(30, 41, 59, 0.85); border: 1px solid rgba(148, 163, 184, 0.2);"
+                >
+                  <PassiveBadge :skill-id="pid" :skill-map="passiveMap" :lang="lang" />
+                  <button
+                    type="button"
+                    style="border: none; background: transparent; color: #94a3b8; cursor: pointer; padding: 2px; display: inline-flex;"
+                    title="移除该词条"
+                    @click="removeRequiredPassive(pid)"
+                  >
+                    <X :size="12" />
+                  </button>
+                </span>
+
+                <button
+                  v-if="requiredPassiveIds.length < 4"
+                  type="button"
+                  style="display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; border-radius: 7px; border: 1px dashed rgba(56, 189, 248, 0.42); background: rgba(56, 189, 248, 0.06); color: var(--wb-accent); font-size: 12px; cursor: pointer;"
+                  @click="showPassivePicker = true"
+                >
+                  <Plus :size="13" /> 添加词条（还可加 {{ 4 - requiredPassiveIds.length }} 个）
+                </button>
+                <span v-else class="wb-muted" style="font-size: 11.5px; color: var(--wb-gold);">
+                  已满 4/4 个必带词条上限
+                </span>
+              </div>
             </div>
           </div>
+
+          <!-- 求解控制条 -->
+          <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--wb-border);">
+            <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 14px;">
+              <div style="display: inline-flex; align-items: center; gap: 8px;">
+                <span class="wb-muted">搜索深度：</span>
+                <n-radio-group v-model:value="maxGenerations" size="small">
+                  <n-radio-button :value="2">2 代</n-radio-button>
+                  <n-radio-button :value="3">3 代（推荐）</n-radio-button>
+                  <n-radio-button :value="4">4 代上限</n-radio-button>
+                </n-radio-group>
+              </div>
+
+              <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer; user-select: none;">
+                <n-switch v-model:value="inventoryOnly" size="small" />
+                <span class="wb-muted">仅用已有库存</span>
+              </label>
+
+              <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer; user-select: none;">
+                <n-switch v-model:value="prioritizeHighIv" size="small" />
+                <span class="wb-muted">优先高个体值（IV）</span>
+              </label>
+            </div>
+
+            <n-button type="info" size="small" :loading="solving" @click="runSolve">重新求解</n-button>
+          </div>
         </n-card>
+
+        <PalPickerModal
+          v-model:show="showPalPicker"
+          :species-list="filteredSpeciesList"
+          :selected-id="targetSpeciesId"
+          :owned-counts="ownedSpeciesCounts"
+          :lang="lang"
+          @select="(id) => (targetSpeciesId = id)"
+        />
+
+        <PassivePickerModal
+          v-model:show="showPassivePicker"
+          :passives="gameData.passives"
+          :selected-ids="requiredPassiveIds"
+          :owned-passive-counts="ownedPassiveCounts"
+          :max-count="4"
+          :lang="lang"
+          @update:selected-ids="updateRequiredPassives"
+        />
 
         <n-alert v-if="result?.note" type="warning" :bordered="false" style="background: rgba(245, 185, 66, 0.08);">
           {{ result.note }}（耗时 {{ result.elapsedMs }} ms{{ result.truncatedByBudget ? ' · 已按预算提前返回当前最优解' : '' }}）
@@ -303,13 +442,27 @@ function formatLocation(pal: ParsedPalInstance): string {
     <n-tab-pane name="supreme" tab="1.1「霸」难度备战体检">
       <div v-if="supremeAudit" style="display: flex; flex-direction: column; gap: 14px;">
         <div class="wb-hero-strip">
-          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 14px; flex: 1; min-width: 280px;">
-            <div style="min-width: 260px; flex: 1; max-width: 340px;">
-              <div class="wb-muted" style="margin-bottom: 6px;">选择挑战目标（对比 Lv.80 / 觉醒 / 突变 / 克制）</div>
-              <n-select
-                v-model:value="selectedBossId"
-                :options="gameData.supremeBosses.map((b) => ({ label: b.nameZh, value: b.id }))"
-              />
+          <div style="display: flex; flex-direction: column; gap: 12px; flex: 1; min-width: 280px;">
+            <div>
+              <div class="wb-muted" style="margin-bottom: 8px;">选择挑战目标（对比 Lv.80 / 觉醒 / 突变 / 克制）</div>
+              <div style="display: flex; flex-wrap: wrap; gap: 8px;">
+                <button
+                  v-for="boss in gameData.supremeBosses"
+                  :key="boss.id"
+                  type="button"
+                  class="wb-layer-chip"
+                  :class="{ 'is-active': selectedBossId === boss.id }"
+                  @click="selectedBossId = boss.id"
+                >
+                  <img
+                    v-if="boss.bossElements[0]"
+                    :src="getElementIcon(boss.bossElements[0])"
+                    alt=""
+                    style="width: 14px; height: 14px; object-fit: contain;"
+                  />
+                  <span>{{ lang === 'zh' ? boss.nameZh : boss.nameEn }}</span>
+                </button>
+              </div>
             </div>
             <div style="display: flex; flex-direction: column; gap: 6px;">
               <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
@@ -356,7 +509,7 @@ function formatLocation(pal: ParsedPalInstance): string {
                   :size="42"
                 />
                 <div>
-                  <strong style="font-size: 14.5px;">{{ speciesMap.get(cand.pal.speciesId)?.nameZh ?? cand.pal.speciesId }}</strong>
+                  <strong style="font-size: 14.5px;">{{ formatSpeciesDisplayName(cand.pal.speciesId, speciesMap, lang) }}</strong>
                   <div class="wb-muted">
                     Lv.{{ cand.pal.level }} · 觉醒 +{{ cand.pal.awakeningTier }} · {{ '★'.repeat(cand.pal.condensationStar) || '0星' }}
                   </div>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { NButton, NCollapse, NCollapseItem, NInput, NPagination, NSelect, NSwitch, NTabs, NTabPane, NTag, NSpace } from 'naive-ui';
+import { NCollapse, NCollapseItem, NInput, NPagination, NRadioButton, NRadioGroup, NSelect, NSwitch, NTabs, NTabPane, NTag, NSpace } from 'naive-ui';
 import type { GameDataBundle, SchematicDef } from '@/contracts/game-data';
 import type { GuildSummary, ParsedPalInstance, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
 import { buildSpeciesLookup } from '@/workers/base-audit.core';
@@ -27,13 +27,14 @@ const schematicKeyword = ref('');
 const schematicFilter = ref<'all' | 'missing' | 'owned'>('all');
 const schematicRarity = ref<'all' | 'legendary' | 'epic'>('all');
 const schematicSlot = ref<'all' | 'weapon' | 'armor' | 'helm' | 'accessory'>('all');
-const showAllSchematics = ref(false);
 
 const speciesMap = computed(() => buildSpeciesLookup(props.gameData.species));
 const passiveMap = computed(() => new Map(props.gameData.passives.map((p) => [p.id, p])));
 
 const palPage = ref(1);
 const palPageSize = 36;
+const schematicPage = ref(1);
+const schematicPageSize = 48;
 
 const palStats = computed(() => {
   const total = props.save.pals.length;
@@ -113,9 +114,14 @@ const filteredSchematics = computed(() => {
   });
 });
 
-const displayedSchematics = computed(() =>
-  showAllSchematics.value ? filteredSchematics.value : filteredSchematics.value.slice(0, 60)
-);
+const displayedSchematics = computed(() => {
+  const start = (schematicPage.value - 1) * schematicPageSize;
+  return filteredSchematics.value.slice(start, start + schematicPageSize);
+});
+
+watch([schematicKeyword, schematicFilter, schematicRarity, schematicSlot], () => {
+  schematicPage.value = 1;
+});
 
 function slotLabel(slot: SchematicDef['slotType']): string {
   switch (slot) {
@@ -186,22 +192,17 @@ const condensationSummary = computed(() => {
 
             <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
               <n-input v-model:value="keyword" size="small" placeholder="搜物种 / 昵称 / 突变 / 词条" clearable style="width: 210px;" />
-              <n-select
-                v-model:value="locationFilter"
-                size="small"
-                style="width: 125px;"
-                :options="[
-                  { label: '全部位置', value: 'all' },
-                  { label: '帕鲁箱', value: 'palbox' },
-                  { label: '跨世界全局箱', value: 'global_storage' },
-                  { label: '据点在岗', value: 'base' },
-                  { label: '随身队伍', value: 'party' },
-                ]"
-              />
+              <n-radio-group v-model:value="locationFilter" size="small">
+                <n-radio-button value="all">全部</n-radio-button>
+                <n-radio-button value="palbox">帕鲁箱</n-radio-button>
+                <n-radio-button value="global_storage">全局箱</n-radio-button>
+                <n-radio-button value="base">据点</n-radio-button>
+                <n-radio-button value="party">队伍</n-radio-button>
+              </n-radio-group>
               <n-select
                 v-model:value="genderFilter"
                 size="small"
-                style="width: 105px;"
+                style="width: 98px;"
                 :options="[
                   { label: '全部性别', value: 'all' },
                   { label: '仅雄性 ♂', value: 'Male' },
@@ -211,7 +212,7 @@ const condensationSummary = computed(() => {
               <n-select
                 v-model:value="palSortBy"
                 size="small"
-                style="width: 130px;"
+                style="width: 124px;"
                 :options="[
                   { label: '按总 IV 降序', value: 'iv' },
                   { label: '按等级降序', value: 'level' },
@@ -336,38 +337,28 @@ const condensationSummary = computed(() => {
                 已合并「个人背包 + {{ guild?.guildName ?? '所属公会' }} 储物箱」· 当前命中 <b class="tabular-nums">{{ filteredSchematics.length }}</b> 张
               </span>
             </div>
-            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
               <n-input v-model:value="schematicKeyword" size="small" placeholder="搜图纸名 / 掉落来源" clearable style="width: 195px;" />
-              <n-select
-                v-model:value="schematicRarity"
-                size="small"
-                style="width: 112px;"
-                :options="[
-                  { label: '全部品质', value: 'all' },
-                  { label: '仅传奇', value: 'legendary' },
-                  { label: '仅史诗', value: 'epic' },
-                ]"
-              />
+              <n-radio-group v-model:value="schematicFilter" size="small">
+                <n-radio-button value="all">全部</n-radio-button>
+                <n-radio-button value="missing">未获得</n-radio-button>
+                <n-radio-button value="owned">已持有</n-radio-button>
+              </n-radio-group>
+              <n-radio-group v-model:value="schematicRarity" size="small">
+                <n-radio-button value="all">全品质</n-radio-button>
+                <n-radio-button value="legendary">传奇</n-radio-button>
+                <n-radio-button value="epic">史诗</n-radio-button>
+              </n-radio-group>
               <n-select
                 v-model:value="schematicSlot"
                 size="small"
-                style="width: 112px;"
+                style="width: 108px;"
                 :options="[
                   { label: '全部部位', value: 'all' },
                   { label: '武器', value: 'weapon' },
                   { label: '防具', value: 'armor' },
                   { label: '头盔', value: 'helm' },
                   { label: '饰品', value: 'accessory' },
-                ]"
-              />
-              <n-select
-                v-model:value="schematicFilter"
-                size="small"
-                style="width: 118px;"
-                :options="[
-                  { label: '全部图纸', value: 'all' },
-                  { label: '仅看未获得', value: 'missing' },
-                  { label: '仅看已持有', value: 'owned' },
                 ]"
               />
             </div>
@@ -426,15 +417,18 @@ const condensationSummary = computed(() => {
           </div>
 
           <div
-            v-if="filteredSchematics.length > 60"
-            style="display: flex; justify-content: center; align-items: center; gap: 12px; padding-top: 4px;"
+            v-if="filteredSchematics.length > schematicPageSize"
+            style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; padding-top: 4px;"
           >
             <span class="wb-muted">
-              当前展示 {{ displayedSchematics.length }} / {{ filteredSchematics.length }} 张设计图
+              当前第 {{ (schematicPage - 1) * schematicPageSize + 1 }}–{{ Math.min(schematicPage * schematicPageSize, filteredSchematics.length) }} 张 / 共 {{ filteredSchematics.length }} 张
             </span>
-            <n-button size="small" secondary type="info" @click="showAllSchematics = !showAllSchematics">
-              {{ showAllSchematics ? '收起至前 60 张' : `展开全部 ${filteredSchematics.length} 张` }}
-            </n-button>
+            <n-pagination
+              v-model:page="schematicPage"
+              :page-size="schematicPageSize"
+              :item-count="filteredSchematics.length"
+              size="small"
+            />
           </div>
 
           <n-collapse>
