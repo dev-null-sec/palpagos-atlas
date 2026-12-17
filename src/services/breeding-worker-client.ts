@@ -1,0 +1,134 @@
+import type { BreedingSolveRequest, BreedingSolveResult } from '@/contracts/workers';
+import { solveBreedingCore } from '@/workers/breeding-solver.core';
+import type {
+  BreedingWorkerRequestMessage,
+  BreedingWorkerResponseMessage,
+} from '@/workers/breeding-solver.worker';
+
+/**
+ * 剥离 Vue 3 响应式 Proxy，避免 Worker postMessage 触发 DataCloneError。
+ */
+function stripReactivity(req: BreedingSolveRequest): BreedingSolveRequest {
+  return {
+    targetSpeciesId: req.targetSpeciesId,
+    requiredPassiveIds: [...req.requiredPassiveIds],
+    preferredPassiveIds: req.preferredPassiveIds ? [...req.preferredPassiveIds] : undefined,
+    inventoryOnly: req.inventoryOnly,
+    maxGenerations: req.maxGenerations,
+    prioritizeHighIv: req.prioritizeHighIv,
+    ownedPals: req.ownedPals.map((p) => ({
+      instanceId: p.instanceId,
+      speciesId: p.speciesId,
+      nickname: p.nickname,
+      level: p.level,
+      gender: p.gender,
+      condensationStar: p.condensationStar,
+      awakeningTier: p.awakeningTier,
+      isMutated: p.isMutated,
+      mutationTag: p.mutationTag,
+      isLucky: p.isLucky,
+      isBoss: p.isBoss,
+      ivs: {
+        hp: p.ivs.hp,
+        shot: p.ivs.shot,
+        melee: p.ivs.melee,
+        defense: p.ivs.defense,
+      },
+      equippedActiveSkills: [...p.equippedActiveSkills],
+      passiveIds: [...p.passiveIds],
+      workSuitabilityBonus: p.workSuitabilityBonus ? { ...p.workSuitabilityBonus } : undefined,
+      san: p.san,
+      hunger: p.hunger,
+      ownerPlayerUid: p.ownerPlayerUid,
+      guildId: p.guildId,
+      location: { ...p.location },
+    })),
+    speciesList: req.speciesList.map((s) => ({
+      ...s,
+      elements: [...s.elements],
+      workSuitability: { ...s.workSuitability },
+    })),
+    uniqueCombos: req.uniqueCombos.map((u) => ({ ...u })),
+  };
+}
+
+let sharedWorker: Worker | null = null;
+let workerFailed = false;
+let nextRequestId = 1;
+const pendingResolvers = new Map<
+  number,
+  { resolve: (r: BreedingSolveResult) => void; reject: (err: Error) => void }
+>();
+
+function getBreedingWorker(): Worker | null {
+  if (workerFailed || typeof Worker === 'undefined') {
+    return null;
+  }
+  if (sharedWorker) {
+    return sharedWorker;
+  }
+  try {
+    const worker = new Worker(new URL('../workers/breeding-solver.worker.ts', import.meta.url), {
+      type: 'module',
+    });
+    worker.onmessage = (event: MessageEvent<BreedingWorkerResponseMessage>) => {
+      const { requestId, result, error } = event.data;
+      const entry = pendingResolvers.get(requestId);
+      if (!entry) return;
+      pendingResolvers.delete(requestId);
+      if (error || !result) {
+        entry.reject(new Error(error ?? 'Breeding Worker 返回空结果'));
+      } else {
+        entry.resolve(result);
+      }
+    };
+    worker.onerror = () => {
+      // 例如离线 file:// 源禁止加载 module Worker 时自动安全降级至同源纯算法执行
+      workerFailed = true;
+      sharedWorker = null;
+      const fallbackError = new Error('Worker 加载受限');
+      for (const [, entry] of pendingResolvers) {
+        entry.reject(fallbackError);
+      }
+      pendingResolvers.clear();
+    };
+    sharedWorker = worker;
+    return worker;
+  } catch {
+    workerFailed = true;
+    return null;
+  }
+}
+
+/**
+ * 浏览器端优先在独立 Web Worker 中执行多代配种求解；
+ * 在非浏览器环境（Node 单测）或受限 file:// 协议下自动回退至同源核心算法。
+ */
+export async function solveBreedingInWorker(
+  req: BreedingSolveRequest
+): Promise<BreedingSolveResult> {
+  const plainReq = stripReactivity(req);
+  const worker = getBreedingWorker();
+  if (!worker) {
+    return solveBreedingCore(plainReq);
+  }
+
+  const requestId = nextRequestId++;
+  try {
+    return await new Promise<BreedingSolveResult>((resolve, reject) => {
+      pendingResolvers.set(requestId, { resolve, reject });
+      const msg: BreedingWorkerRequestMessage = { requestId, request: plainReq };
+      worker.postMessage(msg);
+    });
+  } catch {
+    return solveBreedingCore(plainReq);
+  }
+}
+
+export function disposeBreedingWorker(): void {
+  if (sharedWorker) {
+    sharedWorker.terminate();
+    sharedWorker = null;
+  }
+  pendingResolvers.clear();
+}
