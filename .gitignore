@@ -1,5 +1,6 @@
 node_modules/
 dist/
+public/wasm/
 target/
 cache/
 fixtures/local_raw/

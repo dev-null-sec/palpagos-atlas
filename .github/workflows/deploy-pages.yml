@@ -6,6 +6,10 @@ on:
     paths:
       - 'src/**'
       - 'public/**'
+      - 'crates/**'
+      - 'scripts/build-wasm.mjs'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
       - 'index.html'
       - 'package.json'
       - 'package-lock.json'
@@ -31,6 +35,39 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - name: Compile pal-save-wasm & ensure Cargo.lock
+        run: cargo build -p pal-save-wasm --target wasm32-unknown-unknown --release
+      - name: Install matching wasm-bindgen-cli
+        shell: bash
+        run: |
+          WBG_VER=$(python3 -c '
+          import pathlib, re
+          lock = pathlib.Path("Cargo.lock")
+          ver = ""
+          if lock.exists():
+              m = re.search(r"name = \"wasm-bindgen\"\nversion = \"([^\"]+)\"", lock.read_text())
+              if m: ver = m.group(1)
+          print(ver)
+          ')
+          if [ -n "$WBG_VER" ]; then
+            URL="https://github.com/wasm-bindgen/wasm-bindgen/releases/download/${WBG_VER}/wasm-bindgen-${WBG_VER}-x86_64-unknown-linux-gnu.tar.gz"
+            if curl -fsSL "$URL" -o /tmp/wbg.tar.gz; then
+              mkdir -p /tmp/wbg
+              tar -xzf /tmp/wbg.tar.gz -C /tmp/wbg --strip-components=1
+              sudo mv /tmp/wbg/wasm-bindgen /usr/local/bin/wasm-bindgen
+            else
+              cargo install --locked wasm-bindgen-cli --version "$WBG_VER"
+            fi
+          else
+            cargo install wasm-bindgen-cli
+          fi
+          wasm-bindgen --version
+      - name: Generate browser WASM bindings into public/wasm
+        run: npm run build:wasm
       - run: npm ci
       - run: npm run build
       - uses: actions/upload-pages-artifact@v3
