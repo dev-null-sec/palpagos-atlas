@@ -383,6 +383,15 @@ body,
   }
 }
 
+@media (max-width: 1360px) {
+  .wb-rail {
+    width: 204px;
+  }
+  .wb-atlas-layout {
+    grid-template-columns: minmax(0, 1fr) 288px;
+  }
+}
+
 @media (max-width: 1280px) {
   .wb-tower-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));

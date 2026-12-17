@@ -40,12 +40,12 @@ const LAYER_CONFIG: Array<{
 
 const WORLD_REGIONS: Array<{ label: string; pixelX: number; pixelY: number; zoom: number }> = [
   { label: '全岛', pixelX: 1024, pixelY: 1024, zoom: 1 },
-  { label: '初始台地', pixelX: 1295, pixelY: 985, zoom: 2.8 },
-  { label: '黑曜火山', pixelX: 600, pixelY: 1280, zoom: 2.5 },
-  { label: '干燥沙漠', pixelX: 1520, pixelY: 560, zoom: 2.6 },
-  { label: '白银灵峰', pixelX: 1110, pixelY: 420, zoom: 2.7 },
-  { label: '樱岛', pixelX: 430, pixelY: 570, zoom: 2.9 },
-  { label: '天坠之地', pixelX: 410, pixelY: 1620, zoom: 2.6 },
+  { label: '初始台地', pixelX: 1295, pixelY: 985, zoom: 4.0 },
+  { label: '黑曜火山', pixelX: 600, pixelY: 1280, zoom: 3.6 },
+  { label: '干燥沙漠', pixelX: 1520, pixelY: 560, zoom: 3.6 },
+  { label: '白银灵峰', pixelX: 1110, pixelY: 420, zoom: 3.8 },
+  { label: '樱岛', pixelX: 430, pixelY: 570, zoom: 4.2 },
+  { label: '天坠之地', pixelX: 410, pixelY: 1620, zoom: 3.8 },
 ];
 
 const selectedTypes = ref<MapMarkerType[]>([
@@ -63,7 +63,7 @@ const selectedMarker = ref<MapMarker | null>(null);
 const copiedKey = ref<string | null>(null);
 
 // 流畅平移与滚轮缩放视口状态（基于 2048px 逻辑坐标系 + 8192px 4×4 按需高清瓦片）
-const MAX_ZOOM = 16;
+const MAX_ZOOM = 24;
 const zoom = ref(1);
 const viewCenterX = ref(1024);
 const viewCenterY = ref(1024);
@@ -335,10 +335,44 @@ function markerColor(t: MapMarkerType): string {
   return LAYER_CONFIG.find((c) => c.type === t)?.color ?? '#cbd5e1';
 }
 
-function pinScale(): number {
-  const aspect = boxHeight.value / Math.max(1, boxWidth.value);
-  const spanFactor = aspect < 1 ? 1 / aspect : 1;
-  return (1 * spanFactor) / Math.pow(zoom.value, 0.78);
+// 按屏幕实际 CSS 像素恒定尺寸反推 SVG 缩放比，确保放大后图标清晰可辨（1x->4x 平滑过渡）
+const svgUnitsPerCssPx = computed(() => viewBoxRect.value.w / Math.max(1, boxWidth.value));
+
+const zoomProgress = computed(() => Math.min(1, Math.max(0, (zoom.value - 1) / 3)));
+
+function bossPinScale(): number {
+  // 1x 时直径 20px -> 4x+ 时直径 36px（基圆直径 28 SVG units）
+  const targetDiameterPx = 20 + 16 * zoomProgress.value;
+  return (targetDiameterPx * svgUnitsPerCssPx.value) / 28;
+}
+
+function teardropPinScale(): number {
+  // 1x 时高 15px -> 4x+ 时高 26px（基准水滴高 27 SVG units）
+  const targetHeightPx = 15 + 11 * zoomProgress.value;
+  return (targetHeightPx * svgUnitsPerCssPx.value) / 27;
+}
+
+function fastTravelPinScale(): number {
+  // 1x 时对角 12px -> 4x+ 时对角 20px（基准菱形 24 SVG units）
+  const targetSizePx = 12 + 8 * zoomProgress.value;
+  return (targetSizePx * svgUnitsPerCssPx.value) / 24;
+}
+
+function baseCampPinRadius(): number {
+  return (18 + 14 * zoomProgress.value) * svgUnitsPerCssPx.value;
+}
+
+function selectionRingProps(m: MapMarker) {
+  if (m.type === 'field_boss') {
+    const r = (22 + 4 * zoomProgress.value) * svgUnitsPerCssPx.value;
+    return { cx: m.pixelX, cy: m.pixelY, r, sw: 2.2 * svgUnitsPerCssPx.value };
+  }
+  if (m.type === 'fast_travel') {
+    const r = (14 + 4 * zoomProgress.value) * svgUnitsPerCssPx.value;
+    return { cx: m.pixelX, cy: m.pixelY, r, sw: 2.2 * svgUnitsPerCssPx.value };
+  }
+  const s = teardropPinScale();
+  return { cx: m.pixelX, cy: m.pixelY - 16 * s, r: 16 * s, sw: 2.2 * svgUnitsPerCssPx.value };
 }
 
 function markerTypeLabel(t: MapMarkerType): string {
@@ -526,18 +560,18 @@ const nearestFastTravelForSelected = computed(() => {
               <circle
                 :cx="camp.pixelX * scaleFactor"
                 :cy="camp.pixelY * scaleFactor"
-                :r="24 * pinScale()"
+                :r="baseCampPinRadius()"
                 fill="rgba(56,189,248,0.16)"
                 stroke="#38bdf8"
-                :stroke-width="2.5 * pinScale()"
+                :stroke-width="2 * svgUnitsPerCssPx"
               />
             </g>
 
-            <!-- 1. 普通点位与传送点 -->
+            <!-- 1. 传送点与水滴标点 -->
             <g
               v-for="(m, idx) in visibleMarkers.filter((x) => x.type !== 'field_boss')"
               :key="`pin-${m.guid ?? idx}`"
-              :transform="`translate(${m.pixelX}, ${m.pixelY}) scale(${pinScale()})`"
+              :transform="`translate(${m.pixelX}, ${m.pixelY}) scale(${m.type === 'fast_travel' ? fastTravelPinScale() : teardropPinScale()})`"
               style="cursor: pointer;"
               @click.stop="onMarkerClick(m)"
             >
@@ -571,11 +605,11 @@ const nearestFastTravelForSelected = computed(() => {
               <title>{{ m.nameZh }} ({{ m.gameX }}, {{ m.gameY }})</title>
             </g>
 
-            <!-- 2. 野外头目：实机帕鲁圆形头像 Pin -->
+            <!-- 2. 野外头目：实机帕鲁圆形头像 Pin（放大后稳定达到 36px 清晰可辨） -->
             <g
               v-for="(m, idx) in visibleMarkers.filter((x) => x.type === 'field_boss')"
               :key="`boss-${m.guid ?? idx}`"
-              :transform="`translate(${m.pixelX}, ${m.pixelY}) scale(${pinScale()})`"
+              :transform="`translate(${m.pixelX}, ${m.pixelY}) scale(${bossPinScale()})`"
               :opacity="isCollected(m) ? 0.45 : 1"
               style="cursor: pointer;"
               @click.stop="onMarkerClick(m)"
@@ -584,7 +618,7 @@ const nearestFastTravelForSelected = computed(() => {
                 r="14"
                 fill="#0b1220"
                 :stroke="selectedMarker === m ? '#ffffff' : '#fb7185'"
-                :stroke-width="selectedMarker === m ? 3 : 2.2"
+                :stroke-width="selectedMarker === m ? 2.8 : 2"
               />
               <image
                 v-if="m.iconPath"
@@ -602,14 +636,14 @@ const nearestFastTravelForSelected = computed(() => {
             <!-- 3. 选中态定位脉冲外环 -->
             <circle
               v-if="selectedMarker && visibleMarkers.includes(selectedMarker)"
-              :cx="selectedMarker.pixelX"
-              :cy="selectedMarker.type === 'fast_travel' || selectedMarker.type === 'field_boss' ? selectedMarker.pixelY : selectedMarker.pixelY - 14 * pinScale()"
-              :r="23 * pinScale()"
+              :cx="selectionRingProps(selectedMarker).cx"
+              :cy="selectionRingProps(selectedMarker).cy"
+              :r="selectionRingProps(selectedMarker).r"
               fill="none"
               stroke="#ffffff"
-              :stroke-width="2.6 * pinScale()"
-              stroke-dasharray="7 5"
-              opacity="0.92"
+              :stroke-width="selectionRingProps(selectedMarker).sw"
+              :stroke-dasharray="`${6 * svgUnitsPerCssPx} ${4 * svgUnitsPerCssPx}`"
+              opacity="0.94"
               style="pointer-events: none;"
             />
           </svg>
