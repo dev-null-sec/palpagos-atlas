@@ -167,6 +167,8 @@ export interface MapMarker {
   gameX: number;
   gameY: number;
   recommendedLevel?: number;
+  speciesId?: string;
+  iconPath?: string;
   note?: string;
 }
 

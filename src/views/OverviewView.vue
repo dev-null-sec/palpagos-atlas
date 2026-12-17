@@ -153,7 +153,7 @@ const cleanWorldName = computed(() => props.save.worldMeta.worldName.replace(/�
         <div>
           <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
             <strong style="font-size: 16.5px; color: #f8fafc;">{{ cleanWorldName }}</strong>
-            <n-tag size="tiny" type="info" :bordered="false">Oodle · {{ save.worldMeta.parseDurationMs }} ms</n-tag>
+            <n-tag size="tiny" type="info" :bordered="false">档案解析 · {{ save.worldMeta.parseDurationMs }} 毫秒</n-tag>
             <n-tag size="tiny" type="success" :bordered="false">健康状态良好</n-tag>
           </div>
           <div class="wb-muted" style="margin-top: 4px; color: #cbd5e1;">

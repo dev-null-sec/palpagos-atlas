@@ -238,46 +238,52 @@ async function onGlobalDrop(e: DragEvent) {
               style="width: 100%; height: 100%; object-fit: cover; display: block;"
             />
           </div>
-          <div style="display: flex; align-items: baseline; gap: 8px;">
-            <strong style="font-size: 15.5px; letter-spacing: -0.01em; color: #f8fafc;">
-              {{ lang === 'zh' ? '《帕洛斯图志》' : 'Palpagos Atlas' }}
-            </strong>
-            <span class="wb-muted" style="font-size: 11.5px;">v1.1 Companion</span>
+          <div style="display: flex; align-items: baseline; gap: 8px; white-space: nowrap;">
+            <strong style="font-size: 15.5px; letter-spacing: -0.01em; color: #f8fafc;">《帕洛斯图志》</strong>
+            <span class="wb-muted wb-brand-ver" style="font-size: 11.5px;">v1.1 工作台</span>
           </div>
-          <span class="wb-pill-stat" style="border-color: rgba(52,211,153,0.3); color: #6ee7b7; background: rgba(16,185,129,0.08);">
+          <span
+            class="wb-pill-stat wb-readonly-badge"
+            style="border-color: rgba(52,211,153,0.3); color: #6ee7b7; background: rgba(16,185,129,0.08);"
+          >
             <ShieldCheck :size="13" />
-            {{ lang === 'zh' ? '本地只读不改档' : 'Read-Only' }}
+            本地只读不改档
           </span>
         </div>
 
-        <div style="display: flex; align-items: center; gap: 10px; flex-wrap: nowrap;">
-          <div class="wb-save-pills" title="当前载入的 4 份离散存档文件状态">
-            <span class="wb-save-pill" :class="currentSave.worldMeta.loadedParts.hasLevelSav ? 'is-ok' : ''">
-              {{ currentSave.worldMeta.loadedParts.hasLevelSav ? '✓' : '+' }} Level
-            </span>
-            <span class="wb-save-pill" :class="currentSave.worldMeta.loadedParts.hasPlayerSav ? 'is-ok' : 'is-miss'">
-              {{ currentSave.worldMeta.loadedParts.hasPlayerSav ? '✓' : '!' }} 玩家
-            </span>
-            <span class="wb-save-pill" :class="currentSave.worldMeta.loadedParts.hasGlobalPalStorage ? 'is-ok' : ''">
-              {{ currentSave.worldMeta.loadedParts.hasGlobalPalStorage ? '✓' : '+' }} 全局箱
-            </span>
-            <span class="wb-save-pill" :class="currentSave.worldMeta.loadedParts.hasWorldOptionSav ? 'is-ok' : ''">
-              {{ currentSave.worldMeta.loadedParts.hasWorldOptionSav ? '✓' : '+' }} 规则
-            </span>
-          </div>
+        <div class="wb-topbar-actions">
+          <n-tooltip trigger="hover" placement="bottom">
+            <template #trigger>
+              <div class="wb-save-pills">
+                <span class="wb-save-pill" :class="currentSave.worldMeta.loadedParts.hasLevelSav ? 'is-ok' : ''">
+                  {{ currentSave.worldMeta.loadedParts.hasLevelSav ? '✓' : '+' }} 主档
+                </span>
+                <span class="wb-save-pill" :class="currentSave.worldMeta.loadedParts.hasPlayerSav ? 'is-ok' : 'is-miss'">
+                  {{ currentSave.worldMeta.loadedParts.hasPlayerSav ? '✓' : '!' }} 个人
+                </span>
+                <span class="wb-save-pill" :class="currentSave.worldMeta.loadedParts.hasGlobalPalStorage ? 'is-ok' : ''">
+                  {{ currentSave.worldMeta.loadedParts.hasGlobalPalStorage ? '✓' : '+' }} 全局箱
+                </span>
+                <span class="wb-save-pill" :class="currentSave.worldMeta.loadedParts.hasWorldOptionSav ? 'is-ok' : ''">
+                  {{ currentSave.worldMeta.loadedParts.hasWorldOptionSav ? '✓' : '+' }} 规则
+                </span>
+              </div>
+            </template>
+            已载入存档组件：主世界档 (Level.sav) · 个人存档 · 跨世界全局箱 · 世界参数
+          </n-tooltip>
 
           <n-select
             v-if="playerOptions.length > 0"
             v-model:value="selectedPlayerUid"
             size="small"
-            style="width: 196px;"
+            style="width: 176px;"
             :options="playerOptions"
           />
 
           <n-tooltip trigger="hover" placement="bottom">
             <template #trigger>
               <label
-                style="display: inline-flex; align-items: center; gap: 6px; padding: 0 4px; cursor: pointer; user-select: none;"
+                style="display: inline-flex; align-items: center; gap: 6px; padding: 0 2px; cursor: pointer; user-select: none;"
                 @click="techFilterEnabled = !techFilterEnabled"
               >
                 <n-switch :value="techFilterEnabled" size="small" @update:value="(v) => (techFilterEnabled = v)" @click.stop />
@@ -289,7 +295,7 @@ async function onGlobalDrop(e: DragEvent) {
 
           <n-button key="pick-save-btn" size="small" type="info" @click="triggerFileSelect">
             <template #icon><Upload :size="14" /></template>
-            导入存档 / 目录
+            导入存档
           </n-button>
         </div>
       </header>
@@ -344,7 +350,7 @@ async function onGlobalDrop(e: DragEvent) {
               <span style="font-size: 12px; font-weight: 600; color: #e2e8f0;">
                 {{ dataSourceLoaded ? '1.1.0 实机数据库' : '离线示范库' }}
               </span>
-              <span style="font-size: 10.5px; color: #34d399;">● Ready</span>
+              <span style="font-size: 10.5px; color: #34d399;">● 就绪</span>
             </div>
             <div class="wb-muted" style="font-size: 11.5px; line-height: 1.55;">
               <div>• 帕鲁图鉴：{{ gameData.species.length }} 种</div>

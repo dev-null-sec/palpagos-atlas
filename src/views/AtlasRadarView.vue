@@ -1,7 +1,18 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { NButton, NCard, NCheckbox, NCheckboxGroup, NRadioButton, NRadioGroup, NSwitch, NTag, NSpace } from 'naive-ui';
-import { Check, Copy, LocateFixed, Minus, Plus, RotateCcw } from 'lucide-vue-next';
+import { NButton, NInput, NRadioButton, NRadioGroup, NSwitch, NTag } from 'naive-ui';
+import {
+  Check,
+  Copy,
+  LocateFixed,
+  Minus,
+  Navigation,
+  PanelRightClose,
+  PanelRightOpen,
+  Plus,
+  RotateCcw,
+  X,
+} from 'lucide-vue-next';
 import type { GameDataBundle, MapMarker, MapMarkerType } from '@/contracts/game-data';
 import type { ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
 import { groupMarkersByFastTravel } from '@/services/workbench-engine';
@@ -13,6 +24,30 @@ const props = defineProps<{
   lang: 'zh' | 'en';
 }>();
 
+const LAYER_CONFIG: Array<{
+  type: MapMarkerType;
+  label: string;
+  color: string;
+  shape: 'dot' | 'diamond';
+}> = [
+  { type: 'lifmunk_effigy', label: '翠叶鼠雕像', color: '#34d399', shape: 'dot' },
+  { type: 'skill_fruit_tree', label: '技能果实树', color: '#a855f7', shape: 'dot' },
+  { type: 'schematic_drop', label: '传奇图纸点', color: '#f5b942', shape: 'dot' },
+  { type: 'fast_travel', label: '传送点', color: '#38bdf8', shape: 'diamond' },
+  { type: 'field_boss', label: '野外头目', color: '#fb7185', shape: 'dot' },
+  { type: 'note', label: '探索手记', color: '#2dd4bf', shape: 'dot' },
+];
+
+const WORLD_REGIONS: Array<{ label: string; pixelX: number; pixelY: number; zoom: number }> = [
+  { label: '全岛', pixelX: 1024, pixelY: 1024, zoom: 1 },
+  { label: '初始台地', pixelX: 1295, pixelY: 985, zoom: 2.8 },
+  { label: '黑曜火山', pixelX: 600, pixelY: 1280, zoom: 2.5 },
+  { label: '干燥沙漠', pixelX: 1520, pixelY: 560, zoom: 2.6 },
+  { label: '白银灵峰', pixelX: 1110, pixelY: 420, zoom: 2.7 },
+  { label: '樱岛', pixelX: 430, pixelY: 570, zoom: 2.9 },
+  { label: '天坠之地', pixelX: 410, pixelY: 1620, zoom: 2.6 },
+];
+
 const selectedTypes = ref<MapMarkerType[]>([
   'lifmunk_effigy',
   'skill_fruit_tree',
@@ -22,6 +57,8 @@ const selectedTypes = ref<MapMarkerType[]>([
 ]);
 const uncollectedOnly = ref(true);
 const mapLayer = ref<'world' | 'tree'>('world');
+const showRoutePanel = ref(true);
+const routeSearch = ref('');
 const selectedMarker = ref<MapMarker | null>(null);
 const copiedKey = ref<string | null>(null);
 
@@ -73,11 +110,17 @@ function resetViewport() {
   panY.value = 0;
 }
 
+function jumpToRegion(r: { pixelX: number; pixelY: number; zoom: number }) {
+  const s = mapSize.value;
+  zoom.value = r.zoom;
+  const clamped = clampPan(r.pixelX - s / 2, r.pixelY - s / 2, r.zoom);
+  panX.value = clamped.x;
+  panY.value = clamped.y;
+}
+
 function focusMarker(m: MapMarker) {
   selectedMarker.value = m;
-  if (zoom.value < 2.2) {
-    zoom.value = 2.4;
-  }
+  if (zoom.value < 2.2) zoom.value = 2.4;
   const s = mapSize.value;
   const clamped = clampPan(m.pixelX - s / 2, m.pixelY - s / 2, zoom.value);
   panX.value = clamped.x;
@@ -103,9 +146,7 @@ function onPointerMove(e: PointerEvent) {
   if (!isDragging.value || !svgRef.value) return;
   const dxPx = e.clientX - dragStartClientX;
   const dyPx = e.clientY - dragStartClientY;
-  if (Math.hypot(dxPx, dyPx) > 4) {
-    movedDuringDrag = true;
-  }
+  if (Math.hypot(dxPx, dyPx) > 4) movedDuringDrag = true;
   const rect = svgRef.value.getBoundingClientRect();
   if (rect.width <= 0) return;
   const unitsPerPx = (mapSize.value / zoom.value) / rect.width;
@@ -121,6 +162,14 @@ function onPointerUp() {
 function onMarkerClick(m: MapMarker) {
   if (movedDuringDrag) return;
   selectedMarker.value = m;
+}
+
+function toggleType(t: MapMarkerType) {
+  if (selectedTypes.value.includes(t)) {
+    selectedTypes.value = selectedTypes.value.filter((x) => x !== t);
+  } else {
+    selectedTypes.value = [...selectedTypes.value, t];
+  }
 }
 
 watch(mapLayer, () => {
@@ -150,10 +199,23 @@ function isCollected(m: MapMarker): boolean {
   return false;
 }
 
+const layerScopedMarkers = computed(() =>
+  props.gameData.markers.filter((m) =>
+    mapLayer.value === 'tree' ? m.regionEn === 'World Tree' : m.regionEn !== 'World Tree'
+  )
+);
+
+const typeCounts = computed(() => {
+  const map: Record<string, number> = {};
+  for (const m of layerScopedMarkers.value) {
+    if (uncollectedOnly.value && isCollected(m)) continue;
+    map[m.type] = (map[m.type] ?? 0) + 1;
+  }
+  return map;
+});
+
 const visibleMarkers = computed(() =>
-  props.gameData.markers.filter((m) => {
-    if (mapLayer.value === 'tree' && m.regionEn !== 'World Tree') return false;
-    if (mapLayer.value === 'world' && m.regionEn === 'World Tree') return false;
+  layerScopedMarkers.value.filter((m) => {
     if (!selectedTypes.value.includes(m.type)) return false;
     if (uncollectedOnly.value && isCollected(m)) return false;
     return true;
@@ -161,15 +223,16 @@ const visibleMarkers = computed(() =>
 );
 
 const fastTravelMarkers = computed(() =>
-  props.gameData.markers.filter((m) => {
-    if (m.type !== 'fast_travel') return false;
-    if (mapLayer.value === 'tree') return m.regionEn === 'World Tree';
-    return m.regionEn !== 'World Tree';
-  })
+  layerScopedMarkers.value.filter((m) => m.type === 'fast_travel')
 );
 
 const groupedStops = computed(() => {
-  const targetMarkers = visibleMarkers.value.filter((m) => m.type !== 'fast_travel');
+  const kw = routeSearch.value.trim().toLowerCase();
+  const targetMarkers = visibleMarkers.value.filter((m) => {
+    if (m.type === 'fast_travel') return false;
+    if (!kw) return true;
+    return `${m.nameZh} ${m.regionZh} ${m.gameX},${m.gameY}`.toLowerCase().includes(kw);
+  });
   return groupMarkersByFastTravel({
     includeTypes: selectedTypes.value,
     uncollectedMarkers: targetMarkers,
@@ -179,52 +242,15 @@ const groupedStops = computed(() => {
 });
 
 function markerColor(t: MapMarkerType): string {
-  switch (t) {
-    case 'lifmunk_effigy':
-      return '#34d399';
-    case 'skill_fruit_tree':
-      return '#a855f7';
-    case 'schematic_drop':
-      return '#f5b942';
-    case 'fast_travel':
-      return '#38bdf8';
-    case 'field_boss':
-      return '#fb7185';
-    case 'note':
-      return '#2dd4bf';
-    default:
-      return '#cbd5e1';
-  }
+  return LAYER_CONFIG.find((c) => c.type === t)?.color ?? '#cbd5e1';
 }
 
-function markerRadius(m: MapMarker): number {
-  const base =
-    m.type === 'fast_travel'
-      ? 9
-      : m.type === 'field_boss' || m.type === 'schematic_drop'
-        ? 13
-        : 10.5;
-  const selBoost = selectedMarker.value === m ? 5 : 0;
-  return (base + selBoost) / Math.pow(zoom.value, 0.72);
+function pinScale(): number {
+  return 1 / Math.pow(zoom.value, 0.72);
 }
 
 function markerTypeLabel(t: MapMarkerType): string {
-  switch (t) {
-    case 'lifmunk_effigy':
-      return '翠叶鼠雕像';
-    case 'skill_fruit_tree':
-      return '技能果实树';
-    case 'schematic_drop':
-      return '传奇图纸掉落点';
-    case 'fast_travel':
-      return '传送点';
-    case 'field_boss':
-      return '野外 Alpha 头目';
-    case 'note':
-      return '探索手记';
-    default:
-      return t;
-  }
+  return LAYER_CONFIG.find((c) => c.type === t)?.label ?? t;
 }
 
 const mapImageSrc = computed(() =>
@@ -255,48 +281,77 @@ const nearestFastTravelForSelected = computed(() => {
 </script>
 
 <template>
-  <div style="display: flex; flex-direction: column; gap: 16px;">
+  <div style="display: flex; flex-direction: column; gap: 12px;">
     <div class="wb-page-header" style="margin-bottom: 0;">
       <div>
-        <h1 class="wb-page-title">全岛收集雷达</h1>
-        <p class="wb-page-sub">支持滚轮缩放与按住拖拽，按最近已开传送点分组排列待补漏点位</p>
+        <h1 class="wb-page-title">群岛交互收集雷达</h1>
+        <p class="wb-page-sub">滚轮缩放与按住拖拽探索，野外头目直接显示帕鲁头像，点选任意标点可复制坐标或按最近传送点补漏</p>
       </div>
-      <span class="wb-pill-stat">当前可见标点：<b class="tabular-nums">{{ visibleMarkers.length }}</b></span>
+      <div style="display: flex; align-items: center; gap: 8px; flex-wrap: nowrap;">
+        <span class="wb-pill-stat">当前显示 <b class="tabular-nums">{{ visibleMarkers.length }}</b> 个标点</span>
+        <n-button size="small" secondary @click="showRoutePanel = !showRoutePanel">
+          <template #icon>
+            <component :is="showRoutePanel ? PanelRightClose : PanelRightOpen" :size="14" />
+          </template>
+          {{ showRoutePanel ? '收起顺路清单' : '展开顺路清单' }}
+        </n-button>
+      </div>
     </div>
 
-    <n-card size="small" class="wb-card" :bordered="false">
-      <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px;">
-        <n-checkbox-group v-model:value="selectedTypes">
-          <n-space :size="14">
-            <n-checkbox value="lifmunk_effigy" label="翠叶鼠雕像" />
-            <n-checkbox value="skill_fruit_tree" label="技能果实树" />
-            <n-checkbox value="schematic_drop" label="传奇图纸点" />
-            <n-checkbox value="fast_travel" :label="`传送点 (${fastTravelMarkers.length})`" />
-            <n-checkbox value="field_boss" label="野外头目" />
-            <n-checkbox value="note" label="手记" />
-          </n-space>
-        </n-checkbox-group>
-
-        <n-space align="center" :size="12">
-          <n-radio-group v-model:value="mapLayer" size="small">
-            <n-radio-button value="world">主世界地图</n-radio-button>
-            <n-radio-button value="tree">1.0/1.1 世界树</n-radio-button>
-          </n-radio-group>
-          <label
-            style="display: inline-flex; align-items: center; gap: 7px; cursor: pointer; user-select: none;"
-            @click="uncollectedOnly = !uncollectedOnly"
-          >
-            <n-switch :value="uncollectedOnly" size="small" @update:value="(v) => (uncollectedOnly = v)" @click.stop />
-            <span class="wb-muted">隐藏已收集</span>
-          </label>
-        </n-space>
+    <!-- 单行图例即筛选条（消灭遮挡地图的悬浮小框与断行） -->
+    <div
+      class="wb-card"
+      style="padding: 10px 14px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px;"
+    >
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px;">
+        <button
+          v-for="cfg in LAYER_CONFIG"
+          :key="cfg.type"
+          type="button"
+          class="wb-layer-chip"
+          :class="{ 'is-active': selectedTypes.includes(cfg.type) }"
+          :style="
+            selectedTypes.includes(cfg.type)
+              ? { borderColor: `${cfg.color}88`, boxShadow: `0 0 0 1px ${cfg.color}22 inset` }
+              : {}
+          "
+          @click="toggleType(cfg.type)"
+        >
+          <span
+            v-if="cfg.shape === 'diamond'"
+            style="width: 8px; height: 8px; transform: rotate(45deg); display: inline-block; flex-shrink: 0;"
+            :style="{ background: selectedTypes.includes(cfg.type) ? cfg.color : '#64748b' }"
+          />
+          <span
+            v-else
+            style="width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex-shrink: 0;"
+            :style="{ background: selectedTypes.includes(cfg.type) ? cfg.color : '#64748b' }"
+          />
+          <span>{{ cfg.label }}</span>
+          <span class="tabular-nums" style="font-size: 11px; opacity: 0.72;">{{ typeCounts[cfg.type] ?? 0 }}</span>
+        </button>
       </div>
-    </n-card>
 
-    <div class="wb-atlas-layout">
-      <div class="wb-card" style="padding: 10px; position: relative;">
+      <div style="display: flex; align-items: center; gap: 12px; flex-wrap: nowrap; white-space: nowrap;">
+        <n-radio-group v-model:value="mapLayer" size="small">
+          <n-radio-button value="world">帕洛斯主岛</n-radio-button>
+          <n-radio-button value="tree">世界树区域</n-radio-button>
+        </n-radio-group>
+        <label
+          style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer; user-select: none; white-space: nowrap;"
+          @click="uncollectedOnly = !uncollectedOnly"
+        >
+          <n-switch :value="uncollectedOnly" size="small" @update:value="(v) => (uncollectedOnly = v)" @click.stop />
+          <span class="wb-muted">隐藏已收集</span>
+        </label>
+      </div>
+    </div>
+
+    <div class="wb-atlas-layout" :class="{ 'is-panel-collapsed': !showRoutePanel }">
+      <!-- 主地图画布 -->
+      <div class="wb-card" style="padding: 8px; position: relative;">
         <div
-          style="position: relative; overflow: hidden; border-radius: 12px; border: 1px solid var(--wb-border); background: #060a11; aspect-ratio: 1 / 1; max-height: 690px; width: 100%;"
+          style="position: relative; overflow: hidden; border-radius: 12px; border: 1px solid var(--wb-border); background: #050911; height: clamp(540px, calc(100vh - 245px), 780px); width: 100%;"
           :style="{ cursor: isDragging ? 'grabbing' : zoom > 1 ? 'grab' : 'default' }"
           @wheel.prevent="onWheel"
           @pointerdown="onPointerDown"
@@ -304,43 +359,56 @@ const nearestFastTravelForSelected = computed(() => {
           @pointerup="onPointerUp"
           @pointerleave="onPointerUp"
         >
-          <!-- 悬浮玻璃态 HUD -->
+          <!-- 左上角地区速跳条（不挡地图正中） -->
           <div
-            style="position: absolute; top: 10px; left: 10px; right: 10px; z-index: 10; display: flex; justify-content: space-between; align-items: center; gap: 8px; pointer-events: none;"
+            v-if="mapLayer === 'world'"
+            style="position: absolute; top: 10px; left: 10px; z-index: 10; display: flex; flex-wrap: wrap; gap: 5px; max-width: calc(100% - 170px); pointer-events: none;"
           >
-            <span
-              style="pointer-events: auto; display: inline-flex; align-items: center; gap: 10px; padding: 5px 12px; border-radius: 999px; font-size: 11.5px; background: rgba(8,13,22,0.86); backdrop-filter: blur(10px); border: 1px solid var(--wb-border); color: #cbd5e1;"
+            <button
+              v-for="reg in WORLD_REGIONS"
+              :key="reg.label"
+              type="button"
+              class="wb-region-pill"
+              style="pointer-events: auto;"
+              @click.stop="jumpToRegion(reg)"
             >
-              <span><i style="color: #34d399; font-style: normal;">●</i> 翠叶鼠</span>
-              <span><i style="color: #a855f7; font-style: normal;">●</i> 技能树</span>
-              <span><i style="color: #f5b942; font-style: normal;">●</i> 图纸</span>
-              <span><i style="color: #fb7185; font-style: normal;">●</i> 头目</span>
-              <span><i style="color: #2dd4bf; font-style: normal;">●</i> 手记</span>
-              <span><i style="color: #38bdf8; font-style: normal;">◆</i> 传送点</span>
-            </span>
-            <div
-              style="pointer-events: auto; display: inline-flex; align-items: center; gap: 2px; padding: 3px 6px; border-radius: 999px; background: rgba(8,13,22,0.86); backdrop-filter: blur(10px); border: 1px solid var(--wb-border);"
-            >
-              <n-button size="tiny" quaternary @click="setZoom(zoom / 1.35)">
-                <template #icon><Minus :size="13" /></template>
-              </n-button>
-              <span class="tabular-nums" style="font-size: 12px; min-width: 38px; text-align: center; color: #e2e8f0;">
-                {{ zoom.toFixed(1) }}x
-              </span>
-              <n-button size="tiny" quaternary @click="setZoom(zoom * 1.35)">
-                <template #icon><Plus :size="13" /></template>
-              </n-button>
-              <n-button v-if="zoom > 1.05" size="tiny" quaternary title="重置视角" @click="resetViewport">
-                <template #icon><RotateCcw :size="12" /></template>
-              </n-button>
-            </div>
+              {{ reg.label }}
+            </button>
           </div>
 
+          <!-- 右上角缩放控制器（防翻译隔离） -->
+          <div
+            class="notranslate"
+            translate="no"
+            style="position: absolute; top: 10px; right: 10px; z-index: 10; display: inline-flex; align-items: center; gap: 2px; padding: 3px 6px; border-radius: 999px; background: rgba(8,13,22,0.86); backdrop-filter: blur(10px); border: 1px solid var(--wb-border); white-space: nowrap;"
+          >
+            <n-button size="tiny" quaternary @click.stop="setZoom(zoom / 1.35)">
+              <template #icon><Minus :size="13" /></template>
+            </n-button>
+            <span class="tabular-nums" style="font-size: 12px; min-width: 42px; text-align: center; color: #e2e8f0;">
+              {{ Math.round(zoom * 100) }}%
+            </span>
+            <n-button size="tiny" quaternary @click.stop="setZoom(zoom * 1.35)">
+              <template #icon><Plus :size="13" /></template>
+            </n-button>
+            <n-button v-if="zoom > 1.05" size="tiny" quaternary title="重置视角" @click.stop="resetViewport">
+              <template #icon><RotateCcw :size="12" /></template>
+            </n-button>
+          </div>
+
+          <!-- 交互式 SVG 矢量画布 -->
           <svg
             ref="svgRef"
             :viewBox="viewBoxStr"
+            preserveAspectRatio="xMidYMid meet"
             style="width: 100%; height: 100%; display: block; user-select: none;"
           >
+            <defs>
+              <clipPath id="atlas-boss-avatar-clip" clipPathUnits="objectBoundingBox">
+                <circle cx="0.5" cy="0.5" r="0.5" />
+              </clipPath>
+            </defs>
+
             <image
               v-if="mapImageSrc"
               :href="mapImageSrc"
@@ -349,146 +417,232 @@ const nearestFastTravelForSelected = computed(() => {
               :width="mapSize"
               :height="mapSize"
             />
+
+            <!-- 据点圈 -->
             <g v-for="camp in save.baseCamps" :key="camp.baseCampId">
               <circle
                 :cx="camp.pixelX * scaleFactor"
                 :cy="camp.pixelY * scaleFactor"
-                :r="28 / Math.pow(zoom, 0.7)"
-                fill="rgba(56,189,248,0.18)"
+                :r="24 * pinScale()"
+                fill="rgba(56,189,248,0.16)"
                 stroke="#38bdf8"
-                :stroke-width="3 / Math.pow(zoom, 0.7)"
+                :stroke-width="2.5 * pinScale()"
               />
             </g>
 
-            <!-- 先画普通标点，最后再画选中光环防被盖住 -->
-            <g v-for="(m, idx) in visibleMarkers" :key="m.guid ?? idx">
-              <rect
-                v-if="m.type === 'fast_travel'"
-                :x="m.pixelX - markerRadius(m) * 0.9"
-                :y="m.pixelY - markerRadius(m) * 0.9"
-                :width="markerRadius(m) * 1.8"
-                :height="markerRadius(m) * 1.8"
-                :transform="`rotate(45 ${m.pixelX} ${m.pixelY})`"
-                :fill="markerColor(m.type)"
-                :opacity="isCollected(m) ? 0.45 : 0.92"
-                :stroke="selectedMarker === m ? '#ffffff' : '#05080f'"
-                :stroke-width="(selectedMarker === m ? 3.5 : 2) / Math.pow(zoom, 0.72)"
-                style="cursor: pointer;"
-                @click.stop="onMarkerClick(m)"
-              >
-                <title>{{ m.nameZh }} ({{ m.gameX }}, {{ m.gameY }})</title>
-              </rect>
-              <circle
-                v-else
-                :cx="m.pixelX"
-                :cy="m.pixelY"
-                :r="markerRadius(m)"
-                :fill="markerColor(m.type)"
-                :opacity="isCollected(m) ? 0.35 : 0.92"
-                :stroke="selectedMarker === m ? '#ffffff' : '#05080f'"
-                :stroke-width="(selectedMarker === m ? 3.5 : 2.2) / Math.pow(zoom, 0.72)"
-                style="cursor: pointer;"
-                @click.stop="onMarkerClick(m)"
-              >
-                <title>{{ m.nameZh }} ({{ m.gameX }}, {{ m.gameY }})</title>
-              </circle>
+            <!-- 1. 普通点位与传送点 -->
+            <g
+              v-for="(m, idx) in visibleMarkers.filter((x) => x.type !== 'field_boss')"
+              :key="`pin-${m.guid ?? idx}`"
+              :transform="`translate(${m.pixelX}, ${m.pixelY}) scale(${pinScale()})`"
+              style="cursor: pointer;"
+              @click.stop="onMarkerClick(m)"
+            >
+              <!-- 传送点菱形光标 -->
+              <g v-if="m.type === 'fast_travel'" :opacity="isCollected(m) ? 0.55 : 0.96">
+                <rect
+                  x="-9"
+                  y="-9"
+                  width="18"
+                  height="18"
+                  rx="3"
+                  transform="rotate(45)"
+                  fill="#0b1526"
+                  :stroke="selectedMarker === m ? '#ffffff' : '#38bdf8'"
+                  :stroke-width="selectedMarker === m ? 3.2 : 2.2"
+                />
+                <circle r="3.5" fill="#7dd3fc" />
+              </g>
+
+              <!-- 水滴形精致 SVG 标点（翠叶鼠 / 技能树 / 图纸 / 手记） -->
+              <g v-else :opacity="isCollected(m) ? 0.38 : 0.96">
+                <path
+                  d="M 0 3 C -7 -5 -11 -11 -11 -16 A 11 11 0 1 1 11 -16 C 11 -11 7 -5 0 3 Z"
+                  :fill="markerColor(m.type)"
+                  :stroke="selectedMarker === m ? '#ffffff' : '#060a12'"
+                  :stroke-width="selectedMarker === m ? 2.6 : 1.8"
+                />
+                <circle cy="-16" r="4.2" fill="#070c16" opacity="0.72" />
+                <circle cy="-16" r="2.2" fill="#ffffff" opacity="0.9" />
+              </g>
+              <title>{{ m.nameZh }} ({{ m.gameX }}, {{ m.gameY }})</title>
             </g>
 
-            <!-- 选中态定位光圈 -->
+            <!-- 2. 野外头目：实机帕鲁圆形头像 Pin -->
+            <g
+              v-for="(m, idx) in visibleMarkers.filter((x) => x.type === 'field_boss')"
+              :key="`boss-${m.guid ?? idx}`"
+              :transform="`translate(${m.pixelX}, ${m.pixelY}) scale(${pinScale()})`"
+              :opacity="isCollected(m) ? 0.45 : 1"
+              style="cursor: pointer;"
+              @click.stop="onMarkerClick(m)"
+            >
+              <circle
+                r="14"
+                fill="#0b1220"
+                :stroke="selectedMarker === m ? '#ffffff' : '#fb7185'"
+                :stroke-width="selectedMarker === m ? 3 : 2.2"
+              />
+              <image
+                v-if="m.iconPath"
+                :href="m.iconPath"
+                x="-12"
+                y="-12"
+                width="24"
+                height="24"
+                clip-path="url(#atlas-boss-avatar-clip)"
+              />
+              <circle v-else r="8" fill="#fb7185" />
+              <title>{{ m.nameZh }} ({{ m.gameX }}, {{ m.gameY }})</title>
+            </g>
+
+            <!-- 3. 选中态定位脉冲外环 -->
             <circle
               v-if="selectedMarker && visibleMarkers.includes(selectedMarker)"
               :cx="selectedMarker.pixelX"
-              :cy="selectedMarker.pixelY"
-              :r="28 / Math.pow(zoom, 0.72)"
+              :cy="selectedMarker.type === 'fast_travel' || selectedMarker.type === 'field_boss' ? selectedMarker.pixelY : selectedMarker.pixelY - 14 * pinScale()"
+              :r="23 * pinScale()"
               fill="none"
               stroke="#ffffff"
-              :stroke-width="3 / Math.pow(zoom, 0.72)"
-              stroke-dasharray="8 6"
-              opacity="0.9"
+              :stroke-width="2.6 * pinScale()"
+              stroke-dasharray="7 5"
+              opacity="0.92"
               style="pointer-events: none;"
             />
           </svg>
-        </div>
-      </div>
 
-      <div style="display: flex; flex-direction: column; gap: 12px;">
-        <n-card v-if="selectedMarker" title="标点详情" size="small" class="wb-card" :bordered="false">
-          <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px;">
-            <strong style="font-size: 14px;">{{ lang === 'zh' ? selectedMarker.nameZh : selectedMarker.nameEn }}</strong>
-            <n-tag size="tiny" :bordered="false" :type="isCollected(selectedMarker) ? 'default' : 'success'">
-              {{ isCollected(selectedMarker) ? '已收集/已开' : '未收集' }}
-            </n-tag>
-          </div>
-          <div class="wb-muted" style="margin-bottom: 8px;">
-            {{ markerTypeLabel(selectedMarker.type) }} · {{ selectedMarker.regionZh }}
-          </div>
-
-          <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px;">
-            <button
-              type="button"
-              class="wb-coord-btn"
-              @click="copyCoords(selectedMarker)"
-            >
-              <span class="tabular-nums">坐标 ({{ selectedMarker.gameX }}, {{ selectedMarker.gameY }})</span>
-              <component :is="copiedKey === (selectedMarker.guid ?? selectedMarker.nameZh) ? Check : Copy" :size="12" />
-              <span style="font-size: 11px;">
-                {{ copiedKey === (selectedMarker.guid ?? selectedMarker.nameZh) ? '已复制' : '复制' }}
-              </span>
-            </button>
-            <n-button size="tiny" secondary type="info" @click="focusMarker(selectedMarker)">
-              <template #icon><LocateFixed :size="12" /></template>
-              居中放大
-            </n-button>
-          </div>
-
-          <div v-if="nearestFastTravelForSelected" class="wb-muted" style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-            <span>最近传送点：✈ {{ nearestFastTravelForSelected.marker.nameZh }}</span>
-            <n-tag size="tiny" :bordered="false" :type="nearestFastTravelForSelected.unlocked ? 'info' : 'warning'">
-              {{ nearestFastTravelForSelected.unlocked ? '已解锁' : '未解锁' }}
-            </n-tag>
-          </div>
-        </n-card>
-
-        <n-card title="按最近传送点分组顺路清单" size="small" class="wb-card" :bordered="false" style="flex: 1;">
-          <div style="display: flex; flex-direction: column; gap: 10px; max-height: 520px; overflow: auto; padding-right: 4px;">
-            <div
-              v-if="groupedStops.groups.length === 0"
-              class="wb-muted"
-              style="padding: 18px; text-align: center;"
-            >
-              当前筛选下暂无未收集补漏点位。
-            </div>
-            <div
-              v-for="(grp, gIdx) in groupedStops.groups"
-              :key="gIdx"
-              style="padding: 10px; border-radius: 10px; background: var(--wb-surface-2); border: 1px solid var(--wb-border);"
-            >
-              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; gap: 8px;">
-                <strong style="font-size: 13px;">✈ {{ grp.anchorFastTravel?.nameZh ?? '未绑定传送点' }}</strong>
-                <n-tag size="tiny" :bordered="false" :type="grp.anchorUnlocked ? 'info' : 'warning'">
-                  {{ grp.anchorUnlocked ? '已开传送点' : '未开传送点' }}
-                </n-tag>
-              </div>
-              <div style="display: flex; flex-direction: column; gap: 4px;">
-                <div
-                  v-for="(stop, sIdx) in grp.stops"
-                  :key="stop.marker.guid ?? sIdx"
-                  class="wb-radar-stop"
-                  :class="{ 'is-selected': selectedMarker === stop.marker }"
-                  @click="focusMarker(stop.marker)"
-                >
-                  <span style="display: inline-flex; align-items: center; gap: 6px; min-width: 0;">
-                    <i :style="{ color: markerColor(stop.marker.type), fontStyle: 'normal', flexShrink: 0 }">●</i>
-                    <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
-                      {{ lang === 'zh' ? stop.marker.nameZh : stop.marker.nameEn }}
-                    </span>
+          <!-- 左下角悬浮标点详情卡（点击标点即刻弹出，不占侧栏） -->
+          <div
+            v-if="selectedMarker"
+            style="position: absolute; left: 12px; bottom: 12px; z-index: 12; width: min(340px, calc(100% - 24px)); padding: 12px 14px; border-radius: 12px; background: rgba(9, 15, 27, 0.92); backdrop-filter: blur(12px); border: 1px solid rgba(56, 189, 248, 0.32); box-shadow: 0 12px 32px rgba(2, 6, 14, 0.65);"
+          >
+            <div style="display: flex; align-items: flex-start; gap: 10px;">
+              <img
+                v-if="selectedMarker.iconPath"
+                :src="selectedMarker.iconPath"
+                alt=""
+                decoding="sync"
+                style="width: 38px; height: 38px; border-radius: 50%; border: 1.5px solid rgba(251,113,133,0.6); background: #0b1220; flex-shrink: 0;"
+              />
+              <div style="flex: 1; min-width: 0;">
+                <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
+                  <strong style="font-size: 13.5px; color: #f8fafc;">{{ selectedMarker.nameZh }}</strong>
+                  <button
+                    type="button"
+                    aria-label="关闭标点详情"
+                    style="background: transparent; border: none; color: var(--wb-muted); cursor: pointer; padding: 2px;"
+                    @click.stop="selectedMarker = null"
+                  >
+                    <X :size="14" />
+                  </button>
+                </div>
+                <div class="wb-muted" style="font-size: 11.5px; margin-top: 2px;">
+                  {{ markerTypeLabel(selectedMarker.type) }} · {{ selectedMarker.regionZh }}
+                  <span :style="{ color: isCollected(selectedMarker) ? 'var(--wb-muted)' : 'var(--wb-emerald)', marginLeft: '6px' }">
+                    {{ isCollected(selectedMarker) ? '· 已收集' : '· 待收集' }}
                   </span>
-                  <span class="wb-muted tabular-nums" style="flex-shrink: 0;">({{ stop.marker.gameX }}, {{ stop.marker.gameY }})</span>
                 </div>
               </div>
             </div>
+
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px;">
+              <button type="button" class="wb-coord-btn" @click.stop="copyCoords(selectedMarker)">
+                <span class="tabular-nums">({{ selectedMarker.gameX }}, {{ selectedMarker.gameY }})</span>
+                <component :is="copiedKey === (selectedMarker.guid ?? selectedMarker.nameZh) ? Check : Copy" :size="12" />
+                <span style="font-size: 11px;">
+                  {{ copiedKey === (selectedMarker.guid ?? selectedMarker.nameZh) ? '已复制' : '复制' }}
+                </span>
+              </button>
+              <n-button size="tiny" secondary type="info" @click.stop="focusMarker(selectedMarker)">
+                <template #icon><LocateFixed :size="12" /></template>
+                放大定位
+              </n-button>
+            </div>
+
+            <div
+              v-if="nearestFastTravelForSelected"
+              class="wb-muted"
+              style="display: flex; align-items: center; gap: 6px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--wb-border); font-size: 12px;"
+            >
+              <Navigation :size="12" style="color: var(--wb-accent); flex-shrink: 0;" />
+              <span>最近传送：{{ nearestFastTravelForSelected.marker.nameZh }}</span>
+              <n-tag size="tiny" :bordered="false" :type="nearestFastTravelForSelected.unlocked ? 'info' : 'warning'">
+                {{ nearestFastTravelForSelected.unlocked ? '已解锁' : '未解锁' }}
+              </n-tag>
+            </div>
           </div>
-        </n-card>
+        </div>
+      </div>
+
+      <!-- 右侧按传送点分组补漏抽屉 -->
+      <div
+        v-if="showRoutePanel"
+        class="wb-card"
+        style="display: flex; flex-direction: column; gap: 10px; padding: 14px; height: clamp(540px, calc(100vh - 245px), 780px);"
+      >
+        <div style="display: flex; justify-content: space-between; align-items: center;">
+          <strong style="font-size: 14px;">顺路补漏清单</strong>
+          <span class="wb-muted tabular-nums">{{ groupedStops.groups.length }} 组锚点</span>
+        </div>
+
+        <n-input
+          v-model:value="routeSearch"
+          size="small"
+          clearable
+          placeholder="搜地名 / 头目 / 手记（如 疾旋鼬）"
+        />
+
+        <div style="flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding-right: 4px;">
+          <div
+            v-if="groupedStops.groups.length === 0"
+            class="wb-muted"
+            style="padding: 24px 10px; text-align: center;"
+          >
+            当前筛选下暂无待补漏点位。
+          </div>
+          <div
+            v-for="(grp, gIdx) in groupedStops.groups"
+            :key="gIdx"
+            style="padding: 10px 11px; border-radius: 10px; background: var(--wb-surface-2); border: 1px solid var(--wb-border);"
+          >
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px;">
+              <span style="display: inline-flex; align-items: center; gap: 6px; min-width: 0;">
+                <Navigation :size="13" style="color: var(--wb-accent); flex-shrink: 0;" />
+                <strong style="font-size: 12.5px; color: #f1f5f9; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                  {{ grp.anchorFastTravel?.nameZh ?? '未绑定传送点' }}
+                </strong>
+              </span>
+              <n-tag size="tiny" :bordered="false" style="flex-shrink: 0;" :type="grp.anchorUnlocked ? 'info' : 'warning'">
+                {{ grp.anchorUnlocked ? '已开' : '未开' }}
+              </n-tag>
+            </div>
+            <div style="display: flex; flex-direction: column; gap: 3px;">
+              <div
+                v-for="(stop, sIdx) in grp.stops"
+                :key="stop.marker.guid ?? sIdx"
+                class="wb-radar-stop"
+                :class="{ 'is-selected': selectedMarker === stop.marker }"
+                @click="focusMarker(stop.marker)"
+              >
+                <span style="display: inline-flex; align-items: center; gap: 6px; min-width: 0; flex: 1;">
+                  <img
+                    v-if="stop.marker.iconPath"
+                    :src="stop.marker.iconPath"
+                    alt=""
+                    style="width: 16px; height: 16px; border-radius: 50%; flex-shrink: 0;"
+                  />
+                  <i v-else :style="{ color: markerColor(stop.marker.type), fontStyle: 'normal', flexShrink: 0 }">●</i>
+                  <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                    {{ stop.marker.nameZh }}
+                  </span>
+                </span>
+                <span class="wb-muted tabular-nums" style="flex-shrink: 0; font-size: 11.5px;">
+                  ({{ stop.marker.gameX }}, {{ stop.marker.gameY }})
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   </div>

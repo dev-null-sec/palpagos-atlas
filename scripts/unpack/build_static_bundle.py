@@ -382,19 +382,27 @@ def main():
         })
 
     # 7. 全量真实世界标点（174 传送点 + 155 翠叶鼠 + 47 技能树 + 87 野外头目 + 49 手记 + 传奇图纸重点点位）
+    l10n_zh_path = os.path.join(os.path.dirname(__file__), "l10n_zh.json")
+    l10n_zh = json.load(open(l10n_zh_path, "r", encoding="utf-8")) if os.path.isfile(l10n_zh_path) else {}
+    ft_zh_map = l10n_zh.get("fastTravel", {})
+    note_zh_map = l10n_zh.get("notes", {})
+
     markers_list = []
     for guid, info in ftp.items():
+        fid = str(info.get("id", ""))
         wx = float(info.get("x", 0))
         wy = float(info.get("y", 0))
-        wt = is_world_tree_coords(wx, wy, str(info.get("id", "")))
+        wt = is_world_tree_coords(wx, wy, fid)
         px, py = ue_to_pixel(wx, wy, MAP_SIZE, wt)
         gx, gy = ue_to_game_coords(wx, wy)
         reg_zh, reg_en = infer_region(wx, wy, wt)
+        en_name = info.get("localized_name") or fid or guid
+        zh_name = ft_zh_map.get(fid) or en_name
         markers_list.append({
             "guid": guid,
             "type": "fast_travel",
-            "nameZh": info.get("localized_name") or info.get("id") or guid,
-            "nameEn": info.get("localized_name") or info.get("id") or guid,
+            "nameZh": zh_name,
+            "nameEn": en_name,
             "regionZh": reg_zh,
             "regionEn": reg_en,
             "pixelX": px,
@@ -408,8 +416,10 @@ def main():
         with open(pak_markers_path, "r", encoding="utf-8") as mf:
             pak_m = json.load(mf)
 
+        species_id_lookup = {s["id"].lower(): s["id"] for s in species_list}
         species_zh_lookup = {s["id"].lower(): s["nameZh"] for s in species_list}
         species_en_lookup = {s["id"].lower(): s["nameEn"] for s in species_list}
+        species_icon_lookup = {s["id"].lower(): s["iconPath"] for s in species_list}
 
         # 7a. 155 座经典翠叶鼠雕像（BP_LevelObject_Relic_C，GUID 已实测对齐 Player 存档 RelicObtainForInstanceFlag）
         effigy_idx = 0
@@ -425,7 +435,7 @@ def main():
             markers_list.append({
                 "guid": rel["guid"],
                 "type": "lifmunk_effigy",
-                "nameZh": f"{reg_zh}翠叶鼠雕像 #{effigy_idx:03d}",
+                "nameZh": f"{reg_zh} · 翠叶鼠 #{effigy_idx:03d}",
                 "nameEn": f"{reg_en} Lifmunk Effigy #{effigy_idx:03d}",
                 "regionZh": reg_zh,
                 "regionEn": reg_en,
@@ -442,7 +452,7 @@ def main():
             "Desert": "沙漠",
             "Snow": "雪山",
             "Sakura": "樱岛",
-            "DarkIsland": "天坠之地",
+            "DarkIsland": "天坠",
             "SkyIsland": "空岛",
             "WorldTree": "世界树",
         }
@@ -468,7 +478,7 @@ def main():
                 "gameY": gy,
             })
 
-        # 7c. 实机 Alpha 野外头目（含世界树头目）
+        # 7c. 实机野外头目（含世界树头目，附带帕鲁 speciesId 与实机头像）
         for fb in pak_m.get("fieldBosses", []):
             wx, wy = float(fb["x"]), float(fb["y"])
             wt = is_world_tree_coords(wx, wy, fb.get("spawnerId", ""))
@@ -482,12 +492,15 @@ def main():
             name_zh = re.sub(r"[（(]头目[）)]", "", raw_zh).strip()
             name_en = re.sub(r"\(Boss\)", "", species_en_lookup.get(base_id.lower()) or base_id, flags=re.IGNORECASE).strip()
             lv = fb.get("level")
-            lv_tag = f" Lv.{lv}" if lv else ""
+            lv_zh = f"（{lv}级）" if lv else ""
+            lv_en = f" Lv.{lv}" if lv else ""
+            sp_id = species_id_lookup.get(base_id.lower())
+            sp_icon = species_icon_lookup.get(base_id.lower(), "")
             markers_list.append({
                 "guid": fb["spawnerId"],
                 "type": "field_boss",
-                "nameZh": f"{name_zh}{lv_tag} · Alpha头目",
-                "nameEn": f"{name_en}{lv_tag} (Alpha)",
+                "nameZh": f"{name_zh}{lv_zh}",
+                "nameEn": f"{name_en}{lv_en} (Alpha)",
                 "regionZh": reg_zh,
                 "regionEn": reg_en,
                 "pixelX": px,
@@ -495,9 +508,11 @@ def main():
                 "gameX": gx,
                 "gameY": gy,
                 "recommendedLevel": lv,
+                "speciesId": sp_id,
+                "iconPath": sp_icon,
             })
 
-        # 7d. 49 篇手记 / 备忘录（已对齐 Player sav NoteObtainForInstanceFlag 主键如 Day2 / VolcanoBoss1）
+        # 7d. 49 篇手记 / 备忘录（已对齐 Player sav NoteObtainForInstanceFlag 主键及官方简中篇名）
         for nt in pak_m.get("notes", []):
             wx, wy = float(nt["x"]), float(nt["y"])
             wt = is_world_tree_coords(wx, wy)
@@ -505,10 +520,11 @@ def main():
             gx, gy = ue_to_game_coords(wx, wy)
             reg_zh, reg_en = infer_region(wx, wy, wt)
             nid = nt["guid"]
+            zh_note_title = note_zh_map.get(nid) or f"{reg_zh}手记 · {nid}"
             markers_list.append({
                 "guid": nid,
                 "type": "note",
-                "nameZh": f"{reg_zh}手记 · {nid}",
+                "nameZh": zh_note_title,
                 "nameEn": f"{reg_en} Journal · {nid}",
                 "regionZh": reg_zh,
                 "regionEn": reg_en,
@@ -518,13 +534,13 @@ def main():
                 "gameY": gy,
             })
 
-        # 7e. 传奇设计图重点刷取点（外海油田 + 三座禁猎区 + 终局传奇 Boss）
+        # 7e. 传奇设计图重点刷取点（外海油田 + 三座禁猎区）
         oilrig_spots = [
-            ("SCHEMATIC_OILRIG_55", "雷恩集团外海油田（Lv.55 传奇大宝箱）", "Oil Rig Lv.55 Big Chest", -340000.0, 480000.0, 55),
-            ("SCHEMATIC_OILRIG_60", "天坠外海大型油田（Lv.60 传奇大宝箱）", "Feybreak Oil Rig Lv.60 Big Chest", -870000.0, -560000.0, 60),
-            ("SCHEMATIC_SANCTUARY_1", "第一禁猎区宝箱巡游", "Wildlife Sanctuary No.1", -575000.0, 210000.0, 25),
-            ("SCHEMATIC_SANCTUARY_2", "第二禁猎区宝箱巡游", "Wildlife Sanctuary No.2", -280000.0, -240000.0, 40),
-            ("SCHEMATIC_SANCTUARY_3", "第三禁猎区宝箱巡游", "Wildlife Sanctuary No.3", 170000.0, 460000.0, 45),
+            ("SCHEMATIC_OILRIG_55", "雷恩外海油田 · 55级传奇大宝箱", "Oil Rig Lv.55 Big Chest", -340000.0, 480000.0, 55),
+            ("SCHEMATIC_OILRIG_60", "天坠外海油田 · 60级传奇大宝箱", "Feybreak Oil Rig Lv.60 Big Chest", -870000.0, -560000.0, 60),
+            ("SCHEMATIC_SANCTUARY_1", "第一禁猎区高阶宝箱", "Wildlife Sanctuary No.1", -575000.0, 210000.0, 25),
+            ("SCHEMATIC_SANCTUARY_2", "第二禁猎区高阶宝箱", "Wildlife Sanctuary No.2", -280000.0, -240000.0, 40),
+            ("SCHEMATIC_SANCTUARY_3", "第三禁猎区高阶宝箱", "Wildlife Sanctuary No.3", 170000.0, 460000.0, 45),
         ]
         for s_guid, s_zh, s_en, wx, wy, s_lv in oilrig_spots:
             px, py = ue_to_pixel(wx, wy, MAP_SIZE, False)
