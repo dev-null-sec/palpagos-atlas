@@ -1,5 +1,10 @@
+mod server;
+
 use pal_save_core::{
     decompress_sav, detect_container_magic, parse_save_bundle, PlayerSavInput, SaveBundleInput,
+};
+use server::{
+    detect_default_save_root, run_bridge_server_blocking, ServerConfig, DEFAULT_BRIDGE_PORT,
 };
 use std::env;
 use std::fs;
@@ -8,10 +13,91 @@ use std::path::{Path, PathBuf};
 fn print_usage() {
     eprintln!("用法:");
     eprintln!("  pal-save-cli <存档目录 | .sav 文件> [--pretty] [--summary] [--header-only]");
+    eprintln!("  pal-save-cli serve [--dir <存档根目录|世界目录>] [--port <17865>] [--allow-origin <Origin>]");
     eprintln!();
     eprintln!("说明:");
-    eprintln!("  - 传入目录时：自动扫描 Level.sav / LevelMeta.sav / WorldOption.sav / Players/*.sav / GlobalPalStorage.sav");
-    eprintln!("  - 传入单文件时：按文件名路由解析并输出 ParsedSaveContract JSON");
+    eprintln!("  - 一次性解析：传入目录时自动扫描 Level.sav / LevelMeta.sav / WorldOption.sav / Players/*.sav / GlobalPalStorage.sav");
+    eprintln!("  - 本地只读伴侣（serve / --serve）：仅监听 127.0.0.1，纯只读不改档，支持 F5 热刷新与脱敏多世界发现");
+}
+
+fn run_serve_command(args: &[String]) -> ! {
+    let mut dir: Option<PathBuf> = None;
+    let mut port: u16 = DEFAULT_BRIDGE_PORT;
+    let mut extra_allowed_origins: Vec<String> = Vec::new();
+
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "serve" | "--serve" => {
+                i += 1;
+            }
+            "--dir" | "-d" => {
+                let Some(val) = args.get(i + 1) else {
+                    eprintln!("参数 --dir 缺少目录路径");
+                    std::process::exit(2);
+                };
+                dir = Some(PathBuf::from(val));
+                i += 2;
+            }
+            "--port" | "-p" => {
+                let Some(val) = args.get(i + 1) else {
+                    eprintln!("参数 --port 缺少端口号");
+                    std::process::exit(2);
+                };
+                port = val.parse::<u16>().unwrap_or_else(|_| {
+                    eprintln!("无效端口号: {val}");
+                    std::process::exit(2);
+                });
+                i += 2;
+            }
+            "--allow-origin" => {
+                let Some(val) = args.get(i + 1) else {
+                    eprintln!("参数 --allow-origin 缺少来源 URL");
+                    std::process::exit(2);
+                };
+                extra_allowed_origins.push(val.clone());
+                i += 2;
+            }
+            "-h" | "--help" => {
+                print_usage();
+                std::process::exit(0);
+            }
+            other if !other.starts_with('-') && dir.is_none() => {
+                dir = Some(PathBuf::from(other));
+                i += 1;
+            }
+            other => {
+                eprintln!("未知参数: {other}");
+                print_usage();
+                std::process::exit(2);
+            }
+        }
+    }
+
+    let save_root = match dir.or_else(detect_default_save_root) {
+        Some(p) => p,
+        None => {
+            eprintln!("未自动探测到《幻兽帕鲁》默认存档目录（%LOCALAPPDATA%\\Pal\\Saved\\SaveGames）。");
+            eprintln!("请通过 --dir <存档根目录或世界目录> 手动指定。");
+            std::process::exit(1);
+        }
+    };
+
+    if !save_root.exists() {
+        eprintln!("指定的存档目录不存在: {}", save_root.display());
+        std::process::exit(1);
+    }
+
+    let config = ServerConfig {
+        save_root,
+        port,
+        extra_allowed_origins,
+    };
+    if let Err(e) = run_bridge_server_blocking(config) {
+        eprintln!("本地伴侣微服务启动失败: {e}");
+        std::process::exit(1);
+    }
+    std::process::exit(0);
 }
 
 fn read_if_exists(path: &Path) -> Option<Vec<u8>> {
@@ -27,6 +113,12 @@ fn main() {
     if args.is_empty() || args.iter().any(|a| a == "-h" || a == "--help") {
         print_usage();
         std::process::exit(if args.is_empty() { 2 } else { 0 });
+    }
+
+    if args.first().is_some_and(|a| a == "serve" || a == "--serve")
+        || args.iter().any(|a| a == "--serve")
+    {
+        run_serve_command(&args);
     }
 
     let pretty = args.iter().any(|a| a == "--pretty");

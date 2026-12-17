@@ -1,0 +1,1409 @@
+use pal_save_core::{parse_save_bundle, LoadedSaveParts, PlayerSavInput, SaveBundleInput};
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::env;
+use std::fs;
+use std::io::{BufRead, BufReader, Write};
+use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::thread;
+#[cfg(test)]
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant, UNIX_EPOCH};
+#[cfg(test)]
+use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(test)]
+use std::time::SystemTime;
+
+pub const DEFAULT_BRIDGE_PORT: u16 = 17865;
+const MAX_REQUEST_HEADER_BYTES: usize = 16 * 1024;
+const MAX_CACHED_WORLDS: usize = 4;
+const PARSE_RETRY_ATTEMPTS: usize = 3;
+const PARSE_RETRY_DELAY_MS: u64 = 150;
+
+const DEFAULT_ALLOWED_HTTPS_ORIGINS: &[&str] = &[
+    "https://dev-null-sec.github.io",
+    "https://luo-5.github.io",
+];
+
+#[derive(Debug, Clone)]
+pub struct ServerConfig {
+    pub save_root: PathBuf,
+    pub port: u16,
+    pub extra_allowed_origins: Vec<String>,
+}
+
+#[derive(Debug, Clone)]
+struct DiscoveredWorld {
+    world_id: String,
+    world_dir: PathBuf,
+    level_sav: PathBuf,
+    level_meta_sav: Option<PathBuf>,
+    world_option_sav: Option<PathBuf>,
+    global_pal_storage_sav: Option<PathBuf>,
+    player_savs: Vec<(String, PathBuf)>,
+    loaded_parts: LoadedSaveParts,
+    fingerprint: String,
+    last_modified_ms: u64,
+    meta_stamp: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+struct MetaPreview {
+    world_name: String,
+    in_game_day: u32,
+    host_player_level: u32,
+}
+
+#[derive(Debug, Clone)]
+struct CachedWorldParse {
+    fingerprint: String,
+    json: Arc<String>,
+    world_name: String,
+    in_game_day: u32,
+    host_player_level: u32,
+    last_used: Instant,
+}
+
+#[derive(Default)]
+struct BridgeCache {
+    meta_by_stamp: HashMap<String, MetaPreview>,
+    parsed_by_world: HashMap<String, CachedWorldParse>,
+}
+
+struct BridgeRuntime {
+    config: ServerConfig,
+    cache: Mutex<BridgeCache>,
+}
+
+#[cfg(test)]
+pub struct RunningBridgeServer {
+    addr: SocketAddr,
+    shutdown: Arc<AtomicBool>,
+    handle: Option<JoinHandle<()>>,
+}
+
+#[cfg(test)]
+impl RunningBridgeServer {
+    pub fn local_addr(&self) -> SocketAddr {
+        self.addr
+    }
+
+    pub fn shutdown(mut self) {
+        self.shutdown.store(true, Ordering::SeqCst);
+        let _ = TcpStream::connect(self.addr);
+        if let Some(h) = self.handle.take() {
+            let _ = h.join();
+        }
+    }
+}
+
+#[cfg(test)]
+impl Drop for RunningBridgeServer {
+    fn drop(&mut self) {
+        self.shutdown.store(true, Ordering::SeqCst);
+        let _ = TcpStream::connect(self.addr);
+        if let Some(h) = self.handle.take() {
+            let _ = h.join();
+        }
+    }
+}
+
+/// 自动探测本机《幻兽帕鲁》默认存档根目录（优先环境变量 `PALPAGOS_SAVE_ROOT`，其次 Windows `%LOCALAPPDATA%\Pal\Saved\SaveGames`）。
+pub fn detect_default_save_root() -> Option<PathBuf> {
+    if let Ok(explicit) = env::var("PALPAGOS_SAVE_ROOT") {
+        let p = PathBuf::from(explicit);
+        if p.exists() {
+            return Some(p);
+        }
+    }
+    if let Ok(local_app_data) = env::var("LOCALAPPDATA") {
+        let steam_default = PathBuf::from(local_app_data)
+            .join("Pal")
+            .join("Saved")
+            .join("SaveGames");
+        if steam_default.exists() {
+            return Some(steam_default);
+        }
+    }
+    if let Ok(home) = env::var("HOME") {
+        let steam_proton = PathBuf::from(home)
+            .join(".local/share/Steam/steamapps/compatdata/1623730/pfx/drive_c/users/steamuser/AppData/Local/Pal/Saved/SaveGames");
+        if steam_proton.exists() {
+            return Some(steam_proton);
+        }
+    }
+    None
+}
+
+/// 启动只读本地伴侣微服务（强制仅绑定 `127.0.0.1`），返回可编程控制的句柄（用于集成测试）。
+#[cfg(test)]
+pub fn start_bridge_server(config: ServerConfig) -> std::io::Result<RunningBridgeServer> {
+    let bind_addr = SocketAddr::from(([127, 0, 0, 1], config.port));
+    let listener = TcpListener::bind(bind_addr)?;
+    let actual_addr = listener.local_addr()?;
+    let shutdown = Arc::new(AtomicBool::new(false));
+    let shutdown_loop = Arc::clone(&shutdown);
+    let runtime = Arc::new(BridgeRuntime {
+        config,
+        cache: Mutex::new(BridgeCache::default()),
+    });
+
+    let handle = thread::spawn(move || {
+        for incoming in listener.incoming() {
+            if shutdown_loop.load(Ordering::SeqCst) {
+                break;
+            }
+            match incoming {
+                Ok(stream) => {
+                    if shutdown_loop.load(Ordering::SeqCst) {
+                        break;
+                    }
+                    let rt = Arc::clone(&runtime);
+                    thread::spawn(move || {
+                        handle_client_connection(stream, &rt);
+                    });
+                }
+                Err(e) => {
+                    if !shutdown_loop.load(Ordering::SeqCst) {
+                        eprintln!("[pal-save-cli] 接受本地连接失败: {e}");
+                    }
+                }
+            }
+        }
+    });
+
+    Ok(RunningBridgeServer {
+        addr: actual_addr,
+        shutdown,
+        handle: Some(handle),
+    })
+}
+
+/// 阻塞运行只读本地伴侣微服务，直到进程被外部信号终止。
+pub fn run_bridge_server_blocking(config: ServerConfig) -> std::io::Result<()> {
+    let bind_addr = SocketAddr::from(([127, 0, 0, 1], config.port));
+    let listener = TcpListener::bind(bind_addr)?;
+    let actual_addr = listener.local_addr()?;
+    let runtime = Arc::new(BridgeRuntime {
+        config: config.clone(),
+        cache: Mutex::new(BridgeCache::default()),
+    });
+
+    let worlds = discover_worlds(&config.save_root);
+    eprintln!("================================================================");
+    eprintln!("《帕洛斯图志》本地只读伴侣微服务已启动（纯只读，绝不修改存档）");
+    eprintln!("  监听地址: http://{actual_addr}（仅本机 127.0.0.1 可访问）");
+    eprintln!("  存档根目录: {}（已发现 {} 个世界）", config.save_root.display(), worlds.len());
+    eprintln!("  只读接口: GET /api/health | /api/worlds | /api/status | /api/save");
+    eprintln!("  按 Ctrl+C 停止服务");
+    eprintln!("================================================================");
+
+    for incoming in listener.incoming() {
+        match incoming {
+            Ok(stream) => {
+                let rt = Arc::clone(&runtime);
+                thread::spawn(move || {
+                    handle_client_connection(stream, &rt);
+                });
+            }
+            Err(e) => {
+                eprintln!("[pal-save-cli] 接受本地连接失败: {e}");
+            }
+        }
+    }
+    Ok(())
+}
+
+// ============================================================================
+// HTTP 请求解析与安全边界（仅 GET / OPTIONS + Origin 白名单 + PNA）
+// ============================================================================
+
+struct HttpRequest {
+    method: String,
+    path: String,
+    query: HashMap<String, String>,
+    headers: HashMap<String, String>,
+}
+
+fn read_http_request(stream: &mut TcpStream) -> Result<HttpRequest, (u16, &'static str)> {
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(15)));
+
+    let mut reader = BufReader::new(stream);
+    let mut request_line = String::new();
+    let mut total_bytes = 0usize;
+
+    let n = reader
+        .read_line(&mut request_line)
+        .map_err(|_| (400u16, "Bad Request"))?;
+    if n == 0 {
+        return Err((400, "Empty Request"));
+    }
+    total_bytes += n;
+    if total_bytes > MAX_REQUEST_HEADER_BYTES {
+        return Err((431, "Request Header Fields Too Large"));
+    }
+
+    let mut parts = request_line.split_whitespace();
+    let method = parts
+        .next()
+        .ok_or((400u16, "Bad Request"))?
+        .to_ascii_uppercase();
+    let raw_target = parts.next().ok_or((400u16, "Bad Request"))?;
+    let _version = parts.next().ok_or((400u16, "Bad Request"))?;
+
+    let (path, query) = split_path_and_query(raw_target);
+
+    let mut headers = HashMap::new();
+    loop {
+        let mut line = String::new();
+        let bytes = reader
+            .read_line(&mut line)
+            .map_err(|_| (400u16, "Bad Request"))?;
+        if bytes == 0 {
+            break;
+        }
+        total_bytes += bytes;
+        if total_bytes > MAX_REQUEST_HEADER_BYTES {
+            return Err((431, "Request Header Fields Too Large"));
+        }
+        let trimmed = line.trim_end_matches(['\r', '\n']);
+        if trimmed.is_empty() {
+            break;
+        }
+        if let Some((k, v)) = trimmed.split_once(':') {
+            headers.insert(k.trim().to_ascii_lowercase(), v.trim().to_string());
+        }
+    }
+
+    Ok(HttpRequest {
+        method,
+        path,
+        query,
+        headers,
+    })
+}
+
+fn split_path_and_query(raw_target: &str) -> (String, HashMap<String, String>) {
+    let (path_part, query_part) = match raw_target.split_once('?') {
+        Some((p, q)) => (p, Some(q)),
+        None => (raw_target, None),
+    };
+    let mut query = HashMap::new();
+    if let Some(q) = query_part {
+        for pair in q.split('&') {
+            if pair.is_empty() {
+                continue;
+            }
+            let (k, v) = match pair.split_once('=') {
+                Some((k, v)) => (percent_decode(k), percent_decode(v)),
+                None => (percent_decode(pair), String::new()),
+            };
+            query.insert(k, v);
+        }
+    }
+    (path_part.to_string(), query)
+}
+
+fn percent_decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let (Some(hi), Some(lo)) = (hex_val(bytes[i + 1]), hex_val(bytes[i + 2])) {
+                out.push((hi << 4) | lo);
+                i += 3;
+                continue;
+            }
+        } else if bytes[i] == b'+' {
+            out.push(b' ');
+            i += 1;
+            continue;
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn hex_val(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+
+/// 严格校验浏览器 `Origin`，防范任意第三方网页跨站窃取本机存档。
+pub fn is_allowed_origin(origin: &str, extra_allowed: &[String]) -> bool {
+    let trimmed = origin.trim();
+    if trimmed.is_empty() || trimmed.contains(['\r', '\n', ' ']) {
+        return false;
+    }
+    if DEFAULT_ALLOWED_HTTPS_ORIGINS
+        .iter()
+        .any(|o| o.eq_ignore_ascii_case(trimmed))
+    {
+        return true;
+    }
+    if extra_allowed
+        .iter()
+        .any(|o| o.trim().eq_ignore_ascii_case(trimmed))
+    {
+        return true;
+    }
+    // 允许本机 http://localhost[:port]、http://127.0.0.1[:port]、http://[::1][:port]
+    let Some(host_port) = trimmed.strip_prefix("http://") else {
+        return false;
+    };
+    if host_port.contains(['/', '@', '?', '#']) {
+        return false;
+    }
+    is_loopback_host_port(host_port)
+}
+
+fn is_loopback_host_port(host_port: &str) -> bool {
+    if let Some(rest) = host_port.strip_prefix("[::1]") {
+        return rest.is_empty() || is_valid_port_suffix(rest);
+    }
+    let (host, port_suffix) = match host_port.split_once(':') {
+        Some((h, p)) => (h, Some(p)),
+        None => (host_port, None),
+    };
+    if !host.eq_ignore_ascii_case("localhost") && host != "127.0.0.1" {
+        return false;
+    }
+    match port_suffix {
+        None => true,
+        Some(p) => !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()) && p.parse::<u16>().is_ok(),
+    }
+}
+
+fn is_valid_port_suffix(suffix: &str) -> bool {
+    let Some(p) = suffix.strip_prefix(':') else {
+        return false;
+    };
+    !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()) && p.parse::<u16>().is_ok()
+}
+
+fn normalize_etag(raw: &str) -> &str {
+    let trimmed = raw.trim();
+    let without_weak = trimmed.strip_prefix("W/").unwrap_or(trimmed).trim();
+    without_weak.trim_matches('"')
+}
+
+fn if_none_match_matches(header_value: &str, current_fp: &str) -> bool {
+    header_value
+        .split(',')
+        .any(|item| item.trim() == "*" || normalize_etag(item) == current_fp)
+}
+
+struct ResponseOptions<'a> {
+    status: u16,
+    reason: &'static str,
+    allowed_origin: Option<&'a str>,
+    include_pna: bool,
+    extra_headers: &'a [(&'a str, String)],
+}
+
+fn write_http_response(
+    stream: &mut TcpStream,
+    opts: &ResponseOptions<'_>,
+    content_type: Option<&str>,
+    body: &[u8],
+) {
+    let mut head = format!(
+        "HTTP/1.1 {} {}\r\n\
+         Connection: close\r\n\
+         Cache-Control: no-store\r\n\
+         X-Content-Type-Options: nosniff\r\n",
+        opts.status, opts.reason
+    );
+    if let Some(origin) = opts.allowed_origin {
+        head.push_str(&format!(
+            "Access-Control-Allow-Origin: {origin}\r\n\
+             Vary: Origin\r\n\
+             Access-Control-Allow-Methods: GET, OPTIONS\r\n\
+             Access-Control-Allow-Headers: If-None-Match, Content-Type\r\n\
+             Access-Control-Expose-Headers: ETag, X-Pal-World-Id, X-Pal-Fingerprint\r\n"
+        ));
+        if opts.include_pna {
+            head.push_str("Access-Control-Allow-Private-Network: true\r\n");
+        }
+    }
+    for (k, v) in opts.extra_headers {
+        head.push_str(&format!("{k}: {v}\r\n"));
+    }
+    if let Some(ct) = content_type {
+        head.push_str(&format!("Content-Type: {ct}\r\n"));
+    }
+    head.push_str(&format!("Content-Length: {}\r\n\r\n", body.len()));
+
+    let _ = stream.write_all(head.as_bytes());
+    if !body.is_empty() {
+        let _ = stream.write_all(body);
+    }
+    let _ = stream.flush();
+}
+
+fn write_json(stream: &mut TcpStream, opts: &ResponseOptions<'_>, value: &Value) {
+    let body = serde_json::to_vec(value).unwrap_or_else(|_| b"{}".to_vec());
+    write_http_response(stream, opts, Some("application/json; charset=utf-8"), &body);
+}
+
+fn handle_client_connection(mut stream: TcpStream, rt: &BridgeRuntime) {
+    let req = match read_http_request(&mut stream) {
+        Ok(r) => r,
+        Err((code, reason)) => {
+            write_json(
+                &mut stream,
+                &ResponseOptions {
+                    status: code,
+                    reason,
+                    allowed_origin: None,
+                    include_pna: false,
+                    extra_headers: &[],
+                },
+                &json!({ "error": "BAD_REQUEST", "message": reason }),
+            );
+            return;
+        }
+    };
+
+    let origin_header = req.headers.get("origin").map(String::as_str);
+    let wants_pna = req
+        .headers
+        .get("access-control-request-private-network")
+        .is_some_and(|v| v.eq_ignore_ascii_case("true"));
+
+    let allowed_origin = match origin_header {
+        Some(orig) => {
+            if is_allowed_origin(orig, &rt.config.extra_allowed_origins) {
+                Some(orig)
+            } else {
+                write_json(
+                    &mut stream,
+                    &ResponseOptions {
+                        status: 403,
+                        reason: "Forbidden",
+                        allowed_origin: None,
+                        include_pna: false,
+                        extra_headers: &[],
+                    },
+                    &json!({
+                        "error": "ORIGIN_FORBIDDEN",
+                        "message": "拒绝来自未授权来源的跨站本地存档访问（如需信任自定义来源，请使用 --allow-origin 启动）。"
+                    }),
+                );
+                return;
+            }
+        }
+        None => None,
+    };
+
+    if req.method == "OPTIONS" {
+        write_http_response(
+            &mut stream,
+            &ResponseOptions {
+                status: 204,
+                reason: "No Content",
+                allowed_origin,
+                include_pna: wants_pna || allowed_origin.is_some(),
+                extra_headers: &[],
+            },
+            None,
+            &[],
+        );
+        return;
+    }
+
+    if req.method != "GET" {
+        let allow_hdr = [("Allow", "GET, OPTIONS".to_string())];
+        write_json(
+            &mut stream,
+            &ResponseOptions {
+                status: 405,
+                reason: "Method Not Allowed",
+                allowed_origin,
+                include_pna: false,
+                extra_headers: &allow_hdr,
+            },
+            &json!({
+                "error": "READ_ONLY_SERVICE",
+                "message": "本地伴侣微服务严格只读，仅支持 GET 与 OPTIONS 请求。"
+            }),
+        );
+        return;
+    }
+
+    match req.path.as_str() {
+        "/api/health" => handle_health(&mut stream, rt, allowed_origin),
+        "/api/worlds" => handle_worlds(&mut stream, rt, allowed_origin),
+        "/api/status" => handle_status(&mut stream, rt, &req, allowed_origin),
+        "/api/save" | "/api/save/latest" => handle_save(&mut stream, rt, &req, allowed_origin),
+        _ => write_json(
+            &mut stream,
+            &ResponseOptions {
+                status: 404,
+                reason: "Not Found",
+                allowed_origin,
+                include_pna: false,
+                extra_headers: &[],
+            },
+            &json!({ "error": "NOT_FOUND", "message": "未知接口路径" }),
+        ),
+    }
+}
+
+fn handle_health(stream: &mut TcpStream, rt: &BridgeRuntime, allowed_origin: Option<&str>) {
+    let worlds = discover_worlds(&rt.config.save_root);
+    let default_world_id = worlds.first().map(|w| w.world_id.as_str());
+    write_json(
+        stream,
+        &ResponseOptions {
+            status: 200,
+            reason: "OK",
+            allowed_origin,
+            include_pna: false,
+            extra_headers: &[],
+        },
+        &json!({
+            "ok": true,
+            "service": "pal-save-cli",
+            "version": env!("CARGO_PKG_VERSION"),
+            "mode": "read-only",
+            "worldCount": worlds.len(),
+            "defaultWorldId": default_world_id,
+        }),
+    );
+}
+
+fn handle_worlds(stream: &mut TcpStream, rt: &BridgeRuntime, allowed_origin: Option<&str>) {
+    let worlds = discover_worlds(&rt.config.save_root);
+    let default_world_id = worlds.first().map(|w| w.world_id.as_str());
+
+    let mut items = Vec::with_capacity(worlds.len());
+    for (idx, w) in worlds.iter().enumerate() {
+        let preview = resolve_world_preview(rt, w, idx + 1);
+        items.push(json!({
+            "worldId": w.world_id,
+            "worldName": preview.world_name,
+            "inGameDay": preview.in_game_day,
+            "hostPlayerLevel": preview.host_player_level,
+            "lastModifiedMs": w.last_modified_ms,
+            "fingerprint": w.fingerprint,
+            "playerCount": w.player_savs.len(),
+            "loadedParts": w.loaded_parts,
+        }));
+    }
+
+    write_json(
+        stream,
+        &ResponseOptions {
+            status: 200,
+            reason: "OK",
+            allowed_origin,
+            include_pna: false,
+            extra_headers: &[],
+        },
+        &json!({
+            "defaultWorldId": default_world_id,
+            "worlds": items,
+        }),
+    );
+}
+
+fn select_world<'a>(
+    worlds: &'a [DiscoveredWorld],
+    requested_id: Option<&str>,
+) -> Result<&'a DiscoveredWorld, (u16, &'static str, &'static str, String)> {
+    if worlds.is_empty() {
+        return Err((
+            404,
+            "Not Found",
+            "NO_SAVES_FOUND",
+            "在当前存档目录中未发现包含 Level.sav 的幻兽帕鲁世界存档。".to_string(),
+        ));
+    }
+    if let Some(id) = requested_id.filter(|s| !s.is_empty()) {
+        worlds.iter().find(|w| w.world_id == id).ok_or_else(|| {
+            (
+                404,
+                "Not Found",
+                "WORLD_NOT_FOUND",
+                format!("未找到标识为 {id} 的本地世界存档。"),
+            )
+        })
+    } else {
+        Ok(&worlds[0])
+    }
+}
+
+fn handle_status(
+    stream: &mut TcpStream,
+    rt: &BridgeRuntime,
+    req: &HttpRequest,
+    allowed_origin: Option<&str>,
+) {
+    let worlds = discover_worlds(&rt.config.save_root);
+    let requested = req.query.get("world").map(String::as_str);
+    let world = match select_world(&worlds, requested) {
+        Ok(w) => w,
+        Err((code, reason, err_code, msg)) => {
+            write_json(
+                stream,
+                &ResponseOptions {
+                    status: code,
+                    reason,
+                    allowed_origin,
+                    include_pna: false,
+                    extra_headers: &[],
+                },
+                &json!({ "error": err_code, "message": msg }),
+            );
+            return;
+        }
+    };
+
+    let cached = {
+        let guard = rt.cache.lock().unwrap_or_else(|e| e.into_inner());
+        guard
+            .parsed_by_world
+            .get(&world.world_id)
+            .is_some_and(|c| c.fingerprint == world.fingerprint)
+    };
+
+    let preview = resolve_world_preview(rt, world, 1);
+    let hdrs = [
+        ("ETag", format!("\"{}\"", world.fingerprint)),
+        ("X-Pal-World-Id", world.world_id.clone()),
+        ("X-Pal-Fingerprint", world.fingerprint.clone()),
+    ];
+
+    write_json(
+        stream,
+        &ResponseOptions {
+            status: 200,
+            reason: "OK",
+            allowed_origin,
+            include_pna: false,
+            extra_headers: &hdrs,
+        },
+        &json!({
+            "worldId": world.world_id,
+            "worldName": preview.world_name,
+            "fingerprint": world.fingerprint,
+            "lastModifiedMs": world.last_modified_ms,
+            "cached": cached,
+            "playerCount": world.player_savs.len(),
+            "loadedParts": world.loaded_parts,
+        }),
+    );
+}
+
+fn handle_save(
+    stream: &mut TcpStream,
+    rt: &BridgeRuntime,
+    req: &HttpRequest,
+    allowed_origin: Option<&str>,
+) {
+    let worlds = discover_worlds(&rt.config.save_root);
+    let requested = req.query.get("world").map(String::as_str);
+    let world = match select_world(&worlds, requested) {
+        Ok(w) => w,
+        Err((code, reason, err_code, msg)) => {
+            write_json(
+                stream,
+                &ResponseOptions {
+                    status: code,
+                    reason,
+                    allowed_origin,
+                    include_pna: false,
+                    extra_headers: &[],
+                },
+                &json!({ "error": err_code, "message": msg }),
+            );
+            return;
+        }
+    };
+
+    if let Some(inm) = req.headers.get("if-none-match") {
+        if if_none_match_matches(inm, &world.fingerprint) {
+            let hdrs = [
+                ("ETag", format!("\"{}\"", world.fingerprint)),
+                ("X-Pal-World-Id", world.world_id.clone()),
+                ("X-Pal-Fingerprint", world.fingerprint.clone()),
+            ];
+            write_http_response(
+                stream,
+                &ResponseOptions {
+                    status: 304,
+                    reason: "Not Modified",
+                    allowed_origin,
+                    include_pna: false,
+                    extra_headers: &hdrs,
+                },
+                None,
+                &[],
+            );
+            return;
+        }
+    }
+
+    // 1. 先查内存缓存（命中则零解析开销直接返回）
+    let cached_hit = {
+        let mut guard = rt.cache.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(entry) = guard.parsed_by_world.get_mut(&world.world_id) {
+            if entry.fingerprint == world.fingerprint {
+                entry.last_used = Instant::now();
+                Some((entry.fingerprint.clone(), Arc::clone(&entry.json)))
+            } else {
+                None
+            }
+        } else {
+            None
+        }
+    };
+
+    let (final_fp, json_arc) = match cached_hit {
+        Some(pair) => pair,
+        None => match parse_world_with_retry(world) {
+            Ok(parsed) => {
+                let fp = parsed.fingerprint.clone();
+                let json_arc = Arc::clone(&parsed.json);
+                let mut guard = rt.cache.lock().unwrap_or_else(|e| e.into_inner());
+                guard.parsed_by_world.insert(world.world_id.clone(), parsed);
+                evict_stale_cache_entries(&mut guard);
+                (fp, json_arc)
+            }
+            Err(err_msg) => {
+                write_json(
+                    stream,
+                    &ResponseOptions {
+                        status: 503,
+                        reason: "Service Unavailable",
+                        allowed_origin,
+                        include_pna: false,
+                        extra_headers: &[],
+                    },
+                    &json!({
+                        "error": "SAVE_BUSY_OR_INVALID",
+                        "message": err_msg,
+                    }),
+                );
+                return;
+            }
+        },
+    };
+
+    let hdrs = [
+        ("ETag", format!("\"{final_fp}\"")),
+        ("X-Pal-World-Id", world.world_id.clone()),
+        ("X-Pal-Fingerprint", final_fp),
+    ];
+    write_http_response(
+        stream,
+        &ResponseOptions {
+            status: 200,
+            reason: "OK",
+            allowed_origin,
+            include_pna: false,
+            extra_headers: &hdrs,
+        },
+        Some("application/json; charset=utf-8"),
+        json_arc.as_bytes(),
+    );
+}
+
+fn evict_stale_cache_entries(cache: &mut BridgeCache) {
+    while cache.parsed_by_world.len() > MAX_CACHED_WORLDS {
+        let oldest_key = cache
+            .parsed_by_world
+            .iter()
+            .min_by_key(|(_, v)| v.last_used)
+            .map(|(k, _)| k.clone());
+        if let Some(k) = oldest_key {
+            cache.parsed_by_world.remove(&k);
+        } else {
+            break;
+        }
+    }
+}
+
+// ============================================================================
+// 存档目录自动发现、脱敏世界 ID、指纹与抗撕裂解析
+// ============================================================================
+
+fn discover_worlds(root: &Path) -> Vec<DiscoveredWorld> {
+    if !root.exists() {
+        return Vec::new();
+    }
+
+    let mut world_dirs = Vec::new();
+    collect_world_dirs(root, 0, 2, &mut world_dirs);
+
+    let mut worlds = Vec::with_capacity(world_dirs.len());
+    for dir in world_dirs {
+        if let Some(w) = inspect_world_dir(root, &dir) {
+            worlds.push(w);
+        }
+    }
+
+    worlds.sort_by(|a, b| {
+        b.last_modified_ms
+            .cmp(&a.last_modified_ms)
+            .then_with(|| a.world_id.cmp(&b.world_id))
+    });
+    worlds
+}
+
+fn collect_world_dirs(dir: &Path, depth: usize, max_depth: usize, out: &mut Vec<PathBuf>) {
+    if dir.join("Level.sav").is_file() {
+        out.push(dir.to_path_buf());
+        return;
+    }
+    if depth >= max_depth {
+        return;
+    }
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    let mut subdirs: Vec<PathBuf> = entries
+        .filter_map(|e| e.ok().map(|x| x.path()))
+        .filter(|p| {
+            if !p.is_dir() {
+                return false;
+            }
+            let Some(name) = p.file_name().and_then(|n| n.to_str()) else {
+                return false;
+            };
+            let low = name.to_ascii_lowercase();
+            !name.starts_with('.')
+                && low != "backup"
+                && low != "palworld-pal-editor-backup"
+                && low != "players"
+        })
+        .collect();
+    subdirs.sort();
+    for sub in subdirs {
+        collect_world_dirs(&sub, depth + 1, max_depth, out);
+    }
+}
+
+fn inspect_world_dir(root: &Path, world_dir: &Path) -> Option<DiscoveredWorld> {
+    let level_sav = world_dir.join("Level.sav");
+    if !level_sav.is_file() {
+        return None;
+    }
+
+    let level_meta_sav = existing_file(world_dir.join("LevelMeta.sav"));
+    let world_option_sav = existing_file(world_dir.join("WorldOption.sav"));
+    let global_pal_storage_sav = existing_file(world_dir.join("GlobalPalStorage.sav"))
+        .or_else(|| world_dir.parent().and_then(|p| existing_file(p.join("GlobalPalStorage.sav"))));
+
+    let mut player_savs = Vec::new();
+    let players_dir = world_dir.join("Players");
+    if players_dir.is_dir() {
+        if let Ok(entries) = fs::read_dir(&players_dir) {
+            let mut paths: Vec<PathBuf> = entries
+                .filter_map(|e| e.ok().map(|x| x.path()))
+                .filter(|p| {
+                    p.is_file()
+                        && p.extension()
+                            .and_then(|ext| ext.to_str())
+                            .is_some_and(|ext| ext.eq_ignore_ascii_case("sav"))
+                })
+                .collect();
+            paths.sort();
+            for p in paths {
+                if let Some(name) = p.file_name().and_then(|n| n.to_str()) {
+                    player_savs.push((name.to_string(), p));
+                }
+            }
+        }
+    }
+
+    let (fingerprint, last_modified_ms) = compute_world_fingerprint(
+        &level_sav,
+        level_meta_sav.as_deref(),
+        world_option_sav.as_deref(),
+        global_pal_storage_sav.as_deref(),
+        &player_savs,
+    );
+
+    let meta_stamp = level_meta_sav
+        .as_deref()
+        .and_then(file_stamp)
+        .map(|(len, nanos)| format!("{world_id_seed}:{len}:{nanos}", world_id_seed = hash_world_id(root, world_dir)));
+
+    let loaded_parts = LoadedSaveParts {
+        has_level_sav: true,
+        has_player_sav: !player_savs.is_empty(),
+        has_global_pal_storage: global_pal_storage_sav.is_some(),
+        has_world_option_sav: world_option_sav.is_some(),
+    };
+
+    Some(DiscoveredWorld {
+        world_id: hash_world_id(root, world_dir),
+        world_dir: world_dir.to_path_buf(),
+        level_sav,
+        level_meta_sav,
+        world_option_sav,
+        global_pal_storage_sav,
+        player_savs,
+        loaded_parts,
+        fingerprint,
+        last_modified_ms,
+        meta_stamp,
+    })
+}
+
+fn existing_file(p: PathBuf) -> Option<PathBuf> {
+    if p.is_file() {
+        Some(p)
+    } else {
+        None
+    }
+}
+
+/// 生成确定性但不泄露用户名/SteamID/绝对路径的脱敏世界 ID。
+fn hash_world_id(root: &Path, world_dir: &Path) -> String {
+    let rel = world_dir
+        .strip_prefix(root)
+        .ok()
+        .filter(|p| !p.as_os_str().is_empty())
+        .map(|p| p.to_string_lossy().replace('\\', "/"))
+        .unwrap_or_else(|| "root-world".to_string());
+    format!("w_{:016x}", fnv1a_64(rel.as_bytes()))
+}
+
+fn fnv1a_64(bytes: &[u8]) -> u64 {
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for &b in bytes {
+        hash ^= u64::from(b);
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    hash
+}
+
+fn file_stamp(path: &Path) -> Option<(u64, u128)> {
+    let meta = fs::metadata(path).ok()?;
+    let nanos = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    Some((meta.len(), nanos))
+}
+
+fn compute_world_fingerprint(
+    level_sav: &Path,
+    level_meta_sav: Option<&Path>,
+    world_option_sav: Option<&Path>,
+    global_pal_storage_sav: Option<&Path>,
+    player_savs: &[(String, PathBuf)],
+) -> (String, u64) {
+    let mut acc = String::new();
+    let mut world_own_max_nanos: u128 = 0;
+
+    let mut feed = |tag: &str, path: &Path, count_for_world_mtime: bool| {
+        if let Some((len, nanos)) = file_stamp(path) {
+            if count_for_world_mtime && nanos > world_own_max_nanos {
+                world_own_max_nanos = nanos;
+            }
+            acc.push_str(tag);
+            acc.push(':');
+            acc.push_str(&len.to_string());
+            acc.push(':');
+            acc.push_str(&nanos.to_string());
+            acc.push(';');
+        }
+    };
+
+    feed("level", level_sav, true);
+    if let Some(p) = level_meta_sav {
+        feed("meta", p, true);
+    }
+    if let Some(p) = world_option_sav {
+        feed("opt", p, true);
+    }
+    // GlobalPalStorage.sav 为跨世界共享文件：纳入热刷新指纹，但不计入单个世界的最近游玩排序时间
+    if let Some(p) = global_pal_storage_sav {
+        feed("global", p, false);
+    }
+    for (fname, p) in player_savs {
+        feed(fname, p, true);
+    }
+
+    let fp = format!("fp_{:016x}", fnv1a_64(acc.as_bytes()));
+    let max_ms = (world_own_max_nanos / 1_000_000) as u64;
+    (fp, max_ms)
+}
+
+fn resolve_world_preview(rt: &BridgeRuntime, world: &DiscoveredWorld, fallback_idx: usize) -> MetaPreview {
+    {
+        let guard = rt.cache.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(parsed) = guard.parsed_by_world.get(&world.world_id) {
+            if parsed.fingerprint == world.fingerprint {
+                return MetaPreview {
+                    world_name: parsed.world_name.clone(),
+                    in_game_day: parsed.in_game_day,
+                    host_player_level: parsed.host_player_level,
+                };
+            }
+        }
+        if let Some(stamp) = world.meta_stamp.as_deref() {
+            if let Some(cached) = guard.meta_by_stamp.get(stamp) {
+                return cached.clone();
+            }
+        }
+    }
+
+    if let (Some(meta_path), Some(stamp)) = (world.level_meta_sav.as_deref(), world.meta_stamp.as_deref()) {
+        if let Ok(bytes) = fs::read(meta_path) {
+            let bundle = SaveBundleInput {
+                level_sav: None,
+                level_meta_sav: Some(&bytes),
+                world_option_sav: None,
+                player_savs: Vec::new(),
+                global_pal_storage_sav: None,
+            };
+            if let Ok(contract) = parse_save_bundle(&bundle) {
+                let preview = MetaPreview {
+                    world_name: contract.world_meta.world_name,
+                    in_game_day: contract.world_meta.in_game_day,
+                    host_player_level: contract.world_meta.host_player_level,
+                };
+                let mut guard = rt.cache.lock().unwrap_or_else(|e| e.into_inner());
+                guard.meta_by_stamp.insert(stamp.to_string(), preview.clone());
+                return preview;
+            }
+        }
+    }
+
+    MetaPreview {
+        world_name: format!("帕鲁世界 #{fallback_idx}"),
+        in_game_day: 0,
+        host_player_level: 1,
+    }
+}
+
+/// 带抗写盘撕裂重试的只读解析：
+/// 若游戏正处于自动保存写入中（文件被锁、截断或读取前后指纹跳变），自动退避重试最多 3 次。
+fn parse_world_with_retry(world: &DiscoveredWorld) -> Result<CachedWorldParse, String> {
+    let mut last_err = String::new();
+
+    for attempt in 1..=PARSE_RETRY_ATTEMPTS {
+        let (fp_before, _) = compute_world_fingerprint(
+            &world.level_sav,
+            world.level_meta_sav.as_deref(),
+            world.world_option_sav.as_deref(),
+            world.global_pal_storage_sav.as_deref(),
+            &world.player_savs,
+        );
+
+        let level_bytes = match fs::read(&world.level_sav) {
+            Ok(b) => b,
+            Err(e) => {
+                last_err = format!("读取 Level.sav 失败（可能正被游戏占用）: {e}");
+                if attempt < PARSE_RETRY_ATTEMPTS {
+                    thread::sleep(Duration::from_millis(PARSE_RETRY_DELAY_MS));
+                    continue;
+                }
+                break;
+            }
+        };
+
+        let meta_bytes = world.level_meta_sav.as_deref().and_then(|p| fs::read(p).ok());
+        let option_bytes = world.world_option_sav.as_deref().and_then(|p| fs::read(p).ok());
+        let global_bytes = world
+            .global_pal_storage_sav
+            .as_deref()
+            .and_then(|p| fs::read(p).ok());
+
+        let mut player_bufs = Vec::with_capacity(world.player_savs.len());
+        let mut player_read_failed = false;
+        for (fname, path) in &world.player_savs {
+            match fs::read(path) {
+                Ok(b) => player_bufs.push((fname.clone(), b)),
+                Err(e) => {
+                    last_err = format!("读取个人存档 {fname} 失败: {e}");
+                    player_read_failed = true;
+                    break;
+                }
+            }
+        }
+        if player_read_failed {
+            if attempt < PARSE_RETRY_ATTEMPTS {
+                thread::sleep(Duration::from_millis(PARSE_RETRY_DELAY_MS));
+                continue;
+            }
+            break;
+        }
+
+        let (fp_after, _) = compute_world_fingerprint(
+            &world.level_sav,
+            world.level_meta_sav.as_deref(),
+            world.world_option_sav.as_deref(),
+            world.global_pal_storage_sav.as_deref(),
+            &world.player_savs,
+        );
+        if fp_before != fp_after {
+            last_err = "检测到游戏正在写入存档文件，正在等待写盘稳定".to_string();
+            if attempt < PARSE_RETRY_ATTEMPTS {
+                thread::sleep(Duration::from_millis(PARSE_RETRY_DELAY_MS));
+                continue;
+            }
+            break;
+        }
+
+        let bundle = SaveBundleInput {
+            level_sav: Some(&level_bytes),
+            level_meta_sav: meta_bytes.as_deref(),
+            world_option_sav: option_bytes.as_deref(),
+            player_savs: player_bufs
+                .iter()
+                .map(|(n, b)| PlayerSavInput {
+                    file_name: n.as_str(),
+                    bytes: b.as_slice(),
+                })
+                .collect(),
+            global_pal_storage_sav: global_bytes.as_deref(),
+        };
+
+        match parse_save_bundle(&bundle) {
+            Ok(contract) => {
+                let json_str = serde_json::to_string(&contract)
+                    .map_err(|e| format!("JSON 序列化失败: {e}"))?;
+                return Ok(CachedWorldParse {
+                    fingerprint: fp_after,
+                    json: Arc::new(json_str),
+                    world_name: contract.world_meta.world_name,
+                    in_game_day: contract.world_meta.in_game_day,
+                    host_player_level: contract.world_meta.host_player_level,
+                    last_used: Instant::now(),
+                });
+            }
+            Err(e) => {
+                last_err = format!("存档解析失败（若游戏刚触发自动保存请稍后重试）: {e}");
+                if attempt < PARSE_RETRY_ATTEMPTS {
+                    thread::sleep(Duration::from_millis(PARSE_RETRY_DELAY_MS));
+                    continue;
+                }
+            }
+        }
+    }
+
+    // 不在错误消息中泄露任何本机目录绝对路径
+    let _ = &world.world_dir;
+    Err(last_err)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use flate2::write::ZlibEncoder;
+    use flate2::Compression;
+    use std::io::Read;
+
+    fn send_raw_http(addr: SocketAddr, req_text: &str) -> (u16, HashMap<String, String>, String) {
+        let mut stream = TcpStream::connect(addr).expect("connect bridge");
+        stream.write_all(req_text.as_bytes()).expect("write req");
+        let mut buf = Vec::new();
+        stream.read_to_end(&mut buf).expect("read resp");
+        let raw = String::from_utf8_lossy(&buf).into_owned();
+        let (head, body) = raw.split_once("\r\n\r\n").expect("http split");
+        let mut lines = head.split("\r\n");
+        let status_line = lines.next().expect("status line");
+        let status: u16 = status_line
+            .split_whitespace()
+            .nth(1)
+            .expect("status code")
+            .parse()
+            .expect("u16 status");
+        let mut headers = HashMap::new();
+        for l in lines {
+            if let Some((k, v)) = l.split_once(':') {
+                headers.insert(k.trim().to_ascii_lowercase(), v.trim().to_string());
+            }
+        }
+        (status, headers, body.to_string())
+    }
+
+    fn push_fstring(buf: &mut Vec<u8>, s: &str) {
+        let len = (s.len() + 1) as i32;
+        buf.extend_from_slice(&len.to_le_bytes());
+        buf.extend_from_slice(s.as_bytes());
+        buf.push(0);
+    }
+
+    fn build_minimal_gvas_plz(world_name: &str) -> Vec<u8> {
+        let mut gvas = Vec::new();
+        gvas.extend_from_slice(b"GVAS");
+        gvas.extend_from_slice(&3i32.to_le_bytes()); // save_game_version = 3
+        gvas.extend_from_slice(&522i32.to_le_bytes()); // ue4
+        gvas.extend_from_slice(&1008i32.to_le_bytes()); // ue5
+        gvas.extend_from_slice(&5u16.to_le_bytes()); // major
+        gvas.extend_from_slice(&1u16.to_le_bytes()); // minor
+        gvas.extend_from_slice(&1u16.to_le_bytes()); // patch
+        gvas.extend_from_slice(&0u32.to_le_bytes()); // changelist
+        push_fstring(&mut gvas, "++UE5+Release-5.1");
+        gvas.extend_from_slice(&3i32.to_le_bytes()); // custom_version_format
+        gvas.extend_from_slice(&0u32.to_le_bytes()); // custom_version_count
+        push_fstring(&mut gvas, "PalWorldSaveGame");
+
+        // StrProperty WorldName
+        let mut val_bytes = Vec::new();
+        push_fstring(&mut val_bytes, world_name);
+        push_fstring(&mut gvas, "WorldName");
+        push_fstring(&mut gvas, "StrProperty");
+        gvas.extend_from_slice(&(val_bytes.len() as u64).to_le_bytes());
+        gvas.push(0); // has_guid = false
+        gvas.extend_from_slice(&val_bytes);
+
+        // None terminator
+        push_fstring(&mut gvas, "None");
+
+        let mut enc = ZlibEncoder::new(Vec::new(), Compression::default());
+        enc.write_all(&gvas).unwrap();
+        let compressed = enc.finish().unwrap();
+
+        let mut out = Vec::new();
+        out.extend_from_slice(&(gvas.len() as u32).to_le_bytes());
+        out.extend_from_slice(&(compressed.len() as u32).to_le_bytes());
+        out.extend_from_slice(b"PlZ");
+        out.push(0x31);
+        out.extend_from_slice(&compressed);
+        out
+    }
+
+    #[test]
+    fn test_origin_whitelist_strictness() {
+        let extra = vec!["https://custom.example.com".to_string()];
+        assert!(is_allowed_origin("http://localhost:5173", &extra));
+        assert!(is_allowed_origin("http://127.0.0.1:4173", &extra));
+        assert!(is_allowed_origin("http://[::1]:5173", &extra));
+        assert!(is_allowed_origin("https://dev-null-sec.github.io", &extra));
+        assert!(is_allowed_origin("https://custom.example.com", &extra));
+
+        // 严防绕过攻击
+        assert!(!is_allowed_origin("http://localhost.evil.com", &extra));
+        assert!(!is_allowed_origin("http://127.0.0.1.evil.com", &extra));
+        assert!(!is_allowed_origin("http://localhost@evil.com", &extra));
+        assert!(!is_allowed_origin("https://evil.example.com", &extra));
+        assert!(!is_allowed_origin("null", &extra));
+    }
+
+    #[test]
+    fn test_bridge_http_security_privacy_etag_and_hot_reload() {
+        let tmp = env::temp_dir().join(format!(
+            "pal_bridge_test_{}_{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let steam_dir = tmp.join("76561198000SECRET");
+        let world_dir = steam_dir.join("WORLD_HASH_SECRET");
+        let backup_dir = world_dir.join("backup");
+        fs::create_dir_all(&backup_dir).unwrap();
+
+        let sav_bytes = build_minimal_gvas_plz("AlphaWorld");
+        fs::write(world_dir.join("Level.sav"), &sav_bytes).unwrap();
+        // backup 目录里的假 Level.sav 必须被忽略
+        fs::write(backup_dir.join("Level.sav"), &sav_bytes).unwrap();
+
+        let srv = start_bridge_server(ServerConfig {
+            save_root: tmp.clone(),
+            port: 0,
+            extra_allowed_origins: Vec::new(),
+        })
+        .expect("start bridge server");
+        let addr = srv.local_addr();
+
+        // 1. 恶意跨站 Origin 必须返回 403 且不返回 ACAO
+        let (st, hdrs, _) = send_raw_http(
+            addr,
+            "GET /api/worlds HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: https://evil.attacker.test\r\n\r\n",
+        );
+        assert_eq!(st, 403);
+        assert!(!hdrs.contains_key("access-control-allow-origin"));
+
+        // 2. 写方法必须 405 拒绝
+        let (st, _, _) = send_raw_http(
+            addr,
+            "POST /api/save HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: http://localhost:5173\r\n\r\n",
+        );
+        assert_eq!(st, 405);
+
+        // 3. OPTIONS PNA 预检必须放行白名单 Pages 来源
+        let (st, hdrs, _) = send_raw_http(
+            addr,
+            "OPTIONS /api/save HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: https://dev-null-sec.github.io\r\nAccess-Control-Request-Private-Network: true\r\n\r\n",
+        );
+        assert_eq!(st, 204);
+        assert_eq!(
+            hdrs.get("access-control-allow-origin").map(String::as_str),
+            Some("https://dev-null-sec.github.io")
+        );
+        assert_eq!(
+            hdrs.get("access-control-allow-private-network").map(String::as_str),
+            Some("true")
+        );
+
+        // 4. /api/worlds 发现 1 个世界（忽略 backup），且绝不泄露 SteamID 或路径
+        let (st, _, body) = send_raw_http(
+            addr,
+            "GET /api/worlds HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: http://localhost:5173\r\n\r\n",
+        );
+        assert_eq!(st, 200);
+        assert!(!body.contains("76561198000SECRET"), "严禁泄露 SteamID");
+        assert!(!body.contains("WORLD_HASH_SECRET"), "严禁泄露原始目录名");
+        assert!(!body.contains("pal_bridge_test_"), "严禁泄露本机临时路径");
+        let worlds_json: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(worlds_json["worlds"].as_array().unwrap().len(), 1);
+        let world_id = worlds_json["defaultWorldId"].as_str().unwrap().to_string();
+
+        // 5. /api/save 首次返回 200 + ETag；带 If-None-Match 再次请求返回 304
+        let (st, hdrs, body) = send_raw_http(
+            addr,
+            &format!("GET /api/save?world={world_id} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n"),
+        );
+        assert_eq!(st, 200);
+        let etag = hdrs.get("etag").cloned().expect("etag");
+        let parsed: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(parsed["schemaVersion"], 2);
+        assert_eq!(parsed["worldMeta"]["compression"], "PlZ_0x31");
+
+        let (st304, _, body304) = send_raw_http(
+            addr,
+            &format!(
+                "GET /api/save?world={world_id} HTTP/1.1\r\nHost: 127.0.0.1\r\nIf-None-Match: {etag}\r\n\r\n"
+            ),
+        );
+        assert_eq!(st304, 304);
+        assert!(body304.is_empty());
+
+        // 6. 模拟游戏重新存盘（写入不同长度的新内容）-> 指纹变化，If-None-Match 不再 304，触发重新解析
+        thread::sleep(Duration::from_millis(20));
+        let sav_bytes_v2 = build_minimal_gvas_plz("AlphaWorldUpdatedLongerName");
+        fs::write(world_dir.join("Level.sav"), &sav_bytes_v2).unwrap();
+        let (st_new, hdrs_new, _) = send_raw_http(
+            addr,
+            &format!(
+                "GET /api/save?world={world_id} HTTP/1.1\r\nHost: 127.0.0.1\r\nIf-None-Match: {etag}\r\n\r\n"
+            ),
+        );
+        assert_eq!(st_new, 200);
+        assert_ne!(hdrs_new.get("etag"), Some(&etag));
+
+        srv.shutdown();
+        let _ = fs::remove_dir_all(&tmp);
+    }
+}
