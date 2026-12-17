@@ -1,0 +1,1743 @@
+use crate::decompress::decompress_sav;
+use crate::gvas::{
+    enter_map, enter_struct_array, format_ue_guid_upper, is_zero_guid, next_property,
+    normalize_guid, read_byte_array, read_container_id_struct, read_gvas_header, read_prop_bool,
+    read_prop_f32, read_prop_i32, read_prop_i64, read_prop_string, read_string_array,
+    ue_ticks_to_iso8601, ue_to_game_coords, ue_to_pixel, CursorReader,
+};
+use crate::rawdata::{
+    guild_member_name_map, parse_base_camp_rawdata, parse_character_container_slot_rawdata,
+    parse_character_rawdata, parse_guild_rawdata, parse_item_slot_static_id,
+    parse_map_object_model_rawdata, parse_save_parameter_props, parse_worker_director_container_id,
+    RawBaseCamp, RawGuild, RawSaveParameter,
+};
+use crate::{
+    BaseCampSummary, BasePlacedObject, GuildSummary, HealthAlert, LoadedSaveParts, PalLocationRef,
+    ParseError, ParseWarning, ParsedPalInstance, ParsedSaveContract, PlayerProgressSummary,
+    QuestStepProgress, SaveHealthDiagnostics, SaveWorldMeta, SAVE_SCHEMA_VERSION,
+};
+use std::collections::{BTreeSet, HashMap, HashSet};
+
+/// 单个玩家存档输入（对应 `Players/<PlayerGUID>.sav`）。
+#[derive(Debug, Clone, Copy)]
+pub struct PlayerSavInput<'a> {
+    pub file_name: &'a str,
+    pub bytes: &'a [u8],
+}
+
+/// 四文件离散存档输入包（所有字段均可选，缺省时通过 `LoadedSaveParts` 与 `warnings` 如实标注）。
+#[derive(Debug, Clone, Default)]
+pub struct SaveBundleInput<'a> {
+    pub level_sav: Option<&'a [u8]>,
+    pub level_meta_sav: Option<&'a [u8]>,
+    pub world_option_sav: Option<&'a [u8]>,
+    pub player_savs: Vec<PlayerSavInput<'a>>,
+    pub global_pal_storage_sav: Option<&'a [u8]>,
+}
+
+#[derive(Debug, Default)]
+struct ParsedLevelMeta {
+    world_name: Option<String>,
+    host_player_name: Option<String>,
+    host_player_level: Option<u32>,
+    in_game_day: Option<u32>,
+    timestamp_iso: Option<String>,
+}
+
+#[derive(Debug, Default)]
+struct ParsedWorldOption {
+    base_camp_worker_max_num: Option<u32>,
+    pal_egg_default_hatching_time_hours: Option<f32>,
+}
+
+#[derive(Debug)]
+struct ParsedPlayerFile {
+    summary: PlayerProgressSummary,
+    otomo_container_id: Option<String>,
+    pal_storage_container_id: Option<String>,
+    inventory_container_ids: Vec<String>,
+    completed_quests: Vec<String>,
+    ordered_quests: Vec<String>,
+}
+
+#[derive(Debug)]
+struct RawCharEntry {
+    key_player_uid: Option<String>,
+    instance_id: String,
+    param: RawSaveParameter,
+    group_id: Option<String>,
+}
+
+#[derive(Debug)]
+struct ContainerSlotLoc {
+    container_id: String,
+    slot_index: u32,
+    slot_player_uid: Option<String>,
+}
+
+#[derive(Debug, Default)]
+struct ParsedLevelData {
+    compression: &'static str,
+    uncompressed_bytes: usize,
+    timestamp_iso: Option<String>,
+    saved_using_mod: bool,
+    game_time_ticks: Option<i64>,
+    characters: Vec<RawCharEntry>,
+    container_slot_counts: HashMap<String, usize>,
+    /// `instance_id -> ContainerSlotLoc`
+    pal_container_index: HashMap<String, ContainerSlotLoc>,
+    base_camps: Vec<RawBaseCamp>,
+    /// `worker_container_id -> base_camp_id`
+    worker_container_to_base: HashMap<String, String>,
+    guilds: Vec<RawGuild>,
+    /// `base_camp_id -> BaseCampObjectAgg`
+    base_objects: HashMap<String, BaseCampObjectAgg>,
+    /// `item_container_id -> base_camp_id`
+    item_container_to_base: HashMap<String, String>,
+    /// `item_container_id -> guild_id`（公会共享箱 GuildItemStorage）
+    guild_storage_container_to_guild: HashMap<String, String>,
+    /// `item_container_id -> Vec<Blueprint_* static_id>`
+    blueprint_items_by_container: HashMap<String, Vec<String>>,
+    map_object_count: usize,
+    dynamic_dropped_item_count: usize,
+}
+
+#[derive(Debug, Default)]
+struct BaseCampObjectAgg {
+    facilities: Vec<BasePlacedObject>,
+    pal_bed_count: u32,
+    hot_spring_count: u32,
+    food_box_count: u32,
+}
+
+fn default_player_summary(player_uid: String) -> PlayerProgressSummary {
+    PlayerProgressSummary {
+        player_uid,
+        nickname: String::new(),
+        level: 1,
+        technology_points: 0,
+        ancient_technology_points: 0,
+        unlocked_recipes: Vec::new(),
+        relic_possess_num: 0,
+        obtained_relic_guids: Vec::new(),
+        unlocked_fast_travel_guids: Vec::new(),
+        obtained_note_ids: Vec::new(),
+        defeated_boss_ids: Vec::new(),
+        quest_progress: HashMap::new(),
+        pal_capture_counts: HashMap::new(),
+        owned_schematic_item_ids: Vec::new(),
+        guild_id: None,
+    }
+}
+
+fn is_structural_or_noise_object(object_id: &str) -> bool {
+    let prefixes = [
+        "Stone_",
+        "Wood_",
+        "Metal_",
+        "Glass_",
+        "Japanese_",
+        "DefenseWall",
+        "DamagableRock",
+        "CommonDropItem",
+    ];
+    if prefixes.iter().any(|p| object_id.starts_with(p)) {
+        return true;
+    }
+    matches!(
+        object_id,
+        "Lamp" | "Signboard" | "Torch" | "WallTorch" | "Lantern" | "CeilingLamp"
+    )
+}
+
+fn is_pal_bed(object_id: &str) -> bool {
+    object_id.contains("PalBed") && !object_id.contains("PlayerBed")
+}
+
+fn is_hot_spring(object_id: &str) -> bool {
+    object_id == "Spa"
+        || object_id.starts_with("Spa2")
+        || object_id.starts_with("Spa_")
+        || object_id.contains("HotSpring")
+}
+
+fn is_food_box(object_id: &str) -> bool {
+    object_id.contains("FoodBox")
+}
+
+fn parse_level_meta(bytes: &[u8]) -> Result<(ParsedLevelMeta, &'static str, usize), ParseError> {
+    let dec = decompress_sav(bytes)?;
+    let mut r = CursorReader::new(&dec.gvas_bytes);
+    let _hdr = read_gvas_header(&mut r)?;
+    let mut meta = ParsedLevelMeta::default();
+
+    while let Some(prop) = next_property(&mut r)? {
+        match prop.name.as_str() {
+            "Timestamp" if prop.payload.len() >= 8 => {
+                if let Ok(ticks) = CursorReader::new(prop.payload).read_i64() {
+                    meta.timestamp_iso = ue_ticks_to_iso8601(ticks);
+                }
+            }
+            "SaveData" => {
+                let mut sc = CursorReader::new(prop.payload);
+                while let Some(sp) = next_property(&mut sc)? {
+                    match sp.name.as_str() {
+                        "WorldName" => {
+                            if let Ok(s) = read_prop_string(&sp) {
+                                if !s.trim().is_empty() {
+                                    meta.world_name = Some(s);
+                                }
+                            }
+                        }
+                        "HostPlayerName" => {
+                            if let Ok(s) = read_prop_string(&sp) {
+                                if !s.trim().is_empty() {
+                                    meta.host_player_name = Some(s);
+                                }
+                            }
+                        }
+                        "HostPlayerLevel" => {
+                            if let Ok(v) = read_prop_i32(&sp) {
+                                meta.host_player_level = Some(v.max(1) as u32);
+                            }
+                        }
+                        "InGameDay" => {
+                            if let Ok(v) = read_prop_i32(&sp) {
+                                meta.in_game_day = Some(v.max(0) as u32);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    Ok((meta, dec.compression, dec.gvas_bytes.len()))
+}
+
+fn parse_world_option(bytes: &[u8]) -> Result<(ParsedWorldOption, &'static str, usize), ParseError> {
+    let dec = decompress_sav(bytes)?;
+    let mut r = CursorReader::new(&dec.gvas_bytes);
+    let _hdr = read_gvas_header(&mut r)?;
+    let mut opt = ParsedWorldOption::default();
+
+    while let Some(prop) = next_property(&mut r)? {
+        if prop.name != "OptionWorldData" {
+            continue;
+        }
+        let mut oc = CursorReader::new(prop.payload);
+        while let Some(op) = next_property(&mut oc)? {
+            if op.name != "Settings" {
+                continue;
+            }
+            let mut sc = CursorReader::new(op.payload);
+            while let Some(sp) = next_property(&mut sc)? {
+                match sp.name.as_str() {
+                    "BaseCampWorkerMaxNum" => {
+                        if let Ok(v) = read_prop_i32(&sp) {
+                            if v > 0 {
+                                opt.base_camp_worker_max_num = Some(v as u32);
+                            }
+                        }
+                    }
+                    "PalEggDefaultHatchingTime" => {
+                        if let Ok(v) = read_prop_f32(&sp) {
+                            opt.pal_egg_default_hatching_time_hours =
+                                Some((v * 100.0).round() / 100.0);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    Ok((opt, dec.compression, dec.gvas_bytes.len()))
+}
+
+fn read_name_bool_map_true_keys(payload: &[u8]) -> Result<Vec<String>, ParseError> {
+    let mut c = CursorReader::new(payload);
+    let _reserved = c.read_i32()?;
+    let count = c.read_u32()? as usize;
+    let mut out = Vec::new();
+    for _ in 0..count {
+        let k = c.read_fstring()?;
+        let v = c.read_u8()? != 0;
+        if v && !k.is_empty() && k != "None" {
+            out.push(k);
+        }
+    }
+    Ok(out)
+}
+
+fn read_name_int_map(payload: &[u8]) -> Result<HashMap<String, i32>, ParseError> {
+    let mut c = CursorReader::new(payload);
+    let _reserved = c.read_i32()?;
+    let count = c.read_u32()? as usize;
+    let mut out = HashMap::with_capacity(count.min(4096));
+    for _ in 0..count {
+        let k = c.read_fstring()?;
+        let v = c.read_i32()?;
+        if !k.is_empty() && k != "None" {
+            out.insert(k, v);
+        }
+    }
+    Ok(out)
+}
+
+/// 将 1.0/1.1 玩家已通关高塔、已完成/进行中任务映射至前端 `game_data.json` 的 `questChains` ID。
+fn build_quest_progress(
+    defeated_bosses: &HashSet<String>,
+    completed_quests: &[String],
+    ordered_quests: &[String],
+) -> HashMap<String, QuestStepProgress> {
+    let completed_set: HashSet<&str> = completed_quests.iter().map(|s| s.as_str()).collect();
+    let ordered_set: HashSet<&str> = ordered_quests.iter().map(|s| s.as_str()).collect();
+    let mut map: HashMap<String, QuestStepProgress> = HashMap::new();
+
+    // 8 位高塔首领招募与觉醒支线（键名与 public/data/game/game_data.json 完全对齐）
+    let tower_chains: &[(&str, &[&str], &[&str])] = &[
+        (
+            "Sub_TowerBossAwaken_GrassBoss",
+            &["GrassBoss", "Tower_Grass"],
+            &[
+                "Sub_TowerBossAwaken_GrassBoss",
+                "Sub_TowerBossRejoin_Awaken_GrassBoss",
+            ],
+        ),
+        (
+            "Sub_TowerBossAwaken_Lily",
+            &["Lily", "ForestBoss", "Tower_Forest"],
+            &["Sub_TowerBossAwaken_Lily"],
+        ),
+        (
+            "Sub_TowerBossAwaken_ElectricBoss",
+            &["ElectricBoss", "Tower_Electric"],
+            &["Sub_TowerBossAwaken_ElectricBoss"],
+        ),
+        (
+            "Sub_TowerBossAwaken_DesertBoss",
+            &["DesertBoss", "Tower_Desert"],
+            &["Sub_TowerBossAwaken_DesertBoss"],
+        ),
+        (
+            "Sub_TowerBossAwaken_SnowBoss",
+            &["SnowBoss", "SnowyMountainBoss", "Tower_Snow"],
+            &["Sub_TowerBossAwaken_SnowBoss"],
+        ),
+        (
+            "Sub_TowerBossAwaken_SakurajimaBoss",
+            &["SakurajimaBoss", "Tower_Sakurajima"],
+            &["Sub_TowerBossAwaken_SakurajimaBoss"],
+        ),
+        (
+            "Sub_TowerBossAwaken_VikingBoss",
+            &["VikingBoss", "Tower_Viking"],
+            &["Sub_TowerBossAwaken_VikingBoss"],
+        ),
+        (
+            "Sub_TowerBossAwaken_SorajimaBoss",
+            &["SorajimaBoss", "Tower_Sorajima"],
+            &["Sub_TowerBossAwaken_SorajimaBoss"],
+        ),
+    ];
+
+    for (chain_id, boss_aliases, quest_steps) in tower_chains {
+        let mut done_steps = Vec::new();
+        let boss_defeated = boss_aliases.iter().any(|b| defeated_bosses.contains(*b));
+        if boss_defeated {
+            done_steps.push("defeat_tower".to_string());
+        }
+        let mut any_ordered = false;
+        let mut all_quest_steps_done = !quest_steps.is_empty();
+        for step in *quest_steps {
+            if completed_set.contains(*step) {
+                done_steps.push((*step).to_string());
+            } else {
+                all_quest_steps_done = false;
+                if ordered_set.contains(*step) {
+                    any_ordered = true;
+                }
+            }
+        }
+        let status = if all_quest_steps_done {
+            "completed"
+        } else if !done_steps.is_empty() || any_ordered {
+            "in_progress"
+        } else {
+            "not_started"
+        };
+        if status != "not_started" {
+            map.insert(
+                (*chain_id).to_string(),
+                QuestStepProgress {
+                    status: status.to_string(),
+                    completed_step_ids: done_steps,
+                },
+            );
+        }
+    }
+
+    // 世界树「遗失的记忆」& 终局龙主线
+    let wt_steps = [
+        "Main_ReachWorldTree",
+        "Main_DefeatWorldTreeMiddleBoss",
+        "Main_DefeatWorldTreeDragon",
+        "Sub_BossRejoin_WorldTreeDragon",
+    ];
+    let mut wt_done = Vec::new();
+    let mut wt_ordered = false;
+    for step in wt_steps {
+        if completed_set.contains(step) {
+            wt_done.push(step.to_string());
+        } else if ordered_set.contains(step) {
+            wt_ordered = true;
+        }
+    }
+    if !wt_done.is_empty() || wt_ordered {
+        let status = if wt_done.len() == wt_steps.len() {
+            "completed"
+        } else {
+            "in_progress"
+        };
+        map.insert(
+            "WorldTree_Main_LostMemory".to_string(),
+            QuestStepProgress {
+                status: status.to_string(),
+                completed_step_ids: wt_done,
+            },
+        );
+    }
+
+    map
+}
+
+fn parse_player_sav(
+    input: &PlayerSavInput<'_>,
+) -> Result<(ParsedPlayerFile, &'static str, usize), ParseError> {
+    let dec = decompress_sav(input.bytes)?;
+    let mut r = CursorReader::new(&dec.gvas_bytes);
+    let _hdr = read_gvas_header(&mut r)?;
+
+    let fallback_uid = input
+        .file_name
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or(input.file_name)
+        .strip_suffix(".sav")
+        .or_else(|| input.file_name.strip_suffix(".SAV"))
+        .map(normalize_guid)
+        .filter(|s| s.len() == 32)
+        .unwrap_or_default();
+
+    let mut pf = ParsedPlayerFile {
+        summary: default_player_summary(fallback_uid),
+        otomo_container_id: None,
+        pal_storage_container_id: None,
+        inventory_container_ids: Vec::new(),
+        completed_quests: Vec::new(),
+        ordered_quests: Vec::new(),
+    };
+    let mut defeated_set: BTreeSet<String> = BTreeSet::new();
+
+    while let Some(root) = next_property(&mut r)? {
+        if root.name != "SaveData" {
+            continue;
+        }
+        let mut sc = CursorReader::new(root.payload);
+        while let Some(prop) = next_property(&mut sc)? {
+            match prop.name.as_str() {
+                "PlayerUId" if prop.payload.len() == 16 => {
+                    if let Ok(raw) = CursorReader::new(prop.payload).read_guid_raw() {
+                        if !is_zero_guid(&raw) {
+                            pf.summary.player_uid = format_ue_guid_upper(&raw);
+                        }
+                    }
+                }
+                "OtomoCharacterContainerId" => {
+                    pf.otomo_container_id = read_container_id_struct(prop.payload);
+                }
+                "PalStorageContainerId" => {
+                    pf.pal_storage_container_id = read_container_id_struct(prop.payload);
+                }
+                "InventoryInfo" => {
+                    let mut ic = CursorReader::new(prop.payload);
+                    while let Ok(Some(ip)) = next_property(&mut ic) {
+                        if ip.name.ends_with("ContainerId") {
+                            if let Some(cid) = read_container_id_struct(ip.payload) {
+                                pf.inventory_container_ids.push(cid);
+                            }
+                        }
+                    }
+                }
+                "TechnologyPoint" => {
+                    if let Ok(v) = read_prop_i32(&prop) {
+                        pf.summary.technology_points = v;
+                    }
+                }
+                "bossTechnologyPoint" => {
+                    if let Ok(v) = read_prop_i32(&prop) {
+                        pf.summary.ancient_technology_points = v;
+                    }
+                }
+                "UnlockedRecipeTechnologyNames" => {
+                    if let Ok(arr) = read_string_array(&prop) {
+                        pf.summary.unlocked_recipes = arr;
+                    }
+                }
+                "CompletedQuestArray_FullRelease" | "CompletedQuestArray" => {
+                    if let Ok(arr) = read_string_array(&prop) {
+                        pf.completed_quests.extend(arr);
+                    }
+                }
+                "OrderedQuestArray_FullRelease" | "OrderedQuestArray" => {
+                    if let Ok((_st, count, mut qc)) = enter_struct_array(&prop) {
+                        for _ in 0..count {
+                            while let Ok(Some(qp)) = next_property(&mut qc) {
+                                if qp.name == "QuestName" {
+                                    if let Ok(name) = read_prop_string(&qp) {
+                                        if !name.is_empty() && name != "None" {
+                                            pf.ordered_quests.push(name);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                "RecordData" => {
+                    let mut rc = CursorReader::new(prop.payload);
+                    while let Some(rp) = next_property(&mut rc)? {
+                        match rp.name.as_str() {
+                            "RelicPossessNum" => {
+                                if let Ok(v) = read_prop_i32(&rp) {
+                                    pf.summary.relic_possess_num = v;
+                                }
+                            }
+                            "RelicObtainForInstanceFlag" => {
+                                if let Ok(keys) = read_name_bool_map_true_keys(rp.payload) {
+                                    pf.summary.obtained_relic_guids =
+                                        keys.into_iter().map(|k| normalize_guid(&k)).collect();
+                                }
+                            }
+                            "FastTravelPointUnlockFlag" => {
+                                if let Ok(keys) = read_name_bool_map_true_keys(rp.payload) {
+                                    pf.summary.unlocked_fast_travel_guids =
+                                        keys.into_iter().map(|k| normalize_guid(&k)).collect();
+                                }
+                            }
+                            "NoteObtainForInstanceFlag" => {
+                                if let Ok(keys) = read_name_bool_map_true_keys(rp.payload) {
+                                    pf.summary.obtained_note_ids = keys;
+                                }
+                            }
+                            "PalCaptureCount" => {
+                                if let Ok(map) = read_name_int_map(rp.payload) {
+                                    pf.summary.pal_capture_counts = map;
+                                }
+                            }
+                            "NormalBossDefeatFlag" => {
+                                if let Ok(keys) = read_name_bool_map_true_keys(rp.payload) {
+                                    for k in keys {
+                                        defeated_set.insert(k);
+                                    }
+                                }
+                            }
+                            "TowerBossDefeatFlag" => {
+                                if let Ok(keys) = read_name_bool_map_true_keys(rp.payload) {
+                                    for k in keys {
+                                        let stripped =
+                                            k.strip_prefix("BOSS_BATTLE_NAME_").unwrap_or(&k);
+                                        defeated_set.insert(stripped.to_string());
+                                        // 1.1 高塔招募契约中 ForestBoss 对应莉莉 (Lily)
+                                        if stripped == "ForestBoss" {
+                                            defeated_set.insert("Lily".to_string());
+                                        }
+                                    }
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    // 主线已完成任务中也可反推高塔击败记录
+    let quest_to_boss = [
+        ("Main_DefeatGrassBoss", "GrassBoss"),
+        ("Main_DefeatForestBoss", "Lily"),
+        ("Main_DefeatVolcanoBoss", "ElectricBoss"),
+        ("Main_DefeatDesertBoss", "DesertBoss"),
+        ("Main_DefeatSnowyMountainBoss", "SnowBoss"),
+        ("Main_DefeatSakurajimaBoss", "SakurajimaBoss"),
+        ("Main_DefeatVikingBoss", "VikingBoss"),
+        ("Main_DefeatSorajimaBoss", "SorajimaBoss"),
+    ];
+    for (q, boss) in quest_to_boss {
+        if pf.completed_quests.iter().any(|x| x == q) {
+            defeated_set.insert(boss.to_string());
+        }
+    }
+
+    let defeated_hash: HashSet<String> = defeated_set.iter().cloned().collect();
+    pf.summary.defeated_boss_ids = defeated_set.into_iter().collect();
+    pf.summary.quest_progress =
+        build_quest_progress(&defeated_hash, &pf.completed_quests, &pf.ordered_quests);
+
+    Ok((pf, dec.compression, dec.gvas_bytes.len()))
+}
+
+fn parse_global_pal_storage(
+    bytes: &[u8],
+    default_owner_uid: Option<&str>,
+    default_guild_id: Option<&str>,
+) -> Result<(Vec<ParsedPalInstance>, &'static str, usize), ParseError> {
+    let dec = decompress_sav(bytes)?;
+    let mut r = CursorReader::new(&dec.gvas_bytes);
+    let _hdr = read_gvas_header(&mut r)?;
+    let mut pals = Vec::new();
+
+    while let Some(root) = next_property(&mut r)? {
+        if root.name != "SaveParameterArray" {
+            continue;
+        }
+        let (_st, count, mut sc) = enter_struct_array(&root)?;
+        for slot_idx in 0..count {
+            let mut param_opt: Option<RawSaveParameter> = None;
+            let mut inst_id = String::new();
+            let mut owner_from_inst: Option<String> = None;
+
+            while let Some(sp) = next_property(&mut sc)? {
+                match sp.name.as_str() {
+                    "SaveParameter" => {
+                        if let Ok(p) = parse_save_parameter_props(sp.payload) {
+                            if !p.species_id.is_empty() {
+                                param_opt = Some(p);
+                            }
+                        }
+                    }
+                    "InstanceId" => {
+                        let mut ic = CursorReader::new(sp.payload);
+                        while let Ok(Some(ip)) = next_property(&mut ic) {
+                            if ip.name == "InstanceId" && ip.payload.len() == 16 {
+                                if let Ok(raw) = CursorReader::new(ip.payload).read_guid_raw() {
+                                    if !is_zero_guid(&raw) {
+                                        inst_id = format_ue_guid_upper(&raw);
+                                    }
+                                }
+                            } else if ip.name == "PlayerUId" && ip.payload.len() == 16 {
+                                if let Ok(raw) = CursorReader::new(ip.payload).read_guid_raw() {
+                                    if !is_zero_guid(&raw) {
+                                        owner_from_inst = Some(format_ue_guid_upper(&raw));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+
+            if let Some(p) = param_opt {
+                if p.is_player || p.species_id.is_empty() {
+                    continue;
+                }
+                let final_inst_id = if !inst_id.is_empty() {
+                    inst_id
+                } else {
+                    format!("GPS_SLOT_{slot_idx:04}")
+                };
+                let box_page = (slot_idx as u32) / 30 + 1;
+                let box_slot = (slot_idx as u32) % 30 + 1;
+
+                pals.push(ParsedPalInstance {
+                    instance_id: final_inst_id,
+                    species_id: p.species_id,
+                    nickname: p.nickname,
+                    level: p.level,
+                    gender: p.gender,
+                    condensation_star: p.condensation_star,
+                    awakening_tier: p.awakening_tier,
+                    is_mutated: p.is_mutated,
+                    mutation_tag: p.mutation_tag,
+                    is_lucky: p.is_lucky,
+                    is_boss: p.is_boss,
+                    ivs: p.ivs,
+                    equipped_active_skills: p.equipped_active_skills,
+                    passive_ids: p.passive_ids,
+                    san: p.san,
+                    hunger: p.hunger,
+                    owner_player_uid: p
+                        .owner_player_uid
+                        .or(owner_from_inst)
+                        .or_else(|| default_owner_uid.map(str::to_string)),
+                    guild_id: default_guild_id.map(str::to_string),
+                    location: PalLocationRef {
+                        kind: "global_storage".to_string(),
+                        base_camp_id: None,
+                        box_page: Some(box_page),
+                        box_slot: Some(box_slot),
+                        container_id: Some("GlobalPalStorage".to_string()),
+                    },
+                });
+            }
+        }
+    }
+
+    Ok((pals, dec.compression, dec.gvas_bytes.len()))
+}
+
+/// `Level.sav` 线性游标白名单扫描器：
+/// 直接按 GVAS `size` O(1) 跳过 `FoliageGridSaveDataMap`、`MapObjectSpawnerInStageSaveData` 等无关大块，
+/// 仅解码 7 个白名单业务块及轻量 `GameTimeSaveData`。
+fn parse_level_sav(
+    bytes: &[u8],
+    warnings: &mut Vec<ParseWarning>,
+) -> Result<ParsedLevelData, ParseError> {
+    let dec = decompress_sav(bytes)?;
+    let mut r = CursorReader::new(&dec.gvas_bytes);
+    let _hdr = read_gvas_header(&mut r)?;
+
+    let mut out = ParsedLevelData {
+        compression: dec.compression,
+        uncompressed_bytes: dec.gvas_bytes.len(),
+        ..Default::default()
+    };
+
+    while let Some(root) = next_property(&mut r)? {
+        match root.name.as_str() {
+            "Timestamp" if root.payload.len() >= 8 => {
+                if let Ok(ticks) = CursorReader::new(root.payload).read_i64() {
+                    out.timestamp_iso = ue_ticks_to_iso8601(ticks);
+                }
+            }
+            "bSavedUsingMod" => {
+                if let Some(v) = read_prop_bool(&root) {
+                    out.saved_using_mod = v;
+                }
+            }
+            "worldSaveData" => {
+                let mut w = CursorReader::new(root.payload);
+                while let Some(prop) = next_property(&mut w)? {
+                    match prop.name.as_str() {
+                        // 白名单 1：全部帕鲁与玩家实体
+                        "CharacterSaveParameterMap" => {
+                            let (count, mut c) = enter_map(&prop)?;
+                            out.characters.reserve(count.min(4096));
+                            for _ in 0..count {
+                                let mut key_player_uid = None;
+                                let mut instance_id = String::new();
+                                while let Some(kp) = next_property(&mut c)? {
+                                    if kp.name == "PlayerUId" && kp.payload.len() == 16 {
+                                        let raw = CursorReader::new(kp.payload).read_guid_raw()?;
+                                        if !is_zero_guid(&raw) {
+                                            key_player_uid = Some(format_ue_guid_upper(&raw));
+                                        }
+                                    } else if kp.name == "InstanceId" && kp.payload.len() == 16 {
+                                        instance_id =
+                                            CursorReader::new(kp.payload).read_guid_hex()?;
+                                    }
+                                }
+                                let mut raw_slice: Option<&[u8]> = None;
+                                while let Some(vp) = next_property(&mut c)? {
+                                    if vp.name == "RawData" {
+                                        raw_slice = Some(read_byte_array(&vp)?);
+                                    }
+                                }
+                                if let Some(raw) = raw_slice {
+                                    match parse_character_rawdata(raw) {
+                                        Ok(rec) => out.characters.push(RawCharEntry {
+                                            key_player_uid,
+                                            instance_id,
+                                            param: rec.param,
+                                            group_id: rec.group_id,
+                                        }),
+                                        Err(e) => warnings.push(ParseWarning {
+                                            code: "CHAR_RAWDATA_SKIP".to_string(),
+                                            message: format!(
+                                                "跳过一条无法解码的角色记录 ({instance_id}): {e}"
+                                            ),
+                                            recoverable: true,
+                                        }),
+                                    }
+                                }
+                            }
+                        }
+
+                        // 白名单 2：帕鲁槽位容器（箱内页码/格 + 随身队伍 + 据点在岗）
+                        "CharacterContainerSaveData" => {
+                            let (count, mut c) = enter_map(&prop)?;
+                            for _ in 0..count {
+                                let mut container_id = String::new();
+                                while let Some(kp) = next_property(&mut c)? {
+                                    if kp.name == "ID" && kp.payload.len() == 16 {
+                                        container_id =
+                                            CursorReader::new(kp.payload).read_guid_hex()?;
+                                    }
+                                }
+                                let mut slot_total = 0usize;
+                                while let Some(vp) = next_property(&mut c)? {
+                                    if vp.name == "Slots" {
+                                        let (_st, n, mut sc) = enter_struct_array(&vp)?;
+                                        slot_total = n;
+                                        for slot_idx in 0..n {
+                                            while let Some(sp) = next_property(&mut sc)? {
+                                                if sp.name == "RawData" {
+                                                    let rb = read_byte_array(&sp)?;
+                                                    if let Some((slot_player_uid, inst_id)) =
+                                                        parse_character_container_slot_rawdata(rb)
+                                                    {
+                                                        out.pal_container_index.insert(
+                                                            inst_id,
+                                                            ContainerSlotLoc {
+                                                                container_id: container_id.clone(),
+                                                                slot_index: slot_idx as u32,
+                                                                slot_player_uid,
+                                                            },
+                                                        );
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                if !container_id.is_empty() {
+                                    out.container_slot_counts.insert(container_id, slot_total);
+                                }
+                            }
+                        }
+
+                        // 白名单 3：据点（坐标、归属公会、WorkerDirector 容器关联）
+                        "BaseCampSaveData" => {
+                            let (count, mut c) = enter_map(&prop)?;
+                            for _ in 0..count {
+                                let key_guid = c.read_guid_hex()?;
+                                let mut base_raw: Option<&[u8]> = None;
+                                let mut worker_container_id: Option<String> = None;
+                                while let Some(vp) = next_property(&mut c)? {
+                                    match vp.name.as_str() {
+                                        "RawData" => {
+                                            base_raw = Some(read_byte_array(&vp)?);
+                                        }
+                                        "WorkerDirector" => {
+                                            let mut wc = CursorReader::new(vp.payload);
+                                            while let Ok(Some(wp)) = next_property(&mut wc) {
+                                                if wp.name == "RawData" {
+                                                    if let Ok(rb) = read_byte_array(&wp) {
+                                                        worker_container_id =
+                                                            parse_worker_director_container_id(rb);
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        _ => {}
+                                    }
+                                }
+                                if let Some(rb) = base_raw {
+                                    match parse_base_camp_rawdata(rb) {
+                                        Ok(bc) => {
+                                            if let Some(wcid) = worker_container_id {
+                                                out.worker_container_to_base
+                                                    .insert(wcid, bc.id.clone());
+                                            }
+                                            out.base_camps.push(bc);
+                                        }
+                                        Err(e) => warnings.push(ParseWarning {
+                                            code: "BASECAMP_RAWDATA_SKIP".to_string(),
+                                            message: format!("据点 {key_guid} 解码失败: {e}"),
+                                            recoverable: true,
+                                        }),
+                                    }
+                                }
+                            }
+                        }
+
+                        // 白名单 4：建筑轻量扫描（仅解析归属据点的功能设施与箱子容器 ID）
+                        "MapObjectSaveData" => {
+                            let (_st, count, mut sc) = enter_struct_array(&prop)?;
+                            out.map_object_count = count;
+                            for _ in 0..count {
+                                let mut object_id = String::new();
+                                let mut model_raw: Option<&[u8]> = None;
+                                let mut is_built = true;
+                                let mut item_container_id: Option<String> = None;
+
+                                while let Some(mp) = next_property(&mut sc)? {
+                                    match mp.name.as_str() {
+                                        "MapObjectId" => {
+                                            if let Ok(s) = read_prop_string(&mp) {
+                                                object_id = s;
+                                            }
+                                        }
+                                        "Model" => {
+                                            let mut mc = CursorReader::new(mp.payload);
+                                            while let Ok(Some(m2)) = next_property(&mut mc) {
+                                                if m2.name == "RawData" {
+                                                    model_raw = read_byte_array(&m2).ok();
+                                                } else if m2.name == "BuildProcess" {
+                                                    let mut bc = CursorReader::new(m2.payload);
+                                                    while let Ok(Some(bp)) = next_property(&mut bc)
+                                                    {
+                                                        if bp.name == "RawData" {
+                                                            if let Ok(br) = read_byte_array(&bp) {
+                                                                if let Some(&state) = br.first() {
+                                                                    is_built = state == 1;
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        "ConcreteModel" => {
+                                            let mut cc = CursorReader::new(mp.payload);
+                                            while let Ok(Some(c2)) = next_property(&mut cc) {
+                                                if c2.name == "ModuleMap" {
+                                                    if let Ok((mn, mut mmc)) = enter_map(&c2) {
+                                                        for _ in 0..mn {
+                                                            let mk = mmc
+                                                                .read_fstring()
+                                                                .unwrap_or_default();
+                                                            let is_ic_mod =
+                                                                mk.ends_with("ItemContainer");
+                                                            while let Ok(Some(mvp)) =
+                                                                next_property(&mut mmc)
+                                                            {
+                                                                if is_ic_mod
+                                                                    && mvp.name == "RawData"
+                                                                {
+                                                                    if let Ok(mraw) =
+                                                                        read_byte_array(&mvp)
+                                                                    {
+                                                                        if mraw.len() >= 16 {
+                                                                            if let Ok(raw_gid) =
+                                                                                CursorReader::new(
+                                                                                    mraw,
+                                                                                )
+                                                                                .read_guid_raw()
+                                                                            {
+                                                                                if !is_zero_guid(
+                                                                                    &raw_gid,
+                                                                                ) {
+                                                                                    item_container_id = Some(format_ue_guid_upper(&raw_gid));
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        _ => {}
+                                    }
+                                }
+
+                                if let Some(mraw) = model_raw {
+                                    if let Some(model) = parse_map_object_model_rawdata(mraw) {
+                                        if let Some(bc_id) = model.base_camp_id {
+                                            if let Some(ic_id) = item_container_id {
+                                                out.item_container_to_base
+                                                    .insert(ic_id, bc_id.clone());
+                                            }
+                                            let agg = out.base_objects.entry(bc_id).or_default();
+                                            if is_pal_bed(&object_id) {
+                                                agg.pal_bed_count += 1;
+                                            }
+                                            if is_hot_spring(&object_id) {
+                                                agg.hot_spring_count += 1;
+                                            }
+                                            if is_food_box(&object_id) {
+                                                agg.food_box_count += 1;
+                                            }
+                                            if !object_id.is_empty()
+                                                && !is_structural_or_noise_object(&object_id)
+                                            {
+                                                let (px, py) =
+                                                    ue_to_pixel(model.world_x, model.world_y);
+                                                agg.facilities.push(BasePlacedObject {
+                                                    instance_id: model.instance_id,
+                                                    object_id,
+                                                    pixel_x: Some(px),
+                                                    pixel_y: Some(py),
+                                                    is_built,
+                                                });
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // 白名单 5：储物箱轻量扫描（仅提取 Blueprint_* 设计图静态 ID）
+                        "ItemContainerSaveData" => {
+                            let (count, mut c) = enter_map(&prop)?;
+                            for _ in 0..count {
+                                let mut cid = String::new();
+                                while let Some(kp) = next_property(&mut c)? {
+                                    if kp.name == "ID" && kp.payload.len() == 16 {
+                                        cid = CursorReader::new(kp.payload).read_guid_hex()?;
+                                    }
+                                }
+                                let mut bps: Vec<String> = Vec::new();
+                                while let Some(vp) = next_property(&mut c)? {
+                                    if vp.name == "Slots" {
+                                        let (_st, n, mut sc) = enter_struct_array(&vp)?;
+                                        for _ in 0..n {
+                                            let mut item_id_struct: Option<&[u8]> = None;
+                                            let mut slot_raw: Option<&[u8]> = None;
+                                            while let Some(sp) = next_property(&mut sc)? {
+                                                if sp.name == "ItemId" {
+                                                    item_id_struct = Some(sp.payload);
+                                                } else if sp.name == "RawData" {
+                                                    slot_raw = read_byte_array(&sp).ok();
+                                                }
+                                            }
+                                            if let Some(static_id) =
+                                                parse_item_slot_static_id(item_id_struct, slot_raw)
+                                            {
+                                                if static_id.starts_with("Blueprint_") {
+                                                    bps.push(static_id);
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                if !cid.is_empty() && !bps.is_empty() {
+                                    out.blueprint_items_by_container.insert(cid, bps);
+                                }
+                            }
+                        }
+
+                        // 白名单 6：公会映射（自动适配 2026-07+ v2 与旧版 v1 双布局）
+                        "GroupSaveDataMap" => {
+                            let (count, mut c) = enter_map(&prop)?;
+                            for _ in 0..count {
+                                let key_guid = c.read_guid_hex()?;
+                                let mut gtype = String::new();
+                                let mut raw_slice: Option<&[u8]> = None;
+                                while let Some(vp) = next_property(&mut c)? {
+                                    if vp.name == "GroupType" {
+                                        gtype = read_prop_string(&vp).unwrap_or_default();
+                                    } else if vp.name == "RawData" {
+                                        raw_slice = Some(read_byte_array(&vp)?);
+                                    }
+                                }
+                                if gtype == "EPalGroupType::Guild" {
+                                    if let Some(raw) = raw_slice {
+                                        match parse_guild_rawdata(raw) {
+                                            Ok(g) => out.guilds.push(g),
+                                            Err(e) => warnings.push(ParseWarning {
+                                                code: "GUILD_RAWDATA_FALLBACK".to_string(),
+                                                message: format!(
+                                                    "公会 {key_guid} RawData 布局未识别，已跳过: {e}"
+                                                ),
+                                                recoverable: true,
+                                            }),
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // 轻量元数据：公会共享储物箱容器 ID（用于设计图查漏不漏公会箱）
+                        "GuildExtraSaveDataMap" => {
+                            let (count, mut c) = enter_map(&prop)?;
+                            for _ in 0..count {
+                                let guild_id = c.read_guid_hex()?;
+                                while let Some(vp) = next_property(&mut c)? {
+                                    if vp.name == "GuildItemStorage" {
+                                        let mut gc = CursorReader::new(vp.payload);
+                                        while let Ok(Some(gp)) = next_property(&mut gc) {
+                                            if gp.name == "RawData" {
+                                                if let Ok(rb) = read_byte_array(&gp) {
+                                                    if rb.len() >= 16 {
+                                                        if let Ok(raw_gid) =
+                                                            CursorReader::new(rb).read_guid_raw()
+                                                        {
+                                                            if !is_zero_guid(&raw_gid) {
+                                                                out.guild_storage_container_to_guild
+                                                                    .insert(
+                                                                        format_ue_guid_upper(
+                                                                            &raw_gid,
+                                                                        ),
+                                                                        guild_id.clone(),
+                                                                    );
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // 白名单 7：地面掉落物仅计数（不展开完整结构体）
+                        "DynamicItemSaveData" => {
+                            let mut c = CursorReader::new(prop.payload);
+                            if c.remaining() >= 4 {
+                                out.dynamic_dropped_item_count = c.read_u32()? as usize;
+                            }
+                        }
+
+                        // 轻量元数据：未传入 LevelMeta.sav 时估算游戏天数
+                        "GameTimeSaveData" => {
+                            let mut gc = CursorReader::new(prop.payload);
+                            while let Ok(Some(gp)) = next_property(&mut gc) {
+                                if gp.name == "GameDateTimeTicks" {
+                                    if let Ok(ticks) = read_prop_i64(&gp) {
+                                        out.game_time_ticks = Some(ticks);
+                                    }
+                                }
+                            }
+                        }
+
+                        // 非白名单海量块（FoliageGridSaveDataMap / MapObjectSpawnerInStageSaveData 等）
+                        // next_property 已按 byte_size O(1) 步进跳过，此处零解码零分配！
+                        _ => {}
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    Ok(out)
+}
+
+/// 统一四文件离散存档解析入口，输出严格对齐 `src/contracts/save-schema.ts` 的 `ParsedSaveContract`。
+pub fn parse_save_bundle(input: &SaveBundleInput<'_>) -> Result<ParsedSaveContract, ParseError> {
+    #[cfg(not(target_arch = "wasm32"))]
+    let t0 = std::time::Instant::now();
+
+    if input.level_sav.is_none()
+        && input.level_meta_sav.is_none()
+        && input.world_option_sav.is_none()
+        && input.player_savs.is_empty()
+        && input.global_pal_storage_sav.is_none()
+    {
+        return Err(ParseError::InvalidHeader);
+    }
+
+    let mut warnings: Vec<ParseWarning> = Vec::new();
+    let mut primary_compression: &'static str = "RawGVAS";
+    let mut total_uncompressed_bytes: usize = 0;
+
+    // 1. 解析 LevelMeta.sav
+    let level_meta = if let Some(bytes) = input.level_meta_sav {
+        match parse_level_meta(bytes) {
+            Ok((meta, comp, dec_len)) => {
+                primary_compression = comp;
+                total_uncompressed_bytes += dec_len;
+                Some(meta)
+            }
+            Err(e) => {
+                warnings.push(ParseWarning {
+                    code: "LEVEL_META_PARSE_FAILED".to_string(),
+                    message: format!("LevelMeta.sav 解析失败，已回退默认值: {e}"),
+                    recoverable: true,
+                });
+                None
+            }
+        }
+    } else {
+        None
+    };
+
+    // 2. 解析 WorldOption.sav
+    let mut has_world_option = false;
+    let world_option = if let Some(bytes) = input.world_option_sav {
+        match parse_world_option(bytes) {
+            Ok((opt, comp, dec_len)) => {
+                has_world_option = true;
+                if primary_compression == "RawGVAS" {
+                    primary_compression = comp;
+                }
+                total_uncompressed_bytes += dec_len;
+                Some(opt)
+            }
+            Err(e) => {
+                warnings.push(ParseWarning {
+                    code: "WORLD_OPTION_PARSE_FAILED".to_string(),
+                    message: format!("WorldOption.sav 解析失败: {e}"),
+                    recoverable: true,
+                });
+                None
+            }
+        }
+    } else {
+        None
+    };
+
+    // 3. 解析 Players/*.sav
+    let mut player_files_by_uid: HashMap<String, ParsedPlayerFile> = HashMap::new();
+    let mut otomo_container_to_player: HashMap<String, String> = HashMap::new();
+    let mut palbox_container_to_player: HashMap<String, String> = HashMap::new();
+    let mut item_container_to_player: HashMap<String, String> = HashMap::new();
+
+    for p_in in &input.player_savs {
+        match parse_player_sav(p_in) {
+            Ok((pf, comp, dec_len)) => {
+                if primary_compression == "RawGVAS" {
+                    primary_compression = comp;
+                }
+                total_uncompressed_bytes += dec_len;
+                let uid = pf.summary.player_uid.clone();
+                if let Some(ref cid) = pf.otomo_container_id {
+                    otomo_container_to_player.insert(cid.clone(), uid.clone());
+                }
+                if let Some(ref cid) = pf.pal_storage_container_id {
+                    palbox_container_to_player.insert(cid.clone(), uid.clone());
+                }
+                for ic_id in &pf.inventory_container_ids {
+                    item_container_to_player.insert(ic_id.clone(), uid.clone());
+                }
+                if !uid.is_empty() {
+                    player_files_by_uid.insert(uid, pf);
+                }
+            }
+            Err(e) => warnings.push(ParseWarning {
+                code: "PLAYER_SAV_PARSE_FAILED".to_string(),
+                message: format!("玩家存档 {} 解析失败: {e}", p_in.file_name),
+                recoverable: true,
+            }),
+        }
+    }
+
+    // 4. 解析 Level.sav（核心线性游标扫描）
+    let level_data = if let Some(bytes) = input.level_sav {
+        let ld = parse_level_sav(bytes, &mut warnings)?;
+        primary_compression = ld.compression;
+        total_uncompressed_bytes += ld.uncompressed_bytes;
+        Some(ld)
+    } else {
+        None
+    };
+
+    let has_level_sav = level_data.is_some();
+    let has_player_sav = !player_files_by_uid.is_empty();
+
+    if has_level_sav && !has_player_sav {
+        warnings.push(ParseWarning {
+            code: "MISSING_PLAYER_SAV".to_string(),
+            message: "未载入 Players/*.sav：翠叶鼠雕像、传送点、12 捕计数与 1.1 任务链进度将无法统计，请补拖 Players 目录。".to_string(),
+            recoverable: true,
+        });
+    }
+    if has_level_sav && !has_world_option {
+        warnings.push(ParseWarning {
+            code: "MISSING_WORLD_OPTION".to_string(),
+            message: "未载入 WorldOption.sav：据点最大在岗上限与孵蛋倍率未从存档读取。".to_string(),
+            recoverable: true,
+        });
+    }
+
+    // 5. 构建公会索引（三表联查基础：player_uid -> guild_id, base_camp_id -> level）
+    let mut guilds: Vec<GuildSummary> = Vec::new();
+    let mut player_to_guild: HashMap<String, String> = HashMap::new();
+    let mut guild_member_names: HashMap<String, String> = HashMap::new();
+    let mut base_camp_level_map: HashMap<String, u32> = HashMap::new();
+
+    if let Some(ref ld) = level_data {
+        for rg in &ld.guilds {
+            let member_uids: Vec<String> = rg.players.iter().map(|p| p.player_uid.clone()).collect();
+            for uid in &member_uids {
+                player_to_guild.insert(uid.clone(), rg.guild_id.clone());
+            }
+            for (uid, name) in guild_member_name_map(rg) {
+                guild_member_names.insert(uid, name);
+            }
+            for bc_id in &rg.base_camp_ids {
+                base_camp_level_map.insert(bc_id.clone(), rg.base_camp_level);
+            }
+            guilds.push(GuildSummary {
+                guild_id: rg.guild_id.clone(),
+                guild_name: rg.guild_name.clone(),
+                admin_player_uid: rg.admin_player_uid.clone(),
+                member_player_uids: member_uids,
+                base_camp_ids: rg.base_camp_ids.clone(),
+            });
+        }
+    }
+
+    // 6. 汇总玩家实体信息（合并 Players/*.sav + Level.sav CharacterSaveParameterMap + Guild 成员表）
+    let mut players_map: HashMap<String, PlayerProgressSummary> = player_files_by_uid
+        .into_iter()
+        .map(|(uid, pf)| (uid, pf.summary))
+        .collect();
+
+    let mut host_level_from_chars: u32 = 0;
+
+    if let Some(ref ld) = level_data {
+        for ch in &ld.characters {
+            if !ch.param.is_player {
+                continue;
+            }
+            let uid = ch
+                .key_player_uid
+                .clone()
+                .or_else(|| ch.param.owner_player_uid.clone())
+                .unwrap_or_else(|| ch.instance_id.clone());
+            let entry = players_map
+                .entry(uid.clone())
+                .or_insert_with(|| default_player_summary(uid.clone()));
+            if let Some(ref nick) = ch.param.nickname {
+                if !nick.trim().is_empty() {
+                    entry.nickname = nick.clone();
+                }
+            }
+            entry.level = ch.param.level.max(entry.level);
+            host_level_from_chars = host_level_from_chars.max(entry.level);
+            if entry.guild_id.is_none() {
+                entry.guild_id = ch
+                    .group_id
+                    .clone()
+                    .or_else(|| player_to_guild.get(&uid).cloned());
+            }
+        }
+    }
+
+    // 补充公会成员名、guild_id 与个人背包设计图
+    for (uid, p) in players_map.iter_mut() {
+        if p.guild_id.is_none() {
+            p.guild_id = player_to_guild.get(uid).cloned();
+        }
+        if p.nickname.trim().is_empty() {
+            if let Some(name) = guild_member_names.get(uid) {
+                p.nickname = name.clone();
+            } else if let Some(ref lm) = level_meta {
+                if let Some(ref hname) = lm.host_player_name {
+                    p.nickname = hname.clone();
+                }
+            }
+        }
+        if p.nickname.trim().is_empty() {
+            p.nickname = format!("Player {}", &uid[..uid.len().min(8)]);
+        }
+    }
+
+    // 将玩家个人背包中的设计图聚合到 player.owned_schematic_item_ids
+    if let Some(ref ld) = level_data {
+        let mut player_bps: HashMap<String, BTreeSet<String>> = HashMap::new();
+        for (cid, bps) in &ld.blueprint_items_by_container {
+            if let Some(uid) = item_container_to_player.get(cid) {
+                let set = player_bps.entry(uid.clone()).or_default();
+                for bp in bps {
+                    set.insert(bp.clone());
+                }
+            }
+        }
+        for (uid, bps) in player_bps {
+            if let Some(p) = players_map.get_mut(&uid) {
+                p.owned_schematic_item_ids = bps.into_iter().collect();
+            }
+        }
+    }
+
+    // 7. 构建据点列表与据点/公会共享储物箱设计图聚合
+    let mut base_camps_by_id: HashMap<String, BaseCampSummary> = HashMap::new();
+    let mut base_camp_order: Vec<String> = Vec::new();
+    let mut base_bps: HashMap<String, BTreeSet<String>> = HashMap::new();
+    let mut guild_chest_bps: HashMap<String, BTreeSet<String>> = HashMap::new();
+
+    if let Some(ref ld) = level_data {
+        for (cid, bps) in &ld.blueprint_items_by_container {
+            if let Some(bc_id) = ld.item_container_to_base.get(cid) {
+                let set = base_bps.entry(bc_id.clone()).or_default();
+                for bp in bps {
+                    set.insert(bp.clone());
+                }
+            } else if let Some(gid) = ld.guild_storage_container_to_guild.get(cid) {
+                let set = guild_chest_bps.entry(gid.clone()).or_default();
+                for bp in bps {
+                    set.insert(bp.clone());
+                }
+            }
+        }
+
+        // 将公会共享箱中的设计图合并到该公会首个据点（若无据点则回退并入公会成员个人列表）
+        let mut assigned_guild_chests: HashSet<String> = HashSet::new();
+        for bc in &ld.base_camps {
+            let (pixel_x, pixel_y) = ue_to_pixel(bc.world_x, bc.world_y);
+            let (game_x, game_y) = ue_to_game_coords(bc.world_x, bc.world_y);
+            let agg = ld.base_objects.get(&bc.id);
+            let mut stored_set = base_bps.remove(&bc.id).unwrap_or_default();
+            if assigned_guild_chests.insert(bc.group_id_belong_to.clone()) {
+                if let Some(gbps) = guild_chest_bps.get(&bc.group_id_belong_to) {
+                    for bp in gbps {
+                        stored_set.insert(bp.clone());
+                    }
+                }
+            }
+            let stored_schematics: Vec<String> = stored_set.into_iter().collect();
+            let level = base_camp_level_map.get(&bc.id).copied().unwrap_or(1);
+
+            base_camp_order.push(bc.id.clone());
+            base_camps_by_id.insert(
+                bc.id.clone(),
+                BaseCampSummary {
+                    base_camp_id: bc.id.clone(),
+                    name: bc.name.clone(),
+                    guild_id: bc.group_id_belong_to.clone(),
+                    level,
+                    pixel_x,
+                    pixel_y,
+                    game_x,
+                    game_y,
+                    worker_pal_ids: Vec::new(),
+                    facilities: agg.map(|a| a.facilities.clone()).unwrap_or_default(),
+                    stored_schematic_item_ids: stored_schematics,
+                    pal_bed_count: agg.map(|a| a.pal_bed_count).unwrap_or(0),
+                    hot_spring_count: agg.map(|a| a.hot_spring_count).unwrap_or(0),
+                    food_box_count: agg.map(|a| a.food_box_count).unwrap_or(0),
+                },
+            );
+        }
+
+        for (gid, gbps) in guild_chest_bps {
+            if assigned_guild_chests.contains(&gid) {
+                continue;
+            }
+            for p in players_map.values_mut() {
+                if p.guild_id.as_deref() == Some(gid.as_str()) {
+                    let mut merged: BTreeSet<String> =
+                        p.owned_schematic_item_ids.iter().cloned().collect();
+                    for bp in &gbps {
+                        merged.insert(bp.clone());
+                    }
+                    p.owned_schematic_item_ids = merged.into_iter().collect();
+                }
+            }
+        }
+    }
+
+    // 8. 三表联查全部帕鲁实例（Level.sav）
+    let mut pals: Vec<ParsedPalInstance> = Vec::new();
+    let mut orphan_pal_count: usize = 0;
+
+    if let Some(ref ld) = level_data {
+        for ch in &ld.characters {
+            if ch.param.is_player || ch.param.species_id.is_empty() {
+                continue;
+            }
+            let container_loc = ld.pal_container_index.get(&ch.instance_id);
+            let resolved_cid = container_loc
+                .map(|l| l.container_id.as_str())
+                .or(ch.param.slot_container_id.as_deref());
+            let resolved_slot = container_loc
+                .map(|l| l.slot_index)
+                .or(ch.param.slot_index);
+
+            let mut owner_uid = ch
+                .param
+                .owner_player_uid
+                .clone()
+                .or_else(|| container_loc.and_then(|l| l.slot_player_uid.clone()))
+                .or_else(|| ch.key_player_uid.clone());
+
+            let location = if let Some(cid) = resolved_cid {
+                if let Some(p_uid) = otomo_container_to_player.get(cid) {
+                    if owner_uid.is_none() {
+                        owner_uid = Some(p_uid.clone());
+                    }
+                    PalLocationRef {
+                        kind: "party".to_string(),
+                        base_camp_id: None,
+                        box_page: None,
+                        box_slot: resolved_slot.map(|s| s + 1),
+                        container_id: Some(cid.to_string()),
+                    }
+                } else if let Some(p_uid) = palbox_container_to_player.get(cid) {
+                    if owner_uid.is_none() {
+                        owner_uid = Some(p_uid.clone());
+                    }
+                    PalLocationRef {
+                        kind: "palbox".to_string(),
+                        base_camp_id: None,
+                        box_page: resolved_slot.map(|s| s / 30 + 1),
+                        box_slot: resolved_slot.map(|s| s % 30 + 1),
+                        container_id: Some(cid.to_string()),
+                    }
+                } else if let Some(bc_id) = ld.worker_container_to_base.get(cid) {
+                    if let Some(bc) = base_camps_by_id.get_mut(bc_id) {
+                        bc.worker_pal_ids.push(ch.instance_id.clone());
+                    }
+                    PalLocationRef {
+                        kind: "base".to_string(),
+                        base_camp_id: Some(bc_id.clone()),
+                        box_page: None,
+                        box_slot: resolved_slot.map(|s| s + 1),
+                        container_id: Some(cid.to_string()),
+                    }
+                } else if !has_player_sav {
+                    // 未载入 Players/*.sav 时，基于容器容量做兜底推断（5格=随身队伍，>5格=帕鲁箱）
+                    let cap = ld.container_slot_counts.get(cid).copied().unwrap_or(0);
+                    if cap == 5 {
+                        PalLocationRef {
+                            kind: "party".to_string(),
+                            base_camp_id: None,
+                            box_page: None,
+                            box_slot: resolved_slot.map(|s| s + 1),
+                            container_id: Some(cid.to_string()),
+                        }
+                    } else if cap > 5 {
+                        PalLocationRef {
+                            kind: "palbox".to_string(),
+                            base_camp_id: None,
+                            box_page: resolved_slot.map(|s| s / 30 + 1),
+                            box_slot: resolved_slot.map(|s| s % 30 + 1),
+                            container_id: Some(cid.to_string()),
+                        }
+                    } else {
+                        PalLocationRef {
+                            kind: "other".to_string(),
+                            base_camp_id: None,
+                            box_page: None,
+                            box_slot: None,
+                            container_id: Some(cid.to_string()),
+                        }
+                    }
+                } else {
+                    PalLocationRef {
+                        kind: "other".to_string(),
+                        base_camp_id: None,
+                        box_page: None,
+                        box_slot: None,
+                        container_id: Some(cid.to_string()),
+                    }
+                }
+            } else {
+                orphan_pal_count += 1;
+                PalLocationRef {
+                    kind: "other".to_string(),
+                    base_camp_id: None,
+                    box_page: None,
+                    box_slot: None,
+                    container_id: None,
+                }
+            };
+
+            let guild_id = ch
+                .group_id
+                .clone()
+                .or_else(|| {
+                    owner_uid
+                        .as_ref()
+                        .and_then(|u| player_to_guild.get(u).cloned())
+                })
+                .or_else(|| {
+                    location
+                        .base_camp_id
+                        .as_ref()
+                        .and_then(|bid| base_camps_by_id.get(bid).map(|b| b.guild_id.clone()))
+                });
+
+            pals.push(ParsedPalInstance {
+                instance_id: ch.instance_id.clone(),
+                species_id: ch.param.species_id.clone(),
+                nickname: ch.param.nickname.clone(),
+                level: ch.param.level,
+                gender: ch.param.gender.clone(),
+                condensation_star: ch.param.condensation_star,
+                awakening_tier: ch.param.awakening_tier,
+                is_mutated: ch.param.is_mutated,
+                mutation_tag: ch.param.mutation_tag.clone(),
+                is_lucky: ch.param.is_lucky,
+                is_boss: ch.param.is_boss,
+                ivs: ch.param.ivs.clone(),
+                equipped_active_skills: ch.param.equipped_active_skills.clone(),
+                passive_ids: ch.param.passive_ids.clone(),
+                san: ch.param.san,
+                hunger: ch.param.hunger,
+                owner_player_uid: owner_uid,
+                guild_id,
+                location,
+            });
+        }
+    }
+
+    // 确定默认主玩家 UID（优先房主 0000...0001，否则等级最高者）
+    let mut players: Vec<PlayerProgressSummary> = players_map.into_values().collect();
+    players.sort_by(|a, b| {
+        let a_host = a.player_uid == "00000000000000000000000000000001";
+        let b_host = b.player_uid == "00000000000000000000000000000001";
+        b_host
+            .cmp(&a_host)
+            .then_with(|| b.level.cmp(&a.level))
+            .then_with(|| a.player_uid.cmp(&b.player_uid))
+    });
+    let default_player_uid = players
+        .first()
+        .map(|p| p.player_uid.clone())
+        .unwrap_or_default();
+    let default_guild_id = players
+        .first()
+        .and_then(|p| p.guild_id.clone())
+        .or_else(|| guilds.first().map(|g| g.guild_id.clone()));
+
+    // 9. 解析 GlobalPalStorage.sav（跨世界全局帕鲁箱）
+    let mut has_global_pal_storage = false;
+    if let Some(bytes) = input.global_pal_storage_sav {
+        match parse_global_pal_storage(
+            bytes,
+            if default_player_uid.is_empty() {
+                None
+            } else {
+                Some(default_player_uid.as_str())
+            },
+            default_guild_id.as_deref(),
+        ) {
+            Ok((gps_pals, comp, dec_len)) => {
+                has_global_pal_storage = true;
+                if primary_compression == "RawGVAS" {
+                    primary_compression = comp;
+                }
+                total_uncompressed_bytes += dec_len;
+                pals.extend(gps_pals);
+            }
+            Err(e) => warnings.push(ParseWarning {
+                code: "GLOBAL_PAL_STORAGE_PARSE_FAILED".to_string(),
+                message: format!("GlobalPalStorage.sav 解析失败: {e}"),
+                recoverable: true,
+            }),
+        }
+    }
+
+    let base_camps: Vec<BaseCampSummary> = base_camp_order
+        .into_iter()
+        .filter_map(|id| base_camps_by_id.remove(&id))
+        .collect();
+
+    // 10. 存档健康度诊断告警
+    let dynamic_dropped_item_count = level_data
+        .as_ref()
+        .map(|ld| ld.dynamic_dropped_item_count)
+        .unwrap_or(0);
+    let total_character_count = level_data
+        .as_ref()
+        .map(|ld| ld.characters.len())
+        .unwrap_or(pals.len());
+    let map_object_count = level_data.as_ref().map(|ld| ld.map_object_count).unwrap_or(0);
+
+    let mut alerts = Vec::new();
+    if dynamic_dropped_item_count >= 500 {
+        alerts.push(HealthAlert {
+            severity: "warn".to_string(),
+            title: "地面掉落物堆积偏高".to_string(),
+            detail: format!(
+                "检测到 {dynamic_dropped_item_count} 件地面未拾取物品，长期堆积可能拖慢读档与帧率。"
+            ),
+        });
+    }
+    if orphan_pal_count >= 20 {
+        alerts.push(HealthAlert {
+            severity: "warn".to_string(),
+            title: "存在较多未挂载容器的幽灵帕鲁实体".to_string(),
+            detail: format!(
+                "发现 {orphan_pal_count} 条未出现在任何帕鲁箱/队伍/据点容器中的实体记录。"
+            ),
+        });
+    }
+    if level_data.as_ref().is_some_and(|ld| ld.saved_using_mod) {
+        alerts.push(HealthAlert {
+            severity: "info".to_string(),
+            title: "检测到 Mod 存档标记".to_string(),
+            detail: "该存档含 bSavedUsingMod=true 标记，未知自定义字段已由游标扫描器安全跳过。".to_string(),
+        });
+    }
+    if alerts.is_empty() {
+        alerts.push(HealthAlert {
+            severity: "info".to_string(),
+            title: "存档健康良好".to_string(),
+            detail: format!(
+                "地面掉落物 {dynamic_dropped_item_count} 件，未挂载幽灵实体 {orphan_pal_count} 条，结构校验正常。"
+            ),
+        });
+    }
+
+    // 11. 汇总世界元数据
+    let world_name = level_meta
+        .as_ref()
+        .and_then(|m| m.world_name.clone())
+        .unwrap_or_else(|| "Palpagos World".to_string());
+    let in_game_day = level_meta
+        .as_ref()
+        .and_then(|m| m.in_game_day)
+        .or_else(|| {
+            level_data
+                .as_ref()
+                .and_then(|ld| ld.game_time_ticks)
+                .map(|ticks| (ticks.max(0) / 864_000_000_000) as u32)
+        })
+        .unwrap_or(0);
+    let host_player_level = level_meta
+        .as_ref()
+        .and_then(|m| m.host_player_level)
+        .or_else(|| (host_level_from_chars > 0).then_some(host_level_from_chars))
+        .or_else(|| players.first().map(|p| p.level))
+        .unwrap_or(1);
+    let save_timestamp_iso = level_meta
+        .as_ref()
+        .and_then(|m| m.timestamp_iso.clone())
+        .or_else(|| level_data.as_ref().and_then(|ld| ld.timestamp_iso.clone()));
+
+    #[cfg(not(target_arch = "wasm32"))]
+    let parse_duration_ms = t0.elapsed().as_millis() as u64;
+    #[cfg(target_arch = "wasm32")]
+    let parse_duration_ms = 0u64;
+
+    Ok(ParsedSaveContract {
+        schema_version: SAVE_SCHEMA_VERSION,
+        world_meta: SaveWorldMeta {
+            world_name,
+            in_game_day,
+            host_player_level,
+            save_timestamp_iso,
+            compression: primary_compression.to_string(),
+            uncompressed_bytes: total_uncompressed_bytes,
+            parse_duration_ms,
+            base_camp_worker_max_num: world_option
+                .as_ref()
+                .and_then(|o| o.base_camp_worker_max_num),
+            pal_egg_default_hatching_time_hours: world_option
+                .as_ref()
+                .and_then(|o| o.pal_egg_default_hatching_time_hours),
+            loaded_parts: LoadedSaveParts {
+                has_level_sav,
+                has_player_sav,
+                has_global_pal_storage,
+                has_world_option_sav: has_world_option,
+            },
+        },
+        guilds,
+        players,
+        default_player_uid,
+        pals,
+        base_camps,
+        health: SaveHealthDiagnostics {
+            dynamic_dropped_item_count,
+            total_character_count,
+            orphan_pal_count,
+            map_object_count,
+            alerts,
+        },
+        warnings,
+    })
+}
+
+/// 便捷入口：仅解析单份 `Level.sav`。
+pub fn parse_level_sav_only(bytes: &[u8]) -> Result<ParsedSaveContract, ParseError> {
+    parse_save_bundle(&SaveBundleInput {
+        level_sav: Some(bytes),
+        ..Default::default()
+    })
+}

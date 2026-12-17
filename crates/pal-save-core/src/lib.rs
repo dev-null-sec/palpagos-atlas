@@ -1,6 +1,14 @@
+pub mod decompress;
+pub mod gvas;
+pub mod parser;
+pub mod rawdata;
+
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use thiserror::Error;
+
+pub use decompress::{decompress_sav, detect_container_magic, DecompressedSave};
+pub use parser::{parse_level_sav_only, parse_save_bundle, PlayerSavInput, SaveBundleInput};
 
 pub const SAVE_SCHEMA_VERSION: u32 = 2;
 
@@ -187,20 +195,4 @@ pub struct ParsedSaveContract {
     pub warnings: Vec<ParseWarning>,
 }
 
-/// 识别外层容器魔数与压缩类型：
-/// - [0..4]: uncompressed_len (u32 LE)
-/// - [4..8]: compressed_len (u32 LE)
-/// - [8..11]: "PlZ" (Zlib) 或 "PlM" (Oodle Kraken)
-/// - [11]: save_type (0x31 单层 / 0x32 双层 Zlib)
-pub fn detect_container_magic(bytes: &[u8]) -> Result<(&'static str, u8), ParseError> {
-    if bytes.len() < 16 {
-        return Err(ParseError::InvalidHeader);
-    }
-    let magic = &bytes[8..11];
-    let save_type = bytes[11];
-    match magic {
-        b"PlZ" => Ok(("PlZ", save_type)),
-        b"PlM" => Ok(("PlM", save_type)),
-        _ => Err(ParseError::InvalidHeader),
-    }
-}
+
