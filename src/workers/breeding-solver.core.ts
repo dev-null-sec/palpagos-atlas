@@ -1,0 +1,1048 @@
+import type { PalSpecies, UniqueBreedingCombo } from '../contracts/game-data';
+import type { ParsedPalInstance } from '../contracts/save-schema';
+import type {
+  BreedingRoutePlan,
+  BreedingSolveRequest,
+  BreedingSolveResult,
+  BreedingStepNode,
+} from '../contracts/workers';
+
+/** 单次求解默认硬预算：800 ms 或 50,000 扩展节点（防 3~4 代状态爆炸卡死浏览器）。 */
+export const DEFAULT_TIME_BUDGET_MS = 800;
+export const DEFAULT_NODE_BUDGET = 50_000;
+export const HARD_MAX_GENERATIONS = 4;
+
+/** 占位头目/召唤物在静态表中的哨兵配种值阈值，不得参与常规平均 CombiRank 公式。 */
+const SENTINEL_COMBI_RANK_THRESHOLD = 9000;
+
+export interface BreedingSolveBudgetOptions {
+  timeBudgetMs?: number;
+  nodeBudget?: number;
+  maxRoutes?: number;
+}
+
+interface ReverseEdge {
+  parentAIdx: number;
+  parentBIdx: number;
+  uniqueComboId?: string;
+}
+
+interface BreedingGraphIndex {
+  cacheKey: string;
+  speciesList: PalSpecies[];
+  idToIdx: Map<string, number>;
+  lowerIdToIdx: Map<string, number>;
+  /** 扁平化 N*N 前向矩阵：forwardChild[a * n + b] = childIdx（-1 表示不可配种） */
+  forwardChild: Int16Array;
+  /** 特殊固定配方键 `${minIdx}:${maxIdx}` -> combo id */
+  uniqueComboKeyMap: Map<string, string>;
+  /** 反向物种图：reverseEdges[childIdx] = 所有能生出 childIdx 的合法无序亲代对 */
+  reverseEdges: ReverseEdge[][];
+}
+
+let cachedGraphIndex: BreedingGraphIndex | null = null;
+
+function pairKey(a: number, b: number): string {
+  return a <= b ? `${a}:${b}` : `${b}:${a}`;
+}
+
+function buildGraphCacheKey(
+  speciesList: PalSpecies[],
+  uniqueCombos: UniqueBreedingCombo[]
+): string {
+  const firstSp = speciesList[0]?.id ?? '';
+  const lastSp = speciesList[speciesList.length - 1]?.id ?? '';
+  const firstCb = uniqueCombos[0]?.id ?? '';
+  const lastCb = uniqueCombos[uniqueCombos.length - 1]?.id ?? '';
+  return `${speciesList.length}:${firstSp}:${lastSp}|${uniqueCombos.length}:${firstCb}:${lastCb}`;
+}
+
+function isRegularResultSpecies(s: PalSpecies): boolean {
+  return s.allowRegularBreeding && s.combiRank > 0 && s.combiRank < SENTINEL_COMBI_RANK_THRESHOLD;
+}
+
+function canParticipateInRegularParentPair(s: PalSpecies): boolean {
+  return s.combiRank > 0 && s.combiRank < SENTINEL_COMBI_RANK_THRESHOLD;
+}
+
+/**
+ * 确定性单步子代物种判定（严格对齐 docs/GAME_RULES.md 二.1）：
+ * 1. 同种自交直接产出同种；
+ * 2. 特殊固定配种表（uniqueCombos）优先命中；
+ * 3. 常规 CombiRank 平均公式：targetRank = Math.ceil((A + B) / 2)，仅在 allowRegularBreeding 池取最近者，
+ *    平局按 indexOrder 较小者打破；且传说/头目物种可作为亲代传词条（只要其 combiRank 有效）。
+ */
+export function resolveChildSpeciesWithCombo(
+  speciesA: PalSpecies,
+  speciesB: PalSpecies,
+  regularPool: PalSpecies[],
+  uniquePairLookup: Map<string, { child: PalSpecies; comboId: string }>
+): { child: PalSpecies; uniqueComboId?: string } | undefined {
+  const exactCombo =
+    uniquePairLookup.get(`${speciesA.id.toLowerCase()}|${speciesB.id.toLowerCase()}`) ??
+    uniquePairLookup.get(`${speciesB.id.toLowerCase()}|${speciesA.id.toLowerCase()}`);
+  if (exactCombo) {
+    return { child: exactCombo.child, uniqueComboId: exactCombo.comboId };
+  }
+
+  if (speciesA.id === speciesB.id) {
+    return { child: speciesA };
+  }
+
+  if (!canParticipateInRegularParentPair(speciesA) || !canParticipateInRegularParentPair(speciesB)) {
+    return undefined;
+  }
+
+  const targetRank = Math.ceil((speciesA.combiRank + speciesB.combiRank) / 2);
+  let best: PalSpecies | undefined;
+  let bestDiff = Infinity;
+  for (let i = 0; i < regularPool.length; i++) {
+    const s = regularPool[i];
+    const diff = Math.abs(s.combiRank - targetRank);
+    if (
+      diff < bestDiff ||
+      (diff === bestDiff && s.indexOrder < (best?.indexOrder ?? Infinity))
+    ) {
+      bestDiff = diff;
+      best = s;
+    }
+  }
+  return best ? { child: best } : undefined;
+}
+
+function getOrBuildBreedingGraph(
+  speciesList: PalSpecies[],
+  uniqueCombos: UniqueBreedingCombo[]
+): BreedingGraphIndex {
+  const cacheKey = buildGraphCacheKey(speciesList, uniqueCombos);
+  if (cachedGraphIndex && cachedGraphIndex.cacheKey === cacheKey) {
+    return cachedGraphIndex;
+  }
+
+  const n = speciesList.length;
+  const idToIdx = new Map<string, number>();
+  const lowerIdToIdx = new Map<string, number>();
+  const regularPool: PalSpecies[] = [];
+
+  for (let i = 0; i < n; i++) {
+    const sp = speciesList[i];
+    idToIdx.set(sp.id, i);
+    lowerIdToIdx.set(sp.id.toLowerCase(), i);
+    if (isRegularResultSpecies(sp)) {
+      regularPool.push(sp);
+    }
+  }
+  // 预按 combiRank 升序 + indexOrder 升序排列，便于后续快速求最近值
+  regularPool.sort((a, b) => a.combiRank - b.combiRank || a.indexOrder - b.indexOrder);
+
+  const uniquePairLookup = new Map<string, { child: PalSpecies; comboId: string }>();
+  const uniqueComboKeyMap = new Map<string, string>();
+  for (const combo of uniqueCombos) {
+    const idxA = idToIdx.get(combo.parentA) ?? lowerIdToIdx.get(combo.parentA.toLowerCase());
+    const idxB = idToIdx.get(combo.parentB) ?? lowerIdToIdx.get(combo.parentB.toLowerCase());
+    const idxC = idToIdx.get(combo.child) ?? lowerIdToIdx.get(combo.child.toLowerCase());
+    if (idxA === undefined || idxB === undefined || idxC === undefined) continue;
+    const spA = speciesList[idxA];
+    const spB = speciesList[idxB];
+    const spC = speciesList[idxC];
+    uniquePairLookup.set(`${spA.id.toLowerCase()}|${spB.id.toLowerCase()}`, {
+      child: spC,
+      comboId: combo.id,
+    });
+    uniqueComboKeyMap.set(pairKey(idxA, idxB), combo.id);
+  }
+
+  const forwardChild = new Int16Array(n * n);
+  forwardChild.fill(-1);
+  const reverseEdges: ReverseEdge[][] = Array.from({ length: n }, () => []);
+
+  // 预计算常规有序索引用于二分查找，建全图 297×297 仅需 ~2-4ms
+  const regLen = regularPool.length;
+  const regRanks = new Int32Array(regLen);
+  const regIdx = new Int16Array(regLen);
+  const regOrder = new Int32Array(regLen);
+  for (let i = 0; i < regLen; i++) {
+    regRanks[i] = regularPool[i].combiRank;
+    regIdx[i] = idToIdx.get(regularPool[i].id)!;
+    regOrder[i] = regularPool[i].indexOrder;
+  }
+
+  function findClosestRegularIdx(targetRank: number): number {
+    if (regLen === 0) return -1;
+    let lo = 0;
+    let hi = regLen - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (regRanks[mid] < targetRank) lo = mid + 1;
+      else hi = mid;
+    }
+    let bestPos = lo;
+    let bestDiff = Math.abs(regRanks[lo] - targetRank);
+    // 向左右小范围扫描以覆盖所有等距平局（combiRank 重复或左右对称距离相等）
+    for (let k = lo - 1; k >= 0; k--) {
+      const d = Math.abs(regRanks[k] - targetRank);
+      if (d > bestDiff) break;
+      if (d < bestDiff || (d === bestDiff && regOrder[k] < regOrder[bestPos])) {
+        bestDiff = d;
+        bestPos = k;
+      }
+    }
+    for (let k = lo + 1; k < regLen; k++) {
+      const d = Math.abs(regRanks[k] - targetRank);
+      if (d > bestDiff) break;
+      if (d < bestDiff || (d === bestDiff && regOrder[k] < regOrder[bestPos])) {
+        bestDiff = d;
+        bestPos = k;
+      }
+    }
+    return regIdx[bestPos];
+  }
+
+  for (let a = 0; a < n; a++) {
+    const spA = speciesList[a];
+    const aCanReg = canParticipateInRegularParentPair(spA);
+    for (let b = a; b < n; b++) {
+      const spB = speciesList[b];
+      let childIdx = -1;
+      let comboId: string | undefined;
+
+      const uKey = pairKey(a, b);
+      const exactComboId = uniqueComboKeyMap.get(uKey);
+      if (exactComboId !== undefined) {
+        const hit =
+          uniquePairLookup.get(`${spA.id.toLowerCase()}|${spB.id.toLowerCase()}`) ??
+          uniquePairLookup.get(`${spB.id.toLowerCase()}|${spA.id.toLowerCase()}`);
+        if (hit) {
+          childIdx = idToIdx.get(hit.child.id) ?? -1;
+          comboId = hit.comboId;
+        }
+      } else if (a === b) {
+        childIdx = a;
+      } else if (aCanReg && canParticipateInRegularParentPair(spB)) {
+        const avgRank = Math.ceil((spA.combiRank + spB.combiRank) / 2);
+        childIdx = findClosestRegularIdx(avgRank);
+      }
+
+      if (childIdx >= 0) {
+        forwardChild[a * n + b] = childIdx;
+        forwardChild[b * n + a] = childIdx;
+        reverseEdges[childIdx].push({
+          parentAIdx: a,
+          parentBIdx: b,
+          uniqueComboId: comboId,
+        });
+      }
+    }
+  }
+
+  cachedGraphIndex = {
+    cacheKey,
+    speciesList,
+    idToIdx,
+    lowerIdToIdx,
+    forwardChild,
+    uniqueComboKeyMap,
+    reverseEdges,
+  };
+  return cachedGraphIndex;
+}
+
+/** 组合数 C(n, k)（n <= 8 极小整数）。 */
+function comb(n: number, k: number): number {
+  if (k < 0 || k > n) return 0;
+  if (k === 0 || k === n) return 1;
+  let num = 1;
+  let den = 1;
+  const r = Math.min(k, n - k);
+  for (let i = 1; i <= r; i++) {
+    num *= n - r + i;
+    den *= i;
+  }
+  return num / den;
+}
+
+/**
+ * 依据 docs/GAME_RULES.md 二.3 经验分布计算单步遗传概率与预估蛋糕数：
+ * 4词条 10% / 3词条 20% / 2词条 30% / 1词条 40%。
+ * 父母额外杂词条会扩大并集 U 从而真实稀释命中率。
+ */
+export function estimateStepInheritance(
+  desiredTargetCount: number,
+  unionPoolSize: number,
+  needsSpecificGender: boolean
+): { probability: number; cakes: number } {
+  const k = Math.min(4, Math.max(0, desiredTargetCount));
+  if (k === 0) {
+    const prob = needsSpecificGender ? 0.5 : 1.0;
+    return { probability: prob, cakes: needsSpecificGender ? 2 : 1 };
+  }
+  const u = Math.max(k, unionPoolSize);
+  // P(子代继承 n 个父母词条)（若父母总词条不足 n 个，最多继承 u 个）
+  const dist: Array<[number, number]> = [
+    [4, 0.1],
+    [3, 0.2],
+    [2, 0.3],
+    [1, 0.4],
+  ];
+  let prob = 0;
+  for (const [drawN, weight] of dist) {
+    const actualN = Math.min(drawN, u);
+    if (actualN < k) continue;
+    const totalWays = comb(u, actualN);
+    if (totalWays > 0) {
+      prob += weight * (comb(u - k, actualN - k) / totalWays);
+    }
+  }
+  // 极罕见边界兜底（保持数值稳定与合理区间）
+  let finalProb = Math.max(0.02, Math.min(0.95, prob));
+  if (needsSpecificGender) {
+    finalProb = Math.max(0.015, finalProb * 0.5);
+  }
+  const cakes = Math.max(1, Math.min(60, Math.ceil(1 / finalProb)));
+  return {
+    probability: Number(finalProb.toFixed(3)),
+    cakes,
+  };
+}
+
+function popcount4(mask: number): number {
+  let m = mask & 0xf;
+  let c = 0;
+  while (m) {
+    c += m & 1;
+    m >>= 1;
+  }
+  return c;
+}
+
+type StateGender = 'Male' | 'Female' | 'Any';
+
+interface SearchState {
+  id: number;
+  generation: number;
+  speciesIdx: number;
+  gender: StateGender;
+  /** 目标必带词条命中位图（最多 4 bit） */
+  mask: number;
+  /** 携带的无关杂词条数量（稀释遗传概率） */
+  junkCount: number;
+  /** 优选词条加分 */
+  preferredCount: number;
+  /** 四维/三维 IV 总分（0~400） */
+  ivSum: number;
+  /** 累计预估蛋糕数 */
+  totalCakes: number;
+  /** 本步单步概率 */
+  stepProb: number;
+  /** 本步预估蛋糕 */
+  stepCakes: number;
+  /** 实际库存来源（仅 G0 持有帕鲁有值；野生捕捉节点与中间子代为 undefined） */
+  sourcePal?: ParsedPalInstance;
+  /** 野生捕捉缺失物种列表（仅 inventoryOnly=false 时可能非空） */
+  wildSpeciesIds: string[];
+  parentA?: SearchState;
+  parentB?: SearchState;
+  uniqueComboId?: string;
+}
+
+function gendersCompatible(a: StateGender, b: StateGender): boolean {
+  if (a === 'Any' || b === 'Any') return true;
+  return a !== b;
+}
+
+function palIvSum(pal: ParsedPalInstance): number {
+  return (pal.ivs.hp ?? 0) + (pal.ivs.shot ?? 0) + (pal.ivs.melee ?? 0) + (pal.ivs.defense ?? 0);
+}
+
+function palLocationTieBreak(pal: ParsedPalInstance): number {
+  // 优先挑帕鲁箱/全局箱的闲置胚子，尽量不打扰据点正在打工的帕鲁
+  switch (pal.location.kind) {
+    case 'palbox':
+      return 4;
+    case 'global_storage':
+      return 3;
+    case 'party':
+      return 2;
+    case 'other':
+      return 1;
+    case 'base':
+      return 0;
+    default:
+      return 0;
+  }
+}
+
+/** 判断候选状态 s1 是否优于 s2（同 speciesIdx + 同 mask 时用于代表去重与支配剪枝）。 */
+function isBetterState(a: SearchState, b: SearchState, prioritizeHighIv: boolean): boolean {
+  if (a.wildSpeciesIds.length !== b.wildSpeciesIds.length) {
+    return a.wildSpeciesIds.length < b.wildSpeciesIds.length;
+  }
+  if (a.generation !== b.generation) {
+    return a.generation < b.generation;
+  }
+  if (a.totalCakes !== b.totalCakes) {
+    return a.totalCakes < b.totalCakes;
+  }
+  if (a.junkCount !== b.junkCount) {
+    return a.junkCount < b.junkCount;
+  }
+  if (prioritizeHighIv && a.ivSum !== b.ivSum) {
+    return a.ivSum > b.ivSum;
+  }
+  if (a.preferredCount !== b.preferredCount) {
+    return a.preferredCount > b.preferredCount;
+  }
+  if (a.ivSum !== b.ivSum) {
+    return a.ivSum > b.ivSum;
+  }
+  const locA = a.sourcePal ? palLocationTieBreak(a.sourcePal) : 2;
+  const locB = b.sourcePal ? palLocationTieBreak(b.sourcePal) : 2;
+  return locA > locB;
+}
+
+/** 对最终到达目标物种的完整方案打分（用于排名与展示综合分 0~99）。 */
+function scoreFinalState(
+  st: SearchState,
+  reqCount: number,
+  prioritizeHighIv: boolean
+): { rankTuple: number[]; displayScore: number } {
+  const matched = popcount4(st.mask);
+  const missingWild = st.wildSpeciesIds.length;
+  // rankTuple 越大越好
+  const rankTuple = [
+    matched, // 1. 目标词条命中数最高优先
+    -missingWild, // 2. 无需野外补抓优先
+    -st.generation, // 3. 代数越短越好
+    -st.totalCakes, // 4. 蛋糕消耗越少越好
+    -st.junkCount, // 5. 杂词条越少越好
+    prioritizeHighIv ? st.ivSum : st.preferredCount * 40 + st.ivSum, // 6. IV / 偏好词条
+  ];
+
+  const coverageRatio = reqCount > 0 ? matched / reqCount : 1;
+  let score = Math.round(52 + coverageRatio * 38);
+  score -= Math.max(0, st.generation - 1) * 4;
+  score -= missingWild * 10;
+  score -= Math.min(12, Math.floor(st.totalCakes / 6));
+  score += Math.min(8, Math.round(st.ivSum / 45));
+  if (matched === reqCount && reqCount > 0 && missingWild === 0) {
+    score = Math.max(score, 82);
+  }
+  const displayScore = Math.max(20, Math.min(99, score));
+  return { rankTuple, displayScore };
+}
+
+function compareRankTuple(a: number[], b: number[]): number {
+  for (let i = 0; i < Math.min(a.length, b.length); i++) {
+    if (a[i] !== b[i]) return b[i] - a[i];
+  }
+  return 0;
+}
+
+/** 反向 BFS 计算每个物种距离目标物种的最短合法配种代数（O(E)，< 1ms）。 */
+function computeBackwardDistances(
+  graph: BreedingGraphIndex,
+  targetIdx: number,
+  maxDepth: number
+): Int8Array {
+  const n = graph.speciesList.length;
+  const dist = new Int8Array(n);
+  dist.fill(127);
+  dist[targetIdx] = 0;
+  let frontier = [targetIdx];
+
+  for (let d = 1; d <= maxDepth; d++) {
+    const next: number[] = [];
+    for (let i = 0; i < frontier.length; i++) {
+      const child = frontier[i];
+      const edges = graph.reverseEdges[child];
+      for (let j = 0; j < edges.length; j++) {
+        const { parentAIdx, parentBIdx } = edges[j];
+        if (dist[parentAIdx] === 127) {
+          dist[parentAIdx] = d;
+          next.push(parentAIdx);
+        }
+        if (dist[parentBIdx] === 127) {
+          dist[parentBIdx] = d;
+          next.push(parentBIdx);
+        }
+      }
+    }
+    if (next.length === 0) break;
+    frontier = next;
+  }
+  return dist;
+}
+
+/** 将 SearchState 树展开为契约规定的拓扑有序 `BreedingStepNode[]`。 */
+function materializeRoutePlan(
+  finalState: SearchState,
+  planIndex: number,
+  graph: BreedingGraphIndex,
+  requiredPassiveIds: string[],
+  displayScore: number
+): BreedingRoutePlan {
+  const nodes: BreedingStepNode[] = [];
+  const stateToStepId = new Map<SearchState, string>();
+  let seq = 0;
+
+  function passivesFromMask(mask: number): string[] {
+    const list: string[] = [];
+    for (let i = 0; i < requiredPassiveIds.length; i++) {
+      if ((mask & (1 << i)) !== 0) {
+        list.push(requiredPassiveIds[i]);
+      }
+    }
+    return list;
+  }
+
+  function visit(st: SearchState): string {
+    const existing = stateToStepId.get(st);
+    if (existing) return existing;
+
+    let parentAStepId: string | undefined;
+    let parentBStepId: string | undefined;
+    if (st.parentA && st.parentB) {
+      parentAStepId = visit(st.parentA);
+      parentBStepId = visit(st.parentB);
+    }
+
+    const stepId =
+      st === finalState
+        ? `target-g${st.generation}`
+        : `g${st.generation}-n${++seq}`;
+    stateToStepId.set(st, stepId);
+
+    const speciesId = graph.speciesList[st.speciesIdx].id;
+    const expectedPassives = st.sourcePal
+      ? st.sourcePal.passiveIds
+      : passivesFromMask(st.mask);
+
+    nodes.push({
+      stepId,
+      generation: st.generation,
+      speciesId,
+      sourcePal: st.sourcePal,
+      parentAStepId,
+      parentBStepId,
+      usedUniqueComboId: st.uniqueComboId,
+      expectedPassives,
+      estimatedStepProbability: st.stepProb,
+      estimatedCakes: st.stepCakes,
+    });
+    return stepId;
+  }
+
+  visit(finalState);
+  nodes.sort((a, b) => a.generation - b.generation);
+
+  return {
+    planId: `plan-${planIndex + 1}-g${finalState.generation}`,
+    totalGenerations: finalState.generation,
+    estimatedTotalCakes: finalState.totalCakes,
+    overallScore: displayScore,
+    missingWildSpeciesIds: Array.from(new Set(finalState.wildSpeciesIds)),
+    nodes,
+  };
+}
+
+function buildRouteSignature(st: SearchState): string {
+  const parts: string[] = [];
+  function walk(node: SearchState) {
+    if (node.parentA && node.parentB) {
+      const aKey = `${node.parentA.speciesIdx}:${node.parentA.mask}:${node.parentA.sourcePal?.instanceId ?? 'gen'}`;
+      const bKey = `${node.parentB.speciesIdx}:${node.parentB.mask}:${node.parentB.sourcePal?.instanceId ?? 'gen'}`;
+      const ordered = aKey <= bKey ? `${aKey}+${bKey}` : `${bKey}+${aKey}`;
+      parts.push(`G${node.generation}(${node.speciesIdx}:${node.mask}<=${ordered})`);
+      walk(node.parentA);
+      walk(node.parentB);
+    }
+  }
+  walk(st);
+  return parts.join('|');
+}
+
+/**
+ * 4 重防爆炸剪枝多代配种求解核心（可在 Web Worker 或 Node 测试环境直接运行）：
+ * 1. 代数硬封顶：maxGenerations <= 4（按 1→2→3→4 逐代扩展，命中满词条短代方案提前收敛）；
+ * 2. 库存代表去重：同 (物种, 性别, 目标词条子集) 仅保留 1 只杂词条最少/最高 IV 代表进入搜索图；
+ * 3. 目标反向图裁剪：利用反向配种表 distToTarget 过滤无法在剩余代数抵达目标的中间态；
+ * 4. 时间 + 节点预算熔断：800 ms 或 50,000 扩展节点即优雅熔断，返回当前最优解并标明 truncatedByBudget。
+ */
+export function solveBreedingCore(
+  req: BreedingSolveRequest,
+  budget: BreedingSolveBudgetOptions = {}
+): BreedingSolveResult {
+  const t0 = performance.now();
+  const timeBudgetMs = budget.timeBudgetMs ?? DEFAULT_TIME_BUDGET_MS;
+  const nodeBudget = budget.nodeBudget ?? DEFAULT_NODE_BUDGET;
+  const maxRoutes = budget.maxRoutes ?? 3;
+  const maxGen = Math.min(HARD_MAX_GENERATIONS, Math.max(1, req.maxGenerations));
+
+  const graph = getOrBuildBreedingGraph(req.speciesList, req.uniqueCombos);
+  const targetIdxOpt =
+    graph.idToIdx.get(req.targetSpeciesId) ??
+    graph.lowerIdToIdx.get(req.targetSpeciesId.toLowerCase());
+
+  if (targetIdxOpt === undefined) {
+    return {
+      elapsedMs: Math.max(1, Math.round(performance.now() - t0)),
+      truncatedByBudget: false,
+      routes: [],
+      note: '未在静态图鉴中找到该目标帕鲁。',
+    };
+  }
+  const targetIdx: number = targetIdxOpt;
+
+  const targetSpecies = graph.speciesList[targetIdx];
+  const requiredPassives = Array.from(new Set(req.requiredPassiveIds)).slice(0, 4);
+  const fullMask = requiredPassives.length > 0 ? (1 << requiredPassives.length) - 1 : 0;
+  const preferredSet = new Set(req.preferredPassiveIds ?? []);
+  const reqIndexMap = new Map<string, number>(requiredPassives.map((id, i) => [id, i]));
+
+  // 反向距离表：任何物种距离目标的最短代数
+  const distToTarget = computeBackwardDistances(graph, targetIdx, maxGen);
+
+  // ================================================================
+  // 剪枝 2：库存去重代表制 -> 同 (speciesIdx, gender, targetMask) 只留 1 只最优代表
+  // ================================================================
+  let nextStateId = 1;
+  const g0RepMap = new Map<string, SearchState>();
+
+  for (const pal of req.ownedPals) {
+    if (pal.gender !== 'Male' && pal.gender !== 'Female') continue;
+    const spIdx =
+      graph.idToIdx.get(pal.speciesId) ?? graph.lowerIdToIdx.get(pal.speciesId.toLowerCase());
+    if (spIdx === undefined) continue;
+
+    let mask = 0;
+    let junkCount = 0;
+    let preferredCount = 0;
+    const seenPassives = new Set<string>();
+    for (const pid of pal.passiveIds) {
+      if (seenPassives.has(pid)) continue;
+      seenPassives.add(pid);
+      const bit = reqIndexMap.get(pid);
+      if (bit !== undefined) {
+        mask |= 1 << bit;
+      } else if (preferredSet.has(pid)) {
+        preferredCount++;
+      } else {
+        junkCount++;
+      }
+    }
+
+    const candidate: SearchState = {
+      id: nextStateId++,
+      generation: 0,
+      speciesIdx: spIdx,
+      gender: pal.gender,
+      mask,
+      junkCount,
+      preferredCount,
+      ivSum: palIvSum(pal),
+      totalCakes: 0,
+      stepProb: 1,
+      stepCakes: 0,
+      sourcePal: pal,
+      wildSpeciesIds: [],
+    };
+
+    const repKey = `${spIdx}:${pal.gender}:${mask}`;
+    const prev = g0RepMap.get(repKey);
+    if (!prev || isBetterState(candidate, prev, req.prioritizeHighIv)) {
+      g0RepMap.set(repKey, candidate);
+    }
+  }
+
+  // 所有已探索状态按物种索引分桶：statesBySpecies[spIdx] -> SearchState[]
+  const nSpecies = graph.speciesList.length;
+  const statesBySpecies: SearchState[][] = Array.from({ length: nSpecies }, () => []);
+  const ownedSpeciesSet = new Set<number>();
+
+  for (const st of g0RepMap.values()) {
+    statesBySpecies[st.speciesIdx].push(st);
+    ownedSpeciesSet.add(st.speciesIdx);
+  }
+
+  // 若允许野外补抓（inventoryOnly === false），为反向可达目标的缺失物种注入“野生白板胚子”（最多距离 <= 2）
+  // 这样玩家能拿到“去抓 1 只野生 X 与仓库 Y 配种”的实用路径，同时不污染纯库存模式
+  if (!req.inventoryOnly) {
+    for (let spIdx = 0; spIdx < nSpecies; spIdx++) {
+      if (distToTarget[spIdx] > Math.min(2, maxGen)) continue;
+      const sp = graph.speciesList[spIdx];
+      // 跳过哨兵占位怪
+      if (sp.combiRank >= SENTINEL_COMBI_RANK_THRESHOLD) continue;
+      const hasMale = statesBySpecies[spIdx].some((s) => s.gender === 'Male');
+      const hasFemale = statesBySpecies[spIdx].some((s) => s.gender === 'Female');
+      if (!hasMale || !hasFemale) {
+        statesBySpecies[spIdx].push({
+          id: nextStateId++,
+          generation: 0,
+          speciesIdx: spIdx,
+          gender: !hasMale && !hasFemale ? 'Any' : !hasMale ? 'Male' : 'Female',
+          mask: 0,
+          junkCount: 0,
+          preferredCount: 0,
+          ivSum: 150,
+          totalCakes: 0,
+          stepProb: 1,
+          stepCakes: 0,
+          sourcePal: undefined,
+          wildSpeciesIds: [sp.id],
+        });
+      }
+    }
+  }
+
+  let nodesExpanded = 0;
+  let truncatedByBudget = false;
+  const finalCandidates: SearchState[] = [];
+
+  function checkBudget(): boolean {
+    if (nodesExpanded >= nodeBudget) {
+      truncatedByBudget = true;
+      return true;
+    }
+    if ((nodesExpanded & 0x1ff) === 0 && performance.now() - t0 >= timeBudgetMs) {
+      truncatedByBudget = true;
+      return true;
+    }
+    return false;
+  }
+
+  function makeChildState(
+    a: SearchState,
+    b: SearchState,
+    childIdx: number,
+    gen: number,
+    uniqueComboId: string | undefined,
+    isFinalStep: boolean
+  ): SearchState | null {
+    if (!gendersCompatible(a.gender, b.gender)) return null;
+    // 禁止单只 G0 实体自己和自己配种
+    if (a.sourcePal && b.sourcePal && a.sourcePal.instanceId === b.sourcePal.instanceId) {
+      return null;
+    }
+
+    const combinedMask = a.mask | b.mask;
+    const desiredCount = popcount4(combinedMask);
+    // 合并后野生缺失物种上限 <= 2，避免给出抓一堆野怪的无意义方案
+    const wildMerged =
+      a.wildSpeciesIds.length === 0 && b.wildSpeciesIds.length === 0
+        ? []
+        : Array.from(new Set([...a.wildSpeciesIds, ...b.wildSpeciesIds]));
+    if (wildMerged.length > 2) return null;
+
+    // 父母不重复杂词条近似估量：每只亲代独立杂词条最多 4 个
+    const approxJunk = Math.min(4, a.junkCount + b.junkCount);
+    const unionSize = Math.min(8, desiredCount + approxJunk);
+    const { probability, cakes } = estimateStepInheritance(
+      desiredCount,
+      unionSize,
+      !isFinalStep && gen < maxGen
+    );
+    const childJunk = Math.max(0, Math.min(4 - desiredCount, Math.floor(approxJunk / 2)));
+
+    return {
+      id: nextStateId++,
+      generation: gen,
+      speciesIdx: childIdx,
+      gender: 'Any', // 新孵化子代可刷出所需性别
+      mask: combinedMask,
+      junkCount: childJunk,
+      preferredCount: Math.max(a.preferredCount, b.preferredCount),
+      ivSum: Math.round((a.ivSum + b.ivSum) / 2),
+      totalCakes: a.totalCakes + b.totalCakes + cakes,
+      stepProb: probability,
+      stepCakes: cakes,
+      sourcePal: undefined,
+      wildSpeciesIds: wildMerged,
+      parentA: a,
+      parentB: b,
+      uniqueComboId,
+    };
+  }
+
+  /**
+   * 尝试在当前第 `gen` 代直接产出目标物种 `targetIdx`（反向图直接查 `reverseEdges[targetIdx]`，极速 O(deg(T))）。
+   */
+  function collectTargetSolutionsAtGen(gen: number): boolean {
+    let foundPerfectPureInventory = false;
+    const edges = graph.reverseEdges[targetIdx];
+    const bestByKey = new Map<string, SearchState>();
+
+    for (let eIdx = 0; eIdx < edges.length; eIdx++) {
+      if (checkBudget()) break;
+      const edge = edges[eIdx];
+      const listA = statesBySpecies[edge.parentAIdx];
+      const listB = statesBySpecies[edge.parentBIdx];
+      if (listA.length === 0 || listB.length === 0) continue;
+
+      const sameSpecies = edge.parentAIdx === edge.parentBIdx;
+      for (let i = 0; i < listA.length; i++) {
+        const stA = listA[i];
+        // 允许野生白板种（无 sourcePal）同种自配，禁止单只 G0 实体自配
+        const jStart = sameSpecies ? (stA.sourcePal ? i + 1 : i) : 0;
+        for (let j = jStart; j < listB.length; j++) {
+          const stB = listB[j];
+          // 必须至少有一侧是 gen - 1 代，才能真正构成第 gen 代方案
+          if (Math.max(stA.generation, stB.generation) !== gen - 1) continue;
+          nodesExpanded++;
+          if (checkBudget()) break;
+
+          const child = makeChildState(stA, stB, targetIdx, gen, edge.uniqueComboId, true);
+          if (!child) continue;
+
+          // 按 (mask, wildCount, parentSpeciesPair) 保留最优方案
+          const k = `${child.mask}:${child.wildSpeciesIds.length}:${edge.parentAIdx}:${edge.parentBIdx}`;
+          const prev = bestByKey.get(k);
+          if (!prev || isBetterState(child, prev, req.prioritizeHighIv)) {
+            bestByKey.set(k, child);
+          }
+          if (child.mask === fullMask && child.wildSpeciesIds.length === 0) {
+            foundPerfectPureInventory = true;
+          }
+        }
+        if (truncatedByBudget) break;
+      }
+    }
+
+    for (const st of bestByKey.values()) {
+      finalCandidates.push(st);
+    }
+    return foundPerfectPureInventory;
+  }
+
+  // ================================================================
+  // 剪枝 1 & 3：按代数 1 -> 2 -> 3 -> 4 逐层扩展 + 目标反向距离裁剪
+  // ================================================================
+  // 仅保留对合成目标有用的活跃物种，防止中间层发散
+  let activeSpeciesList: number[] = [];
+  for (let s = 0; s < nSpecies; s++) {
+    if (statesBySpecies[s].length > 0) activeSpeciesList.push(s);
+  }
+
+  for (let gen = 1; gen <= maxGen; gen++) {
+    // 1) 先用反向表 O(deg(T)) 收集本代直达目标的解
+    const hitPerfect = collectTargetSolutionsAtGen(gen);
+    if (truncatedByBudget) break;
+
+    // 若已在较短代数找到 100% 满目标词条的纯库存解，且已有足够候选，无需继续向第 4 代暴力扩张
+    if (hitPerfect && gen >= 2) {
+      const perfectCount = finalCandidates.filter(
+        (c) => c.mask === fullMask && c.wildSpeciesIds.length === 0
+      ).length;
+      if (perfectCount >= maxRoutes || gen >= 3) {
+        break;
+      }
+    }
+    if (gen === maxGen) break;
+
+    // 2) 扩展第 `gen` 代中间子代，严格要求 distToTarget[child] <= maxGen - gen
+    const remainingGens = maxGen - gen;
+    const nextGenBest = new Map<string, SearchState>();
+
+    // 若 remainingGens === 1（倒数第二代），只枚举能直接做目标亲代的物种（反向表驱动，极大剪枝！）
+    if (remainingGens === 1) {
+      // 优先搜索“另一半亲代已在当前可用池中”的物种，确保即便触发预算熔断也能优先命中完整解
+      const partnerReadyScore = new Map<number, number>();
+      for (const edge of graph.reverseEdges[targetIdx]) {
+        const aReady = statesBySpecies[edge.parentAIdx].length > 0 ? 1 : 0;
+        const bReady = statesBySpecies[edge.parentBIdx].length > 0 ? 1 : 0;
+        partnerReadyScore.set(
+          edge.parentAIdx,
+          Math.max(partnerReadyScore.get(edge.parentAIdx) ?? 0, bReady)
+        );
+        partnerReadyScore.set(
+          edge.parentBIdx,
+          Math.max(partnerReadyScore.get(edge.parentBIdx) ?? 0, aReady)
+        );
+      }
+      const neededParentSpecies = Array.from(partnerReadyScore.entries())
+        .sort((a, b) => b[1] - a[1])
+        .map(([sp]) => sp);
+
+      for (const childSp of neededParentSpecies) {
+        if (truncatedByBudget) break;
+        const edges = graph.reverseEdges[childSp];
+        for (let eIdx = 0; eIdx < edges.length; eIdx++) {
+          if (checkBudget()) break;
+          const edge = edges[eIdx];
+          const listA = statesBySpecies[edge.parentAIdx];
+          const listB = statesBySpecies[edge.parentBIdx];
+          if (listA.length === 0 || listB.length === 0) continue;
+
+          const sameSp = edge.parentAIdx === edge.parentBIdx;
+          for (let i = 0; i < listA.length; i++) {
+            const stA = listA[i];
+            const jStart = sameSp ? i + 1 : 0;
+            for (let j = jStart; j < listB.length; j++) {
+              const stB = listB[j];
+              if (Math.max(stA.generation, stB.generation) !== gen - 1) continue;
+              // 至少推进词条或产出新物种，跳过原地空转
+              const combinedMask = stA.mask | stB.mask;
+              const improvesPassives = combinedMask > stA.mask && combinedMask > stB.mask;
+              const createsMissingSp =
+                !ownedSpeciesSet.has(childSp) ||
+                !statesBySpecies[childSp].some((x) => x.mask === combinedMask && x.wildSpeciesIds.length === 0);
+              if (!improvesPassives && !createsMissingSp) continue;
+
+              nodesExpanded++;
+              if (checkBudget()) break;
+              const child = makeChildState(stA, stB, childSp, gen, edge.uniqueComboId, false);
+              if (!child) continue;
+
+              const key = `${childSp}:${child.mask}:${child.wildSpeciesIds.length > 0 ? 1 : 0}`;
+              const prev = nextGenBest.get(key);
+              if (!prev || isBetterState(child, prev, req.prioritizeHighIv)) {
+                nextGenBest.set(key, child);
+              }
+            }
+            if (truncatedByBudget) break;
+          }
+        }
+      }
+    } else {
+      // 较早中间代（例如 maxGen=3 时的 G1，或 maxGen=4 时的 G1/G2）：
+      // 仅对活跃物种中“有词条贡献或可缩近距离”的精简代表两两扩展，并用 distToTarget <= remainingGens 剪枝
+      const activeReps: SearchState[] = [];
+      for (const spIdx of activeSpeciesList) {
+        // 每个物种最多取前 4 个最具代表性的词条掩码状态参与跨代组合
+        const bucket = statesBySpecies[spIdx]
+          .slice()
+          .sort((a, b) => {
+            const pm = popcount4(b.mask) - popcount4(a.mask);
+            if (pm !== 0) return pm;
+            return isBetterState(a, b, req.prioritizeHighIv) ? -1 : 1;
+          })
+          .slice(0, 4);
+        for (const s of bucket) activeReps.push(s);
+      }
+
+      // 若活跃代表过多，按“命中词条数 > 离目标更近 > 非野生 > 杂词条少”截断至 Top 140，确保 O(R^2) 稳定在毫秒级
+      if (activeReps.length > 140) {
+        activeReps.sort((a, b) => {
+          const pm = popcount4(b.mask) - popcount4(a.mask);
+          if (pm !== 0) return pm;
+          if (a.wildSpeciesIds.length !== b.wildSpeciesIds.length) {
+            return a.wildSpeciesIds.length - b.wildSpeciesIds.length;
+          }
+          const da = distToTarget[a.speciesIdx];
+          const db = distToTarget[b.speciesIdx];
+          if (da !== db) return da - db;
+          return a.junkCount - b.junkCount;
+        });
+        activeReps.length = 140;
+      }
+
+      for (let i = 0; i < activeReps.length; i++) {
+        if (truncatedByBudget) break;
+        const stA = activeReps[i];
+        for (let j = i + 1; j < activeReps.length; j++) {
+          const stB = activeReps[j];
+          if (Math.max(stA.generation, stB.generation) !== gen - 1) continue;
+          const childSp = graph.forwardChild[stA.speciesIdx * nSpecies + stB.speciesIdx];
+          if (childSp < 0) continue;
+          // 剪枝 3：反向距离裁剪，无法在剩余代数到达目标的物种直接丢弃
+          if (distToTarget[childSp] > remainingGens) continue;
+
+          const combinedMask = stA.mask | stB.mask;
+          const improvesPassives = combinedMask > stA.mask && combinedMask > stB.mask;
+          const closerToTarget =
+            distToTarget[childSp] < Math.min(distToTarget[stA.speciesIdx], distToTarget[stB.speciesIdx]);
+          if (!improvesPassives && !closerToTarget && childSp === stA.speciesIdx && childSp === stB.speciesIdx) {
+            continue;
+          }
+
+          nodesExpanded++;
+          if (checkBudget()) break;
+
+          const comboId = graph.uniqueComboKeyMap.get(pairKey(stA.speciesIdx, stB.speciesIdx));
+          const child = makeChildState(stA, stB, childSp, gen, comboId, false);
+          if (!child) continue;
+
+          const key = `${childSp}:${child.mask}:${child.wildSpeciesIds.length > 0 ? 1 : 0}`;
+          const prev = nextGenBest.get(key);
+          if (!prev || isBetterState(child, prev, req.prioritizeHighIv)) {
+            nextGenBest.set(key, child);
+          }
+        }
+      }
+    }
+
+    // 合并本代精选状态到各物种桶（每个物种每种 mask 仅保留更优者）
+    const activeSet = new Set(activeSpeciesList);
+    for (const st of nextGenBest.values()) {
+      const bucket = statesBySpecies[st.speciesIdx];
+      const dupIdx = bucket.findIndex(
+        (x) =>
+          x.gender === st.gender &&
+          x.mask === st.mask &&
+          x.wildSpeciesIds.length === st.wildSpeciesIds.length
+      );
+      if (dupIdx >= 0) {
+        if (isBetterState(st, bucket[dupIdx], req.prioritizeHighIv)) {
+          bucket[dupIdx] = st;
+        }
+      } else {
+        bucket.push(st);
+      }
+      activeSet.add(st.speciesIdx);
+    }
+    activeSpeciesList = Array.from(activeSet);
+  }
+
+  // 汇总排序并去重，返回 Top N 差异化最优路线
+  const scored = finalCandidates.map((st) => ({
+    st,
+    ...scoreFinalState(st, requiredPassives.length, req.prioritizeHighIv),
+  }));
+  scored.sort((a, b) => compareRankTuple(a.rankTuple, b.rankTuple));
+
+  const routes: BreedingRoutePlan[] = [];
+  const seenSig = new Set<string>();
+  for (const item of scored) {
+    const sig = buildRouteSignature(item.st);
+    if (seenSig.has(sig)) continue;
+    seenSig.add(sig);
+    routes.push(
+      materializeRoutePlan(item.st, routes.length, graph, requiredPassives, item.displayScore)
+    );
+    if (routes.length >= maxRoutes) break;
+  }
+
+  const elapsedMs = Math.max(1, Math.round(performance.now() - t0));
+
+  if (routes.length === 0) {
+    const reasonHint = !targetSpecies.allowRegularBreeding
+      ? `「${targetSpecies.nameZh}」仅支持同种自交或固定配方，当前库存缺少对应亲代组合`
+      : req.inventoryOnly
+        ? `仅使用当前仓库库存时，在 ${maxGen} 代内未找到可合成「${targetSpecies.nameZh}」的合法配种链（可尝试放宽代数上限或关闭「仅用已有库存」）`
+        : `在 ${maxGen} 代与预算内暂未找到合成「${targetSpecies.nameZh}」的可行路线`;
+    return {
+      elapsedMs,
+      truncatedByBudget,
+      routes: [],
+      note: reasonHint,
+    };
+  }
+
+  const best = routes[0];
+  const bestMatched = popcount4(scored[0].st.mask);
+  const wildNote =
+    best.missingWildSpeciesIds.length > 0
+      ? `（需补抓 ${best.missingWildSpeciesIds.length} 种野生亲代）`
+      : '';
+  const passiveNote =
+    requiredPassives.length > 0
+      ? `，最高命中 ${bestMatched}/${requiredPassives.length} 个必带词条`
+      : '';
+  const note = `已在 1~${maxGen} 代剪枝搜索中找到 ${routes.length} 条真实配种方案（最优 ${best.totalGenerations} 代 · 预估 ${best.estimatedTotalCakes} 蛋糕${passiveNote}${wildNote}，扩展 ${nodesExpanded} 节点）。`;
+
+  return {
+    elapsedMs,
+    truncatedByBudget,
+    routes,
+    note,
+  };
+}
