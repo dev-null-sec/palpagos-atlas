@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { NButton, NInput, NRadioButton, NRadioGroup, NSwitch, NTag } from 'naive-ui';
 import {
   Check,
@@ -62,74 +62,164 @@ const routeSearch = ref('');
 const selectedMarker = ref<MapMarker | null>(null);
 const copiedKey = ref<string | null>(null);
 
-// 流畅平移与滚轮缩放视口状态（基于 2048px 原生坐标系）
+// 流畅平移与滚轮缩放视口状态（基于 2048px 逻辑坐标系 + 8192px 4×4 按需高清瓦片）
+const MAX_ZOOM = 16;
 const zoom = ref(1);
-const panX = ref(0);
-const panY = ref(0);
+const viewCenterX = ref(1024);
+const viewCenterY = ref(1024);
+const viewportRef = ref<HTMLDivElement | null>(null);
 const svgRef = ref<SVGSVGElement | null>(null);
+const boxWidth = ref(800);
+const boxHeight = ref(640);
 const isDragging = ref(false);
 let dragStartClientX = 0;
 let dragStartClientY = 0;
-let dragStartPanX = 0;
-let dragStartPanY = 0;
+let dragStartCenterX = 1024;
+let dragStartCenterY = 1024;
 let movedDuringDrag = false;
+let resizeObs: ResizeObserver | null = null;
+
+onMounted(() => {
+  if (!viewportRef.value) return;
+  const updateBox = () => {
+    if (!viewportRef.value) return;
+    const rect = viewportRef.value.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) {
+      boxWidth.value = rect.width;
+      boxHeight.value = rect.height;
+    }
+  };
+  updateBox();
+  resizeObs = new ResizeObserver(updateBox);
+  resizeObs.observe(viewportRef.value);
+});
+
+onBeforeUnmount(() => {
+  resizeObs?.disconnect();
+});
 
 const mapSize = computed(() => props.gameData.worldMap.width || 2048);
 
-const viewBoxStr = computed(() => {
+const viewBoxRect = computed(() => {
   const s = mapSize.value;
-  const vw = s / zoom.value;
-  const vh = s / zoom.value;
-  const cx = s / 2 + panX.value;
-  const cy = s / 2 + panY.value;
-  const x = Math.max(0, Math.min(s - vw, cx - vw / 2));
-  const y = Math.max(0, Math.min(s - vh, cy - vh / 2));
-  return `${x.toFixed(1)} ${y.toFixed(1)} ${vw.toFixed(1)} ${vh.toFixed(1)}`;
+  const aspect = boxHeight.value / Math.max(1, boxWidth.value);
+  // 1x 时保证完整容纳正方形地图（高窄容器取宽度基准，宽扁容器取高度基准）
+  const baseSpan = aspect < 1 ? s * (1 / aspect) : s;
+  const vw = baseSpan / zoom.value;
+  const vh = vw * aspect;
+
+  const minCx = vw >= s ? s / 2 : vw / 2;
+  const maxCx = vw >= s ? s / 2 : s - vw / 2;
+  const minCy = vh >= s ? s / 2 : vh / 2;
+  const maxCy = vh >= s ? s / 2 : s - vh / 2;
+
+  const cx = Math.max(minCx, Math.min(maxCx, viewCenterX.value));
+  const cy = Math.max(minCy, Math.min(maxCy, viewCenterY.value));
+  return {
+    x: cx - vw / 2,
+    y: cy - vh / 2,
+    w: vw,
+    h: vh,
+    cx,
+    cy,
+  };
 });
 
-function clampPan(nx: number, ny: number, z: number) {
+const viewBoxStr = computed(() => {
+  const r = viewBoxRect.value;
+  return `${r.x.toFixed(2)} ${r.y.toFixed(2)} ${r.w.toFixed(2)} ${r.h.toFixed(2)}`;
+});
+
+// 放大 >= 1.8x 时仅加载当前视野相交的 8K (4×4 of 2048px) 超清瓦片
+const visibleHdTiles = computed(() => {
+  if (zoom.value < 1.8) return [];
+  const r = viewBoxRect.value;
+  const tileUnit = mapSize.value / 4; // 512 SVG units = 2048 physical pixels
+  const minC = Math.max(0, Math.floor(r.x / tileUnit));
+  const maxC = Math.min(3, Math.floor((r.x + r.w) / tileUnit));
+  const minR = Math.max(0, Math.floor(r.y / tileUnit));
+  const maxR = Math.min(3, Math.floor((r.y + r.h) / tileUnit));
+  const list: Array<{ key: string; href: string; x: number; y: number; size: number }> = [];
+  for (let row = minR; row <= maxR; row++) {
+    for (let col = minC; col <= maxC; col++) {
+      list.push({
+        key: `${mapLayer.value}-${col}-${row}`,
+        href: `./data/game/tiles/${mapLayer.value}/${col}_${row}.webp`,
+        x: col * tileUnit,
+        y: row * tileUnit,
+        size: tileUnit,
+      });
+    }
+  }
+  return list;
+});
+
+function clampCenter(nx: number, ny: number, z: number) {
   const s = mapSize.value;
-  const halfFree = Math.max(0, (s - s / z) / 2);
-  return {
-    x: Math.max(-halfFree, Math.min(halfFree, nx)),
-    y: Math.max(-halfFree, Math.min(halfFree, ny)),
-  };
+  const aspect = boxHeight.value / Math.max(1, boxWidth.value);
+  const baseSpan = aspect < 1 ? s * (1 / aspect) : s;
+  const vw = baseSpan / z;
+  const vh = vw * aspect;
+  const cx = vw >= s ? s / 2 : Math.max(vw / 2, Math.min(s - vw / 2, nx));
+  const cy = vh >= s ? s / 2 : Math.max(vh / 2, Math.min(s - vh / 2, ny));
+  return { cx, cy };
 }
 
-function setZoom(nextZ: number) {
-  const z = Math.max(1, Math.min(6, Number(nextZ.toFixed(2))));
-  zoom.value = z;
-  const clamped = clampPan(panX.value, panY.value, z);
-  panX.value = clamped.x;
-  panY.value = clamped.y;
+function setZoom(nextZ: number, anchorClientX?: number, anchorClientY?: number) {
+  const newZ = Math.max(1, Math.min(MAX_ZOOM, Number(nextZ.toFixed(2))));
+  if (anchorClientX !== undefined && anchorClientY !== undefined && viewportRef.value) {
+    const rect = viewportRef.value.getBoundingClientRect();
+    const r = viewBoxRect.value;
+    const fx = (anchorClientX - rect.left) / Math.max(1, rect.width);
+    const fy = (anchorClientY - rect.top) / Math.max(1, rect.height);
+    const worldX = r.x + fx * r.w;
+    const worldY = r.y + fy * r.h;
+
+    const s = mapSize.value;
+    const aspect = boxHeight.value / Math.max(1, boxWidth.value);
+    const baseSpan = aspect < 1 ? s * (1 / aspect) : s;
+    const newW = baseSpan / newZ;
+    const newH = newW * aspect;
+    const nextCx = worldX - (fx - 0.5) * newW;
+    const nextCy = worldY - (fy - 0.5) * newH;
+    zoom.value = newZ;
+    const c = clampCenter(nextCx, nextCy, newZ);
+    viewCenterX.value = c.cx;
+    viewCenterY.value = c.cy;
+    return;
+  }
+  zoom.value = newZ;
+  const c = clampCenter(viewCenterX.value, viewCenterY.value, newZ);
+  viewCenterX.value = c.cx;
+  viewCenterY.value = c.cy;
 }
 
 function resetViewport() {
   zoom.value = 1;
-  panX.value = 0;
-  panY.value = 0;
+  viewCenterX.value = mapSize.value / 2;
+  viewCenterY.value = mapSize.value / 2;
 }
 
 function jumpToRegion(r: { pixelX: number; pixelY: number; zoom: number }) {
-  const s = mapSize.value;
-  zoom.value = r.zoom;
-  const clamped = clampPan(r.pixelX - s / 2, r.pixelY - s / 2, r.zoom);
-  panX.value = clamped.x;
-  panY.value = clamped.y;
+  const z = Math.min(MAX_ZOOM, r.zoom);
+  zoom.value = z;
+  const c = clampCenter(r.pixelX, r.pixelY, z);
+  viewCenterX.value = c.cx;
+  viewCenterY.value = c.cy;
 }
 
 function focusMarker(m: MapMarker) {
   selectedMarker.value = m;
-  if (zoom.value < 2.2) zoom.value = 2.4;
-  const s = mapSize.value;
-  const clamped = clampPan(m.pixelX - s / 2, m.pixelY - s / 2, zoom.value);
-  panX.value = clamped.x;
-  panY.value = clamped.y;
+  const z = Math.max(zoom.value, 4.5);
+  zoom.value = Math.min(MAX_ZOOM, z);
+  const c = clampCenter(m.pixelX, m.pixelY, zoom.value);
+  viewCenterX.value = c.cx;
+  viewCenterY.value = c.cy;
 }
 
 function onWheel(e: WheelEvent) {
-  const factor = e.deltaY < 0 ? 1.25 : 0.8;
-  setZoom(zoom.value * factor);
+  const factor = e.deltaY < 0 ? 1.28 : 0.78;
+  setZoom(zoom.value * factor, e.clientX, e.clientY);
 }
 
 function onPointerDown(e: PointerEvent) {
@@ -138,21 +228,21 @@ function onPointerDown(e: PointerEvent) {
   movedDuringDrag = false;
   dragStartClientX = e.clientX;
   dragStartClientY = e.clientY;
-  dragStartPanX = panX.value;
-  dragStartPanY = panY.value;
+  dragStartCenterX = viewBoxRect.value.cx;
+  dragStartCenterY = viewBoxRect.value.cy;
 }
 
 function onPointerMove(e: PointerEvent) {
-  if (!isDragging.value || !svgRef.value) return;
+  if (!isDragging.value || !viewportRef.value) return;
   const dxPx = e.clientX - dragStartClientX;
   const dyPx = e.clientY - dragStartClientY;
   if (Math.hypot(dxPx, dyPx) > 4) movedDuringDrag = true;
-  const rect = svgRef.value.getBoundingClientRect();
+  const rect = viewportRef.value.getBoundingClientRect();
   if (rect.width <= 0) return;
-  const unitsPerPx = (mapSize.value / zoom.value) / rect.width;
-  const clamped = clampPan(dragStartPanX - dxPx * unitsPerPx, dragStartPanY - dyPx * unitsPerPx, zoom.value);
-  panX.value = clamped.x;
-  panY.value = clamped.y;
+  const unitsPerPx = viewBoxRect.value.w / rect.width;
+  const c = clampCenter(dragStartCenterX - dxPx * unitsPerPx, dragStartCenterY - dyPx * unitsPerPx, zoom.value);
+  viewCenterX.value = c.cx;
+  viewCenterY.value = c.cy;
 }
 
 function onPointerUp() {
@@ -246,7 +336,9 @@ function markerColor(t: MapMarkerType): string {
 }
 
 function pinScale(): number {
-  return 1 / Math.pow(zoom.value, 0.72);
+  const aspect = boxHeight.value / Math.max(1, boxWidth.value);
+  const spanFactor = aspect < 1 ? 1 / aspect : 1;
+  return (1 * spanFactor) / Math.pow(zoom.value, 0.78);
 }
 
 function markerTypeLabel(t: MapMarkerType): string {
@@ -351,6 +443,7 @@ const nearestFastTravelForSelected = computed(() => {
       <!-- 主地图画布 -->
       <div class="wb-card" style="padding: 8px; position: relative;">
         <div
+          ref="viewportRef"
           style="position: relative; overflow: hidden; border-radius: 12px; border: 1px solid var(--wb-border); background: #050911; height: clamp(540px, calc(100vh - 245px), 780px); width: 100%;"
           :style="{ cursor: isDragging ? 'grabbing' : zoom > 1 ? 'grab' : 'default' }"
           @wheel.prevent="onWheel"
@@ -382,13 +475,13 @@ const nearestFastTravelForSelected = computed(() => {
             translate="no"
             style="position: absolute; top: 10px; right: 10px; z-index: 10; display: inline-flex; align-items: center; gap: 2px; padding: 3px 6px; border-radius: 999px; background: rgba(8,13,22,0.86); backdrop-filter: blur(10px); border: 1px solid var(--wb-border); white-space: nowrap;"
           >
-            <n-button size="tiny" quaternary @click.stop="setZoom(zoom / 1.35)">
+            <n-button size="tiny" quaternary @click.stop="setZoom(zoom / 1.5)">
               <template #icon><Minus :size="13" /></template>
             </n-button>
-            <span class="tabular-nums" style="font-size: 12px; min-width: 42px; text-align: center; color: #e2e8f0;">
+            <span class="tabular-nums" style="font-size: 12px; min-width: 46px; text-align: center; color: #e2e8f0;">
               {{ Math.round(zoom * 100) }}%
             </span>
-            <n-button size="tiny" quaternary @click.stop="setZoom(zoom * 1.35)">
+            <n-button size="tiny" quaternary @click.stop="setZoom(zoom * 1.5)">
               <template #icon><Plus :size="13" /></template>
             </n-button>
             <n-button v-if="zoom > 1.05" size="tiny" quaternary title="重置视角" @click.stop="resetViewport">
@@ -416,6 +509,16 @@ const nearestFastTravelForSelected = computed(() => {
               y="0"
               :width="mapSize"
               :height="mapSize"
+            />
+            <!-- 放大后按需叠加当前视口相交的 8192×8192 超清瓦片 -->
+            <image
+              v-for="tile in visibleHdTiles"
+              :key="tile.key"
+              :href="tile.href"
+              :x="tile.x"
+              :y="tile.y"
+              :width="tile.size"
+              :height="tile.size"
             />
 
             <!-- 据点圈 -->

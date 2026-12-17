@@ -128,15 +128,27 @@ def main():
     if os.path.isfile(unknown_src):
         shutil.copy2(unknown_src, os.path.join(ICONS_OUT, "T_icon_unknown.webp"))
 
-    # 1. 导出缩放后的实机地图底图（2048x2048 WebP，兼顾高清与加载速度）
-    for src_name, dst_name in [("T_WorldMap.webp", "world_map.webp"), ("T_TreeMap.webp", "tree_map.webp")]:
+    # 1. 导出缩放后的实机地图底图（2048x2048 快速首屏底图 + 8192x8192 原图切分 4x4 超清瓦片）
+    tiles_root = os.path.join(OUT_DIR, "tiles")
+    for src_name, dst_name, tile_sub in [
+        ("T_WorldMap.webp", "world_map.webp", "world"),
+        ("T_TreeMap.webp", "tree_map.webp", "tree"),
+    ]:
         src_p = os.path.join(MAPS_DIR, src_name)
         dst_p = os.path.join(OUT_DIR, dst_name)
         if os.path.exists(src_p):
             with Image.open(src_p) as im:
                 resized = im.resize((MAP_SIZE, MAP_SIZE), Image.Resampling.LANCZOS)
                 resized.save(dst_p, "WEBP", quality=84)
-            print(f"Exported {dst_name} ({os.path.getsize(dst_p):,} bytes)")
+                tile_dir = os.path.join(tiles_root, tile_sub)
+                os.makedirs(tile_dir, exist_ok=True)
+                tw, th = im.size[0] // 4, im.size[1] // 4
+                for r in range(4):
+                    for c in range(4):
+                        im.crop((c * tw, r * th, (c + 1) * tw, (r + 1) * th)).save(
+                            os.path.join(tile_dir, f"{c}_{r}.webp"), "WEBP", quality=86
+                        )
+            print(f"Exported {dst_name} ({os.path.getsize(dst_p):,} bytes) + 16 HD tiles")
 
     chars = load_json("characters.json")
     bd = load_json("breedingdata.json")
