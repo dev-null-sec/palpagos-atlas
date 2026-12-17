@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
-import { NButton, NCollapse, NCollapseItem, NInput, NSelect, NSwitch, NTabs, NTabPane, NTag, NSpace } from 'naive-ui';
+import { computed, ref, watch } from 'vue';
+import { NButton, NCollapse, NCollapseItem, NInput, NPagination, NSelect, NSwitch, NTabs, NTabPane, NTag, NSpace } from 'naive-ui';
 import type { GameDataBundle, SchematicDef } from '@/contracts/game-data';
 import type { GuildSummary, ParsedPalInstance, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
+import { buildSpeciesLookup } from '@/workers/base-audit.core';
+import { formatSpeciesDisplayName } from '@/utils/display-names';
 import PassiveBadge from '@/components/PassiveBadge.vue';
 import PalAvatar from '@/components/PalAvatar.vue';
 
@@ -27,8 +29,11 @@ const schematicRarity = ref<'all' | 'legendary' | 'epic'>('all');
 const schematicSlot = ref<'all' | 'weapon' | 'armor' | 'helm' | 'accessory'>('all');
 const showAllSchematics = ref(false);
 
-const speciesMap = computed(() => new Map(props.gameData.species.map((s) => [s.id, s])));
+const speciesMap = computed(() => buildSpeciesLookup(props.gameData.species));
 const passiveMap = computed(() => new Map(props.gameData.passives.map((p) => [p.id, p])));
+
+const palPage = ref(1);
+const palPageSize = 36;
 
 const palStats = computed(() => {
   const total = props.save.pals.length;
@@ -46,8 +51,9 @@ const filteredPals = computed(() => {
     if (endgameOnly.value && p.awakeningTier === 0 && !p.isMutated) return false;
     if (!kw) return true;
     const sp = speciesMap.value.get(p.speciesId);
+    const displayName = formatSpeciesDisplayName(p.speciesId, speciesMap.value, props.lang);
     const passiveNames = p.passiveIds.map((pid) => passiveMap.value.get(pid)?.nameZh ?? pid).join(' ');
-    const hay = `${sp?.nameZh ?? ''} ${sp?.nameEn ?? ''} ${p.nickname ?? ''} ${p.mutationTag ?? ''} ${passiveNames}`.toLowerCase();
+    const hay = `${displayName} ${sp?.nameEn ?? ''} ${p.speciesId} ${p.nickname ?? ''} ${p.mutationTag ?? ''} ${passiveNames}`.toLowerCase();
     return hay.includes(kw);
   });
   return [...rows].sort((a, b) => {
@@ -57,6 +63,27 @@ const filteredPals = computed(() => {
     return (b.ivs.hp + b.ivs.shot + b.ivs.defense) - (a.ivs.hp + a.ivs.shot + a.ivs.defense);
   });
 });
+
+const displayedPals = computed(() => {
+  const start = (palPage.value - 1) * palPageSize;
+  return filteredPals.value.slice(start, start + palPageSize);
+});
+
+watch([keyword, locationFilter, genderFilter, endgameOnly, palSortBy, () => props.save.pals], () => {
+  palPage.value = 1;
+});
+
+watch(
+  () => props.highlightedPalId,
+  (hid) => {
+    if (!hid) return;
+    const idx = filteredPals.value.findIndex((p) => p.instanceId === hid);
+    if (idx >= 0) {
+      palPage.value = Math.floor(idx / palPageSize) + 1;
+    }
+  },
+  { immediate: true }
+);
 
 const ownedSchematicSet = computed(() => {
   const set = new Set<string>(props.player.ownedSchematicItemIds);
@@ -124,7 +151,8 @@ function ivColor(v: number): string {
 const condensationSummary = computed(() => {
   const counts = new Map<string, number>();
   for (const p of props.save.pals) {
-    counts.set(p.speciesId, (counts.get(p.speciesId) ?? 0) + 1);
+    const key = speciesMap.value.get(p.speciesId)?.id ?? p.speciesId;
+    counts.set(key, (counts.get(key) ?? 0) + 1);
   }
   return props.gameData.species
     .map((s) => ({
@@ -198,9 +226,24 @@ const condensationSummary = computed(() => {
             </div>
           </div>
 
+          <div
+            v-if="filteredPals.length > palPageSize"
+            style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;"
+          >
+            <span class="wb-muted">
+              共筛选 <b class="tabular-nums">{{ filteredPals.length }}</b> 只，当前第 {{ (palPage - 1) * palPageSize + 1 }}–{{ Math.min(palPage * palPageSize, filteredPals.length) }} 只
+            </span>
+            <n-pagination
+              v-model:page="palPage"
+              :page-size="palPageSize"
+              :item-count="filteredPals.length"
+              size="small"
+            />
+          </div>
+
           <div class="wb-card-grid-4">
             <div
-              v-for="pal in filteredPals"
+              v-for="pal in displayedPals"
               :key="pal.instanceId"
               class="wb-card wb-card-interactive"
               :style="
@@ -218,7 +261,7 @@ const condensationSummary = computed(() => {
                   />
                   <div>
                     <div style="display: flex; align-items: center; gap: 6px;">
-                      <strong style="font-size: 14.5px;">{{ speciesMap.get(pal.speciesId)?.nameZh ?? pal.speciesId }}</strong>
+                      <strong style="font-size: 14.5px;">{{ formatSpeciesDisplayName(pal.speciesId, speciesMap, lang) }}</strong>
                       <span style="font-size: 12px; color: var(--wb-gold); letter-spacing: 1px;">
                         {{ '★'.repeat(pal.condensationStar) }}{{ '☆'.repeat(4 - pal.condensationStar) }}
                       </span>
@@ -267,6 +310,17 @@ const condensationSummary = computed(() => {
                 <PassiveBadge v-for="pid in pal.passiveIds" :key="pid" :skill-id="pid" :skill-map="passiveMap" :lang="lang" />
               </n-space>
             </div>
+          </div>
+          <div
+            v-if="filteredPals.length > palPageSize"
+            style="display: flex; justify-content: center; padding-top: 4px;"
+          >
+            <n-pagination
+              v-model:page="palPage"
+              :page-size="palPageSize"
+              :item-count="filteredPals.length"
+              size="small"
+            />
           </div>
         </div>
       </n-tab-pane>
@@ -407,6 +461,17 @@ const condensationSummary = computed(() => {
               </div>
             </n-collapse-item>
           </n-collapse>
+          <div
+            v-if="filteredPals.length > palPageSize"
+            style="display: flex; justify-content: center; padding-top: 4px;"
+          >
+            <n-pagination
+              v-model:page="palPage"
+              :page-size="palPageSize"
+              :item-count="filteredPals.length"
+              size="small"
+            />
+          </div>
         </div>
       </n-tab-pane>
     </n-tabs>

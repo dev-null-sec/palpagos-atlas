@@ -16,6 +16,7 @@ import {
 import type { GameDataBundle, MapMarker, MapMarkerType } from '@/contracts/game-data';
 import type { ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
 import { groupMarkersByFastTravel } from '@/services/workbench-engine';
+import { formatBaseCampName } from '@/utils/display-names';
 
 const props = defineProps<{
   save: ParsedSaveContract;
@@ -280,12 +281,26 @@ async function copyCoords(m: MapMarker) {
   }, 1600);
 }
 
+const obtainedRelicSet = computed(
+  () => new Set(props.player.obtainedRelicGuids.map((g) => g.toUpperCase()))
+);
+const unlockedFastTravelSet = computed(
+  () => new Set(props.player.unlockedFastTravelGuids.map((g) => g.toUpperCase()))
+);
+const obtainedNoteSet = computed(
+  () => new Set(props.player.obtainedNoteIds.map((g) => g.toUpperCase()))
+);
+const defeatedBossSet = computed(
+  () => new Set(props.player.defeatedBossIds.map((g) => g.toUpperCase()))
+);
+
 function isCollected(m: MapMarker): boolean {
   if (!m.guid) return false;
-  if (m.type === 'lifmunk_effigy') return props.player.obtainedRelicGuids.includes(m.guid);
-  if (m.type === 'fast_travel') return props.player.unlockedFastTravelGuids.includes(m.guid);
-  if (m.type === 'note') return props.player.obtainedNoteIds.includes(m.guid);
-  if (m.type === 'field_boss') return props.player.defeatedBossIds.includes(m.guid);
+  const g = m.guid.toUpperCase();
+  if (m.type === 'lifmunk_effigy') return obtainedRelicSet.value.has(g);
+  if (m.type === 'fast_travel') return unlockedFastTravelSet.value.has(g);
+  if (m.type === 'note') return obtainedNoteSet.value.has(g);
+  if (m.type === 'field_boss') return defeatedBossSet.value.has(g);
   return false;
 }
 
@@ -382,8 +397,6 @@ function markerTypeLabel(t: MapMarkerType): string {
 const mapImageSrc = computed(() =>
   mapLayer.value === 'tree' ? './data/game/tree_map.webp' : props.gameData.worldMap.imagePath
 );
-
-const scaleFactor = computed(() => mapSize.value / 1000);
 
 const nearestFastTravelForSelected = computed(() => {
   const m = selectedMarker.value;
@@ -555,16 +568,18 @@ const nearestFastTravelForSelected = computed(() => {
               :height="tile.size"
             />
 
-            <!-- 据点圈 -->
-            <g v-for="camp in save.baseCamps" :key="camp.baseCampId">
+            <!-- 据点圈（pixelX/pixelY 已对齐 2048 地图基准坐标系） -->
+            <g v-for="(camp, cIdx) in save.baseCamps" :key="camp.baseCampId">
               <circle
-                :cx="camp.pixelX * scaleFactor"
-                :cy="camp.pixelY * scaleFactor"
+                :cx="camp.pixelX"
+                :cy="camp.pixelY"
                 :r="baseCampPinRadius()"
                 fill="rgba(56,189,248,0.16)"
                 stroke="#38bdf8"
                 :stroke-width="2 * svgUnitsPerCssPx"
-              />
+              >
+                <title>{{ formatBaseCampName(camp.name, cIdx, lang) }} ({{ camp.gameX }}, {{ camp.gameY }})</title>
+              </circle>
             </g>
 
             <!-- 1. 传送点与水滴标点 -->

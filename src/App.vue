@@ -201,6 +201,8 @@ async function parsePendingBundle(bundle: SaveInputFileBundle) {
     pendingBundle.value = bundle;
     currentSave.value = parsed;
     isRealSaveLoaded.value = true;
+    highlightedPalId.value = undefined;
+    backTabStack.value = [];
     selectedPlayerUid.value =
       parsed.defaultPlayerUid || parsed.players[0]?.playerUid || DEMO_SAVE_SNAPSHOT.defaultPlayerUid;
 
@@ -240,6 +242,8 @@ function resetToDemoSave() {
   pendingBundle.value = { playerSavs: [] };
   currentSave.value = DEMO_SAVE_SNAPSHOT;
   selectedPlayerUid.value = DEMO_SAVE_SNAPSHOT.defaultPlayerUid;
+  highlightedPalId.value = undefined;
+  backTabStack.value = [];
   isRealSaveLoaded.value = false;
   parsingSave.value = false;
   uploadHintType.value = 'info';

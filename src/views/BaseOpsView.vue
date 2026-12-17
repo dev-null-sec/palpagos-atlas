@@ -7,6 +7,7 @@ import type { GuildSummary, ParsedSaveContract } from '@/contracts/save-schema';
 import type { BaseAuditFocus, BaseAuditResult } from '@/contracts/workers';
 import { auditBaseCamp } from '@/services/workbench-engine';
 import { buildSpeciesLookup } from '@/workers/base-audit.core';
+import { formatBaseCampName, formatSpeciesDisplayName } from '@/utils/display-names';
 import { WORK_META } from '@/utils/work-icons';
 import PassiveBadge from '@/components/PassiveBadge.vue';
 import PalAvatar from '@/components/PalAvatar.vue';
@@ -29,8 +30,8 @@ const focus = ref<BaseAuditFocus>('nocturnal_24h');
 const result = ref<BaseAuditResult | null>(null);
 
 const baseOptions = computed(() =>
-  guildCamps.value.map((b) => ({
-    label: `${b.name} (Lv.${b.level} · 在岗 ${b.workerPalIds.length} 只)`,
+  guildCamps.value.map((b, idx) => ({
+    label: `${formatBaseCampName(b.name, idx, props.lang)} (Lv.${b.level} · 在岗 ${b.workerPalIds.length} 只)`,
     value: b.baseCampId,
   }))
 );
@@ -221,7 +222,7 @@ watch(
                   />
                   <div>
                     <div style="font-size: 13px; font-weight: 600; margin-bottom: 4px;">
-                      {{ speciesMap.get(cand.pal.speciesId)?.nameZh ?? cand.pal.speciesId }}
+                      {{ formatSpeciesDisplayName(cand.pal.speciesId, speciesMap, lang) }}
                       <span class="wb-muted">({{ cand.reason }})</span>
                     </div>
                     <n-space size="small">

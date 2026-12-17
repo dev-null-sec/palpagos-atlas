@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import type { PalElementType, PalSpecies } from '@/contracts/game-data';
 import { getElementIcon } from '@/utils/work-icons';
+import { formatSpeciesAvatarFallback } from '@/utils/display-names';
 
 const props = withDefaults(
   defineProps<{
@@ -29,10 +30,7 @@ const primaryElement = computed<PalElementType | undefined>(
   () => props.species?.elements?.[0]
 );
 
-const fallbackText = computed(() => {
-  const name = props.species?.nameZh || props.speciesId;
-  return name.slice(0, 2);
-});
+const fallbackText = computed(() => formatSpeciesAvatarFallback(props.species, props.speciesId));
 </script>
 
 <template>

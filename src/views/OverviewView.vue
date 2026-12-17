@@ -40,8 +40,17 @@ const emit = defineEmits<{
 const speciesMap = computed(() => new Map(props.gameData.species.map((s) => [s.id, s])));
 
 const relicMarkers = computed(() => props.gameData.markers.filter((m) => m.type === 'lifmunk_effigy'));
-const collectedRelicCount = computed(
-  () => relicMarkers.value.filter((m) => m.guid && props.player.obtainedRelicGuids.includes(m.guid)).length
+const obtainedRelicGuidSet = computed(
+  () => new Set(props.player.obtainedRelicGuids.map((g) => g.toUpperCase()))
+);
+const matchedRelicCount = computed(
+  () =>
+    relicMarkers.value.filter(
+      (m) => m.guid && obtainedRelicGuidSet.value.has(m.guid.toUpperCase())
+    ).length
+);
+const totalCollectedRelics = computed(() =>
+  Math.max(matchedRelicCount.value, props.player.obtainedRelicGuids.length)
 );
 
 const nearTwelveSpecies = computed(() => {
@@ -183,19 +192,21 @@ const cleanWorldName = computed(() => props.save.worldMeta.worldName.replace(/�
             </span>
           </div>
           <div class="tabular-nums" style="font-size: 28px; font-weight: 700; line-height: 1.1; color: var(--wb-emerald);">
-            {{ collectedRelicCount }} <span style="font-size: 15px; font-weight: 500; color: var(--wb-muted);">/ {{ relicMarkers.length }}</span>
+            {{ totalCollectedRelics }} <span style="font-size: 15px; font-weight: 500; color: var(--wb-muted);">/ {{ Math.max(relicMarkers.length, totalCollectedRelics) }}</span>
           </div>
           <div style="margin-top: 10px;">
             <n-progress
               type="line"
-              :percentage="relicMarkers.length ? Math.round((collectedRelicCount / relicMarkers.length) * 100) : 0"
+              :percentage="relicMarkers.length ? Math.min(100, Math.round((totalCollectedRelics / Math.max(relicMarkers.length, totalCollectedRelics)) * 100)) : 0"
               :show-indicator="false"
               status="success"
             />
           </div>
         </div>
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 12px;">
-          <span class="wb-muted">背包未花费 {{ player.relicPossessNum }} 个</span>
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 12px; gap: 6px;">
+          <span class="wb-muted">
+            背包未花 {{ player.relicPossessNum }} 个<template v-if="totalCollectedRelics > matchedRelicCount"> · 地图已消 {{ matchedRelicCount }}/{{ relicMarkers.length }}</template>
+          </span>
           <n-button size="tiny" quaternary type="success" @click="emit('navigate', 'atlas')">
             补漏 <ArrowUpRight :size="13" />
           </n-button>
