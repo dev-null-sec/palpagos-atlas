@@ -1,3 +1,4 @@
+import { WORK_META } from '@/utils/work-icons';
 import type { GameDataBundle, MapMarker, SupremeBossAuditProfile, WorkSuitabilityType } from '@/contracts/game-data';
 import type { ParsedPalInstance } from '@/contracts/save-schema';
 import type {
@@ -270,7 +271,7 @@ export async function auditBaseCamp(req: BaseAuditRequest): Promise<BaseAuditRes
     alerts.push({
       severity: 'warn',
       title: `${missingWorks.length} 项工种红灯空缺`,
-      detail: `当前无人负责：${missingWorks.map((m) => m.workType).join('、')}，可在下方直接挑选闲置替补。`,
+      detail: `当前无人负责：${missingWorks.map((m) => WORK_META[m.workType]?.labelZh ?? m.workType).join('、')}，可在下方直接挑选闲置替补。`,
     });
   }
 

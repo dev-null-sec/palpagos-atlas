@@ -200,21 +200,27 @@ def main():
             "effects": effects,
         })
 
-    # 5. 传奇 / 史诗设计图清单（items.json 中的 Blueprint 筛选）
+    # 5. 传奇 / 史诗设计图清单（items.json 中的 Blueprint 筛选，剔除 _fix / Test 重复）
     schematics_list = []
+    seen_bp_names = set()
     for it in items.get("items", []):
         iid = it.get("asset", "")
-        if not iid.startswith("Blueprint_") or "Test" in iid:
+        if not iid.startswith("Blueprint_") or "Test" in iid or iid.endswith("_fix"):
             continue
         rarity_num = int(it.get("rarity", 0) or 0)
         if rarity_num < 3:
             continue  # 重点查漏 史诗(3) / 传奇(4+)
         loc = zh_items.get(iid, {})
+        name_zh = loc.get("name") or it.get("name") or iid
+        dedup_key = (name_zh, rarity_num)
+        if dedup_key in seen_bp_names:
+            continue
+        seen_bp_names.add(dedup_key)
         rarity = "legendary" if rarity_num >= 4 else "epic"
         slot = "accessory" if "Accessory" in iid else ("armor" if "Armor" in iid else ("helm" if "Head" in iid or "Helm" in iid else "weapon"))
         schematics_list.append({
             "itemId": iid,
-            "nameZh": loc.get("name") or it.get("name") or iid,
+            "nameZh": name_zh,
             "nameEn": it.get("name") or iid,
             "rarity": rarity,
             "slotType": slot,
@@ -223,25 +229,71 @@ def main():
             "iconPath": copy_icon_rel(it.get("icon", "")),
         })
 
-    # 6. 核心据点设施（从 world.json structures 提炼关键工作站）
+    # 6. 核心据点设施（从 world.json structures 提炼并标注工作适应性需求）
     facilities_list = []
     seen_fac = set()
     for st in world.get("structures", []):
         fid = st.get("asset", "")
         if not fid or fid in seen_fac or fid == "---":
             continue
-        if any(k in fid for k in ("BreedFarm", "Furnace", "Mining", "Factory", "Generator", "Cooler", "Crusher", "FlourMill", "Farm")):
-            seen_fac.add(fid)
-            loc = zh_structs.get(fid, {})
-            cat = "breeding" if "Breed" in fid else ("mining" if "Mining" in fid else ("power" if "Generator" in fid else ("cooling" if "Cooler" in fid else "production")))
-            facilities_list.append({
-                "id": fid,
-                "nameZh": loc.get("name") or st.get("name") or fid,
-                "nameEn": st.get("name") or fid,
-                "category": cat,
-                "unlockLevel": 20,
-                "slots": 1,
-            })
+        type_b = str(st.get("type_b", ""))
+        req_work = None
+        min_lv = 1
+        slots = 1
+        cat = "production"
+
+        if "BreedFarm" in fid:
+            cat = "breeding"
+            slots = 2
+        elif "Prod_Furnace" in type_b or "Furnace" in fid:
+            req_work = "EmitFlame"
+            min_lv = 3 if "3" in fid else 2
+            cat = "production"
+        elif "Oil" in fid:
+            req_work = "OilExtraction"
+            min_lv = 3
+            cat = "mining"
+        elif "Prod_Resource" in type_b or "Pit" in fid or "Mining" in fid:
+            req_work = "Mining"
+            min_lv = 2 if ("_2" in fid or "Copper" in fid or "SkyIsland" in fid) else 1
+            slots = 3
+            cat = "mining"
+        elif "GeneratePower" in type_b or "Generator" in fid:
+            req_work = "GenerateElectricity"
+            min_lv = 3 if "Large" in fid else 2
+            cat = "power"
+        elif "IceCrusher" in fid or "Cooler" in fid or "Refrigerator" in fid:
+            req_work = "Cool"
+            min_lv = 2
+            cat = "cooling"
+        elif "Crusher" in fid or "FlourMill" in fid:
+            req_work = "Watering"
+            min_lv = 2
+            cat = "production"
+        elif "Factory" in fid or "WorkBench" in fid:
+            req_work = "Handcraft"
+            min_lv = 3 if ("03" in fid or "Hard" in fid) else 2
+            slots = 2
+            cat = "production"
+        elif "Prod_Farm" in type_b or "Farm_" in fid:
+            req_work = "Seeding"
+            min_lv = 2
+            cat = "farming"
+        else:
+            continue
+
+        seen_fac.add(fid)
+        loc = zh_structs.get(fid, {})
+        facilities_list.append({
+            "id": fid,
+            "nameZh": loc.get("name") or st.get("name") or fid,
+            "nameEn": st.get("name") or fid,
+            "category": cat,
+            "unlockLevel": 20,
+            "requiredWork": req_work,
+            "minWorkLevel": min_lv,
+            "slots": slots,
+        })
 
     # 7. 174 个真实传送点（含 1.0/1.1 世界树）+ 示例翠叶鼠点位占位（待 .umap 提取补充全量 400+）
     markers_list = []
@@ -383,7 +435,7 @@ def main():
         "species": species_list,
         "uniqueCombos": unique_combos,
         "passives": passives_list,
-        "facilities": facilities_list[:120],
+        "facilities": facilities_list,
         "condensation": [
             {"star": 1, "stepRequired": 4, "cumulativeRequired": 4, "workSuitabilityBonusAtMax": False},
             {"star": 2, "stepRequired": 16, "cumulativeRequired": 20, "workSuitabilityBonusAtMax": False},

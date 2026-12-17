@@ -37,6 +37,8 @@ const scaleFactor = computed(() => props.gameData.worldMap.width / 1000);
 
 const visibleMarkers = computed(() =>
   props.gameData.markers.filter((m) => {
+    if (mapLayer.value === 'tree' && m.regionEn !== 'World Tree') return false;
+    if (mapLayer.value === 'world' && m.regionEn === 'World Tree') return false;
     if (!selectedTypes.value.includes(m.type)) return false;
     if (uncollectedOnly.value && isCollected(m)) return false;
     return true;
