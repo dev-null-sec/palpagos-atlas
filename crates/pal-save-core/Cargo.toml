@@ -1,0 +1,13 @@
+[package]
+name = "pal-save-core"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+flate2 = "1.0"
+thiserror = "2.0"
+# 协作者接入步骤：
+# 1. 引入 uesave (GVAS 解析) 与开源 ooz (Oodle Kraken 解压) crate
+# 2. 在 src/lib.rs 实现流式裁剪，仅输出符合 src/contracts/save-schema.ts 的轻量 JSON

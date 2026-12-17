@@ -1,0 +1,12 @@
+node_modules/
+dist/
+target/
+cache/
+fixtures/local_raw/
+*.sav
+*.usmap
+*.pak
+.DS_Store
+*.log
+.vscode/*
+!.vscode/extensions.json
