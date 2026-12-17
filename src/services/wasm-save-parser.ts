@@ -1,0 +1,295 @@
+import type { PalSpecies } from '../contracts/game-data';
+import type { ParsedSaveContract, PlayerProgressSummary } from '../contracts/save-schema';
+import type { ISaveParserClient, SaveInputFileBundle } from '../contracts/workers';
+import type {
+  PalSaveWasmModule,
+  SaveParserWorkerInputBuffers,
+  SaveParserWorkerRequest,
+  SaveParserWorkerResponse,
+} from '../workers/save-parser.worker';
+
+export class WasmSaveParseError extends Error {
+  readonly code: 'WASM_NOT_BUILT' | 'WASM_SCHEMA_OUTDATED' | 'PARSE_FAILED';
+
+  constructor(
+    code: 'WASM_NOT_BUILT' | 'WASM_SCHEMA_OUTDATED' | 'PARSE_FAILED',
+    message: string
+  ) {
+    super(message);
+    this.name = 'WasmSaveParseError';
+    this.code = code;
+  }
+}
+
+async function toOwnedUint8Array(input: File | Uint8Array): Promise<Uint8Array> {
+  if (input instanceof Uint8Array) {
+    // 拷贝一份独立缓冲区，确保 transfer 到 Worker 后不会清空原 pendingBundle 内的字节
+    return input.slice();
+  }
+  const ab = await input.arrayBuffer();
+  return new Uint8Array(ab);
+}
+
+/**
+ * 将新拖入/选择的存档组件合并到现有 bundle：
+ * - 若已有 Level.sav 且本次又导入了新的 Level.sav（切换世界），清空旧世界专属的 LevelMeta/WorldOption/Players，
+ *   但保留账号级 GlobalPalStorage.sav（除非本次也提供了新的 GlobalPalStorage.sav）；
+ * - 否则做增量补齐（例如先拖 Level.sav，再补拖 Players/ 文件夹或 GlobalPalStorage.sav）。
+ */
+export function mergeSaveBundles(
+  prev: SaveInputFileBundle,
+  incoming: SaveInputFileBundle
+): SaveInputFileBundle {
+  const switchingWorld = Boolean(prev.levelSav && incoming.levelSav);
+  if (switchingWorld) {
+    return {
+      levelSav: incoming.levelSav,
+      levelMetaSav: incoming.levelMetaSav,
+      worldOptionSav: incoming.worldOptionSav,
+      playerSavs: [...incoming.playerSavs],
+      globalPalStorageSav: incoming.globalPalStorageSav ?? prev.globalPalStorageSav,
+    };
+  }
+
+  const nextPlayers = [...prev.playerSavs];
+  for (const p of incoming.playerSavs) {
+    const low = p.fileName.toLowerCase();
+    const idx = nextPlayers.findIndex((x) => x.fileName.toLowerCase() === low);
+    if (idx >= 0) nextPlayers[idx] = p;
+    else nextPlayers.push(p);
+  }
+
+  return {
+    levelSav: incoming.levelSav ?? prev.levelSav,
+    levelMetaSav: incoming.levelMetaSav ?? prev.levelMetaSav,
+    worldOptionSav: incoming.worldOptionSav ?? prev.worldOptionSav,
+    playerSavs: nextPlayers,
+    globalPalStorageSav: incoming.globalPalStorageSav ?? prev.globalPalStorageSav,
+  };
+}
+
+/**
+ * 规范化解析结果以无缝对齐前端 5 大视区：
+ * 1. 按 game_data.json 规范物种 ID 大小写（如 BluePlatypus -> Blueplatypus），确保头像与图鉴 100% 命中；
+ * 2. 若用户仅拖入了 GlobalPalStorage.sav / WorldOption.sav 导致 players 为空，补一条只读兜底占位记录防止视图空指针。
+ */
+export function normalizeParsedContract(
+  contract: ParsedSaveContract,
+  speciesList?: PalSpecies[]
+): ParsedSaveContract {
+  if (speciesList && speciesList.length > 0) {
+    const exactSet = new Set(speciesList.map((s) => s.id));
+    const lowerMap = new Map(speciesList.map((s) => [s.id.toLowerCase(), s.id]));
+    const canon = (id: string) => (exactSet.has(id) ? id : lowerMap.get(id.toLowerCase()) ?? id);
+
+    for (const pal of contract.pals) {
+      pal.speciesId = canon(pal.speciesId);
+    }
+    for (const player of contract.players) {
+      const nextCaptures: Record<string, number> = {};
+      for (const [k, v] of Object.entries(player.palCaptureCounts)) {
+        const ck = canon(k);
+        nextCaptures[ck] = Math.max(nextCaptures[ck] ?? 0, v);
+      }
+      player.palCaptureCounts = nextCaptures;
+    }
+  }
+
+  if (contract.players.length === 0) {
+    const fallbackUid = contract.defaultPlayerUid || '00000000000000000000000000000000';
+    const placeholder: PlayerProgressSummary = {
+      playerUid: fallbackUid,
+      nickname: '未载入个人档（仅预览已导入组件）',
+      level: contract.worldMeta.hostPlayerLevel || 1,
+      technologyPoints: 0,
+      ancientTechnologyPoints: 0,
+      unlockedRecipes: [],
+      relicPossessNum: 0,
+      obtainedRelicGuids: [],
+      unlockedFastTravelGuids: [],
+      obtainedNoteIds: [],
+      defeatedBossIds: [],
+      questProgress: {},
+      palCaptureCounts: {},
+      ownedSchematicItemIds: [],
+      guildId: contract.guilds[0]?.guildId,
+    };
+    contract.players = [placeholder];
+    contract.defaultPlayerUid = fallbackUid;
+  } else if (
+    !contract.defaultPlayerUid ||
+    !contract.players.some((p) => p.playerUid === contract.defaultPlayerUid)
+  ) {
+    contract.defaultPlayerUid = contract.players[0].playerUid;
+  }
+
+  return contract;
+}
+
+/**
+ * 纯同步/异步模块直调入口（供 Node V8 端到端测试及无 Worker 环境复用，与 Worker 内执行路径完全一致）。
+ */
+export async function parseSaveBundleWithWasmModule(
+  wasmMod: PalSaveWasmModule,
+  files: SaveInputFileBundle,
+  speciesList?: PalSpecies[]
+): Promise<ParsedSaveContract> {
+  if (typeof wasmMod.WasmSaveBundle !== 'function') {
+    throw new WasmSaveParseError(
+      'WASM_SCHEMA_OUTDATED',
+      '当前 WASM 模块缺少 WasmSaveBundle 导出。'
+    );
+  }
+  const t0 = performance.now();
+  const wasmBundle = new wasmMod.WasmSaveBundle();
+  try {
+    if (files.levelSav) wasmBundle.set_level_sav(await toOwnedUint8Array(files.levelSav));
+    if (files.levelMetaSav) {
+      wasmBundle.set_level_meta_sav(await toOwnedUint8Array(files.levelMetaSav));
+    }
+    if (files.worldOptionSav) {
+      wasmBundle.set_world_option_sav(await toOwnedUint8Array(files.worldOptionSav));
+    }
+    if (files.globalPalStorageSav) {
+      wasmBundle.set_global_pal_storage_sav(await toOwnedUint8Array(files.globalPalStorageSav));
+    }
+    for (const p of files.playerSavs) {
+      wasmBundle.add_player_sav(p.fileName, await toOwnedUint8Array(p.bytes));
+    }
+    const jsonStr = wasmBundle.parse_to_json();
+    const contract = JSON.parse(jsonStr) as ParsedSaveContract;
+    contract.worldMeta.parseDurationMs = Math.max(1, Math.round(performance.now() - t0));
+    return normalizeParsedContract(contract, speciesList);
+  } catch (err) {
+    if (err instanceof WasmSaveParseError) throw err;
+    throw new WasmSaveParseError(
+      'PARSE_FAILED',
+      err instanceof Error ? err.message : String(err)
+    );
+  } finally {
+    wasmBundle.free();
+  }
+}
+
+function resolveDefaultWasmBaseUrl(): string {
+  if (typeof document !== 'undefined' && document.baseURI) {
+    return new URL('./wasm/', document.baseURI).href;
+  }
+  if (typeof window !== 'undefined' && window.location?.href) {
+    return new URL('./wasm/', window.location.href).href;
+  }
+  return './wasm/';
+}
+
+export class WasmSaveParserClient implements ISaveParserClient {
+  private worker: Worker | null = null;
+  private nextRequestId = 1;
+  private pending = new Map<
+    number,
+    { resolve: (c: ParsedSaveContract) => void; reject: (e: Error) => void }
+  >();
+  private readonly wasmBaseUrl?: string;
+
+  constructor(wasmBaseUrl?: string) {
+    this.wasmBaseUrl = wasmBaseUrl;
+  }
+
+  private ensureWorker(): Worker {
+    if (this.worker) return this.worker;
+    if (typeof Worker === 'undefined') {
+      throw new WasmSaveParseError('WASM_NOT_BUILT', '当前运行环境不支持 Web Worker。');
+    }
+    const worker = new Worker(new URL('../workers/save-parser.worker.ts', import.meta.url), {
+      type: 'module',
+    });
+    worker.onmessage = (event: MessageEvent<SaveParserWorkerResponse>) => {
+      const { requestId, contract, errorCode, errorMessage } = event.data;
+      const entry = this.pending.get(requestId);
+      if (!entry) return;
+      this.pending.delete(requestId);
+      if (contract) {
+        entry.resolve(contract);
+      } else {
+        entry.reject(
+          new WasmSaveParseError(
+            errorCode ?? 'PARSE_FAILED',
+            errorMessage ?? '存档解析失败'
+          )
+        );
+      }
+    };
+    worker.onerror = (ev) => {
+      const err = new WasmSaveParseError(
+        'PARSE_FAILED',
+        `存档解析 Worker 异常退出：${ev.message || '未知错误'}`
+      );
+      for (const [, entry] of this.pending) {
+        entry.reject(err);
+      }
+      this.pending.clear();
+      this.worker = null;
+    };
+    this.worker = worker;
+    return worker;
+  }
+
+  async parseFromFiles(
+    files: SaveInputFileBundle,
+    speciesList?: PalSpecies[]
+  ): Promise<ParsedSaveContract> {
+    const buffers: SaveParserWorkerInputBuffers = {
+      playerSavs: [],
+    };
+    const transferables: ArrayBuffer[] = [];
+
+    const pack = async (f?: File | Uint8Array): Promise<Uint8Array | undefined> => {
+      if (!f) return undefined;
+      const u8 = await toOwnedUint8Array(f);
+      transferables.push(u8.buffer as ArrayBuffer);
+      return u8;
+    };
+
+    buffers.levelSav = await pack(files.levelSav);
+    buffers.levelMetaSav = await pack(files.levelMetaSav);
+    buffers.worldOptionSav = await pack(files.worldOptionSav);
+    buffers.globalPalStorageSav = await pack(files.globalPalStorageSav);
+    for (const p of files.playerSavs) {
+      const u8 = await pack(p.bytes);
+      if (u8) {
+        buffers.playerSavs.push({ fileName: p.fileName, bytes: u8 });
+      }
+    }
+
+    const worker = this.ensureWorker();
+    const requestId = this.nextRequestId++;
+    const wasmBaseUrl = this.wasmBaseUrl ?? resolveDefaultWasmBaseUrl();
+
+    const rawContract = await new Promise<ParsedSaveContract>((resolve, reject) => {
+      this.pending.set(requestId, { resolve, reject });
+      const msg: SaveParserWorkerRequest = {
+        requestId,
+        wasmBaseUrl,
+        bundle: buffers,
+      };
+      worker.postMessage(msg, transferables);
+    });
+
+    return normalizeParsedContract(rawContract, speciesList);
+  }
+
+  dispose(): void {
+    if (this.worker) {
+      this.worker.terminate();
+      this.worker = null;
+    }
+    if (this.pending.size > 0) {
+      const err = new WasmSaveParseError('PARSE_FAILED', '存档解析器已关闭。');
+      for (const [, entry] of this.pending) {
+        entry.reject(err);
+      }
+      this.pending.clear();
+    }
+  }
+}
+
+export const wasmSaveParser = new WasmSaveParserClient();

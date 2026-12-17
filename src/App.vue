@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import {
   darkTheme,
   NAlert,
@@ -22,6 +22,12 @@ import {
 } from 'lucide-vue-next';
 import { DEMO_GAME_DATA, DEMO_SAVE_SNAPSHOT } from '@/services/demo-data';
 import { collectSaveBundleFromDataTransfer } from '@/services/workbench-engine';
+import {
+  mergeSaveBundles,
+  normalizeParsedContract,
+  wasmSaveParser,
+  WasmSaveParseError,
+} from '@/services/wasm-save-parser';
 import type { GameDataBundle } from '@/contracts/game-data';
 import type { ParsedPalInstance, ParsedSaveContract } from '@/contracts/save-schema';
 import type { SaveInputFileBundle } from '@/contracts/workers';
@@ -69,11 +75,15 @@ const techFilterEnabled = ref(false);
 const gameData = ref<GameDataBundle>(DEMO_GAME_DATA);
 const dataSourceLoaded = ref(false);
 const currentSave = ref<ParsedSaveContract>(DEMO_SAVE_SNAPSHOT);
+const isRealSaveLoaded = ref(false);
+const parsingSave = ref(false);
 const selectedPlayerUid = ref(DEMO_SAVE_SNAPSHOT.defaultPlayerUid);
 const fileInputRef = ref<HTMLInputElement | null>(null);
 const draggingOver = ref(false);
 const pendingBundle = ref<SaveInputFileBundle>({ playerSavs: [] });
 const uploadHint = ref<string | null>(null);
+const uploadHintType = ref<'info' | 'success' | 'warning' | 'error'>('info');
+let parseSeq = 0;
 
 onMounted(async () => {
   try {
@@ -82,6 +92,9 @@ onMounted(async () => {
       const realBundle = (await resp.json()) as GameDataBundle;
       gameData.value = realBundle;
       dataSourceLoaded.value = true;
+      if (isRealSaveLoaded.value) {
+        currentSave.value = normalizeParsedContract({ ...currentSave.value }, realBundle.species);
+      }
     }
   } catch {
     // 离线 file:// 回退内置示范数据
@@ -168,28 +181,104 @@ function triggerFileSelect() {
   fileInputRef.value?.click();
 }
 
-function mergePickedFiles(files: FileList) {
-  const next: SaveInputFileBundle = {
-    levelSav: pendingBundle.value.levelSav,
-    levelMetaSav: pendingBundle.value.levelMetaSav,
-    worldOptionSav: pendingBundle.value.worldOptionSav,
-    playerSavs: [...pendingBundle.value.playerSavs],
-    globalPalStorageSav: pendingBundle.value.globalPalStorageSav,
-  };
-  for (const f of Array.from(files)) {
-    const low = f.name.toLowerCase();
-    if (low === 'level.sav') next.levelSav = f;
-    else if (low === 'levelmeta.sav') next.levelMetaSav = f;
-    else if (low === 'worldoption.sav') next.worldOptionSav = f;
-    else if (low === 'globalpalstorage.sav') next.globalPalStorageSav = f;
-    else if (/^[0-9a-f]{32}\.sav$/i.test(f.name)) {
-      const idx = next.playerSavs.findIndex((p) => p.fileName === f.name);
-      if (idx >= 0) next.playerSavs[idx] = { fileName: f.name, bytes: f };
-      else next.playerSavs.push({ fileName: f.name, bytes: f });
+async function parsePendingBundle(bundle: SaveInputFileBundle) {
+  const hasAny =
+    Boolean(bundle.levelSav) ||
+    Boolean(bundle.levelMetaSav) ||
+    Boolean(bundle.worldOptionSav) ||
+    Boolean(bundle.globalPalStorageSav) ||
+    bundle.playerSavs.length > 0;
+  if (!hasAny) return;
+
+  const seq = ++parseSeq;
+  parsingSave.value = true;
+  uploadHintType.value = 'info';
+  uploadHint.value = '正在本地只读解析存档（Web Worker + Rust WASM，不上传任何数据）…';
+
+  try {
+    const parsed = await wasmSaveParser.parseFromFiles(bundle, gameData.value.species);
+    if (seq !== parseSeq) return;
+    pendingBundle.value = bundle;
+    currentSave.value = parsed;
+    isRealSaveLoaded.value = true;
+    selectedPlayerUid.value =
+      parsed.defaultPlayerUid || parsed.players[0]?.playerUid || DEMO_SAVE_SNAPSHOT.defaultPlayerUid;
+
+    const parts = parsed.worldMeta.loadedParts;
+    const warnSuffix =
+      parsed.warnings.length > 0
+        ? `；另有 ${parsed.warnings.length} 条可恢复提示（${parsed.warnings[0].message}）`
+        : '';
+    if (parts.hasLevelSav && !parts.hasPlayerSav) {
+      uploadHintType.value = 'warning';
+      uploadHint.value = `已解析「${parsed.worldMeta.worldName}」主档（${parsed.pals.length} 只帕鲁 · ${parsed.baseCamps.length} 座据点 · 耗时 ${parsed.worldMeta.parseDurationMs} ms），但尚未载入 Players/*.sav，可继续补拖 Players 文件夹以补齐翠叶鼠/传送点/1.1 任务进度${warnSuffix}。`;
+    } else if (parsed.warnings.length > 0) {
+      uploadHintType.value = 'warning';
+      uploadHint.value = `已本地只读载入「${parsed.worldMeta.worldName}」：${parsed.pals.length} 只帕鲁 · ${parsed.baseCamps.length} 座据点 · ${parsed.guilds.length} 个公会（${parsed.worldMeta.compression}，耗时 ${parsed.worldMeta.parseDurationMs} ms）${warnSuffix}。`;
+    } else {
+      uploadHintType.value = 'success';
+      uploadHint.value = `已本地只读载入「${parsed.worldMeta.worldName}」：${parsed.pals.length} 只帕鲁 · ${parsed.baseCamps.length} 座据点 · ${parsed.guilds.length} 个公会（${parsed.worldMeta.compression}，耗时 ${parsed.worldMeta.parseDurationMs} ms）。`;
+    }
+  } catch (err) {
+    if (seq !== parseSeq) return;
+    if (err instanceof WasmSaveParseError && err.code === 'WASM_NOT_BUILT') {
+      uploadHintType.value = 'warning';
+      uploadHint.value = `已捕获本地 .sav 文件，但浏览器 WASM 解码内核尚未构建；本地开发请先运行 npm run build:wasm（在线版随 CI 自动构建）。`;
+    } else {
+      uploadHintType.value = 'error';
+      uploadHint.value = `存档解析失败：${err instanceof Error ? err.message : String(err)}`;
+    }
+  } finally {
+    if (seq === parseSeq) {
+      parsingSave.value = false;
     }
   }
-  pendingBundle.value = next;
-  uploadHint.value = `已识别本地存档组件（待接入 Rust WASM 解码器）：Level=${Boolean(next.levelSav)} · Players=${next.playerSavs.length} · GlobalPal=${Boolean(next.globalPalStorageSav)} · WorldOption=${Boolean(next.worldOptionSav)}。`;
+}
+
+function resetToDemoSave() {
+  parseSeq++;
+  pendingBundle.value = { playerSavs: [] };
+  currentSave.value = DEMO_SAVE_SNAPSHOT;
+  selectedPlayerUid.value = DEMO_SAVE_SNAPSHOT.defaultPlayerUid;
+  isRealSaveLoaded.value = false;
+  parsingSave.value = false;
+  uploadHintType.value = 'info';
+  uploadHint.value = '已切回 1.1 示范存档，可直接拖入新的世界存档文件夹重新分析。';
+}
+
+function mergePickedFiles(files: FileList) {
+  const incoming: SaveInputFileBundle = { playerSavs: [] };
+  let matchedCount = 0;
+  for (const f of Array.from(files)) {
+    const low = f.name.toLowerCase();
+    if (low === 'level.sav') {
+      incoming.levelSav = f;
+      matchedCount++;
+    } else if (low === 'levelmeta.sav') {
+      incoming.levelMetaSav = f;
+      matchedCount++;
+    } else if (low === 'worldoption.sav') {
+      incoming.worldOptionSav = f;
+      matchedCount++;
+    } else if (low === 'globalpalstorage.sav') {
+      incoming.globalPalStorageSav = f;
+      matchedCount++;
+    } else if (/^[0-9a-f]{32}\.sav$/i.test(f.name)) {
+      const idx = incoming.playerSavs.findIndex(
+        (p) => p.fileName.toLowerCase() === f.name.toLowerCase()
+      );
+      if (idx >= 0) incoming.playerSavs[idx] = { fileName: f.name, bytes: f };
+      else incoming.playerSavs.push({ fileName: f.name, bytes: f });
+      matchedCount++;
+    }
+  }
+  if (matchedCount > 0) {
+    const next = mergeSaveBundles(pendingBundle.value, incoming);
+    void parsePendingBundle(next);
+  } else {
+    uploadHintType.value = 'warning';
+    uploadHint.value = '未识别到有效的幻兽帕鲁 .sav 文件（支持 Level.sav、LevelMeta.sav、WorldOption.sav、Players/*.sav、GlobalPalStorage.sav）。';
+  }
 }
 
 function onFilePicked(e: Event) {
@@ -202,12 +291,19 @@ function onFilePicked(e: Event) {
 async function onGlobalDrop(e: DragEvent) {
   draggingOver.value = false;
   if (!e.dataTransfer) return;
-  const { bundle, detectedNames } = await collectSaveBundleFromDataTransfer(e.dataTransfer, pendingBundle.value);
-  pendingBundle.value = bundle;
+  const { bundle: incoming, detectedNames } = await collectSaveBundleFromDataTransfer(e.dataTransfer);
   if (detectedNames.length > 0) {
-    uploadHint.value = `已递归捕获 ${detectedNames.length} 个 .sav 文件（待接入 Rust WASM 解析）。`;
+    const next = mergeSaveBundles(pendingBundle.value, incoming);
+    void parsePendingBundle(next);
+  } else {
+    uploadHintType.value = 'warning';
+    uploadHint.value = '拖入内容中未发现 .sav 存档文件，请直接拖入包含 Level.sav 的世界存档目录。';
   }
 }
+
+onBeforeUnmount(() => {
+  wasmSaveParser.dispose();
+});
 </script>
 
 <template>
@@ -293,9 +389,9 @@ async function onGlobalDrop(e: DragEvent) {
             仅显示当前角色等级可解锁的图鉴与配种目标
           </n-tooltip>
 
-          <n-button key="pick-save-btn" size="small" type="info" @click="triggerFileSelect">
+          <n-button key="pick-save-btn" size="small" type="info" :loading="parsingSave" @click="triggerFileSelect">
             <template #icon><Upload :size="14" /></template>
-            导入存档
+            {{ parsingSave ? '解析中…' : '导入存档' }}
           </n-button>
         </div>
       </header>
@@ -355,8 +451,17 @@ async function onGlobalDrop(e: DragEvent) {
             <div class="wb-muted" style="font-size: 11.5px; line-height: 1.55;">
               <div>• 帕鲁图鉴：{{ gameData.species.length }} 种</div>
               <div>• 传奇/史诗图纸：{{ gameData.schematics.length }} 张</div>
-              <div>• 示范存档预览中（支持直拖）</div>
+              <div>• {{ isRealSaveLoaded ? `实档：${currentSave.worldMeta.worldName}` : '示范存档预览中（支持直拖）' }}</div>
             </div>
+            <n-button
+              v-if="isRealSaveLoaded"
+              size="tiny"
+              secondary
+              style="margin-top: 8px; width: 100%;"
+              @click="resetToDemoSave"
+            >
+              清空并恢复示范档
+            </n-button>
           </div>
         </aside>
 
@@ -374,7 +479,7 @@ async function onGlobalDrop(e: DragEvent) {
 
           <n-alert
             v-if="uploadHint"
-            type="info"
+            :type="uploadHintType"
             closable
             style="margin-bottom: 14px;"
             @close="uploadHint = null"
