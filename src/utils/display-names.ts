@@ -75,3 +75,14 @@ export function stripUeRichText(text: string | undefined): string {
   if (!text) return '';
   return text.replace(/<\/?[A-Za-z0-9_]+>/g, '').trim();
 }
+
+export function formatPalContainerLabel(
+  loc: { kind: string; boxPage?: number; boxSlot?: number },
+  lang: 'zh' | 'en' = 'zh'
+): string {
+  if (loc.kind === 'palbox') return lang === 'zh' ? `帕鲁箱 P${loc.boxPage ?? '?'}-${loc.boxSlot ?? '?'}` : `Palbox P${loc.boxPage ?? '?'}-${loc.boxSlot ?? '?'}`;
+  if (loc.kind === 'global_storage') return lang === 'zh' ? `全局箱 P${loc.boxPage ?? '?'}-${loc.boxSlot ?? '?'}` : `Global P${loc.boxPage ?? '?'}-${loc.boxSlot ?? '?'}`;
+  if (loc.kind === 'base') return lang === 'zh' ? '据点在岗' : 'Base Camp';
+  if (loc.kind === 'party') return lang === 'zh' ? '随身队伍' : 'Party';
+  return lang === 'zh' ? '其他' : 'Other';
+}

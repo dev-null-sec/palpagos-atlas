@@ -49,6 +49,26 @@ export interface PalSpecies {
   iconPath: string;
   partnerSkillNameZh?: string;
   partnerSkillDescZh?: string;
+  partnerSkillNameEn?: string;
+  partnerSkillDescEn?: string;
+  rarity?: number;
+  baseHp?: number;
+  baseAttack?: number;
+  baseDefense?: number;
+  learnset?: Array<{ skillId: string; level: number }>;
+}
+
+export interface ActiveSkillDef {
+  id: string;
+  nameZh: string;
+  nameEn: string;
+  element: PalElementType | 'None';
+  power: number;
+  cooldown: number;
+  descZh: string;
+  descEn: string;
+  isUnique?: boolean;
+  hasSkillFruit?: boolean;
 }
 
 export interface UniqueBreedingCombo {
@@ -129,6 +149,11 @@ export interface SchematicDef {
   dropSourceZh: string;
   iconPath?: string;
   relatedMarkerGuid?: string;
+  unlockTechLevel?: number;
+  physicalAtk?: number;
+  physicalDef?: number;
+  hpValue?: number;
+  durability?: number;
 }
 
 /** 1.1「霸」难度高难头目备战校验基准 */
@@ -185,6 +210,7 @@ export interface GameDataBundle {
   species: PalSpecies[];
   uniqueCombos: UniqueBreedingCombo[];
   passives: PassiveSkill[];
+  activeSkills?: ActiveSkillDef[];
   facilities: BaseFacilityDef[];
   condensation: CondensationRule[];
   questChains: QuestChainDef[];

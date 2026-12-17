@@ -16,6 +16,8 @@ const props = defineProps<{
   save: ParsedSaveContract;
   guild?: GuildSummary;
   gameData: GameDataBundle;
+  techFilterEnabled?: boolean;
+  playerLevel?: number;
   lang: 'zh' | 'en';
 }>();
 
@@ -36,11 +38,19 @@ const baseOptions = computed(() =>
   }))
 );
 
-const focusOptions: Array<{ label: string; value: BaseAuditFocus }> = [
-  { label: '夜间 24h 不断工', value: 'nocturnal_24h' },
-  { label: '白昼产能', value: 'daytime_output' },
-  { label: '均衡体检', value: 'balanced' },
-];
+const focusOptions = computed<Array<{ label: string; value: BaseAuditFocus }>>(() =>
+  props.lang === 'zh'
+    ? [
+        { label: '夜间 24h 不断工', value: 'nocturnal_24h' },
+        { label: '白昼产能', value: 'daytime_output' },
+        { label: '均衡体检', value: 'balanced' },
+      ]
+    : [
+        { label: '24h Night Shift', value: 'nocturnal_24h' },
+        { label: 'Daytime Output', value: 'daytime_output' },
+        { label: 'Balanced Audit', value: 'balanced' },
+      ]
+);
 
 const speciesMap = computed(() => buildSpeciesLookup(props.gameData.species));
 const passiveMap = computed(() => new Map(props.gameData.passives.map((p) => [p.id, p])));

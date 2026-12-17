@@ -1,0 +1,71 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+
+const ROOT = process.cwd();
+const PUBLIC_DIR = path.join(ROOT, 'public');
+const BUNDLE_PATH = path.join(PUBLIC_DIR, 'data', 'game', 'game_data.json');
+
+function assert(cond, msg) {
+  if (!cond) {
+    throw new Error(`[bundle-integrity] ${msg}`);
+  }
+}
+
+const raw = fs.readFileSync(BUNDLE_PATH, 'utf8');
+const bundle = JSON.parse(raw);
+const sha256 = crypto.createHash('sha256').update(raw).digest('hex');
+
+assert(Array.isArray(bundle.species) && bundle.species.length >= 250, `Expected >=250 species, got ${bundle.species?.length}`);
+assert(Array.isArray(bundle.uniqueCombos) && bundle.uniqueCombos.length >= 200, `Expected >=200 uniqueCombos, got ${bundle.uniqueCombos?.length}`);
+assert(Array.isArray(bundle.passives) && bundle.passives.length >= 400, `Expected >=400 passives, got ${bundle.passives?.length}`);
+assert(Array.isArray(bundle.activeSkills) && bundle.activeSkills.length >= 250, `Expected >=250 activeSkills, got ${bundle.activeSkills?.length}`);
+assert(Array.isArray(bundle.schematics) && bundle.schematics.length >= 200, `Expected >=200 schematics, got ${bundle.schematics?.length}`);
+assert(Array.isArray(bundle.markers) && bundle.markers.length >= 400, `Expected >=400 markers, got ${bundle.markers?.length}`);
+
+const checkedAssets = new Set();
+const missingAssets = [];
+
+function checkRelAsset(relPath) {
+  if (!relPath || typeof relPath !== 'string') return;
+  const normalized = relPath.replace(/^\.\//, '');
+  if (checkedAssets.has(normalized)) return;
+  checkedAssets.add(normalized);
+  const full = path.join(PUBLIC_DIR, normalized);
+  if (!fs.existsSync(full)) {
+    missingAssets.push(normalized);
+  }
+}
+
+for (const sp of bundle.species) checkRelAsset(sp.iconPath);
+for (const p of bundle.passives) checkRelAsset(p.iconPath);
+for (const sc of bundle.schematics) checkRelAsset(sc.iconPath);
+for (const m of bundle.markers) {
+  checkRelAsset(m.iconPath);
+  assert(
+    Number.isFinite(m.pixelX) && Number.isFinite(m.pixelY) && m.pixelX >= 0 && m.pixelX <= 2048 && m.pixelY >= 0 && m.pixelY <= 2048,
+    `Marker out of [0..2048] map bounds: ${m.nameZh} (${m.pixelX}, ${m.pixelY})`
+  );
+}
+checkRelAsset(bundle.worldMap?.imagePath);
+checkRelAsset('./data/game/tree_map.webp');
+
+for (const mapIcon of [
+  './icons/map/lifmunk_effigy.webp',
+  './icons/map/skill_fruit.webp',
+  './icons/map/treasure_chest.webp',
+  './icons/map/fast_travel.webp',
+  './icons/map/note_journal.webp',
+  './icons/map/oil_rig.webp',
+  './icons/map/base_camp.webp',
+]) {
+  checkRelAsset(mapIcon);
+}
+
+assert(missingAssets.length === 0, `Missing referenced assets in public/: ${missingAssets.slice(0, 10).join(', ')}`);
+
+console.log(
+  `[bundle-integrity] OK: ${bundle.species.length} species, ${bundle.activeSkills.length} activeSkills, ` +
+    `${bundle.schematics.length} schematics, ${bundle.markers.length} markers, ${checkedAssets.size} unique assets verified. ` +
+    `game_data.json sha256=${sha256.slice(0, 16)}...`
+);

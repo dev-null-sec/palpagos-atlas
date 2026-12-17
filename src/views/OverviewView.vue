@@ -10,7 +10,7 @@ import type { GameDataBundle } from '@/contracts/game-data';
 import type { GuildSummary, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
 import PalAvatar from '@/components/PalAvatar.vue';
 
-export type WorkbenchTab = 'overview' | 'breeding' | 'base' | 'atlas' | 'palbox';
+export type WorkbenchTab = 'overview' | 'breeding' | 'base' | 'atlas' | 'palbox' | 'codex';
 
 const QUEST_PARTNER_PAL: Record<string, string> = {
   Sub_TowerBossAwaken_GrassBoss: 'ElecPanda',
@@ -35,7 +35,10 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'navigate', tab: WorkbenchTab): void;
+  (e: 'export-poster'): void;
 }>();
+
+const isZh = computed(() => props.lang === 'zh');
 
 const speciesMap = computed(() => new Map(props.gameData.species.map((s) => [s.id, s])));
 
@@ -119,13 +122,13 @@ const cleanWorldName = computed(() => props.save.worldMeta.worldName.replace(/�
   <div style="display: flex; flex-direction: column; gap: 18px;">
     <div class="wb-page-header" style="margin-bottom: 0;">
       <div>
-        <h1 class="wb-page-title">牧场总览与版本进度</h1>
-        <p class="wb-page-sub">一屏扫清 1.1 高塔招募进度、传奇设计图缺口、翠叶鼠补漏与据点隐患</p>
+        <h1 class="wb-page-title">{{ isZh ? '牧场总览与版本进度' : 'Ranch Overview & 1.1 Progress' }}</h1>
+        <p class="wb-page-sub">{{ isZh ? '一屏扫清 1.1 高塔招募进度、传奇设计图缺口、翠叶鼠补漏与据点隐患' : 'Track 1.1 tower recruit quests, schematic gaps, effigies & base health at a glance' }}</p>
       </div>
       <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-        <span class="wb-pill-stat">第 {{ save.worldMeta.inGameDay }} 天</span>
-        <span class="wb-pill-stat">据点上限 {{ save.worldMeta.baseCampWorkerMaxNum ?? 15 }} 只</span>
-        <span class="wb-pill-stat">掉落物 {{ save.health.dynamicDroppedItemCount }} · 幽灵实体 {{ save.health.orphanPalCount }}</span>
+        <span class="wb-pill-stat">{{ isZh ? `第 ${save.worldMeta.inGameDay} 天` : `Day ${save.worldMeta.inGameDay}` }}</span>
+        <span class="wb-pill-stat">{{ isZh ? `据点上限 ${save.worldMeta.baseCampWorkerMaxNum ?? 15} 只` : `Worker Cap ${save.worldMeta.baseCampWorkerMaxNum ?? 15}` }}</span>
+        <span class="wb-pill-stat">{{ isZh ? `掉落物 ${save.health.dynamicDroppedItemCount} · 幽灵实体 ${save.health.orphanPalCount}` : `Drops ${save.health.dynamicDroppedItemCount} · Orphans ${save.health.orphanPalCount}` }}</span>
       </div>
     </div>
 
@@ -172,11 +175,14 @@ const cleanWorldName = computed(() => props.save.worldMeta.worldName.replace(/�
       </div>
 
       <div style="position: relative; z-index: 1; display: flex; gap: 8px; flex-wrap: wrap;">
-        <n-button size="small" secondary type="info" @click="emit('navigate', 'breeding')">
-          配种 &amp;「霸」战备
+        <n-button size="small" secondary type="warning" @click="emit('export-poster')">
+          {{ isZh ? '生成一图流名片' : 'Export Poster' }}
         </n-button>
-        <n-button size="small" secondary type="success" @click="emit('navigate', 'atlas')">
-          打开全岛雷达
+        <n-button size="small" secondary type="info" @click="emit('navigate', 'breeding')">
+          {{ isZh ? '配种 &「霸」战备' : 'Breeding & Supreme' }}
+        </n-button>
+        <n-button size="small" secondary type="success" @click="emit('navigate', 'codex')">
+          {{ isZh ? '打开帕鲁百科' : 'Wiki & Codex' }}
         </n-button>
       </div>
     </div>
@@ -186,7 +192,7 @@ const cleanWorldName = computed(() => props.save.worldMeta.worldName.replace(/�
       <div class="wb-card wb-card-interactive wb-kpi-card wb-kpi-emerald">
         <div>
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
-            <span class="wb-muted">翠叶鼠雕像进度</span>
+            <span class="wb-muted">{{ isZh ? '翠叶鼠雕像进度' : 'Lifmunk Effigies' }}</span>
             <span class="wb-kpi-icon" style="padding: 3px; overflow: hidden;">
               <img :src="'./icons/pals/T_Carbunclo_icon_normal.webp'" alt="" decoding="sync" style="width: 24px; height: 24px; border-radius: 50%; object-fit: cover;" />
             </span>
@@ -216,7 +222,7 @@ const cleanWorldName = computed(() => props.save.worldMeta.worldName.replace(/�
       <div class="wb-card wb-card-interactive wb-kpi-card wb-kpi-gold">
         <div>
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
-            <span class="wb-muted">传奇 / 史诗设计图</span>
+            <span class="wb-muted">{{ isZh ? '传奇 / 史诗设计图' : 'High-Tier Schematics' }}</span>
             <span class="wb-kpi-icon" style="padding: 3px;">
               <img :src="'./icons/items/T_itemicon_Material_Blueprint.webp'" alt="" decoding="sync" style="width: 22px; height: 22px; object-fit: contain;" />
             </span>
@@ -237,7 +243,7 @@ const cleanWorldName = computed(() => props.save.worldMeta.worldName.replace(/�
       <div class="wb-card wb-card-interactive wb-kpi-card wb-kpi-sky">
         <div>
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
-            <span class="wb-muted">帕鲁全库与「霸」备战</span>
+            <span class="wb-muted">{{ isZh ? '帕鲁全库与「霸」备战' : 'Palbox & Supreme Prep' }}</span>
             <span class="wb-kpi-icon" style="padding: 4px;">
               <img :src="'./icons/ui/T_Icon_PalGlobalInport.webp'" alt="" decoding="sync" style="width: 20px; height: 20px; object-fit: contain;" />
             </span>
@@ -258,7 +264,7 @@ const cleanWorldName = computed(() => props.save.worldMeta.worldName.replace(/�
       <div class="wb-card wb-card-interactive wb-kpi-card wb-kpi-violet">
         <div>
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
-            <span class="wb-muted">公会据点红灯体检</span>
+            <span class="wb-muted">{{ isZh ? '公会据点红灯体检' : 'Guild Base Audit' }}</span>
             <span class="wb-kpi-icon" style="padding: 4px;">
               <img :src="'./icons/ui/T_icon_palwork_04.webp'" alt="" decoding="sync" style="width: 20px; height: 20px; object-fit: contain;" />
             </span>
@@ -282,9 +288,9 @@ const cleanWorldName = computed(() => props.save.worldMeta.worldName.replace(/�
       <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; flex-wrap: wrap; gap: 8px;">
         <div style="display: flex; align-items: center; gap: 8px;">
           <span style="width: 3px; height: 15px; border-radius: 99px; background: var(--wb-accent);" />
-          <strong style="font-size: 15px;">1.1 高塔首领招募 &amp; 世界树「遗失的记忆」追踪矩阵</strong>
+          <strong style="font-size: 15px;">{{ isZh ? '1.1 高塔首领招募 & 世界树「遗失的记忆」追踪矩阵' : '1.1 Tower Boss Recruits & World Tree Lost Memories' }}</strong>
         </div>
-        <span class="wb-muted">已收编 / 完成 <b class="tabular-nums" style="color: var(--wb-text);">{{ completedQuestCount }} / {{ gameData.questChains.length }}</b></span>
+        <span class="wb-muted">{{ isZh ? '已收编 / 完成' : 'Completed' }} <b class="tabular-nums" style="color: var(--wb-text);">{{ completedQuestCount }} / {{ gameData.questChains.length }}</b></span>
       </div>
 
       <!-- 世界树主线独占一行横幅卡 -->
@@ -411,8 +417,8 @@ const cleanWorldName = computed(() => props.save.worldMeta.worldName.replace(/�
     <!-- 12 捕经验缺口 -->
     <div class="wb-card">
       <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
-        <strong style="font-size: 15px;">临门一脚 · 差几只拿满 12 捕经验加成</strong>
-        <span class="wb-muted">共 {{ nearTwelveSpecies.length }} 种接近满捕</span>
+        <strong style="font-size: 15px;">{{ isZh ? '临门一脚 · 差几只拿满 12 捕经验加成' : 'Near 12-Capture EXP Bonus' }}</strong>
+        <span class="wb-muted">{{ isZh ? `共 ${nearTwelveSpecies.length} 种接近满捕` : `${nearTwelveSpecies.length} species remaining` }}</span>
       </div>
       <div v-if="nearTwelveSpecies.length === 0" class="wb-muted">当前可见图鉴均已抓满 12 只或尚未开抓。</div>
       <div v-else class="wb-grid-6">

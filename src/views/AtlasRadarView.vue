@@ -22,21 +22,25 @@ const props = defineProps<{
   save: ParsedSaveContract;
   player: PlayerProgressSummary;
   gameData: GameDataBundle;
+  techFilterEnabled?: boolean;
+  focusMarkerGuid?: string;
   lang: 'zh' | 'en';
 }>();
+const isZh = computed(() => props.lang === 'zh');
 
 const LAYER_CONFIG: Array<{
   type: MapMarkerType;
   label: string;
+  labelEn: string;
   color: string;
   icon: string;
 }> = [
-  { type: 'lifmunk_effigy', label: '翠叶鼠雕像', color: '#34d399', icon: './icons/map/lifmunk_effigy.webp' },
-  { type: 'skill_fruit_tree', label: '技能果实树', color: '#a855f7', icon: './icons/map/skill_fruit.webp' },
-  { type: 'schematic_drop', label: '传奇图纸点', color: '#f5b942', icon: './icons/map/treasure_chest.webp' },
-  { type: 'fast_travel', label: '传送点', color: '#38bdf8', icon: './icons/map/fast_travel.webp' },
-  { type: 'field_boss', label: '野外头目', color: '#fb7185', icon: './icons/pals/T_Anubis_icon_normal.webp' },
-  { type: 'note', label: '探索手记', color: '#2dd4bf', icon: './icons/map/note_journal.webp' },
+  { type: 'lifmunk_effigy', label: '翠叶鼠雕像', labelEn: 'Effigies', color: '#34d399', icon: './icons/map/lifmunk_effigy.webp' },
+  { type: 'skill_fruit_tree', label: '技能果实树', labelEn: 'Skill Trees', color: '#a855f7', icon: './icons/map/skill_fruit.webp' },
+  { type: 'schematic_drop', label: '传奇图纸点', labelEn: 'Chests/Rigs', color: '#f5b942', icon: './icons/map/treasure_chest.webp' },
+  { type: 'fast_travel', label: '传送点', labelEn: 'Fast Travel', color: '#38bdf8', icon: './icons/map/fast_travel.webp' },
+  { type: 'field_boss', label: '野外头目', labelEn: 'Field Bosses', color: '#fb7185', icon: './icons/pals/T_Anubis_icon_normal.webp' },
+  { type: 'note', label: '探索手记', labelEn: 'Journals', color: '#2dd4bf', icon: './icons/map/note_journal.webp' },
 ];
 
 const WORLD_REGIONS: Array<{
@@ -315,9 +319,34 @@ function isCollected(m: MapMarker): boolean {
 }
 
 const layerScopedMarkers = computed(() =>
-  props.gameData.markers.filter((m) =>
-    mapLayer.value === 'tree' ? m.regionEn === 'World Tree' : m.regionEn !== 'World Tree'
-  )
+  props.gameData.markers.filter((m) => {
+    const inLayer = mapLayer.value === 'tree' ? m.regionEn === 'World Tree' : m.regionEn !== 'World Tree';
+    if (!inLayer) return false;
+    if (
+      props.techFilterEnabled &&
+      (m.type === 'field_boss' || m.type === 'schematic_drop') &&
+      m.recommendedLevel &&
+      m.recommendedLevel > props.player.level + 8
+    ) {
+      return false;
+    }
+    return true;
+  })
+);
+
+watch(
+  () => props.focusMarkerGuid,
+  (guid) => {
+    if (!guid) return;
+    const target = props.gameData.markers.find((m) => m.guid?.toUpperCase() === guid.toUpperCase());
+    if (!target) return;
+    mapLayer.value = target.regionEn === 'World Tree' ? 'tree' : 'world';
+    if (!selectedTypes.value.includes(target.type)) {
+      selectedTypes.value = [...selectedTypes.value, target.type];
+    }
+    focusMarker(target);
+  },
+  { immediate: true }
 );
 
 const typeCounts = computed(() => {
@@ -414,7 +443,9 @@ function selectionRingProps(m: MapMarker) {
 }
 
 function markerTypeLabel(t: MapMarkerType): string {
-  return LAYER_CONFIG.find((c) => c.type === t)?.label ?? t;
+  const cfg = LAYER_CONFIG.find((c) => c.type === t);
+  if (!cfg) return t;
+  return isZh.value ? cfg.label : cfg.labelEn;
 }
 
 function markerStatusInfo(m: MapMarker): { text: string; color: string; hint?: string } {
@@ -484,16 +515,16 @@ const nearestFastTravelForSelected = computed(() => {
   <div style="display: flex; flex-direction: column; gap: 12px;">
     <div class="wb-page-header" style="margin-bottom: 0;">
       <div>
-        <h1 class="wb-page-title">群岛交互收集雷达</h1>
-        <p class="wb-page-sub">滚轮缩放与按住拖拽探索，野外头目直接显示帕鲁头像，点选任意标点可复制坐标或按最近传送点补漏</p>
+        <h1 class="wb-page-title">{{ isZh ? '群岛交互收集雷达' : 'Interactive Atlas Radar' }}</h1>
+        <p class="wb-page-sub">{{ isZh ? '滚轮缩放与按住拖拽探索，已全面接入原版游戏内标点图标，点选任意标点可复制坐标或按最近传送点补漏' : 'Zoom & pan HD map with official game icons; click any pin to copy coords or plan fast-travel routes' }}</p>
       </div>
       <div style="display: flex; align-items: center; gap: 8px; flex-wrap: nowrap;">
-        <span class="wb-pill-stat">当前显示 <b class="tabular-nums">{{ visibleMarkers.length }}</b> 个标点</span>
+        <span class="wb-pill-stat">{{ isZh ? '当前显示' : 'Showing' }} <b class="tabular-nums">{{ visibleMarkers.length }}</b> {{ isZh ? '个标点' : 'pins' }}</span>
         <n-button size="small" secondary @click="showRoutePanel = !showRoutePanel">
           <template #icon>
             <component :is="showRoutePanel ? PanelRightClose : PanelRightOpen" :size="14" />
           </template>
-          {{ showRoutePanel ? '收起顺路清单' : '展开顺路清单' }}
+          {{ showRoutePanel ? (isZh ? '收起顺路清单' : 'Hide Route') : (isZh ? '展开顺路清单' : 'Show Route') }}
         </n-button>
       </div>
     </div>
@@ -523,22 +554,22 @@ const nearestFastTravelForSelected = computed(() => {
             style="width: 16px; height: 16px; object-fit: contain; border-radius: 3px; flex-shrink: 0;"
             :style="{ opacity: selectedTypes.includes(cfg.type) ? 1 : 0.45, filter: selectedTypes.includes(cfg.type) ? 'none' : 'grayscale(0.75)' }"
           />
-          <span>{{ cfg.label }}</span>
+          <span>{{ isZh ? cfg.label : cfg.labelEn }}</span>
           <span class="tabular-nums" style="font-size: 11px; opacity: 0.72;">{{ typeCounts[cfg.type] ?? 0 }}</span>
         </button>
       </div>
 
       <div style="display: flex; align-items: center; gap: 12px; flex-wrap: nowrap; white-space: nowrap;">
         <n-radio-group v-model:value="mapLayer" size="small">
-          <n-radio-button value="world">帕洛斯主岛</n-radio-button>
-          <n-radio-button value="tree">世界树区域</n-radio-button>
+          <n-radio-button value="world">{{ isZh ? '帕洛斯主岛' : 'Palpagos' }}</n-radio-button>
+          <n-radio-button value="tree">{{ isZh ? '世界树区域' : 'World Tree' }}</n-radio-button>
         </n-radio-group>
         <label
           style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer; user-select: none; white-space: nowrap;"
           @click="uncollectedOnly = !uncollectedOnly"
         >
           <n-switch :value="uncollectedOnly" size="small" @update:value="(v) => (uncollectedOnly = v)" @click.stop />
-          <span class="wb-muted">隐藏已收集</span>
+          <span class="wb-muted">{{ isZh ? '隐藏已收集' : 'Hide Collected' }}</span>
         </label>
       </div>
     </div>

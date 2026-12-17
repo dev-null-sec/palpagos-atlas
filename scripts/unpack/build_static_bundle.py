@@ -159,12 +159,56 @@ def main():
     items = load_json("items.json")
     world = load_json("world.json")
     ftp = load_json("fast_travel_points.json")
+    learnset_raw = load_json("pals_learnset.json").get("learnset", {})
     zh = load_json(os.path.join("i18n", "zh_CN.json"))
 
     zh_chars = zh.get("characters", {})
     zh_passives = zh.get("passives", {})
+    zh_skills = zh.get("skills", {})
     zh_items = zh.get("items", {})
     zh_structs = zh.get("structures", {})
+
+    # 2a. 技能果实可获取 WazaID 集合 & 主动技能图鉴
+    fruit_waza_ids = set()
+    for it in items.get("items", []):
+        if str(it.get("asset", "")).startswith("SkillCard_"):
+            wid = str(it.get("waza_id", "")).replace("EPalWazaID::", "")
+            if wid and wid != "None":
+                fruit_waza_ids.add(wid)
+
+    active_skills_list = []
+    seen_sk = set()
+    for sk in skills.get("skills", []):
+        sid = sk.get("asset", "")
+        if not sid or sid in seen_sk or sid == "None":
+            continue
+        loc = zh_skills.get(sid)
+        if not loc or not loc.get("name"):
+            continue
+        seen_sk.add(sid)
+        active_skills_list.append({
+            "id": sid,
+            "nameZh": loc.get("name") or sk.get("name") or sid,
+            "nameEn": sk.get("name") or sid,
+            "element": sk.get("element") or "Normal",
+            "power": int(sk.get("display_power") or sk.get("power") or 0),
+            "cooldown": float(sk.get("cooldown") or 0),
+            "descZh": (loc.get("description") or sk.get("description") or "").replace("\r\n", " ").strip(),
+            "descEn": (sk.get("description") or "").replace("\r\n", " ").strip(),
+            "isUnique": sid.startswith("Unique_"),
+            "hasSkillFruit": sid in fruit_waza_ids,
+        })
+
+    # 2b. 科技解锁等级反查表（配方 ID -> 科技等级）
+    tech_by_recipe = {}
+    for t in world.get("technology", []):
+        lv_cap = int(t.get("level_cap", 0) or 0)
+        if lv_cap <= 0:
+            continue
+        for rec in t.get("unlock_item_recipes", []):
+            tech_by_recipe[rec] = min(tech_by_recipe.get(rec, lv_cap), lv_cap)
+        for bo in t.get("unlock_build_objects", []):
+            tech_by_recipe[bo] = min(tech_by_recipe.get(bo, lv_cap), lv_cap)
 
     pal_info = bd.get("pal_info", {})
 
@@ -190,6 +234,12 @@ def main():
         elems = [el for el in (stats.get("element_type1"), stats.get("element_type2")) if el and el != "None"]
         work_raw = p.get("work_suitabilities", {})
         work_clean = {k: int(v) for k, v in work_raw.items() if isinstance(v, (int, float)) and v > 0}
+        pal_learn = []
+        for entry in learnset_raw.get(pid, []):
+            if entry.get("source") == "levelup":
+                wid = str(entry.get("WazaID", "")).replace("EPalWazaID::", "")
+                if wid and wid != "None":
+                    pal_learn.append({"skillId": wid, "level": int(entry.get("level", 1) or 1)})
 
         species_list.append({
             "id": pid,
@@ -209,6 +259,13 @@ def main():
             "iconPath": copy_icon_rel(p.get("icon", "")),
             "partnerSkillNameZh": loc_zh.get("partner_skill") or p.get("partner_skill") or "",
             "partnerSkillDescZh": loc_zh.get("description") or p.get("description") or "",
+            "partnerSkillNameEn": p.get("partner_skill") or "",
+            "partnerSkillDescEn": p.get("description") or "",
+            "rarity": int(stats.get("rarity", 1) or 1),
+            "baseHp": int(stats.get("hp", 0) or 0),
+            "baseAttack": int(max(stats.get("shot_attack", 0) or 0, stats.get("melee_attack", 0) or 0)),
+            "baseDefense": int(stats.get("defense", 0) or 0),
+            "learnset": pal_learn,
         })
 
     species_list.sort(key=lambda x: (int(re.sub(r"\D", "", x["zukanIndex"]) or 9999), x["id"]))
@@ -283,7 +340,7 @@ def main():
     # 5. 传奇 / 史诗设计图清单（items.json 中的 Blueprint 筛选，剔除 _fix / Test 重复，并匹配本体装备图标）
     items_by_id = {it.get("asset", ""): it for it in items.get("items", []) if it.get("asset")}
 
-    def resolve_schematic_icon(blueprint_id: str, fallback_icon: str) -> str:
+    def resolve_schematic_base(blueprint_id: str):
         raw = blueprint_id[len("Blueprint_"):] if blueprint_id.startswith("Blueprint_") else blueprint_id
         cands = [
             raw,
@@ -295,10 +352,16 @@ def main():
         ]
         for cand in cands:
             base_it = items_by_id.get(cand)
-            if base_it and base_it.get("icon"):
-                p = copy_icon_rel(base_it["icon"])
-                if p:
-                    return p
+            if base_it:
+                return cand, base_it
+        return raw, None
+
+    def resolve_schematic_icon(blueprint_id: str, fallback_icon: str) -> str:
+        _, base_it = resolve_schematic_base(blueprint_id)
+        if base_it and base_it.get("icon"):
+            p = copy_icon_rel(base_it["icon"])
+            if p:
+                return p
         return copy_icon_rel(fallback_icon)
 
     schematics_list = []
@@ -319,6 +382,14 @@ def main():
         rarity = "legendary" if rarity_num >= 4 else "epic"
         slot = "accessory" if "Accessory" in iid else ("armor" if "Armor" in iid else ("helm" if "Head" in iid or "Helm" in iid else "weapon"))
         is_endgame = any(k in iid for k in ("Whale", "WorldTree", "Laser", "Plasma", "Terra"))
+        base_id, base_it = resolve_schematic_base(iid)
+        raw_stem = re.sub(r"_[0-9]+$", "", base_id)
+        tech_lv = (
+            tech_by_recipe.get(base_id)
+            or tech_by_recipe.get(raw_stem)
+            or tech_by_recipe.get(raw_stem + "_Default1")
+            or (65 if is_endgame else (48 if rarity == "legendary" else 32))
+        )
         schematics_list.append({
             "itemId": iid,
             "nameZh": name_zh,
@@ -328,6 +399,11 @@ def main():
             "isNewEndgame": is_endgame,
             "dropSourceZh": format_schematic_source(loc.get("description", ""), rarity, slot, is_endgame),
             "iconPath": resolve_schematic_icon(iid, it.get("icon", "")),
+            "unlockTechLevel": int(tech_lv),
+            "physicalAtk": int((base_it or it).get("physical_atk") or 0),
+            "physicalDef": int((base_it or it).get("physical_def") or 0),
+            "hpValue": int((base_it or it).get("hp_value") or 0),
+            "durability": int((base_it or it).get("durability") or 0),
         })
 
     # 6. 核心据点设施（从 world.json structures 提炼并标注工作适应性需求）
@@ -702,6 +778,7 @@ def main():
         "species": species_list,
         "uniqueCombos": unique_combos,
         "passives": passives_list,
+        "activeSkills": active_skills_list,
         "facilities": facilities_list,
         "condensation": [
             {"star": 1, "stepRequired": 4, "cumulativeRequired": 4, "workSuitabilityBonusAtMax": False},

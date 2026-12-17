@@ -19,6 +19,7 @@ const props = defineProps<{
   player: PlayerProgressSummary;
   gameData: GameDataBundle;
   techFilterEnabled: boolean;
+  initialTargetSpeciesId?: string;
   lang: 'zh' | 'en';
 }>();
 
@@ -26,7 +27,13 @@ const emit = defineEmits<{
   (e: 'locate-pal', pal: ParsedPalInstance): void;
 }>();
 
-const targetSpeciesId = ref('Anubis');
+const targetSpeciesId = ref(props.initialTargetSpeciesId || 'Anubis');
+watch(
+  () => props.initialTargetSpeciesId,
+  (id) => {
+    if (id) targetSpeciesId.value = id;
+  }
+);
 const requiredPassiveIds = ref<string[]>(['CraftSpeed_up2', 'CraftSpeed_up3']);
 const inventoryOnly = ref(true);
 const prioritizeHighIv = ref(false);

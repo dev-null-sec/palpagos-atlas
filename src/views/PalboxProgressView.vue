@@ -14,8 +14,10 @@ const props = defineProps<{
   guild?: GuildSummary;
   gameData: GameDataBundle;
   highlightedPalId?: string;
+  techFilterEnabled?: boolean;
   lang: 'zh' | 'en';
 }>();
+const isZh = computed(() => props.lang === 'zh');
 
 const keyword = ref('');
 const locationFilter = ref<'all' | 'palbox' | 'global_storage' | 'base' | 'party'>('all');
@@ -104,6 +106,7 @@ const ownedSchematicCount = computed(
 const filteredSchematics = computed(() => {
   const kw = schematicKeyword.value.trim().toLowerCase();
   return props.gameData.schematics.filter((sc) => {
+    if (props.techFilterEnabled && sc.unlockTechLevel && sc.unlockTechLevel > props.player.level + 5) return false;
     const owned = ownedSchematicSet.value.has(sc.itemId);
     if (schematicFilter.value === 'missing' && owned) return false;
     if (schematicFilter.value === 'owned' && !owned) return false;
@@ -174,13 +177,13 @@ const condensationSummary = computed(() => {
   <div style="display: flex; flex-direction: column; gap: 16px;">
     <div class="wb-page-header" style="margin-bottom: 0;">
       <div>
-        <h1 class="wb-page-title">帕鲁全库与设计图查漏</h1>
-        <p class="wb-page-sub">跨世界全局箱 + 帕鲁箱多维秒查，并自动合并背包与公会储物箱盘点传奇设计图</p>
+        <h1 class="wb-page-title">{{ isZh ? '帕鲁全库与设计图查漏' : 'Palbox, Global Storage & Schematics' }}</h1>
+        <p class="wb-page-sub">{{ isZh ? '跨世界全局箱 + 帕鲁箱多维秒查，并自动合并背包与公会储物箱盘点传奇设计图' : 'Inspect Palbox/Global Storage Pals & audit inventory + guild chest schematics' }}</p>
       </div>
     </div>
 
     <n-tabs type="line" animated>
-      <n-tab-pane name="palbox" tab="帕鲁箱与全局箱透视（觉醒/突变/IV）">
+      <n-tab-pane name="palbox" :tab="isZh ? '帕鲁箱与全局箱透视（觉醒/突变/IV）' : 'Palbox & Global Storage'">
         <div style="display: flex; flex-direction: column; gap: 14px;">
           <div class="wb-card" style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;">
             <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
@@ -326,7 +329,7 @@ const condensationSummary = computed(() => {
         </div>
       </n-tab-pane>
 
-      <n-tab-pane name="schematics" tab="传奇/史诗设计图实档查漏">
+      <n-tab-pane name="schematics" :tab="isZh ? '传奇/史诗设计图实档查漏' : 'Schematics Checklist'">
         <div style="display: flex; flex-direction: column; gap: 14px;">
           <div class="wb-card" style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px;">
             <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px;">
@@ -403,10 +406,19 @@ const condensationSummary = computed(() => {
                 </div>
                 <div style="display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px;">
                   <n-tag size="tiny" :bordered="false" :type="sc.rarity === 'legendary' ? 'warning' : 'info'">
-                    {{ sc.rarity === 'legendary' ? '传奇' : '史诗' }}
+                    {{ sc.rarity === 'legendary' ? (isZh ? '传奇' : 'Legendary') : (isZh ? '史诗' : 'Epic') }}
                   </n-tag>
                   <n-tag size="tiny" :bordered="false" type="default">
                     {{ slotLabel(sc.slotType) }}
+                  </n-tag>
+                  <n-tag v-if="sc.unlockTechLevel" size="tiny" :bordered="false" type="default">
+                    Lv.{{ sc.unlockTechLevel }}
+                  </n-tag>
+                  <n-tag v-if="sc.physicalAtk" size="tiny" :bordered="false" type="error">
+                    ATK {{ sc.physicalAtk }}
+                  </n-tag>
+                  <n-tag v-else-if="sc.physicalDef" size="tiny" :bordered="false" type="info">
+                    DEF {{ sc.physicalDef }}
                   </n-tag>
                 </div>
                 <div class="wb-muted" style="font-size: 12px; line-height: 1.45;">

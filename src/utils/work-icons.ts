@@ -40,3 +40,14 @@ export function getElementLabel(el: PalElementType, lang: 'zh' | 'en' = 'zh'): s
   if (!meta) return el;
   return lang === 'zh' ? meta.labelZh : meta.labelEn;
 }
+
+export function getWorkIcon(work: string): string {
+  const meta = WORK_META[work as WorkSuitabilityType];
+  return meta?.icon ?? './icons/ui/T_icon_palwork_04.webp';
+}
+
+export function getWorkLabel(work: string, lang: 'zh' | 'en' = 'zh'): string {
+  const meta = WORK_META[work as WorkSuitabilityType];
+  if (!meta) return work;
+  return lang === 'zh' ? meta.labelZh : meta.labelEn;
+}

@@ -12,10 +12,12 @@ import {
 } from 'naive-ui';
 import {
   ArrowLeft,
+  BookOpen,
   Compass,
   Database,
   Factory,
   GitFork,
+  Image as ImageIcon,
   LayoutDashboard,
   Radio,
   RefreshCw,
@@ -45,6 +47,8 @@ import BreedingLabView from '@/views/BreedingLabView.vue';
 import BaseOpsView from '@/views/BaseOpsView.vue';
 import AtlasRadarView from '@/views/AtlasRadarView.vue';
 import PalboxProgressView from '@/views/PalboxProgressView.vue';
+import WikiCodexView from '@/views/WikiCodexView.vue';
+import PosterExportModal from '@/components/PosterExportModal.vue';
 
 const themeOverrides: GlobalThemeOverrides = {
   common: {
@@ -78,8 +82,12 @@ const themeOverrides: GlobalThemeOverrides = {
 const activeTab = ref<WorkbenchTab>('overview');
 const backTabStack = ref<WorkbenchTab[]>([]);
 const highlightedPalId = ref<string | undefined>(undefined);
+const breedingPresetSpeciesId = ref<string | undefined>(undefined);
+const atlasFocusMarkerGuid = ref<string | undefined>(undefined);
+const showPosterModal = ref(false);
 
 const lang = ref<'zh' | 'en'>('zh');
+const isZh = computed(() => lang.value === 'zh');
 const techFilterEnabled = ref(false);
 const gameData = ref<GameDataBundle>(DEMO_GAME_DATA);
 const dataSourceLoaded = ref(false);
@@ -363,6 +371,13 @@ const atlasNavItems = computed(() => [
     icon: Database,
     badge: `${gameData.value.schematics.length}`,
   },
+  {
+    id: 'codex' as WorkbenchTab,
+    labelZh: '帕鲁百科全图鉴',
+    labelEn: 'Wiki & Codex',
+    icon: BookOpen,
+    badge: `${gameData.value.species.length}`,
+  },
 ]);
 
 function switchTab(next: WorkbenchTab, pushBack = false) {
@@ -371,6 +386,7 @@ function switchTab(next: WorkbenchTab, pushBack = false) {
   } else if (!pushBack) {
     backTabStack.value = [];
     highlightedPalId.value = undefined;
+    atlasFocusMarkerGuid.value = undefined;
   }
   activeTab.value = next;
 }
@@ -380,12 +396,38 @@ function goBack() {
   if (!prev) return;
   backTabStack.value = backTabStack.value.slice(0, -1);
   highlightedPalId.value = undefined;
+  atlasFocusMarkerGuid.value = undefined;
   activeTab.value = prev;
 }
 
 function handleLocatePal(pal: ParsedPalInstance) {
   highlightedPalId.value = pal.instanceId;
   switchTab('palbox', true);
+}
+
+function handleCodexBreedTarget(speciesId: string) {
+  breedingPresetSpeciesId.value = speciesId;
+  switchTab('breeding', true);
+}
+
+function handleCodexLocateBoss(speciesId: string) {
+  const bossMarker = gameData.value.markers.find(
+    (m) => m.type === 'field_boss' && m.speciesId?.toLowerCase() === speciesId.toLowerCase()
+  );
+  if (bossMarker?.guid) {
+    atlasFocusMarkerGuid.value = bossMarker.guid;
+  }
+  switchTab('atlas', true);
+}
+
+function handleCodexLocateSchematic(markerGuid?: string) {
+  const target =
+    (markerGuid && gameData.value.markers.find((m) => m.guid === markerGuid)) ||
+    gameData.value.markers.find((m) => m.type === 'schematic_drop');
+  if (target?.guid) {
+    atlasFocusMarkerGuid.value = target.guid;
+  }
+  switchTab('atlas', true);
 }
 
 function triggerFileSelect() {
@@ -538,15 +580,15 @@ onBeforeUnmount(() => {
             />
           </div>
           <div style="display: flex; align-items: baseline; gap: 8px; white-space: nowrap;">
-            <strong style="font-size: 15.5px; letter-spacing: -0.01em; color: #f8fafc;">《帕洛斯图志》</strong>
-            <span class="wb-muted wb-brand-ver" style="font-size: 11.5px;">v1.1 工作台</span>
+            <strong style="font-size: 15.5px; letter-spacing: -0.01em; color: #f8fafc;">{{ isZh ? '《帕洛斯图志》' : 'Palpagos Atlas' }}</strong>
+            <span class="wb-muted wb-brand-ver" style="font-size: 11.5px;">{{ isZh ? 'v1.1 工作台' : 'v1.1 Suite' }}</span>
           </div>
           <span
             class="wb-pill-stat wb-readonly-badge"
             style="border-color: rgba(52,211,153,0.3); color: #6ee7b7; background: rgba(16,185,129,0.08);"
           >
             <ShieldCheck :size="13" />
-            本地只读不改档
+            {{ isZh ? '本地只读不改档' : '100% Read-Only' }}
           </span>
         </div>
 
@@ -555,16 +597,16 @@ onBeforeUnmount(() => {
             <template #trigger>
               <div class="wb-save-pills">
                 <span class="wb-save-pill" :class="currentSave.worldMeta.loadedParts.hasLevelSav ? 'is-ok' : ''">
-                  {{ currentSave.worldMeta.loadedParts.hasLevelSav ? '✓' : '+' }} 主档
+                  {{ currentSave.worldMeta.loadedParts.hasLevelSav ? '✓' : '+' }} {{ isZh ? '主档' : 'Level' }}
                 </span>
                 <span class="wb-save-pill" :class="currentSave.worldMeta.loadedParts.hasPlayerSav ? 'is-ok' : 'is-miss'">
-                  {{ currentSave.worldMeta.loadedParts.hasPlayerSav ? '✓' : '!' }} 个人
+                  {{ currentSave.worldMeta.loadedParts.hasPlayerSav ? '✓' : '!' }} {{ isZh ? '个人' : 'Player' }}
                 </span>
                 <span class="wb-save-pill" :class="currentSave.worldMeta.loadedParts.hasGlobalPalStorage ? 'is-ok' : ''">
-                  {{ currentSave.worldMeta.loadedParts.hasGlobalPalStorage ? '✓' : '+' }} 全局箱
+                  {{ currentSave.worldMeta.loadedParts.hasGlobalPalStorage ? '✓' : '+' }} {{ isZh ? '全局箱' : 'Global' }}
                 </span>
                 <span class="wb-save-pill" :class="currentSave.worldMeta.loadedParts.hasWorldOptionSav ? 'is-ok' : ''">
-                  {{ currentSave.worldMeta.loadedParts.hasWorldOptionSav ? '✓' : '+' }} 规则
+                  {{ currentSave.worldMeta.loadedParts.hasWorldOptionSav ? '✓' : '+' }} {{ isZh ? '规则' : 'Rules' }}
                 </span>
               </div>
             </template>
@@ -593,15 +635,29 @@ onBeforeUnmount(() => {
                 @click="techFilterEnabled = !techFilterEnabled"
               >
                 <n-switch :value="techFilterEnabled" size="small" @update:value="(v) => (techFilterEnabled = v)" @click.stop />
-                <span class="wb-muted" style="white-space: nowrap;">按等级过滤</span>
+                <span class="wb-muted" style="white-space: nowrap;">{{ isZh ? '按等级过滤' : 'Level Filter' }}</span>
               </label>
             </template>
-            仅显示当前角色等级可解锁的图鉴与配种目标
+            {{ isZh ? '仅显示当前角色等级可解锁的图鉴、设计图与挑战目标' : 'Filter Codex, schematics & bosses by player level' }}
           </n-tooltip>
+
+          <n-button size="small" secondary type="warning" @click="showPosterModal = true">
+            <template #icon><ImageIcon :size="14" /></template>
+            {{ isZh ? '一图流' : 'Poster' }}
+          </n-button>
+
+          <n-button
+            size="small"
+            quaternary
+            style="font-weight: 600; min-width: 44px;"
+            @click="lang = lang === 'zh' ? 'en' : 'zh'"
+          >
+            {{ lang === 'zh' ? 'EN' : '中文' }}
+          </n-button>
 
           <n-button key="pick-save-btn" size="small" type="info" :loading="parsingSave" @click="triggerFileSelect">
             <template #icon><Upload :size="14" /></template>
-            {{ parsingSave ? '解析中…' : '导入存档' }}
+            {{ parsingSave ? (isZh ? '解析中…' : 'Parsing...') : (isZh ? '导入存档' : 'Load Save') }}
           </n-button>
         </div>
       </header>
@@ -610,7 +666,7 @@ onBeforeUnmount(() => {
         <aside class="wb-rail">
           <div style="display: flex; flex-direction: column; gap: 14px;">
             <div>
-              <div class="wb-rail-group-title">存档诊断与配种</div>
+              <div class="wb-rail-group-title">{{ isZh ? '存档诊断与配种' : 'Save Audit & Breeding' }}</div>
               <div style="display: flex; flex-direction: column; gap: 4px;">
                 <button
                   v-for="item in coreNavItems"
@@ -630,7 +686,7 @@ onBeforeUnmount(() => {
             </div>
 
             <div>
-              <div class="wb-rail-group-title">群岛雷达与资产库</div>
+              <div class="wb-rail-group-title">{{ isZh ? '群岛雷达与百科' : 'Radar, Assets & Codex' }}</div>
               <div style="display: flex; flex-direction: column; gap: 4px;">
                 <button
                   v-for="item in atlasNavItems"
@@ -755,6 +811,7 @@ onBeforeUnmount(() => {
             :tech-filter-enabled="techFilterEnabled"
             :lang="lang"
             @navigate="(tab) => switchTab(tab)"
+            @export-poster="showPosterModal = true"
           />
           <BreedingLabView
             v-else-if="activeTab === 'breeding'"
@@ -762,6 +819,7 @@ onBeforeUnmount(() => {
             :player="activePlayer"
             :game-data="gameData"
             :tech-filter-enabled="techFilterEnabled"
+            :initial-target-species-id="breedingPresetSpeciesId"
             :lang="lang"
             @locate-pal="handleLocatePal"
           />
@@ -770,6 +828,8 @@ onBeforeUnmount(() => {
             :save="currentSave"
             :guild="activeGuild"
             :game-data="gameData"
+            :tech-filter-enabled="techFilterEnabled"
+            :player-level="activePlayer.level"
             :lang="lang"
           />
           <AtlasRadarView
@@ -777,6 +837,8 @@ onBeforeUnmount(() => {
             :save="currentSave"
             :player="activePlayer"
             :game-data="gameData"
+            :tech-filter-enabled="techFilterEnabled"
+            :focus-marker-guid="atlasFocusMarkerGuid"
             :lang="lang"
           />
           <PalboxProgressView
@@ -786,10 +848,33 @@ onBeforeUnmount(() => {
             :guild="activeGuild"
             :game-data="gameData"
             :highlighted-pal-id="highlightedPalId"
+            :tech-filter-enabled="techFilterEnabled"
             :lang="lang"
+          />
+          <WikiCodexView
+            v-else-if="activeTab === 'codex'"
+            :save="currentSave"
+            :player="activePlayer"
+            :guild="activeGuild"
+            :game-data="gameData"
+            :tech-filter-enabled="techFilterEnabled"
+            :lang="lang"
+            @breed-target="handleCodexBreedTarget"
+            @locate-boss="handleCodexLocateBoss"
+            @locate-schematic="handleCodexLocateSchematic"
+            @locate-pal="handleLocatePal"
           />
         </main>
       </div>
+
+      <PosterExportModal
+        v-model:show="showPosterModal"
+        :save="currentSave"
+        :player="activePlayer"
+        :guild="activeGuild"
+        :game-data="gameData"
+        :lang="lang"
+      />
     </div>
   </n-config-provider>
 </template>
