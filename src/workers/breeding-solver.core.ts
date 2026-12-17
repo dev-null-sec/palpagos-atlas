@@ -15,10 +15,138 @@ export const HARD_MAX_GENERATIONS = 4;
 /** 占位头目/召唤物在静态表中的哨兵配种值阈值，不得参与常规平均 CombiRank 公式。 */
 const SENTINEL_COMBI_RANK_THRESHOLD = 9000;
 
+/**
+ * 常用 1.0/1.1 帕鲁配种词条中文名轻量兜底表（覆盖全部彩虹/金色帕鲁词条与高频工作词条）。
+ * 避免 Worker 直接导入 public/data/game/game_data.json 导致体积暴涨；调用方亦可通过 budget.passiveLabels 传入完整表覆盖。
+ */
+const PAL_PASSIVE_NAME_ZH_FALLBACK: Readonly<Record<string, string>> = {
+  AutoHPRegeneRate_Passive: '疗愈教练',
+  CoolTimeReduction_Up_1: '沉着冷静',
+  CoolTimeReduction_Up_3: '疾风怒涛',
+  CraftSpeed_up1: '认真',
+  CraftSpeed_up2: '工匠精神',
+  CraftSpeed_up3: '卓绝技艺',
+  Deffence_up1: '坚硬皮肤',
+  Deffence_up2: '顽强肉体',
+  Deffence_up2_2: '重量级',
+  Deffence_up3: '金刚之躯',
+  ElementBoost_Aqua_2_PAL: '海皇',
+  ElementBoost_Dark_2_PAL: '冥王',
+  ElementBoost_Dragon_2_PAL: '神龙',
+  ElementBoost_Earth_2_PAL: '岩帝',
+  ElementBoost_Fire_2_PAL: '炎帝',
+  ElementBoost_Ice_2_PAL: '冰帝',
+  ElementBoost_Leaf_2_PAL: '精灵王',
+  ElementBoost_Normal_2_PAL: '圣天',
+  ElementBoost_Thunder_2_PAL: '雷帝',
+  ElementResist_Aqua_2: '减轻水属性伤害Lv2',
+  ElementResist_Aqua_3: '减轻水属性伤害Lv3',
+  ElementResist_Aqua_4: '减轻水属性伤害Lv4',
+  ElementResist_Dark_2: '减轻暗属性伤害Lv2',
+  ElementResist_Dark_3: '减轻暗属性伤害Lv3',
+  ElementResist_Dark_4: '减轻暗属性伤害Lv4',
+  ElementResist_Dragon_2: '减轻龙属性伤害Lv2',
+  ElementResist_Dragon_3: '减轻龙属性伤害Lv3',
+  ElementResist_Dragon_4: '减轻龙属性伤害Lv4',
+  ElementResist_Earth_2: '减轻地属性伤害Lv2',
+  ElementResist_Earth_3: '减轻地属性伤害Lv3',
+  ElementResist_Earth_4: '减轻地属性伤害Lv4',
+  ElementResist_Fire_2: '减轻火属性伤害Lv2',
+  ElementResist_Fire_3: '减轻火属性伤害Lv3',
+  ElementResist_Fire_4: '减轻火属性伤害Lv4',
+  ElementResist_Ice_2: '减轻冰属性伤害Lv2',
+  ElementResist_Ice_3: '减轻冰属性伤害Lv3',
+  ElementResist_Ice_4: '减轻冰属性伤害Lv4',
+  ElementResist_Leaf_2: '减轻草属性伤害Lv2',
+  ElementResist_Leaf_3: '减轻草属性伤害Lv3',
+  ElementResist_Leaf_4: '减轻草属性伤害Lv4',
+  ElementResist_Normal_2: '减轻无属性伤害Lv2',
+  ElementResist_Normal_3: '减轻无属性伤害Lv3',
+  ElementResist_Normal_4: '减轻无属性伤害Lv4',
+  ElementResist_Thunder_2: '减轻雷属性伤害Lv2',
+  ElementResist_Thunder_3: '减轻雷属性伤害Lv3',
+  ElementResist_Thunder_4: '减轻雷属性伤害Lv4',
+  EternalFlame: '永炎',
+  GYM_NAME_Desert: '帕洛斯群岛自卫队干部',
+  GYM_NAME_Forest: '帕鲁保护团体-创始人',
+  GYM_NAME_Meadow: '雷恩盗猎团的干部',
+  GYM_NAME_Sakurajima: '月花众的首领',
+  GYM_NAME_Snow: '帕鲁基因研究部队-队长',
+  GYM_NAME_Viking: '天坠之民 首领',
+  GYM_NAME_Volcano: '永炎同心会-灵魂领袖',
+  Invader: '侵略者',
+  Legend: '传说',
+  MaxInventoryWeight_up3: '提升负重上限Lv3',
+  MiniNushi: '大猎物',
+  MoveSpeed_up_1: '灵活',
+  MoveSpeed_up_2: '运动健将',
+  MoveSpeed_up_3: '神速',
+  MutationPal_Babysitter: '育婴师',
+  MutationPal_ExplosionResist: '重装甲',
+  MutationPal_Immortal: '不死之身',
+  MutationPal_Mutant: '特殊体质',
+  Nocturnal: '不眠',
+  Noukin: '脑筋',
+  Nushi: '湖之主',
+  OctaviaArmorVampire: '血液燃料',
+  PAL_ALLAttack_up1: '勇敢',
+  PAL_ALLAttack_up2: '凶猛',
+  PAL_ALLAttack_up3: '鬼神',
+  PAL_CorporateSlave: '社畜',
+  PAL_FullStomach_Down_2: '节食大师',
+  PAL_FullStomach_Down_3: '极限绝食',
+  PAL_Sanity_Down_2: '工作狂',
+  PAL_Sanity_Down_3: '明镜止水',
+  PlayerSP_DecreaseRate_Passive: '防过劳帮手',
+  Rare: '稀有',
+  ReloadSpeedUp_Passive: '装填大师',
+  RideJumpCount_Increase1: '身轻如燕',
+  RideJumpCount_Increase2: '凌空微步',
+  SalePrice_Up_1: '高贵',
+  Salvation: '救世主',
+  SelfDeathAddItemDrop_up_2: '奉献精神',
+  SelfDeathAddItemDrop_up_3: '慷慨就义',
+  Stamina_Up_1: '无限精力',
+  Stamina_Up_3: '永动机',
+  StonDrop_Boost_3: '提升采矿量Lv3',
+  StonDrop_Boost_4: '提升采矿量Lv4',
+  StonDrop_Boost_5: '提升采矿量Lv5',
+  StonWoodDrop_Boost: '挖掘/采伐量增加',
+  SwimSpeed_up_2: '游泳健将',
+  SwimSpeed_up_3: '破浪王者',
+  TemperatureResist_Cold2: '耐寒Lv2',
+  TemperatureResist_Cold3: '耐寒Lv3',
+  TemperatureResist_Heat2: '耐暑Lv2',
+  TemperatureResist_Heat2Cold2: '耐暑Lv2 / 耐寒Lv2',
+  TemperatureResist_Heat3: '耐暑Lv3',
+  TemperatureResist_Heat3Cold3: '耐暑Lv3 / 耐寒Lv3',
+  TrainerATK_UP_1: '突袭指挥官',
+  TrainerDEF_UP_1: '铁壁军师',
+  TrainerLogging_up1: '采伐领袖',
+  TrainerMining_up1: '矿山首领',
+  TrainerWorkSpeed_UP_1: '啦啦队',
+  Vampire: '吸血鬼',
+  Witch: '魔女',
+  WoodDrop_Boost_3: '提升伐木量Lv3',
+  WoodDrop_Boost_4: '提升伐木量Lv4',
+  WoodDrop_Boost_5: '提升伐木量Lv5',
+  WorkSuitabilityAddRank_MonsterFarm_1: '牧场之子',
+  WorkSuitabilityAddRank_MonsterFarm_2: '牧场之主',
+  WorldTree_ATK: '双刃圣剑',
+  WorldTree_ATK_DEF: '破坏神',
+  WorldTree_CraftSpeed: '恶魔之手',
+  WorldTree_DEF: '守护圣盾',
+  WorldTree_FullStomach: '神树苗床',
+  WorldTree_MoveSpeed: '次元跳跃',
+  WorldTree_Sanity: '仙人',
+};
+
 export interface BreedingSolveBudgetOptions {
   timeBudgetMs?: number;
   nodeBudget?: number;
   maxRoutes?: number;
+  /** 可选词条 ID -> 展示名称映射（优先于内置中文兜底表，供缺失词条提示使用） */
+  passiveLabels?: Readonly<Record<string, string>>;
 }
 
 interface ReverseEdge {
@@ -563,7 +691,7 @@ function buildRouteSignature(st: SearchState): string {
 
 /**
  * 4 重防爆炸剪枝多代配种求解核心（可在 Web Worker 或 Node 测试环境直接运行）：
- * 1. 代数硬封顶：maxGenerations <= 4（按 1→2→3→4 逐代扩展，命中满词条短代方案提前收敛）；
+ * 1. 代数硬封顶：maxGenerations <= 4（按 1→2→3→4 逐代扩展，覆盖库存可达词条的短代方案提前收敛）；
  * 2. 库存代表去重：同 (物种, 性别, 目标词条子集) 仅保留 1 只杂词条最少/最高 IV 代表进入搜索图；
  * 3. 目标反向图裁剪：利用反向配种表 distToTarget 过滤无法在剩余代数抵达目标的中间态；
  * 4. 时间 + 节点预算熔断：800 ms 或 50,000 扩展节点即优雅熔断，返回当前最优解并标明 truncatedByBudget。
@@ -607,6 +735,8 @@ export function solveBreedingCore(
   // ================================================================
   let nextStateId = 1;
   const g0RepMap = new Map<string, SearchState>();
+  // 仅累计实际可进入 G0 的库存亲代；后注入的野生白板不自带目标词条。
+  let achievableMask = 0;
 
   for (const pal of req.ownedPals) {
     if (pal.gender !== 'Male' && pal.gender !== 'Female') continue;
@@ -630,6 +760,7 @@ export function solveBreedingCore(
         junkCount++;
       }
     }
+    achievableMask |= mask;
 
     const candidate: SearchState = {
       id: nextStateId++,
@@ -767,7 +898,7 @@ export function solveBreedingCore(
    * 尝试在当前第 `gen` 代直接产出目标物种 `targetIdx`（反向图直接查 `reverseEdges[targetIdx]`，极速 O(deg(T))）。
    */
   function collectTargetSolutionsAtGen(gen: number): boolean {
-    let foundPerfectPureInventory = false;
+    let foundAchievablePureInventory = false;
     const edges = graph.reverseEdges[targetIdx];
     const bestByKey = new Map<string, SearchState>();
 
@@ -799,8 +930,8 @@ export function solveBreedingCore(
           if (!prev || isBetterState(child, prev, req.prioritizeHighIv)) {
             bestByKey.set(k, child);
           }
-          if (child.mask === fullMask && child.wildSpeciesIds.length === 0) {
-            foundPerfectPureInventory = true;
+          if (child.mask === achievableMask && child.wildSpeciesIds.length === 0) {
+            foundAchievablePureInventory = true;
           }
         }
         if (truncatedByBudget) break;
@@ -810,7 +941,7 @@ export function solveBreedingCore(
     for (const st of bestByKey.values()) {
       finalCandidates.push(st);
     }
-    return foundPerfectPureInventory;
+    return foundAchievablePureInventory;
   }
 
   // ================================================================
@@ -824,16 +955,22 @@ export function solveBreedingCore(
 
   for (let gen = 1; gen <= maxGen; gen++) {
     // 1) 先用反向表 O(deg(T)) 收集本代直达目标的解
-    const hitPerfect = collectTargetSolutionsAtGen(gen);
+    const hitAchievable = collectTargetSolutionsAtGen(gen);
     if (truncatedByBudget) break;
 
-    // 若已在较短代数找到 100% 满目标词条的纯库存解，且已有足够候选，无需继续向第 4 代暴力扩张
-    if (hitPerfect && gen >= 2) {
-      const perfectCount = finalCandidates.filter(
-        (c) => c.mask === fullMask && c.wildSpeciesIds.length === 0
-      ).length;
-      if (perfectCount >= maxRoutes || gen >= 3) {
-        break;
+    if (hitAchievable) {
+      // 有不可达词条时，当前代已完成同代择优，纯库存解已覆盖库存实际上限，无需为缺失词条继续扩代。
+      // 这也覆盖 achievableMask === 0：第一代目标物种纯库存解即可收敛。
+      if (achievableMask !== fullMask) break;
+
+      // 词条齐全时保持原行为：较短代数找到满词条纯库存解，且已有足够候选后提前收敛。
+      if (gen >= 2) {
+        const perfectCount = finalCandidates.filter(
+          (c) => c.mask === fullMask && c.wildSpeciesIds.length === 0
+        ).length;
+        if (perfectCount >= maxRoutes || gen >= 3) {
+          break;
+        }
       }
     }
     if (gen === maxGen) break;
@@ -1029,6 +1166,18 @@ export function solveBreedingCore(
 
   const best = routes[0];
   const bestMatched = popcount4(scored[0].st.mask);
+  const missingPassiveIds = requiredPassives.filter(
+    (_, index) => (achievableMask & (1 << index)) === 0
+  );
+  const missingPassiveNames = missingPassiveIds.map(
+    (id) => budget?.passiveLabels?.[id] ?? PAL_PASSIVE_NAME_ZH_FALLBACK[id] ?? id
+  );
+  const missingPassiveNote =
+    missingPassiveNames.length === 0
+      ? ''
+      : achievableMask === 0
+        ? `仓库暂缺全部必带词条（「${missingPassiveNames.join('、')}」），以下仅按目标物种规划合成路径。`
+        : `仓库暂缺「${missingPassiveNames.join('、')}」词条，以下按当前最高可凑齐词条规划。`;
   const wildNote =
     best.missingWildSpeciesIds.length > 0
       ? `（需补抓 ${best.missingWildSpeciesIds.length} 种野生亲代）`
@@ -1037,7 +1186,7 @@ export function solveBreedingCore(
     requiredPassives.length > 0
       ? `，最高命中 ${bestMatched}/${requiredPassives.length} 个必带词条`
       : '';
-  const note = `已在 1~${maxGen} 代剪枝搜索中找到 ${routes.length} 条真实配种方案（最优 ${best.totalGenerations} 代 · 预估 ${best.estimatedTotalCakes} 蛋糕${passiveNote}${wildNote}，扩展 ${nodesExpanded} 节点）。`;
+  const note = `${missingPassiveNote}已在 1~${maxGen} 代剪枝搜索中找到 ${routes.length} 条真实配种方案（最优 ${best.totalGenerations} 代 · 预估 ${best.estimatedTotalCakes} 蛋糕${passiveNote}${wildNote}，扩展 ${nodesExpanded} 节点）。`;
 
   return {
     elapsedMs,

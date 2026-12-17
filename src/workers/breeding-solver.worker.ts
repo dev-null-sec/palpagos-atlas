@@ -1,9 +1,10 @@
 import type { BreedingSolveRequest, BreedingSolveResult } from '../contracts/workers';
-import { solveBreedingCore } from './breeding-solver.core';
+import { solveBreedingCore, type BreedingSolveBudgetOptions } from './breeding-solver.core';
 
 export interface BreedingWorkerRequestMessage {
   requestId: number;
   request: BreedingSolveRequest;
+  options?: BreedingSolveBudgetOptions;
 }
 
 export interface BreedingWorkerResponseMessage {
@@ -18,9 +19,9 @@ const workerScope = self as unknown as {
 };
 
 workerScope.onmessage = (event: MessageEvent<BreedingWorkerRequestMessage>) => {
-  const { requestId, request } = event.data;
+  const { requestId, request, options } = event.data;
   try {
-    const result = solveBreedingCore(request);
+    const result = solveBreedingCore(request, options);
     workerScope.postMessage({ requestId, result });
   } catch (err) {
     workerScope.postMessage({
