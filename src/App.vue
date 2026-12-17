@@ -17,7 +17,6 @@ import {
   GitFork,
   LayoutDashboard,
   ShieldCheck,
-  Sparkles,
   Upload,
 } from 'lucide-vue-next';
 import { DEMO_GAME_DATA, DEMO_SAVE_SNAPSHOT } from '@/services/demo-data';
@@ -214,7 +213,12 @@ async function onGlobalDrop(e: DragEvent) {
       <header class="wb-topbar">
         <div class="wb-brand">
           <div class="wb-brand-mark">
-            <Sparkles :size="17" />
+            <img
+              :src="'./brand/logo.webp'"
+              alt="帕洛斯图志"
+              decoding="sync"
+              style="width: 100%; height: 100%; object-fit: cover; display: block;"
+            />
           </div>
           <div style="display: flex; align-items: baseline; gap: 8px;">
             <strong style="font-size: 15.5px; letter-spacing: -0.01em; color: #f8fafc;">

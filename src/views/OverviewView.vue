@@ -2,14 +2,9 @@
 import { computed } from 'vue';
 import { NAlert, NButton, NProgress, NTag } from 'naive-ui';
 import {
-  Activity,
   ArrowUpRight,
   CheckCircle2,
   Circle,
-  Compass,
-  Factory,
-  GitFork,
-  ScrollText,
   Sparkles,
 } from 'lucide-vue-next';
 import type { GameDataBundle } from '@/contracts/game-data';
@@ -131,27 +126,44 @@ const cleanWorldName = computed(() => props.save.worldMeta.worldName.replace(/�
       翠叶鼠雕像、12 捕计数、传送点与 1.1 高塔招募进度存放在个人存档中，请拖入整个世界目录或补拖 <code>Players/*.sav</code>。
     </n-alert>
 
-    <!-- 世界遥测 Hero 条 -->
+    <!-- 世界遥测 Hero 条（世界树氛围底图 + 定制徽章） -->
     <div class="wb-hero-strip">
-      <div style="display: flex; align-items: center; gap: 14px;">
+      <img
+        :src="'./brand/hero_backdrop.webp'"
+        alt=""
+        aria-hidden="true"
+        decoding="sync"
+        style="position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: right center; opacity: 0.72; pointer-events: none;"
+      />
+      <div
+        aria-hidden="true"
+        style="position: absolute; inset: 0; background: linear-gradient(90deg, rgba(9,15,27,0.96) 0%, rgba(11,19,34,0.84) 48%, rgba(11,19,34,0.28) 100%); pointer-events: none;"
+      />
+
+      <div style="position: relative; z-index: 1; display: flex; align-items: center; gap: 15px;">
         <div
-          style="width: 44px; height: 44px; border-radius: 12px; display: flex; align-items: center; justify-content: center; background: rgba(56,189,248,0.14); border: 1px solid rgba(56,189,248,0.35); color: #7dd3fc;"
+          style="width: 54px; height: 54px; border-radius: 14px; overflow: hidden; flex-shrink: 0; border: 1px solid rgba(56,189,248,0.45); box-shadow: 0 0 20px rgba(52,211,153,0.2); background: #0d1729;"
         >
-          <Activity :size="22" />
+          <img
+            :src="'./brand/world_crest.webp'"
+            alt="世界档案徽章"
+            decoding="sync"
+            style="width: 100%; height: 100%; object-fit: cover; display: block;"
+          />
         </div>
         <div>
           <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-            <strong style="font-size: 16px; color: #f8fafc;">{{ cleanWorldName }}</strong>
+            <strong style="font-size: 16.5px; color: #f8fafc;">{{ cleanWorldName }}</strong>
             <n-tag size="tiny" type="info" :bordered="false">Oodle · {{ save.worldMeta.parseDurationMs }} ms</n-tag>
             <n-tag size="tiny" type="success" :bordered="false">健康状态良好</n-tag>
           </div>
-          <div class="wb-muted" style="margin-top: 3px;">
+          <div class="wb-muted" style="margin-top: 4px; color: #cbd5e1;">
             当前视角：{{ player.nickname }} · {{ guild?.guildName ?? '单人公会' }} · 已完成 {{ completedQuestCount }} / {{ gameData.questChains.length }} 条 1.1 核心支线
           </div>
         </div>
       </div>
 
-      <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+      <div style="position: relative; z-index: 1; display: flex; gap: 8px; flex-wrap: wrap;">
         <n-button size="small" secondary type="info" @click="emit('navigate', 'breeding')">
           配种 &amp;「霸」战备
         </n-button>
@@ -167,7 +179,9 @@ const cleanWorldName = computed(() => props.save.worldMeta.worldName.replace(/�
         <div>
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
             <span class="wb-muted">翠叶鼠雕像进度</span>
-            <span class="wb-kpi-icon" style="color: var(--wb-emerald);"><Compass :size="16" /></span>
+            <span class="wb-kpi-icon" style="padding: 3px; overflow: hidden;">
+              <img :src="'./icons/pals/T_Carbunclo_icon_normal.webp'" alt="" decoding="sync" style="width: 24px; height: 24px; border-radius: 50%; object-fit: cover;" />
+            </span>
           </div>
           <div class="tabular-nums" style="font-size: 28px; font-weight: 700; line-height: 1.1; color: var(--wb-emerald);">
             {{ collectedRelicCount }} <span style="font-size: 15px; font-weight: 500; color: var(--wb-muted);">/ {{ relicMarkers.length }}</span>
@@ -193,7 +207,9 @@ const cleanWorldName = computed(() => props.save.worldMeta.worldName.replace(/�
         <div>
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
             <span class="wb-muted">传奇 / 史诗设计图</span>
-            <span class="wb-kpi-icon" style="color: var(--wb-gold);"><ScrollText :size="16" /></span>
+            <span class="wb-kpi-icon" style="padding: 3px;">
+              <img :src="'./icons/items/T_itemicon_Material_Blueprint.webp'" alt="" decoding="sync" style="width: 22px; height: 22px; object-fit: contain;" />
+            </span>
           </div>
           <div class="tabular-nums" style="font-size: 28px; font-weight: 700; line-height: 1.1; color: var(--wb-gold);">
             {{ ownedSchematicCount }} <span style="font-size: 15px; font-weight: 500; color: var(--wb-muted);">/ {{ gameData.schematics.length }}</span>
@@ -212,7 +228,9 @@ const cleanWorldName = computed(() => props.save.worldMeta.worldName.replace(/�
         <div>
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
             <span class="wb-muted">帕鲁全库与「霸」备战</span>
-            <span class="wb-kpi-icon" style="color: var(--wb-accent);"><GitFork :size="16" /></span>
+            <span class="wb-kpi-icon" style="padding: 4px;">
+              <img :src="'./icons/ui/T_Icon_PalGlobalInport.webp'" alt="" decoding="sync" style="width: 20px; height: 20px; object-fit: contain;" />
+            </span>
           </div>
           <div class="tabular-nums" style="font-size: 28px; font-weight: 700; line-height: 1.1; color: var(--wb-accent);">
             {{ save.pals.length }} <span style="font-size: 15px; font-weight: 500; color: var(--wb-muted);">只</span>
@@ -231,7 +249,9 @@ const cleanWorldName = computed(() => props.save.worldMeta.worldName.replace(/�
         <div>
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
             <span class="wb-muted">公会据点红灯体检</span>
-            <span class="wb-kpi-icon" style="color: var(--wb-violet);"><Factory :size="16" /></span>
+            <span class="wb-kpi-icon" style="padding: 4px;">
+              <img :src="'./icons/ui/T_icon_palwork_04.webp'" alt="" decoding="sync" style="width: 20px; height: 20px; object-fit: contain;" />
+            </span>
           </div>
           <div class="tabular-nums" style="font-size: 28px; font-weight: 700; line-height: 1.1; color: var(--wb-violet);">
             {{ guildCamps.length }} <span style="font-size: 15px; font-weight: 500; color: var(--wb-muted);">座据点</span>
