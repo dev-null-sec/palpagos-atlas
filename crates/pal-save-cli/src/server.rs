@@ -474,6 +474,26 @@ fn handle_client_connection(mut stream: TcpStream, rt: &BridgeRuntime) {
         }
     };
 
+    if let Some(host) = req.headers.get("host").map(String::as_str) {
+        if !is_loopback_host_port(host.trim()) {
+            write_json(
+                &mut stream,
+                &ResponseOptions {
+                    status: 403,
+                    reason: "Forbidden",
+                    allowed_origin: None,
+                    include_pna: false,
+                    extra_headers: &[],
+                },
+                &json!({
+                    "error": "HOST_FORBIDDEN",
+                    "message": "拒绝非本机回环 Host 访问（防范 DNS Rebinding）。"
+                }),
+            );
+            return;
+        }
+    }
+
     let origin_header = req.headers.get("origin").map(String::as_str);
     let wants_pna = req
         .headers
@@ -1093,6 +1113,17 @@ fn resolve_world_preview(rt: &BridgeRuntime, world: &DiscoveredWorld, fallback_i
     }
 }
 
+fn read_optional_save_part(path: Option<&Path>, label: &str) -> Result<Option<Vec<u8>>, String> {
+    let Some(p) = path else {
+        return Ok(None);
+    };
+    match fs::read(p) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("读取 {label} 失败（可能正被游戏占用）: {e}")),
+    }
+}
+
 /// 带抗写盘撕裂重试的只读解析：
 /// 若游戏正处于自动保存写入中（文件被锁、截断或读取前后指纹跳变），自动退避重试最多 3 次。
 fn parse_world_with_retry(world: &DiscoveredWorld) -> Result<CachedWorldParse, String> {
@@ -1119,12 +1150,21 @@ fn parse_world_with_retry(world: &DiscoveredWorld) -> Result<CachedWorldParse, S
             }
         };
 
-        let meta_bytes = world.level_meta_sav.as_deref().and_then(|p| fs::read(p).ok());
-        let option_bytes = world.world_option_sav.as_deref().and_then(|p| fs::read(p).ok());
-        let global_bytes = world
-            .global_pal_storage_sav
-            .as_deref()
-            .and_then(|p| fs::read(p).ok());
+        let (meta_bytes, option_bytes, global_bytes) = match (
+            read_optional_save_part(world.level_meta_sav.as_deref(), "LevelMeta.sav"),
+            read_optional_save_part(world.world_option_sav.as_deref(), "WorldOption.sav"),
+            read_optional_save_part(world.global_pal_storage_sav.as_deref(), "GlobalPalStorage.sav"),
+        ) {
+            (Ok(m), Ok(o), Ok(g)) => (m, o, g),
+            (Err(e), _, _) | (_, Err(e), _) | (_, _, Err(e)) => {
+                last_err = e;
+                if attempt < PARSE_RETRY_ATTEMPTS {
+                    thread::sleep(Duration::from_millis(PARSE_RETRY_DELAY_MS));
+                    continue;
+                }
+                break;
+            }
+        };
 
         let mut player_bufs = Vec::with_capacity(world.player_savs.len());
         let mut player_read_failed = false;
@@ -1327,13 +1367,20 @@ mod tests {
         .expect("start bridge server");
         let addr = srv.local_addr();
 
-        // 1. 恶意跨站 Origin 必须返回 403 且不返回 ACAO
+        // 1. 恶意跨站 Origin 与非回环 Host（DNS Rebinding）必须返回 403 且不返回 ACAO
         let (st, hdrs, _) = send_raw_http(
             addr,
             "GET /api/worlds HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: https://evil.attacker.test\r\n\r\n",
         );
         assert_eq!(st, 403);
         assert!(!hdrs.contains_key("access-control-allow-origin"));
+
+        let (st_host, hdrs_host, _) = send_raw_http(
+            addr,
+            "GET /api/worlds HTTP/1.1\r\nHost: rebind.evil.test:17865\r\n\r\n",
+        );
+        assert_eq!(st_host, 403);
+        assert!(!hdrs_host.contains_key("access-control-allow-origin"));
 
         // 2. 写方法必须 405 拒绝
         let (st, _, _) = send_raw_http(

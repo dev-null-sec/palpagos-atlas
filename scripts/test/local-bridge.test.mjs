@@ -181,6 +181,16 @@ test('local-bridge-client: 离线静默探测、ETag 304 与指纹变化热更�
     assert.equal(changed2, true, '指纹变化后应立刻拉取新存档');
     assert.equal(updates.length, 2);
     assert.equal(updates[1].contract.worldMeta.worldName, 'MockWorldV2');
+
+    // 验证 pollNow 进行中调用 setWorldId 会触发 pendingRepoll 立即补拉新世界（无需干等下一周期）
+    currentFp = 'fp_v3';
+    currentWorldName = 'MockWorldV3';
+    const pendingPoll = watcher.pollNow();
+    watcher.setWorldId('w_mock2');
+    await pendingPoll;
+    await new Promise((r) => setTimeout(r, 80));
+    assert.equal(updates.length, 3, 'inFlight 期间切世界应在完成后立即补拉新世界');
+    assert.equal(updates[2].contract.worldMeta.worldName, 'MockWorldV3');
     watcher.stop();
   } finally {
     await new Promise((resolve) => server.close(resolve));

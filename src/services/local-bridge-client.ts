@@ -251,6 +251,7 @@ export class LocalBridgeWatcher {
   private lastFingerprint = '';
   private timer: ReturnType<typeof setInterval> | null = null;
   private inFlight = false;
+  private pendingRepoll = false;
   private running = false;
   private seq = 0;
   private connected = false;
@@ -292,7 +293,11 @@ export class LocalBridgeWatcher {
     this.lastFingerprint = '';
     this.seq++;
     if (this.running) {
-      void this.pollNow();
+      if (this.inFlight) {
+        this.pendingRepoll = true;
+      } else {
+        void this.pollNow();
+      }
     }
   }
 
@@ -342,11 +347,16 @@ export class LocalBridgeWatcher {
       return false;
     } finally {
       this.inFlight = false;
+      if (this.running && this.pendingRepoll) {
+        this.pendingRepoll = false;
+        void this.pollNow();
+      }
     }
   }
 
   stop(): void {
     this.running = false;
+    this.pendingRepoll = false;
     this.seq++;
     if (this.timer) {
       clearInterval(this.timer);

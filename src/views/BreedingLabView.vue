@@ -81,6 +81,13 @@ function updateRequiredPassives(nextIds: string[]) {
 
 const speciesMap = computed(() => buildSpeciesLookup(props.gameData.species));
 const passiveMap = computed(() => new Map(props.gameData.passives.map((p) => [p.id, p])));
+const passiveLabels = computed<Record<string, string>>(() => {
+  const out: Record<string, string> = {};
+  for (const p of props.gameData.passives) {
+    out[p.id] = p.nameZh;
+  }
+  return out;
+});
 
 const supremeAudit = computed(() => {
   const boss =
@@ -96,16 +103,19 @@ async function runSolve() {
   const seq = ++solveSeq;
   solving.value = true;
   try {
-    const res = await solveBreedingPath({
-      targetSpeciesId: targetSpeciesId.value,
-      requiredPassiveIds: requiredPassiveIds.value.slice(0, 4),
-      inventoryOnly: inventoryOnly.value,
-      maxGenerations: maxGenerations.value,
-      prioritizeHighIv: prioritizeHighIv.value,
-      ownedPals: props.save.pals,
-      speciesList: props.gameData.species,
-      uniqueCombos: props.gameData.uniqueCombos,
-    });
+    const res = await solveBreedingPath(
+      {
+        targetSpeciesId: targetSpeciesId.value,
+        requiredPassiveIds: requiredPassiveIds.value.slice(0, 4),
+        inventoryOnly: inventoryOnly.value,
+        maxGenerations: maxGenerations.value,
+        prioritizeHighIv: prioritizeHighIv.value,
+        ownedPals: props.save.pals,
+        speciesList: props.gameData.species,
+        uniqueCombos: props.gameData.uniqueCombos,
+      },
+      { passiveLabels: passiveLabels.value }
+    );
     if (seq === solveSeq) {
       result.value = res;
     }
