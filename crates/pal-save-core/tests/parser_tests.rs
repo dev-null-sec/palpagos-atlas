@@ -1,6 +1,6 @@
 use flate2::write::ZlibEncoder;
 use flate2::Compression;
-use pal_save_core::decompress::{decompress_sav, detect_container_magic};
+use pal_save_core::decompress::{decompress_sav, detect_container_magic, finalize_oodle_output};
 use pal_save_core::gvas::{
     format_ue_guid_upper, ue_ticks_to_iso8601, ue_to_game_coords, ue_to_pixel,
 };
@@ -273,6 +273,17 @@ fn test_decompress_plz_single_double_and_guards() {
         decompress_sav(&bomb),
         Err(ParseError::DecompressFailed(_))
     ));
+
+    // Oodle 短解压可恢复告警（非静默截断）
+    let mut oodle_buf = vec![0u8; 128];
+    let exact_warn = finalize_oodle_output(&mut oodle_buf, 128, 128);
+    assert!(exact_warn.is_none());
+    assert_eq!(oodle_buf.len(), 128);
+
+    let short_warn = finalize_oodle_output(&mut oodle_buf, 96, 128).unwrap();
+    assert_eq!(oodle_buf.len(), 96);
+    assert_eq!(short_warn.code, "OODLE_SHORT_DECOMPRESS");
+    assert!(short_warn.recoverable);
 }
 
 #[test]
@@ -280,8 +291,10 @@ fn test_ue_coords_and_ticks() {
     let (px, py) = ue_to_pixel(349_400.0, -724_400.0);
     assert_eq!((px, py), (0.0, 0.0));
 
-    let (gx, gy) = ue_to_game_coords(-134_358.1, -59_189.9);
-    assert_eq!((gx, gy), (215.0, -563.0));
+    // 与 scripts/unpack/build_static_bundle.py 实机校准地标一致：
+    // Small Settlement: (74, -485) / 疾旋鼬: (173, -418)
+    assert_eq!(ue_to_game_coords(-346_503.0, 191_630.0), (74.0, -485.0));
+    assert_eq!(ue_to_game_coords(-315_750.0, 237_071.0), (173.0, -418.0));
 
     // 2024-09-13T11:30:15Z -> ticks
     let iso = ue_ticks_to_iso8601(638_618_238_150_000_000).unwrap();
@@ -389,6 +402,30 @@ fn test_save_parameter_and_slots_decoding() {
         "NameProperty",
         &["Legend", "CraftSpeed_up3"],
     );
+    let mut wb1 = Vec::new();
+    push_prop_enum(
+        &mut wb1,
+        "WorkSuitability",
+        "EPalWorkSuitability",
+        "EPalWorkSuitability::Mining",
+    );
+    push_prop_plain(&mut wb1, "Rank", "IntProperty", &3i32.to_le_bytes());
+    push_none(&mut wb1);
+    let mut wb2 = Vec::new();
+    push_prop_enum(
+        &mut wb2,
+        "WorkSuitability",
+        "EPalWorkSuitability",
+        "EPalWorkSuitability::Handcraft",
+    );
+    push_prop_plain(&mut wb2, "Rank", "IntProperty", &1i32.to_le_bytes());
+    push_none(&mut wb2);
+    push_prop_struct_array(
+        &mut sp,
+        "GotWorkSuitabilityAddRankList",
+        "PalWorkSuitabilityInfo",
+        &[wb1, wb2],
+    );
     push_none(&mut sp);
 
     let parsed = parse_save_parameter_props(&sp).unwrap();
@@ -408,6 +445,8 @@ fn test_save_parameter_and_slots_decoding() {
         vec!["PowerShot", "DragonMeteor"]
     );
     assert_eq!(parsed.passive_ids, vec!["Legend", "CraftSpeed_up3"]);
+    assert_eq!(parsed.work_suitability_bonus.get("Mining"), Some(&3));
+    assert_eq!(parsed.work_suitability_bonus.get("Handcraft"), Some(&1));
 
     // CharacterContainer slot: 0B 空槽 & 38B 新版非空槽
     assert!(parse_character_container_slot_rawdata(&[]).is_none());
@@ -747,6 +786,83 @@ fn test_synthetic_four_file_three_table_join_and_foliage_skip() {
     push_fstring_ascii(&mut tb_body, "BOSS_BATTLE_NAME_GrassBoss");
     tb_body.push(1);
     push_prop_map(&mut rd, "TowerBossDefeatFlag", "NameProperty", "BoolProperty", 1, &tb_body);
+
+    // 1.0/1.1 分类型雕像收集表 RelicObtainForInstanceFlagByType + RelicPossessNumMap 合并去重
+    let mut relic_legacy = Vec::new();
+    push_fstring_ascii(&mut relic_legacy, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+    relic_legacy.push(1);
+    push_prop_map(
+        &mut rd,
+        "RelicObtainForInstanceFlag",
+        "NameProperty",
+        "BoolProperty",
+        1,
+        &relic_legacy,
+    );
+
+    let mut relic_entry_cap = Vec::new();
+    push_prop_enum(
+        &mut relic_entry_cap,
+        "Type",
+        "EPalRelicType",
+        "EPalRelicType::CapturePower",
+    );
+    let mut flags_cap = Vec::new();
+    push_fstring_ascii(&mut flags_cap, "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA");
+    flags_cap.push(1);
+    push_fstring_ascii(&mut flags_cap, "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB");
+    flags_cap.push(1);
+    push_prop_map(
+        &mut relic_entry_cap,
+        "Flags",
+        "NameProperty",
+        "BoolProperty",
+        2,
+        &flags_cap,
+    );
+    push_none(&mut relic_entry_cap);
+
+    let mut relic_entry_spd = Vec::new();
+    push_prop_enum(
+        &mut relic_entry_spd,
+        "Type",
+        "EPalRelicType",
+        "EPalRelicType::MoveSpeed",
+    );
+    let mut flags_spd = Vec::new();
+    push_fstring_ascii(&mut flags_spd, "cccccccccccccccccccccccccccccccc");
+    flags_spd.push(1);
+    push_prop_map(
+        &mut relic_entry_spd,
+        "Flags",
+        "NameProperty",
+        "BoolProperty",
+        1,
+        &flags_spd,
+    );
+    push_none(&mut relic_entry_spd);
+
+    push_prop_struct_array(
+        &mut rd,
+        "RelicObtainForInstanceFlagByType",
+        "PalRelicObtainFlagSaveEntry",
+        &[relic_entry_cap, relic_entry_spd],
+    );
+
+    let mut relic_num_map = Vec::new();
+    push_fstring_ascii(&mut relic_num_map, "EPalRelicType::CapturePower");
+    relic_num_map.extend_from_slice(&15i32.to_le_bytes());
+    push_fstring_ascii(&mut relic_num_map, "EPalRelicType::MoveSpeed");
+    relic_num_map.extend_from_slice(&9i32.to_le_bytes());
+    push_prop_map(
+        &mut rd,
+        "RelicPossessNumMap",
+        "EnumProperty",
+        "IntProperty",
+        2,
+        &relic_num_map,
+    );
+
     push_none(&mut rd);
     push_prop_struct(&mut psd, "RecordData", "PalLoggedinPlayerSaveDataRecordData", &rd);
     push_none(&mut psd);
@@ -779,6 +895,15 @@ fn test_synthetic_four_file_three_table_join_and_foliage_skip() {
     assert_eq!(res.guilds[0].guild_name, "AlphaGuild");
     assert_eq!(res.players.len(), 1);
     assert_eq!(res.players[0].owned_schematic_item_ids, vec!["Blueprint_BagWeapon_5"]);
+    assert_eq!(res.players[0].relic_possess_num, 15);
+    assert_eq!(
+        res.players[0].obtained_relic_guids,
+        vec![
+            "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+            "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC",
+        ]
+    );
     assert_eq!(
         res.players[0]
             .quest_progress
@@ -901,5 +1026,20 @@ fn test_real_samples_if_env_provided() {
         assert_eq!(out.health.orphan_pal_count, 0);
         assert!(out.warnings.is_empty());
         assert_eq!(out.players[0].quest_progress.len(), 6);
+        assert!(
+            out.players[0].obtained_relic_guids.len() >= 95,
+            "2026 实档雕像收集数应 >= 95，实际={}",
+            out.players[0].obtained_relic_guids.len()
+        );
+        let book_pals: Vec<_> = out
+            .pals
+            .iter()
+            .filter(|p| p.work_suitability_bonus.is_some())
+            .collect();
+        assert!(
+            book_pals.len() >= 4,
+            "2026 实档含工作效率书加成的帕鲁（Level+GlobalPalStorage）应 >= 4，实际={}",
+            book_pals.len()
+        );
     }
 }

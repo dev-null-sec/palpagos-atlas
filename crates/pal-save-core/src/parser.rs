@@ -165,8 +165,12 @@ fn is_food_box(object_id: &str) -> bool {
     object_id.contains("FoodBox")
 }
 
-fn parse_level_meta(bytes: &[u8]) -> Result<(ParsedLevelMeta, &'static str, usize), ParseError> {
+fn parse_level_meta(
+    bytes: &[u8],
+    warnings: &mut Vec<ParseWarning>,
+) -> Result<(ParsedLevelMeta, &'static str, usize), ParseError> {
     let dec = decompress_sav(bytes)?;
+    warnings.extend(dec.warnings);
     let mut r = CursorReader::new(&dec.gvas_bytes);
     let _hdr = read_gvas_header(&mut r)?;
     let mut meta = ParsedLevelMeta::default();
@@ -217,8 +221,12 @@ fn parse_level_meta(bytes: &[u8]) -> Result<(ParsedLevelMeta, &'static str, usiz
     Ok((meta, dec.compression, dec.gvas_bytes.len()))
 }
 
-fn parse_world_option(bytes: &[u8]) -> Result<(ParsedWorldOption, &'static str, usize), ParseError> {
+fn parse_world_option(
+    bytes: &[u8],
+    warnings: &mut Vec<ParseWarning>,
+) -> Result<(ParsedWorldOption, &'static str, usize), ParseError> {
     let dec = decompress_sav(bytes)?;
+    warnings.extend(dec.warnings);
     let mut r = CursorReader::new(&dec.gvas_bytes);
     let _hdr = read_gvas_header(&mut r)?;
     let mut opt = ParsedWorldOption::default();
@@ -416,8 +424,10 @@ fn build_quest_progress(
 
 fn parse_player_sav(
     input: &PlayerSavInput<'_>,
+    warnings: &mut Vec<ParseWarning>,
 ) -> Result<(ParsedPlayerFile, &'static str, usize), ParseError> {
     let dec = decompress_sav(input.bytes)?;
+    warnings.extend(dec.warnings);
     let mut r = CursorReader::new(&dec.gvas_bytes);
     let _hdr = read_gvas_header(&mut r)?;
 
@@ -509,17 +519,51 @@ fn parse_player_sav(
                 }
                 "RecordData" => {
                     let mut rc = CursorReader::new(prop.payload);
+                    let mut obtained_relics: BTreeSet<String> = BTreeSet::new();
+                    let mut has_relic_possess_num = false;
+                    let mut relic_possess_map_capture: Option<i32> = None;
+                    let mut relic_possess_map_sum: i32 = 0;
                     while let Some(rp) = next_property(&mut rc)? {
                         match rp.name.as_str() {
                             "RelicPossessNum" => {
                                 if let Ok(v) = read_prop_i32(&rp) {
                                     pf.summary.relic_possess_num = v;
+                                    has_relic_possess_num = true;
+                                }
+                            }
+                            "RelicPossessNumMap" => {
+                                if let Ok(map) = read_name_int_map(rp.payload) {
+                                    for (k, v) in map {
+                                        if k.ends_with("::CapturePower") || k == "CapturePower" {
+                                            relic_possess_map_capture = Some(v);
+                                        }
+                                        relic_possess_map_sum =
+                                            relic_possess_map_sum.saturating_add(v.max(0));
+                                    }
                                 }
                             }
                             "RelicObtainForInstanceFlag" => {
                                 if let Ok(keys) = read_name_bool_map_true_keys(rp.payload) {
-                                    pf.summary.obtained_relic_guids =
-                                        keys.into_iter().map(|k| normalize_guid(&k)).collect();
+                                    for k in keys {
+                                        obtained_relics.insert(normalize_guid(&k));
+                                    }
+                                }
+                            }
+                            "RelicObtainForInstanceFlagByType" => {
+                                if let Ok((_st, count, mut ac)) = enter_struct_array(&rp) {
+                                    for _ in 0..count {
+                                        while let Ok(Some(ep)) = next_property(&mut ac) {
+                                            if ep.name == "Flags" {
+                                                if let Ok(keys) =
+                                                    read_name_bool_map_true_keys(ep.payload)
+                                                {
+                                                    for k in keys {
+                                                        obtained_relics.insert(normalize_guid(&k));
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                             "FastTravelPointUnlockFlag" => {
@@ -561,6 +605,16 @@ fn parse_player_sav(
                             _ => {}
                         }
                     }
+                    if !obtained_relics.is_empty() {
+                        pf.summary.obtained_relic_guids = obtained_relics.into_iter().collect();
+                    }
+                    if !has_relic_possess_num {
+                        if let Some(cap) = relic_possess_map_capture {
+                            pf.summary.relic_possess_num = cap;
+                        } else if relic_possess_map_sum > 0 {
+                            pf.summary.relic_possess_num = relic_possess_map_sum;
+                        }
+                    }
                 }
                 _ => {}
             }
@@ -596,8 +650,10 @@ fn parse_global_pal_storage(
     bytes: &[u8],
     default_owner_uid: Option<&str>,
     default_guild_id: Option<&str>,
+    warnings: &mut Vec<ParseWarning>,
 ) -> Result<(Vec<ParsedPalInstance>, &'static str, usize), ParseError> {
     let dec = decompress_sav(bytes)?;
+    warnings.extend(dec.warnings);
     let mut r = CursorReader::new(&dec.gvas_bytes);
     let _hdr = read_gvas_header(&mut r)?;
     let mut pals = Vec::new();
@@ -670,6 +726,8 @@ fn parse_global_pal_storage(
                     ivs: p.ivs,
                     equipped_active_skills: p.equipped_active_skills,
                     passive_ids: p.passive_ids,
+                    work_suitability_bonus: (!p.work_suitability_bonus.is_empty())
+                        .then_some(p.work_suitability_bonus),
                     san: p.san,
                     hunger: p.hunger,
                     owner_player_uid: p
@@ -700,6 +758,7 @@ fn parse_level_sav(
     warnings: &mut Vec<ParseWarning>,
 ) -> Result<ParsedLevelData, ParseError> {
     let dec = decompress_sav(bytes)?;
+    warnings.extend(dec.warnings);
     let mut r = CursorReader::new(&dec.gvas_bytes);
     let _hdr = read_gvas_header(&mut r)?;
 
@@ -1134,7 +1193,7 @@ pub fn parse_save_bundle(input: &SaveBundleInput<'_>) -> Result<ParsedSaveContra
 
     // 1. 解析 LevelMeta.sav
     let level_meta = if let Some(bytes) = input.level_meta_sav {
-        match parse_level_meta(bytes) {
+        match parse_level_meta(bytes, &mut warnings) {
             Ok((meta, comp, dec_len)) => {
                 primary_compression = comp;
                 total_uncompressed_bytes += dec_len;
@@ -1156,7 +1215,7 @@ pub fn parse_save_bundle(input: &SaveBundleInput<'_>) -> Result<ParsedSaveContra
     // 2. 解析 WorldOption.sav
     let mut has_world_option = false;
     let world_option = if let Some(bytes) = input.world_option_sav {
-        match parse_world_option(bytes) {
+        match parse_world_option(bytes, &mut warnings) {
             Ok((opt, comp, dec_len)) => {
                 has_world_option = true;
                 if primary_compression == "RawGVAS" {
@@ -1185,7 +1244,7 @@ pub fn parse_save_bundle(input: &SaveBundleInput<'_>) -> Result<ParsedSaveContra
     let mut item_container_to_player: HashMap<String, String> = HashMap::new();
 
     for p_in in &input.player_savs {
-        match parse_player_sav(p_in) {
+        match parse_player_sav(p_in, &mut warnings) {
             Ok((pf, comp, dec_len)) => {
                 if primary_compression == "RawGVAS" {
                     primary_compression = comp;
@@ -1556,6 +1615,8 @@ pub fn parse_save_bundle(input: &SaveBundleInput<'_>) -> Result<ParsedSaveContra
                 ivs: ch.param.ivs.clone(),
                 equipped_active_skills: ch.param.equipped_active_skills.clone(),
                 passive_ids: ch.param.passive_ids.clone(),
+                work_suitability_bonus: (!ch.param.work_suitability_bonus.is_empty())
+                    .then(|| ch.param.work_suitability_bonus.clone()),
                 san: ch.param.san,
                 hunger: ch.param.hunger,
                 owner_player_uid: owner_uid,
@@ -1595,6 +1656,7 @@ pub fn parse_save_bundle(input: &SaveBundleInput<'_>) -> Result<ParsedSaveContra
                 Some(default_player_uid.as_str())
             },
             default_guild_id.as_deref(),
+            &mut warnings,
         ) {
             Ok((gps_pals, comp, dec_len)) => {
                 has_global_pal_storage = true;

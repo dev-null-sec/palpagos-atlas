@@ -603,7 +603,8 @@ pub fn ue_to_pixel(world_x: f64, world_y: f64) -> (f32, f32) {
 }
 
 pub fn ue_to_game_coords(world_x: f64, world_y: f64) -> (f32, f32) {
-    let gx = ((world_y + 157_664.0) / 459.0).round();
-    let gy = ((world_x - 123_888.0) / 459.0).round();
+    // Palworld UI 右下角实机坐标公式（与 scripts/unpack/build_static_bundle.py 实机校准一致）
+    let gx = ((world_y - 157_664.0) / 459.0).round();
+    let gy = ((world_x + 123_888.0) / 459.0).round();
     (gx as f32, gy as f32)
 }

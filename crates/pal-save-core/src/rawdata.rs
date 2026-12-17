@@ -1,9 +1,10 @@
 use crate::gvas::{
-    format_ue_guid_upper, is_zero_guid, next_property, read_container_id_struct, read_prop_bool,
-    read_prop_f32, read_prop_i32, read_prop_string, read_string_array, CursorReader,
+    enter_struct_array, format_ue_guid_upper, is_zero_guid, next_property,
+    read_container_id_struct, read_prop_bool, read_prop_f32, read_prop_i32, read_prop_string,
+    read_string_array, CursorReader,
 };
 use crate::{PalIvs, ParseError};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 #[derive(Debug, Clone)]
 pub struct RawSaveParameter {
@@ -21,6 +22,7 @@ pub struct RawSaveParameter {
     pub ivs: PalIvs,
     pub equipped_active_skills: Vec<String>,
     pub passive_ids: Vec<String>,
+    pub work_suitability_bonus: BTreeMap<String, u8>,
     pub san: Option<f32>,
     pub hunger: Option<f32>,
     pub owner_player_uid: Option<String>,
@@ -50,6 +52,7 @@ impl Default for RawSaveParameter {
             },
             equipped_active_skills: Vec::new(),
             passive_ids: Vec::new(),
+            work_suitability_bonus: BTreeMap::new(),
             san: None,
             hunger: None,
             owner_player_uid: None,
@@ -267,6 +270,32 @@ pub fn parse_save_parameter_props(payload: &[u8]) -> Result<RawSaveParameter, Pa
                         .into_iter()
                         .filter(|s| !s.is_empty() && s != "None")
                         .collect();
+                }
+            }
+            "GotWorkSuitabilityAddRankList" => {
+                if let Ok((_st, count, mut ac)) = enter_struct_array(&prop) {
+                    for _ in 0..count {
+                        let mut suit = String::new();
+                        let mut rank: i32 = 0;
+                        while let Ok(Some(ep)) = next_property(&mut ac) {
+                            if ep.name == "WorkSuitability" {
+                                if let Ok(s) = read_prop_string(&ep) {
+                                    suit = strip_enum_prefix(&s);
+                                }
+                            } else if ep.name == "Rank" {
+                                if let Ok(v) = read_prop_i32(&ep) {
+                                    rank = v;
+                                }
+                            }
+                        }
+                        if !suit.is_empty() && suit != "None" && suit != "MAX" && rank > 0 {
+                            let val = rank.clamp(1, 255) as u8;
+                            out.work_suitability_bonus
+                                .entry(suit)
+                                .and_modify(|cur| *cur = (*cur).max(val))
+                                .or_insert(val);
+                        }
+                    }
                 }
             }
             "SanityValue" => {

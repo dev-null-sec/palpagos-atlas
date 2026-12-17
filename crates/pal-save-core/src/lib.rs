@@ -4,7 +4,7 @@ pub mod parser;
 pub mod rawdata;
 
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use thiserror::Error;
 
 pub use decompress::{decompress_sav, detect_container_magic, DecompressedSave};
@@ -137,6 +137,8 @@ pub struct ParsedPalInstance {
     pub ivs: PalIvs,
     pub equipped_active_skills: Vec<String>,
     pub passive_ids: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub work_suitability_bonus: Option<BTreeMap<String, u8>>,
     pub san: Option<f32>,
     pub hunger: Option<f32>,
     pub owner_player_uid: Option<String>,

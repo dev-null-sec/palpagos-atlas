@@ -1,4 +1,4 @@
-use crate::ParseError;
+use crate::{ParseError, ParseWarning};
 use flate2::read::ZlibDecoder;
 use std::io::Read;
 
@@ -10,6 +10,7 @@ pub struct DecompressedSave {
     pub compression: &'static str,
     pub declared_uncompressed_len: usize,
     pub gvas_bytes: Vec<u8>,
+    pub warnings: Vec<ParseWarning>,
 }
 
 /// 识别外层容器魔数与压缩类型：
@@ -58,6 +59,27 @@ fn zlib_decompress(input: &[u8], expected_hint: Option<usize>) -> Result<Vec<u8>
     Ok(out)
 }
 
+/// 若 Oodle Kraken 实际写入字节数少于存档头声明的 `declared_uncompressed_len`，
+/// 截断至实际写入长度并产出一条可恢复告警（避免静默截断）。
+pub fn finalize_oodle_output(
+    out: &mut Vec<u8>,
+    written: usize,
+    declared_uncompressed_len: usize,
+) -> Option<ParseWarning> {
+    if written != declared_uncompressed_len {
+        out.truncate(written);
+        Some(ParseWarning {
+            code: "OODLE_SHORT_DECOMPRESS".to_string(),
+            message: format!(
+                "Oodle Kraken 实际解压字节数 ({written}) 与存档头声明长度 ({declared_uncompressed_len}) 不一致，已按实际写入截断并继续扫描"
+            ),
+            recoverable: true,
+        })
+    } else {
+        None
+    }
+}
+
 /// 将任意 Palworld `.sav` 字节流（PlZ 0x31/0x32、PlM1 Oodle Kraken 或裸 GVAS）解压为明文 GVAS 字节流。
 pub fn decompress_sav(bytes: &[u8]) -> Result<DecompressedSave, ParseError> {
     if bytes.len() >= 4 && &bytes[0..4] == b"GVAS" {
@@ -70,6 +92,7 @@ pub fn decompress_sav(bytes: &[u8]) -> Result<DecompressedSave, ParseError> {
             compression: "RawGVAS",
             declared_uncompressed_len: bytes.len(),
             gvas_bytes: bytes.to_vec(),
+            warnings: Vec::new(),
         });
     }
 
@@ -100,6 +123,7 @@ pub fn decompress_sav(bytes: &[u8]) -> Result<DecompressedSave, ParseError> {
         )));
     }
 
+    let mut warnings = Vec::new();
     let (compression, gvas_bytes) = match (magic, save_type) {
         (b"PlZ", 0x31) => {
             let out = zlib_decompress(payload, Some(uncompressed_len))?;
@@ -116,8 +140,8 @@ pub fn decompress_sav(bytes: &[u8]) -> Result<DecompressedSave, ParseError> {
             let written = extractor
                 .read_from_slice(payload, &mut out)
                 .map_err(|e| ParseError::DecompressFailed(format!("Oodle Kraken 解压失败: {e:?}")))?;
-            if written != uncompressed_len {
-                out.truncate(written);
+            if let Some(w) = finalize_oodle_output(&mut out, written, uncompressed_len) {
+                warnings.push(w);
             }
             ("PlM1_Oodle", out)
         }
@@ -139,5 +163,6 @@ pub fn decompress_sav(bytes: &[u8]) -> Result<DecompressedSave, ParseError> {
         compression,
         declared_uncompressed_len: uncompressed_len,
         gvas_bytes,
+        warnings,
     })
 }
