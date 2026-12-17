@@ -17,11 +17,20 @@ import {
   Factory,
   GitFork,
   LayoutDashboard,
+  Radio,
+  RefreshCw,
   ShieldCheck,
   Upload,
 } from 'lucide-vue-next';
 import { DEMO_GAME_DATA, DEMO_SAVE_SNAPSHOT } from '@/services/demo-data';
 import { collectSaveBundleFromDataTransfer } from '@/services/workbench-engine';
+import {
+  fetchBridgeSave,
+  listBridgeWorlds,
+  LocalBridgeWatcher,
+  probeLocalBridge,
+  type LocalBridgeWorldSummary,
+} from '@/services/local-bridge-client';
 import {
   mergeSaveBundles,
   normalizeParsedContract,
@@ -85,6 +94,207 @@ const uploadHint = ref<string | null>(null);
 const uploadHintType = ref<'info' | 'success' | 'warning' | 'error'>('info');
 let parseSeq = 0;
 
+// 本机只读微服（pal-save-cli serve）实时跟进状态
+const bridgeConnected = ref(false);
+const bridgeProbing = ref(false);
+const bridgeAutoFollow = ref(true);
+const bridgeWorlds = ref<LocalBridgeWorldSummary[]>([]);
+const selectedBridgeWorldId = ref('');
+const bridgeLastSyncLabel = ref('');
+let bridgeWatcher: LocalBridgeWatcher | null = null;
+let bridgeWorldSwitchSeq = 0;
+let lastAppliedBridgeWorldId = '';
+
+function formatSyncTime(date = new Date()): string {
+  const hh = String(date.getHours()).padStart(2, '0');
+  const mm = String(date.getMinutes()).padStart(2, '0');
+  const ss = String(date.getSeconds()).padStart(2, '0');
+  return `${hh}:${mm}:${ss}`;
+}
+
+function applyParsedSaveContract(
+  parsed: ParsedSaveContract,
+  source: 'wasm' | 'bridge',
+  bridgeWorldId = ''
+) {
+  const preserveContext =
+    source === 'bridge' &&
+    isRealSaveLoaded.value &&
+    Boolean(bridgeWorldId) &&
+    lastAppliedBridgeWorldId === bridgeWorldId;
+  lastAppliedBridgeWorldId = source === 'bridge' ? bridgeWorldId : '';
+
+  currentSave.value = parsed;
+  isRealSaveLoaded.value = true;
+  if (!preserveContext) {
+    highlightedPalId.value = undefined;
+    backTabStack.value = [];
+  }
+  const hasPrevPlayer =
+    preserveContext && parsed.players.some((p) => p.playerUid === selectedPlayerUid.value);
+  if (!hasPrevPlayer) {
+    selectedPlayerUid.value =
+      parsed.defaultPlayerUid || parsed.players[0]?.playerUid || DEMO_SAVE_SNAPSHOT.defaultPlayerUid;
+  }
+
+  const parts = parsed.worldMeta.loadedParts;
+  const warnSuffix =
+    parsed.warnings.length > 0
+      ? `；另有 ${parsed.warnings.length} 条可恢复提示（${parsed.warnings[0].message}）`
+      : '';
+  const sourceLabel = source === 'bridge' ? '本机自动跟进' : '本地只读解析';
+
+  if (parts.hasLevelSav && !parts.hasPlayerSav) {
+    uploadHintType.value = 'warning';
+    uploadHint.value = `${sourceLabel}「${parsed.worldMeta.worldName}」主档（${parsed.pals.length} 只帕鲁 · ${parsed.baseCamps.length} 座据点 · 耗时 ${parsed.worldMeta.parseDurationMs} ms），但尚未载入 Players/*.sav，可继续补拖 Players 文件夹以补齐翠叶鼠/传送点/1.1 任务进度${warnSuffix}。`;
+  } else if (parsed.warnings.length > 0) {
+    uploadHintType.value = 'warning';
+    uploadHint.value = `已通过${sourceLabel}载入「${parsed.worldMeta.worldName}」：${parsed.pals.length} 只帕鲁 · ${parsed.baseCamps.length} 座据点 · ${parsed.guilds.length} 个公会（${parsed.worldMeta.compression}，耗时 ${parsed.worldMeta.parseDurationMs} ms）${warnSuffix}。`;
+  } else if (source === 'wasm' || !preserveContext) {
+    uploadHintType.value = 'success';
+    uploadHint.value = `已通过${sourceLabel}载入「${parsed.worldMeta.worldName}」：${parsed.pals.length} 只帕鲁 · ${parsed.baseCamps.length} 座据点 · ${parsed.guilds.length} 个公会（${parsed.worldMeta.compression}，耗时 ${parsed.worldMeta.parseDurationMs} ms）。`;
+  }
+}
+
+async function initOrRefreshBridge(manualProbe = false) {
+  bridgeProbing.value = true;
+  try {
+    const health = await probeLocalBridge();
+    if (!health) {
+      bridgeConnected.value = false;
+      bridgeWatcher?.stop();
+      bridgeWatcher = null;
+      if (manualProbe) {
+        uploadHintType.value = 'info';
+        uploadHint.value =
+          '未检测到本机只读服务（127.0.0.1:17865）。请双击 Windows 便携包里的 start-palpagos-atlas.bat（或运行 pal-save-cli serve）后重试；未启动时仍可直接拖放世界目录。';
+      }
+      return;
+    }
+
+    bridgeConnected.value = true;
+    const list = await listBridgeWorlds();
+    bridgeWorlds.value = list.worlds;
+    const targetWorldId =
+      list.worlds.find((w) => w.worldId === selectedBridgeWorldId.value)?.worldId ??
+      list.defaultWorldId ??
+      list.worlds[0]?.worldId ??
+      '';
+    selectedBridgeWorldId.value = targetWorldId;
+
+    if (!bridgeWatcher) {
+      bridgeWatcher = new LocalBridgeWatcher({
+        worldId: targetWorldId || undefined,
+        intervalMs: 4000,
+        getSpeciesList: () => gameData.value.species,
+        onSaveUpdate: ({ worldId, contract }) => {
+          if (worldId) selectedBridgeWorldId.value = worldId;
+          bridgeLastSyncLabel.value = formatSyncTime();
+          applyParsedSaveContract(contract, 'bridge', worldId || selectedBridgeWorldId.value);
+        },
+        onStatusChange: (connected, detail) => {
+          bridgeConnected.value = connected;
+          if (!connected && detail) {
+            uploadHintType.value = 'warning';
+            uploadHint.value = `本机伴侣服务连接已断开（${detail}），可继续拖放本地文件或重新探测。`;
+          }
+        },
+      });
+    } else if (targetWorldId) {
+      bridgeWatcher.setWorldId(targetWorldId);
+    }
+
+    if (bridgeAutoFollow.value) {
+      bridgeWatcher.start();
+    } else if (manualProbe) {
+      await refreshBridgeNow();
+    }
+  } catch (err) {
+    if (manualProbe) {
+      uploadHintType.value = 'warning';
+      uploadHint.value = `连接本机跟进服务失败：${err instanceof Error ? err.message : String(err)}`;
+    }
+  } finally {
+    bridgeProbing.value = false;
+  }
+}
+
+async function refreshBridgeNow() {
+  if (!bridgeConnected.value) {
+    await initOrRefreshBridge(true);
+    return;
+  }
+  bridgeProbing.value = true;
+  try {
+    const list = await listBridgeWorlds();
+    bridgeWorlds.value = list.worlds;
+    const wid = selectedBridgeWorldId.value || list.defaultWorldId || list.worlds[0]?.worldId || '';
+    if (wid) selectedBridgeWorldId.value = wid;
+    const res = await fetchBridgeSave({
+      worldId: wid || undefined,
+      speciesList: gameData.value.species,
+    });
+    if (res.status === 'modified') {
+      bridgeLastSyncLabel.value = formatSyncTime();
+      applyParsedSaveContract(res.contract, 'bridge', res.worldId || wid);
+    }
+  } catch (err) {
+    uploadHintType.value = 'warning';
+    uploadHint.value = `手动刷新本机存档失败：${err instanceof Error ? err.message : String(err)}`;
+  } finally {
+    bridgeProbing.value = false;
+  }
+}
+
+async function onBridgeWorldChange(worldId: string) {
+  selectedBridgeWorldId.value = worldId;
+  const seq = ++bridgeWorldSwitchSeq;
+  if (bridgeWatcher && bridgeAutoFollow.value) {
+    bridgeWatcher.setWorldId(worldId);
+    return;
+  }
+  bridgeProbing.value = true;
+  try {
+    const res = await fetchBridgeSave({
+      worldId,
+      speciesList: gameData.value.species,
+    });
+    if (seq === bridgeWorldSwitchSeq && res.status === 'modified') {
+      bridgeLastSyncLabel.value = formatSyncTime();
+      applyParsedSaveContract(res.contract, 'bridge', res.worldId || worldId);
+    }
+  } catch (err) {
+    if (seq === bridgeWorldSwitchSeq) {
+      uploadHintType.value = 'warning';
+      uploadHint.value = `切换本机世界失败：${err instanceof Error ? err.message : String(err)}`;
+    }
+  } finally {
+    if (seq === bridgeWorldSwitchSeq) {
+      bridgeProbing.value = false;
+    }
+  }
+}
+
+function onBridgeAutoFollowChange(enabled: boolean) {
+  bridgeAutoFollow.value = enabled;
+  if (enabled) {
+    if (bridgeWatcher && bridgeConnected.value) {
+      bridgeWatcher.start();
+    } else {
+      void initOrRefreshBridge(true);
+    }
+  } else {
+    bridgeWatcher?.stop();
+  }
+}
+
+const bridgeWorldOptions = computed(() =>
+  bridgeWorlds.value.map((w) => ({
+    label: `${w.worldName} (第${w.inGameDay}天 · Lv.${w.hostPlayerLevel})`,
+    value: w.worldId,
+  }))
+);
+
 onMounted(async () => {
   try {
     const resp = await fetch('./data/game/game_data.json');
@@ -99,6 +309,7 @@ onMounted(async () => {
   } catch {
     // 离线 file:// 回退内置示范数据
   }
+  void initOrRefreshBridge(false);
 });
 
 const activePlayer = computed(
@@ -190,6 +401,10 @@ async function parsePendingBundle(bundle: SaveInputFileBundle) {
     bundle.playerSavs.length > 0;
   if (!hasAny) return;
 
+  // 手动拖入文件时自动暂停本机跟进，避免后台轮询覆盖玩家手选的存档
+  bridgeAutoFollow.value = false;
+  bridgeWatcher?.stop();
+
   const seq = ++parseSeq;
   parsingSave.value = true;
   uploadHintType.value = 'info';
@@ -199,28 +414,7 @@ async function parsePendingBundle(bundle: SaveInputFileBundle) {
     const parsed = await wasmSaveParser.parseFromFiles(bundle, gameData.value.species);
     if (seq !== parseSeq) return;
     pendingBundle.value = bundle;
-    currentSave.value = parsed;
-    isRealSaveLoaded.value = true;
-    highlightedPalId.value = undefined;
-    backTabStack.value = [];
-    selectedPlayerUid.value =
-      parsed.defaultPlayerUid || parsed.players[0]?.playerUid || DEMO_SAVE_SNAPSHOT.defaultPlayerUid;
-
-    const parts = parsed.worldMeta.loadedParts;
-    const warnSuffix =
-      parsed.warnings.length > 0
-        ? `；另有 ${parsed.warnings.length} 条可恢复提示（${parsed.warnings[0].message}）`
-        : '';
-    if (parts.hasLevelSav && !parts.hasPlayerSav) {
-      uploadHintType.value = 'warning';
-      uploadHint.value = `已解析「${parsed.worldMeta.worldName}」主档（${parsed.pals.length} 只帕鲁 · ${parsed.baseCamps.length} 座据点 · 耗时 ${parsed.worldMeta.parseDurationMs} ms），但尚未载入 Players/*.sav，可继续补拖 Players 文件夹以补齐翠叶鼠/传送点/1.1 任务进度${warnSuffix}。`;
-    } else if (parsed.warnings.length > 0) {
-      uploadHintType.value = 'warning';
-      uploadHint.value = `已本地只读载入「${parsed.worldMeta.worldName}」：${parsed.pals.length} 只帕鲁 · ${parsed.baseCamps.length} 座据点 · ${parsed.guilds.length} 个公会（${parsed.worldMeta.compression}，耗时 ${parsed.worldMeta.parseDurationMs} ms）${warnSuffix}。`;
-    } else {
-      uploadHintType.value = 'success';
-      uploadHint.value = `已本地只读载入「${parsed.worldMeta.worldName}」：${parsed.pals.length} 只帕鲁 · ${parsed.baseCamps.length} 座据点 · ${parsed.guilds.length} 个公会（${parsed.worldMeta.compression}，耗时 ${parsed.worldMeta.parseDurationMs} ms）。`;
-    }
+    applyParsedSaveContract(parsed, 'wasm');
   } catch (err) {
     if (seq !== parseSeq) return;
     if (err instanceof WasmSaveParseError && err.code === 'WASM_NOT_BUILT') {
@@ -239,6 +433,9 @@ async function parsePendingBundle(bundle: SaveInputFileBundle) {
 
 function resetToDemoSave() {
   parseSeq++;
+  lastAppliedBridgeWorldId = '';
+  bridgeAutoFollow.value = false;
+  bridgeWatcher?.stop();
   pendingBundle.value = { playerSavs: [] };
   currentSave.value = DEMO_SAVE_SNAPSHOT;
   selectedPlayerUid.value = DEMO_SAVE_SNAPSHOT.defaultPlayerUid;
@@ -247,7 +444,7 @@ function resetToDemoSave() {
   isRealSaveLoaded.value = false;
   parsingSave.value = false;
   uploadHintType.value = 'info';
-  uploadHint.value = '已切回 1.1 示范存档，可直接拖入新的世界存档文件夹重新分析。';
+  uploadHint.value = '已切回 1.1 示范存档，可直接拖入新的世界存档文件夹（或开启本机自动跟进）重新分析。';
 }
 
 function mergePickedFiles(files: FileList) {
@@ -306,6 +503,8 @@ async function onGlobalDrop(e: DragEvent) {
 }
 
 onBeforeUnmount(() => {
+  bridgeWatcher?.stop();
+  bridgeWatcher = null;
   wasmSaveParser.dispose();
 });
 </script>
@@ -451,7 +650,7 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
-          <!-- 左侧底部数据版本与当前状态锚定卡 -->
+          <!-- 左侧底部数据版本、本机伴侣跟进与当前状态锚定卡 -->
           <div class="wb-rail-footer">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
               <span style="font-size: 12px; font-weight: 600; color: #e2e8f0;">
@@ -464,6 +663,55 @@ onBeforeUnmount(() => {
               <div>• 传奇/史诗图纸：{{ gameData.schematics.length }} 张</div>
               <div>• {{ isRealSaveLoaded ? `实档：${currentSave.worldMeta.worldName}` : '示范存档预览中（支持直拖）' }}</div>
             </div>
+
+            <!-- 本机伴侣微服务（自动发现 + F5 热跟进） -->
+            <div style="margin-top: 10px; padding-top: 9px; border-top: 1px solid rgba(148,163,184,0.14);">
+              <template v-if="bridgeConnected">
+                <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 6px;">
+                  <span style="display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 600; color: #6ee7b7;">
+                    <Radio :size="12" />
+                    本机自动跟进在线
+                  </span>
+                  <n-button size="tiny" quaternary :loading="bridgeProbing" title="立即从本机读取最新存档" @click="refreshBridgeNow">
+                    <template #icon><RefreshCw :size="12" /></template>
+                    刷新
+                  </n-button>
+                </div>
+
+                <n-select
+                  v-if="bridgeWorldOptions.length > 1"
+                  :value="selectedBridgeWorldId"
+                  size="tiny"
+                  style="margin-bottom: 6px;"
+                  :options="bridgeWorldOptions"
+                  @update:value="onBridgeWorldChange"
+                />
+
+                <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px;">
+                  <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer; user-select: none;">
+                    <n-switch :value="bridgeAutoFollow" size="small" @update:value="onBridgeAutoFollowChange" />
+                    <span class="wb-muted" style="font-size: 11.5px;">自动跟进读档</span>
+                  </label>
+                  <span v-if="bridgeLastSyncLabel" class="wb-muted tabular-nums" style="font-size: 10.5px;">
+                    {{ bridgeLastSyncLabel }}
+                  </span>
+                </div>
+              </template>
+
+              <n-button
+                v-else
+                size="tiny"
+                quaternary
+                type="info"
+                style="width: 100%; justify-content: center;"
+                :loading="bridgeProbing"
+                @click="initOrRefreshBridge(true)"
+              >
+                <template #icon><Radio :size="12" /></template>
+                连接本机自动跟进服务
+              </n-button>
+            </div>
+
             <n-button
               v-if="isRealSaveLoaded"
               size="tiny"
