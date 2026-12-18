@@ -368,58 +368,115 @@ watch(
       </div>
 
       <div class="wb-kpi-grid">
-        <div class="wb-card wb-kpi-card" :class="result.healthScore >= 80 ? 'wb-kpi-emerald' : 'wb-kpi-gold'">
-          <div style="display: flex; justify-content: space-between; align-items: center;">
-            <span class="wb-muted">{{ isZh ? '据点运营评分' : 'Base Score' }}</span>
-            <span class="wb-kpi-icon" style="color: var(--wb-emerald);"><Activity :size="15" /></span>
+        <div class="wb-stat-card" :class="result.healthScore >= 80 ? '' : result.healthScore >= 55 ? 'is-gold' : 'is-danger'">
+          <div class="wb-stat-watermark" aria-hidden="true">
+            <Activity :size="58" :stroke-width="1.35" />
           </div>
-          <div style="font-size: 28px; font-weight: 700; margin: 10px 0 4px;" class="tabular-nums">
-            <span :style="{ color: result.healthScore >= 80 ? 'var(--wb-emerald)' : 'var(--wb-gold)' }">{{ result.healthScore }}</span>
-            <span class="wb-muted" style="font-size: 14px;"> / 100</span>
+          <div class="wb-stat-head">
+            <span class="wb-stat-label">{{ isZh ? '据点运营评分' : 'Base Score' }}</span>
+            <span class="wb-stat-pct">{{ result.healthScore >= 80 ? '稳健' : result.healthScore >= 55 ? '偏紧' : '隐患' }}</span>
           </div>
-          <div class="wb-muted">{{ focus === 'nocturnal_24h' ? (isZh ? '按夜班 24h 工种需求评估' : '24h night shift eval') : (isZh ? '按日班工种需求评估' : 'Daytime eval') }}</div>
-        </div>
-
-        <div class="wb-card wb-kpi-card wb-kpi-sky">
-          <div style="display: flex; justify-content: space-between; align-items: center;">
-            <span class="wb-muted">{{ isZh ? '在岗工人 / 世界人数上限' : 'Workers / World Cap' }}</span>
-            <span class="wb-kpi-icon" style="color: var(--wb-accent);"><Users :size="15" /></span>
+          <div class="wb-stat-body">
+            <div class="wb-stat-value">
+              <span class="wb-stat-num">{{ result.healthScore }}</span>
+              <span class="wb-stat-denom">/ 100</span>
+            </div>
+            <div class="wb-stat-track">
+              <div class="wb-stat-fill" :style="{ width: `${result.healthScore}%` }" />
+            </div>
           </div>
-          <div style="font-size: 28px; font-weight: 700; margin: 10px 0 4px;" class="tabular-nums">
-            <span style="color: var(--wb-accent);">{{ selectedCamp.workerPalIds.length }}</span>
-            <span class="wb-muted" style="font-size: 14px;"> / {{ save.worldMeta.baseCampWorkerMaxNum ?? 15 }}</span>
-          </div>
-          <div class="wb-muted">{{ isZh ? `实建设施 ${selectedCamp.facilities.length} 座 · 温泉 ${selectedCamp.hotSpringCount} 座` : `${selectedCamp.facilities.length} objects · ${selectedCamp.hotSpringCount} springs` }}</div>
-        </div>
-
-        <div class="wb-card wb-kpi-card" :class="selectedCamp.palBedCount >= selectedCamp.workerPalIds.length ? 'wb-kpi-emerald' : 'wb-kpi-gold'">
-          <div style="display: flex; justify-content: space-between; align-items: center;">
-            <span class="wb-muted">{{ isZh ? '帕鲁床位覆盖' : 'Pal Bed Coverage' }}</span>
-            <span class="wb-kpi-icon" style="color: var(--wb-violet);"><BedDouble :size="15" /></span>
-          </div>
-          <div style="font-size: 28px; font-weight: 700; margin: 10px 0 4px;" class="tabular-nums">
-            {{ selectedCamp.palBedCount }}
-            <span class="wb-muted" style="font-size: 14px;"> {{ isZh ? '张床' : 'beds' }}</span>
-          </div>
-          <div class="wb-muted">
-            {{
-              selectedCamp.palBedCount >= selectedCamp.workerPalIds.length
-                ? (isZh ? '床位充足，无 SAN 值跌落风险' : 'Beds sufficient')
-                : (isZh ? `短缺 ${selectedCamp.workerPalIds.length - selectedCamp.palBedCount} 张床位` : `Short ${selectedCamp.workerPalIds.length - selectedCamp.palBedCount} beds`)
-            }}
+          <div class="wb-stat-foot">
+            <span class="wb-stat-meta">{{ focus === 'nocturnal_24h' ? '按 24h 夜班需求评估' : focus === 'daytime_output' ? '按白昼产能评估' : '按均衡运营评估' }}</span>
           </div>
         </div>
 
-        <div class="wb-card wb-kpi-card" :class="issueCount === 0 ? 'wb-kpi-emerald' : 'wb-kpi-gold'">
-          <div style="display: flex; justify-content: space-between; align-items: center;">
-            <span class="wb-muted">{{ isZh ? '工种红黄灯告警' : 'Work Warnings' }}</span>
-            <span class="wb-kpi-icon" style="color: var(--wb-gold);"><AlertTriangle :size="15" /></span>
+        <div class="wb-stat-card">
+          <div class="wb-stat-watermark" aria-hidden="true">
+            <Users :size="58" :stroke-width="1.35" />
           </div>
-          <div style="font-size: 28px; font-weight: 700; margin: 10px 0 4px;" class="tabular-nums">
-            <span :style="{ color: issueCount === 0 ? 'var(--wb-emerald)' : 'var(--wb-danger)' }">{{ issueCount }}</span>
-            <span class="wb-muted" style="font-size: 14px;"> / {{ result.workBreakdown.length }}</span>
+          <div class="wb-stat-head">
+            <span class="wb-stat-label">{{ isZh ? '在岗帕鲁 / 世界上限' : 'Workers / World Cap' }}</span>
+            <span class="wb-stat-pct">
+              {{ Math.min(100, Math.round((selectedCamp.workerPalIds.length / Math.max(1, save.worldMeta.baseCampWorkerMaxNum ?? 15)) * 100)) }}%
+            </span>
           </div>
-          <div class="wb-muted">{{ isZh ? '下方列出在岗名单与可直接替换人选' : 'See on-duty roster & replacements below' }}</div>
+          <div class="wb-stat-body">
+            <div class="wb-stat-value">
+              <span class="wb-stat-num">{{ selectedCamp.workerPalIds.length }}</span>
+              <span class="wb-stat-denom">/ {{ save.worldMeta.baseCampWorkerMaxNum ?? 15 }} 只</span>
+            </div>
+            <div class="wb-stat-track">
+              <div
+                class="wb-stat-fill"
+                :style="{ width: `${Math.min(100, Math.round((selectedCamp.workerPalIds.length / Math.max(1, save.worldMeta.baseCampWorkerMaxNum ?? 15)) * 100))}%` }"
+              />
+            </div>
+          </div>
+          <div class="wb-stat-foot">
+            <span class="wb-stat-meta">{{ isZh ? `实建设施 ${selectedCamp.facilities.length} 座 · 温泉 ${selectedCamp.hotSpringCount} 座` : `${selectedCamp.facilities.length} objects · ${selectedCamp.hotSpringCount} springs` }}</span>
+          </div>
+        </div>
+
+        <div class="wb-stat-card" :class="selectedCamp.palBedCount >= selectedCamp.workerPalIds.length ? '' : 'is-danger'">
+          <div class="wb-stat-watermark" aria-hidden="true">
+            <BedDouble :size="58" :stroke-width="1.35" />
+          </div>
+          <div class="wb-stat-head">
+            <span class="wb-stat-label">{{ isZh ? '帕鲁床位覆盖' : 'Pal Bed Coverage' }}</span>
+            <span class="wb-stat-pct">
+              {{ selectedCamp.palBedCount >= selectedCamp.workerPalIds.length ? '充足' : `缺 ${selectedCamp.workerPalIds.length - selectedCamp.palBedCount} 张` }}
+            </span>
+          </div>
+          <div class="wb-stat-body">
+            <div class="wb-stat-value">
+              <span class="wb-stat-num">{{ selectedCamp.palBedCount }}</span>
+              <span class="wb-stat-denom">张床</span>
+            </div>
+            <div class="wb-stat-track">
+              <div
+                class="wb-stat-fill"
+                :style="{
+                  width: `${selectedCamp.workerPalIds.length === 0 ? 100 : Math.min(100, Math.round((selectedCamp.palBedCount / selectedCamp.workerPalIds.length) * 100))}%`,
+                }"
+              />
+            </div>
+          </div>
+          <div class="wb-stat-foot">
+            <span class="wb-stat-meta">
+              {{
+                selectedCamp.palBedCount >= selectedCamp.workerPalIds.length
+                  ? '床位覆盖全部在岗帕鲁，不易掉 SAN'
+                  : `短缺 ${selectedCamp.workerPalIds.length - selectedCamp.palBedCount} 张床，易触发抑郁`
+              }}
+            </span>
+          </div>
+        </div>
+
+        <div class="wb-stat-card" :class="issueCount === 0 ? '' : 'is-danger'">
+          <div class="wb-stat-watermark" aria-hidden="true">
+            <AlertTriangle :size="58" :stroke-width="1.35" />
+          </div>
+          <div class="wb-stat-head">
+            <span class="wb-stat-label">{{ isZh ? '工种缺口与告警' : 'Work Warnings' }}</span>
+            <span class="wb-stat-pct">{{ issueCount === 0 ? '全部正常' : `待处理 ${issueCount} 项` }}</span>
+          </div>
+          <div class="wb-stat-body">
+            <div class="wb-stat-value">
+              <span class="wb-stat-num" :style="issueCount > 0 ? 'color: #fca5a5;' : ''">{{ issueCount }}</span>
+              <span class="wb-stat-denom">/ {{ result.workBreakdown.length }} 项工种</span>
+            </div>
+            <div class="wb-stat-track">
+              <div
+                class="wb-stat-fill"
+                :style="{
+                  width: `${result.workBreakdown.length === 0 ? 0 : Math.min(100, Math.round(((result.workBreakdown.length - issueCount) / result.workBreakdown.length) * 100))}%`,
+                }"
+              />
+            </div>
+          </div>
+          <div class="wb-stat-foot">
+            <span class="wb-stat-meta">{{ issueCount === 0 ? '所有设施需求均已覆盖' : '下方已列出箱内可直接替换人选' }}</span>
+          </div>
         </div>
       </div>
 

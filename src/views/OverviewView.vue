@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { NAlert, NButton, NProgress, NTag } from 'naive-ui';
+import { NAlert, NButton, NTag } from 'naive-ui';
 import {
   ArrowUpRight,
   CheckCircle2,
@@ -86,6 +86,34 @@ const ownedSchematicCount = computed(
 );
 
 const globalBoxCount = computed(() => props.save.pals.filter((p) => p.location.kind === 'global_storage').length);
+
+const effigyPct = computed(() =>
+  relicMarkers.value.length ? Math.min(100, Math.round((matchedRelicCount.value / relicMarkers.value.length) * 100)) : 0
+);
+const schematicPct = computed(() =>
+  props.gameData.schematics.length
+    ? Math.min(100, Math.round((ownedSchematicCount.value / props.gameData.schematics.length) * 100))
+    : 0
+);
+const ownedUniqueSpeciesCount = computed(() => {
+  const set = new Set<string>();
+  for (const p of props.save.pals) set.add(p.speciesId.toLowerCase());
+  return set.size;
+});
+const speciesCoveragePct = computed(() =>
+  props.gameData.species.length
+    ? Math.min(100, Math.round((ownedUniqueSpeciesCount.value / props.gameData.species.length) * 100))
+    : 0
+);
+const guildWorkerTotal = computed(() =>
+  guildCamps.value.reduce((sum, c) => sum + c.workerPalIds.length, 0)
+);
+const guildWorkerCapTotal = computed(
+  () => Math.max(1, guildCamps.value.length * (props.save.worldMeta.baseCampWorkerMaxNum ?? 15))
+);
+const guildWorkerUsagePct = computed(() =>
+  guildCamps.value.length === 0 ? 0 : Math.min(100, Math.round((guildWorkerTotal.value / guildWorkerCapTotal.value) * 100))
+);
 
 const worldTreeQuest = computed(() =>
   props.gameData.questChains.find((q) => q.category === 'world_tree_memory')
@@ -211,98 +239,123 @@ const cleanWorldName = computed(() => props.save.worldMeta.worldName.replace(/�
       </div>
     </div>
 
-    <!-- 4 列对称 KPI 指标卡 -->
+    <!-- 4 列对称典藏数据卡（整卡可点，翠金克制点缀 + 右上大图标水印） -->
     <div class="wb-kpi-grid">
-      <div class="wb-card wb-card-interactive wb-kpi-card wb-kpi-emerald">
-        <div>
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
-            <span class="wb-muted">{{ isZh ? '翠叶鼠雕像进度' : 'Lifmunk Effigies' }}</span>
-            <span class="wb-kpi-icon" style="padding: 3px; overflow: hidden;">
-              <img :src="'./icons/pals/T_Carbunclo_icon_normal.webp'" alt="" decoding="sync" style="width: 24px; height: 24px; border-radius: 50%; object-fit: cover;" />
-            </span>
+      <div
+        role="button"
+        tabindex="0"
+        class="wb-stat-card is-clickable"
+        @click="emit('navigate', 'atlas')"
+        @keydown.enter="emit('navigate', 'atlas')"
+      >
+        <div class="wb-stat-watermark" aria-hidden="true">
+          <img :src="'./icons/pals/T_Carbunclo_icon_normal.webp'" alt="" decoding="sync" style="border-radius: 50%; object-fit: cover;" />
+        </div>
+        <div class="wb-stat-head">
+          <span class="wb-stat-label">{{ isZh ? '翠叶鼠雕像进度' : 'Lifmunk Effigies' }}</span>
+          <span class="wb-stat-pct">{{ effigyPct }}%</span>
+        </div>
+        <div class="wb-stat-body">
+          <div class="wb-stat-value">
+            <span class="wb-stat-num">{{ matchedRelicCount }}</span>
+            <span class="wb-stat-denom">/ {{ relicMarkers.length || 155 }}</span>
           </div>
-          <div class="tabular-nums" style="font-size: 28px; font-weight: 700; line-height: 1.1; color: var(--wb-emerald);">
-            {{ matchedRelicCount }} <span style="font-size: 15px; font-weight: 500; color: var(--wb-muted);">/ {{ relicMarkers.length || 155 }}</span>
-          </div>
-          <div style="margin-top: 10px;">
-            <n-progress
-              type="line"
-              :percentage="relicMarkers.length ? Math.min(100, Math.round((matchedRelicCount / relicMarkers.length) * 100)) : 0"
-              :show-indicator="false"
-              status="success"
-            />
+          <div class="wb-stat-track">
+            <div class="wb-stat-fill" :style="{ width: `${Math.max(effigyPct, matchedRelicCount > 0 ? 3 : 0)}%` }" />
           </div>
         </div>
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 12px; gap: 6px;">
-          <span class="wb-muted" style="font-size: 11.5px; line-height: 1.35;">
-            {{ isZh ? `背包未花 ${player.relicPossessNum} 个` : `${player.relicPossessNum} unspent` }}<template v-if="legacyRelicOffset > 0">{{ isZh ? ` · 含 ${legacyRelicOffset} 条旧版重置前记录` : ` · ${legacyRelicOffset} legacy` }}</template>
+        <div class="wb-stat-foot">
+          <span class="wb-stat-meta" :title="legacyRelicOffset > 0 ? `背包未花 ${player.relicPossessNum} 个 · 含 ${legacyRelicOffset} 条旧版重置前记录` : ''">
+            {{ isZh ? `背包未花 ${player.relicPossessNum} 个` : `${player.relicPossessNum} unspent` }}<template v-if="legacyRelicOffset > 0"> · +{{ legacyRelicOffset }} 旧档记录</template>
           </span>
-          <n-button size="tiny" quaternary type="success" @click="emit('navigate', 'atlas')">
-            补漏 <ArrowUpRight :size="13" />
-          </n-button>
+          <span class="wb-stat-action">补漏 <ArrowUpRight :size="13" /></span>
         </div>
       </div>
 
-      <div class="wb-card wb-card-interactive wb-kpi-card wb-kpi-gold">
-        <div>
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
-            <span class="wb-muted">{{ isZh ? '传奇 / 史诗设计图' : 'High-Tier Schematics' }}</span>
-            <span class="wb-kpi-icon" style="padding: 3px;">
-              <img :src="'./icons/items/T_itemicon_Material_Blueprint.webp'" alt="" decoding="sync" style="width: 22px; height: 22px; object-fit: contain;" />
-            </span>
-          </div>
-          <div class="tabular-nums" style="font-size: 28px; font-weight: 700; line-height: 1.1; color: var(--wb-gold);">
-            {{ ownedSchematicCount }} <span style="font-size: 15px; font-weight: 500; color: var(--wb-muted);">/ {{ gameData.schematics.length }}</span>
-          </div>
-          <div class="wb-muted" style="margin-top: 10px;">已合并个人背包与公会据点储物箱</div>
+      <div
+        role="button"
+        tabindex="0"
+        class="wb-stat-card is-gold is-clickable"
+        @click="emit('navigate', 'palbox')"
+        @keydown.enter="emit('navigate', 'palbox')"
+      >
+        <div class="wb-stat-watermark" aria-hidden="true">
+          <img :src="'./icons/items/T_itemicon_Material_Blueprint.webp'" alt="" decoding="sync" />
         </div>
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 12px;">
-          <span class="wb-muted">待刷 {{ gameData.schematics.length - ownedSchematicCount }} 张</span>
-          <n-button size="tiny" quaternary type="warning" @click="emit('navigate', 'palbox')">
-            查缺口 <ArrowUpRight :size="13" />
-          </n-button>
+        <div class="wb-stat-head">
+          <span class="wb-stat-label">{{ isZh ? '传奇 / 史诗设计图' : 'High-Tier Schematics' }}</span>
+          <span class="wb-stat-pct">{{ schematicPct }}%</span>
         </div>
-      </div>
-
-      <div class="wb-card wb-card-interactive wb-kpi-card wb-kpi-sky">
-        <div>
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
-            <span class="wb-muted">{{ isZh ? '帕鲁箱与「霸」备战' : 'Palbox & Supreme Prep' }}</span>
-            <span class="wb-kpi-icon" style="padding: 4px;">
-              <img :src="'./icons/ui/T_Icon_PalGlobalInport.webp'" alt="" decoding="sync" style="width: 20px; height: 20px; object-fit: contain;" />
-            </span>
+        <div class="wb-stat-body">
+          <div class="wb-stat-value">
+            <span class="wb-stat-num">{{ ownedSchematicCount }}</span>
+            <span class="wb-stat-denom">/ {{ gameData.schematics.length }}</span>
           </div>
-          <div class="tabular-nums" style="font-size: 28px; font-weight: 700; line-height: 1.1; color: var(--wb-accent);">
-            {{ save.pals.length }} <span style="font-size: 15px; font-weight: 500; color: var(--wb-muted);">只</span>
+          <div class="wb-stat-track">
+            <div class="wb-stat-fill" :style="{ width: `${Math.max(schematicPct, ownedSchematicCount > 0 ? 3 : 0)}%` }" />
           </div>
-          <div class="wb-muted" style="margin-top: 10px;">含跨世界全局箱 {{ globalBoxCount }} 只，可参与配种</div>
         </div>
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 12px;">
-          <span class="wb-muted">含觉醒 / 突变与配种计算</span>
-          <n-button size="tiny" quaternary type="info" @click="emit('navigate', 'breeding')">
-            去规划 <ArrowUpRight :size="13" />
-          </n-button>
+        <div class="wb-stat-foot">
+          <span class="wb-stat-meta">背包+公会箱 · 待刷 {{ gameData.schematics.length - ownedSchematicCount }} 张</span>
+          <span class="wb-stat-action">查缺口 <ArrowUpRight :size="13" /></span>
         </div>
       </div>
 
-      <div class="wb-card wb-card-interactive wb-kpi-card wb-kpi-violet">
-        <div>
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
-            <span class="wb-muted">{{ isZh ? '公会据点产能与挂机' : 'Guild Base Check' }}</span>
-            <span class="wb-kpi-icon" style="padding: 4px;">
-              <img :src="'./icons/ui/T_icon_palwork_04.webp'" alt="" decoding="sync" style="width: 20px; height: 20px; object-fit: contain;" />
-            </span>
-          </div>
-          <div class="tabular-nums" style="font-size: 28px; font-weight: 700; line-height: 1.1; color: var(--wb-violet);">
-            {{ guildCamps.length }} <span style="font-size: 15px; font-weight: 500; color: var(--wb-muted);">座据点</span>
-          </div>
-          <div class="wb-muted" style="margin-top: 10px;">{{ isZh ? `已按 ${displayGuildName} 隔离他人据点` : `Scoped to ${displayGuildName}` }}</div>
+      <div
+        role="button"
+        tabindex="0"
+        class="wb-stat-card is-clickable"
+        @click="emit('navigate', 'breeding')"
+        @keydown.enter="emit('navigate', 'breeding')"
+      >
+        <div class="wb-stat-watermark" aria-hidden="true">
+          <img :src="'./icons/ui/T_Icon_PalGlobalInport.webp'" alt="" decoding="sync" />
         </div>
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 12px;">
-          <span class="wb-muted">查产量、断电与挂机风险</span>
-          <n-button size="tiny" quaternary @click="emit('navigate', 'base')">
-            查看 <ArrowUpRight :size="13" />
-          </n-button>
+        <div class="wb-stat-head">
+          <span class="wb-stat-label">{{ isZh ? '帕鲁箱与「霸」备战' : 'Palbox & Supreme Prep' }}</span>
+          <span class="wb-stat-pct">{{ ownedUniqueSpeciesCount }} 种</span>
+        </div>
+        <div class="wb-stat-body">
+          <div class="wb-stat-value">
+            <span class="wb-stat-num">{{ save.pals.length }}</span>
+            <span class="wb-stat-denom">只持宠</span>
+          </div>
+          <div class="wb-stat-track">
+            <div class="wb-stat-fill" :style="{ width: `${Math.max(speciesCoveragePct, save.pals.length > 0 ? 4 : 0)}%` }" />
+          </div>
+        </div>
+        <div class="wb-stat-foot">
+          <span class="wb-stat-meta">含全局箱 {{ globalBoxCount }} 只 · 覆盖 {{ speciesCoveragePct }}% 图鉴</span>
+          <span class="wb-stat-action">去配种 <ArrowUpRight :size="13" /></span>
+        </div>
+      </div>
+
+      <div
+        role="button"
+        tabindex="0"
+        class="wb-stat-card is-gold is-clickable"
+        @click="emit('navigate', 'base')"
+        @keydown.enter="emit('navigate', 'base')"
+      >
+        <div class="wb-stat-watermark" aria-hidden="true">
+          <img :src="'./icons/ui/T_icon_palwork_04.webp'" alt="" decoding="sync" />
+        </div>
+        <div class="wb-stat-head">
+          <span class="wb-stat-label">{{ isZh ? '公会据点产能与挂机' : 'Guild Base Check' }}</span>
+          <span class="wb-stat-pct">在岗 {{ guildWorkerTotal }} 只</span>
+        </div>
+        <div class="wb-stat-body">
+          <div class="wb-stat-value">
+            <span class="wb-stat-num">{{ guildCamps.length }}</span>
+            <span class="wb-stat-denom">座据点</span>
+          </div>
+          <div class="wb-stat-track">
+            <div class="wb-stat-fill" :style="{ width: `${Math.max(guildWorkerUsagePct, guildWorkerTotal > 0 ? 6 : 0)}%` }" />
+          </div>
+        </div>
+        <div class="wb-stat-foot">
+          <span class="wb-stat-meta">{{ isZh ? `${displayGuildName} · 查产量与挂机` : displayGuildName }}</span>
+          <span class="wb-stat-action">查看 <ArrowUpRight :size="13" /></span>
         </div>
       </div>
     </div>
