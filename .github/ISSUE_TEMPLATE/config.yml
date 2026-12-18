@@ -1,8 +1,8 @@
 blank_issues_enabled: true
 contact_links:
-  - name: 在线网页版（即开即用）
+  - name: 在线网页版（免安装）
     url: https://dev-null-sec.github.io/palpagos-atlas/
-    about: 无需安装，浏览器本地只读解析幻兽帕鲁 1.1 存档
-  - name: CNB 国内高速镜像下载
+    about: 打开浏览器拖入世界存档文件夹即可查看幻兽帕鲁存档
+  - name: CNB 国内镜像下载
     url: https://cnb.cool/dev-null-sec/palpagos-atlas/-/releases
-    about: 国内免代理高速下载 Windows 离线便携版整合包
+    about: 下载 Windows 便携版压缩包

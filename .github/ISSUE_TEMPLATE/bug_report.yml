@@ -6,8 +6,8 @@ body:
   - type: markdown
     attributes:
       value: |
-        感谢反馈！《帕洛斯图志》为 100% 本地只读工具，请勿在公开 Issue 中上传包含隐私路径或完整个人身份的敏感信息。
-        如遇**读档异常 / 数据不准**，建议先点击工作台左侧栏底部的 **「导出排查日志」**，把生成的 `palpagos-diagnostic-sanitized.json`（已去除本机路径与 SteamID）直接拖进下方输入框，能大幅加快定位。
+        感谢反馈！《帕洛斯图志》只读取本地存档内容，请勿在公开 Issue 中上传包含本机路径或个人身份的敏感信息。
+        如遇**读档异常 / 数据不准**，建议先点击页面右上角 **「更多工具 → 导出排查日志」**，把生成的 `palpagos-diagnostic-sanitized.json`（不含本机路径与 SteamID）直接拖进下方输入框，能大幅加快定位。
 
   - type: dropdown
     id: platform
@@ -56,5 +56,5 @@ body:
     id: diagnostic
     attributes:
       label: 排查日志（可选，强烈推荐）
-      description: 将工作台左下角导出的 `palpagos-diagnostic-sanitized.json` 拖入此处，或粘贴核心告警片段。
+      description: 将页面右上角「更多工具 → 导出排查日志」生成的 `palpagos-diagnostic-sanitized.json` 拖入此处，或粘贴核心告警片段。
       placeholder: 直接把 palpagos-diagnostic-sanitized.json 拖进来即可自动上传为附件

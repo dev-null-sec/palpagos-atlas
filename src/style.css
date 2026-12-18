@@ -239,7 +239,7 @@ body,
   color: #fca5a5;
 }
 
-/* BG3 风格克制单行公告条 */
+/* 顶部单行版本公告条 */
 .wb-notice-bar {
   display: flex;
   align-items: center;

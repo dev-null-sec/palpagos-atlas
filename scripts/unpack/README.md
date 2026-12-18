@@ -1,6 +1,6 @@
-# 离线解包与静态数据清洗说明（仅我方本机执行）
+# 游戏静态数据提取与清洗说明
 
-本目录用于从 `D:\SteamLibrary\steamapps\common\Palworld\Pal\Content\Paks\Pal-Windows.pak`（UE5 PakVersion=11，索引未加密）提取并清洗 `public/data/game/` 所需静态数据包。
+本目录用于从 `<Palworld安装目录>/Pal/Content/Paks/Pal-Windows.pak` 提取并清洗 `public/data/game/` 所需的静态游戏数据包。
 
 ## 已确认的核心表路径
 - 帕鲁基础参数与 `CombiRank`：`Pal/Content/Pal/DataTable/Character/DT_PalMonsterParameter.uasset`
@@ -17,4 +17,4 @@
 ## 执行步骤
 1. 使用 RE-UE4SS / Dumper-7 针对当前版本导出 `Mappings.usmap`（因 `.uasset` 为 UE5 Unversioned Properties）。
 2. 通过 FModel 或 CUE4Parse 脚本挂载 `Pal-Windows.pak` 与 `.usmap`，导出上述 DataTable 为原始 JSON，并提取 `T_WorldMap` 与 `Pal/Content/Pal/Texture/PalIcon/Normal/`。
-3. 运行清洗脚本转换并校验输出结构符合 `src/contracts/game-data.ts` 后，提交到 `public/data/game/` 供前端与协作者消费。
+3. 运行清洗脚本转换并校验输出结构符合 `src/contracts/game-data.ts` 后，输出到 `public/data/game/`。

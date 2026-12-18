@@ -2,8 +2,7 @@ import type { GameDataBundle } from '@/contracts/game-data';
 import { SAVE_SCHEMA_VERSION, type ParsedSaveContract } from '@/contracts/save-schema';
 
 /**
- * 骨架阶段示范数据（已升级至 Palworld 1.0 + 1.1 架构维度）。
- * Week 1 解包产出真实 JSON 后，直接加载 public/data/game/*.json 替换。
+ * 内置示范数据（离线或未导入真实存档时的默认展示与回退数据集）。
  */
 export const DEMO_GAME_DATA: GameDataBundle = {
   gameVersion: 'Palworld-1.1-Demo',

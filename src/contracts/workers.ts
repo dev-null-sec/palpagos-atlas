@@ -1,5 +1,5 @@
 /**
- * 前端体验骨架 <-> 协作者重计算 Worker & Rust 解析内核 的通信契约（v2）。
+ * 前端视图、计算 Web Worker 与 Rust 解析核心之间的通信类型定义。
  */
 
 import type {

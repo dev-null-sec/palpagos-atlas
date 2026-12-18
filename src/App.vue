@@ -1342,7 +1342,7 @@ onBeforeUnmount(() => {
         </aside>
 
         <main class="wb-main">
-          <!-- BG3 风格克制单行公告细条（可一键收起） -->
+          <!-- 顶部单行版本公告条（可一键收起） -->
           <div v-if="showNoticeBar" class="wb-notice-bar">
             <div class="wb-notice-main">
               <span

@@ -1,6 +1,5 @@
 /**
- * 静态游戏解包数据契约（适配 Palworld 1.0 + 1.1，由实机对齐组从 Pal-Windows.pak 提取清洗）。
- * 协作者与前端骨架仅消费本文件中的强类型结构，不接触 UE5 .pak / .uasset。
+ * 游戏静态数据包类型定义（适配 Palworld 1.0 / 1.1）。
  */
 
 export type WorkSuitabilityType =

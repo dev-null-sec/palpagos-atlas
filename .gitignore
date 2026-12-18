@@ -13,3 +13,4 @@ __pycache__/
 *.log
 .vscode/*
 !.vscode/extensions.json
+.agents/

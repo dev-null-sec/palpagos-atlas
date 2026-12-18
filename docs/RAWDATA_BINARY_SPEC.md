@@ -1,6 +1,6 @@
-# Palworld 1.1.0 `RawData` 二进制结构体规范（给 Rust 协作者）
+# Palworld 1.1.0 `RawData` 二进制结构体参考
 
-> 本文档整理自 Palworld 1.1.0 实机存档结构验证，专供 `crates/pal-save-core` 实现线性游标解码使用（仅列出读档所需只读字段）。
+> 本文档整理自 Palworld 1.1.0 实机存档结构验证，用于 `crates/pal-save-core` 的只读游标解析参考。
 
 ---
 
