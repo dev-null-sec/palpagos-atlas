@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import {
   darkTheme,
   NAlert,
@@ -77,6 +77,34 @@ const themeOverrides: GlobalThemeOverrides = {
   },
   Tag: {
     borderRadius: '6px',
+  },
+  Tabs: {
+    tabTextColorLine: '#8ea0ba',
+    tabTextColorHoverLine: '#e2e8f0',
+    tabTextColorActiveLine: '#7dd3fc',
+    tabFontWeightActive: '600',
+    barColor: '#38bdf8',
+    tabBorderColor: 'rgba(148, 163, 184, 0.16)',
+    colorSegment: 'rgba(10, 16, 28, 0.96)',
+    tabColorSegment: 'rgba(56, 189, 248, 0.22)',
+    tabTextColorSegment: '#8ea0ba',
+    tabTextColorHoverSegment: '#e2e8f0',
+    tabTextColorActiveSegment: '#f8fafc',
+    tabBorderRadius: '9px',
+  },
+  Radio: {
+    buttonColor: 'rgba(11, 18, 32, 0.88)',
+    buttonColorActive: 'rgba(56, 189, 248, 0.22)',
+    buttonTextColor: '#8ea0ba',
+    buttonTextColorHover: '#e2e8f0',
+    buttonTextColorActive: '#f0f9ff',
+    buttonBorderColor: 'rgba(148, 163, 184, 0.18)',
+    buttonBorderColorActive: 'rgba(56, 189, 248, 0.68)',
+    buttonBoxShadowFocus: '0 0 0 2px rgba(56, 189, 248, 0.22)',
+  },
+  Card: {
+    colorModal: '#0d1524',
+    borderColor: 'rgba(148, 163, 184, 0.2)',
   },
 };
 
@@ -339,7 +367,7 @@ const coreNavItems = computed(() => [
   { id: 'overview' as WorkbenchTab, labelZh: '牧场总览', labelEn: 'Overview', icon: LayoutDashboard, badge: undefined },
   {
     id: 'breeding' as WorkbenchTab,
-    labelZh: '配种与「霸」体检',
+    labelZh: '配种与「霸」',
     labelEn: 'Breeding & Supreme',
     icon: GitFork,
     badge: `${gameData.value.uniqueCombos.length}`,
@@ -363,14 +391,14 @@ const atlasNavItems = computed(() => [
   },
   {
     id: 'palbox' as WorkbenchTab,
-    labelZh: '全库与设计图查漏',
+    labelZh: '全库与设计图',
     labelEn: 'Palbox & Schematics',
     icon: Database,
     badge: `${gameData.value.schematics.length}`,
   },
   {
     id: 'codex' as WorkbenchTab,
-    labelZh: '帕鲁百科全图鉴',
+    labelZh: '帕鲁百科图鉴',
     labelEn: 'Wiki & Codex',
     icon: BookOpen,
     badge: `${gameData.value.species.length}`,
@@ -386,6 +414,15 @@ function switchTab(next: WorkbenchTab, pushBack = false) {
     atlasFocusMarkerGuid.value = undefined;
   }
   activeTab.value = next;
+  if (typeof window !== 'undefined' && window.innerWidth <= 900) {
+    void nextTick(() => {
+      document.querySelector('.wb-rail .wb-nav-btn.is-active')?.scrollIntoView({
+        behavior: 'smooth',
+        inline: 'center',
+        block: 'nearest',
+      });
+    });
+  }
 }
 
 function goBack() {
@@ -732,9 +769,9 @@ onBeforeUnmount(() => {
             <div style="margin-top: 10px; padding-top: 9px; border-top: 1px solid rgba(148,163,184,0.14);">
               <template v-if="bridgeConnected">
                 <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 6px;">
-                  <span style="display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 600; color: #6ee7b7;">
-                    <Radio :size="12" />
-                    本机自动跟进在线
+                  <span style="display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 600; color: #6ee7b7; white-space: nowrap;">
+                    <Radio :size="12" style="flex-shrink: 0;" />
+                    本机跟进在线
                   </span>
                   <n-button size="tiny" quaternary :loading="bridgeProbing" title="立即从本机读取最新存档" @click="refreshBridgeNow">
                     <template #icon><RefreshCw :size="12" /></template>

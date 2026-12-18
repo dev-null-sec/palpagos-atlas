@@ -228,54 +228,58 @@ const learnersOfSelectedSkill = computed(() => {
             </div>
           </div>
 
-          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px;">
-            <span class="wb-muted" style="font-size: 11.5px; min-width: 34px;">属性</span>
-            <button
-              type="button"
-              class="wb-layer-chip"
-              :class="{ 'is-active': palElementFilter === 'all' }"
-              style="padding: 3px 9px; font-size: 11.5px;"
-              @click="palElementFilter = 'all'; paldexPage = 1"
-            >
-              全部
-            </button>
-            <button
-              v-for="el in ELEMENT_KEYS"
-              :key="el"
-              type="button"
-              class="wb-layer-chip"
-              :class="{ 'is-active': palElementFilter === el }"
-              style="padding: 3px 9px; font-size: 11.5px;"
-              @click="palElementFilter = palElementFilter === el ? 'all' : el; paldexPage = 1"
-            >
-              <img :src="getElementIcon(el)" alt="" style="width: 14px; height: 14px;" />
-              <span>{{ getElementLabel(el, lang) }}</span>
-            </button>
+          <div style="display: flex; align-items: flex-start; gap: 8px;">
+            <span class="wb-muted" style="font-size: 11.5px; min-width: 34px; padding-top: 4px; flex-shrink: 0;">属性</span>
+            <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 1;">
+              <button
+                type="button"
+                class="wb-layer-chip"
+                :class="{ 'is-active': palElementFilter === 'all' }"
+                style="padding: 3px 9px; font-size: 11.5px;"
+                @click="palElementFilter = 'all'; paldexPage = 1"
+              >
+                全部
+              </button>
+              <button
+                v-for="el in ELEMENT_KEYS"
+                :key="el"
+                type="button"
+                class="wb-layer-chip"
+                :class="{ 'is-active': palElementFilter === el }"
+                style="padding: 3px 9px; font-size: 11.5px;"
+                @click="palElementFilter = palElementFilter === el ? 'all' : el; paldexPage = 1"
+              >
+                <img :src="getElementIcon(el)" alt="" style="width: 14px; height: 14px;" />
+                <span>{{ getElementLabel(el, lang) }}</span>
+              </button>
+            </div>
           </div>
 
-          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px;">
-            <span class="wb-muted" style="font-size: 11.5px; min-width: 34px;">工种</span>
-            <button
-              type="button"
-              class="wb-layer-chip"
-              :class="{ 'is-active': palWorkFilter === 'all' }"
-              style="padding: 3px 9px; font-size: 11.5px;"
-              @click="palWorkFilter = 'all'; paldexPage = 1"
-            >
-              全部
-            </button>
-            <button
-              v-for="wk in WORK_KEYS"
-              :key="wk"
-              type="button"
-              class="wb-layer-chip"
-              :class="{ 'is-active': palWorkFilter === wk }"
-              style="padding: 3px 9px; font-size: 11.5px;"
-              @click="palWorkFilter = palWorkFilter === wk ? 'all' : wk; paldexPage = 1"
-            >
-              <img :src="getWorkIcon(wk)" alt="" style="width: 14px; height: 14px;" />
-              <span>{{ getWorkLabel(wk, lang) }}</span>
-            </button>
+          <div style="display: flex; align-items: flex-start; gap: 8px;">
+            <span class="wb-muted" style="font-size: 11.5px; min-width: 34px; padding-top: 4px; flex-shrink: 0;">工种</span>
+            <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 1;">
+              <button
+                type="button"
+                class="wb-layer-chip"
+                :class="{ 'is-active': palWorkFilter === 'all' }"
+                style="padding: 3px 9px; font-size: 11.5px;"
+                @click="palWorkFilter = 'all'; paldexPage = 1"
+              >
+                全部
+              </button>
+              <button
+                v-for="wk in WORK_KEYS"
+                :key="wk"
+                type="button"
+                class="wb-layer-chip"
+                :class="{ 'is-active': palWorkFilter === wk }"
+                style="padding: 3px 9px; font-size: 11.5px;"
+                @click="palWorkFilter = palWorkFilter === wk ? 'all' : wk; paldexPage = 1"
+              >
+                <img :src="getWorkIcon(wk)" alt="" style="width: 14px; height: 14px;" />
+                <span>{{ getWorkLabel(wk, lang) }}</span>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -370,8 +374,8 @@ const learnersOfSelectedSkill = computed(() => {
               <div
                 v-for="p in filteredPassives"
                 :key="p.id"
-                style="padding: 8px 10px; border-radius: 8px; cursor: pointer; border: 1px solid var(--wb-border); background: var(--wb-surface-2);"
-                :style="focusedPassiveId === p.id ? { borderColor: '#38bdf8' } : {}"
+                style="padding: 8px 10px; border-radius: 8px; cursor: pointer; border: 1px solid var(--wb-border); background: var(--wb-surface-2); transition: all 0.14s ease;"
+                :style="focusedPassiveId === p.id ? { borderColor: 'rgba(56, 189, 248, 0.72)', background: 'rgba(56, 189, 248, 0.13)', boxShadow: '0 0 0 1px rgba(56, 189, 248, 0.25) inset' } : {}"
                 @click="focusedPassiveId = p.id"
               >
                 <div style="display: flex; justify-content: space-between; align-items: center;">

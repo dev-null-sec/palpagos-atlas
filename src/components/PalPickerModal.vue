@@ -117,51 +117,55 @@ function topWorks(sp: PalSpecies): Array<{ type: WorkSuitabilityType; level: num
       </div>
 
       <!-- 属性筛选栏 -->
-      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px;">
-        <span class="wb-muted" style="font-size: 12px; margin-right: 4px;">属性：</span>
-        <button
-          type="button"
-          class="wb-layer-chip"
-          :class="{ 'is-active': elementFilter === 'all' }"
-          @click="elementFilter = 'all'"
-        >
-          全部
-        </button>
-        <button
-          v-for="[elKey, meta] in elementEntries"
-          :key="elKey"
-          type="button"
-          class="wb-layer-chip"
-          :class="{ 'is-active': elementFilter === elKey }"
-          @click="elementFilter = elementFilter === elKey ? 'all' : elKey"
-        >
-          <img :src="meta.icon" alt="" style="width: 14px; height: 14px; object-fit: contain;" />
-          <span>{{ lang === 'zh' ? meta.labelZh : meta.labelEn }}</span>
-        </button>
+      <div style="display: flex; align-items: flex-start; gap: 8px;">
+        <span class="wb-muted" style="font-size: 12px; min-width: 38px; padding-top: 5px; flex-shrink: 0;">属性：</span>
+        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 1;">
+          <button
+            type="button"
+            class="wb-layer-chip"
+            :class="{ 'is-active': elementFilter === 'all' }"
+            @click="elementFilter = 'all'"
+          >
+            全部
+          </button>
+          <button
+            v-for="[elKey, meta] in elementEntries"
+            :key="elKey"
+            type="button"
+            class="wb-layer-chip"
+            :class="{ 'is-active': elementFilter === elKey }"
+            @click="elementFilter = elementFilter === elKey ? 'all' : elKey"
+          >
+            <img :src="meta.icon" alt="" style="width: 14px; height: 14px; object-fit: contain;" />
+            <span>{{ lang === 'zh' ? meta.labelZh : meta.labelEn }}</span>
+          </button>
+        </div>
       </div>
 
       <!-- 工种筛选栏 -->
-      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px;">
-        <span class="wb-muted" style="font-size: 12px; margin-right: 4px;">工种：</span>
-        <button
-          type="button"
-          class="wb-layer-chip"
-          :class="{ 'is-active': workFilter === 'all' }"
-          @click="workFilter = 'all'"
-        >
-          不限
-        </button>
-        <button
-          v-for="[wKey, wMeta] in workEntries"
-          :key="wKey"
-          type="button"
-          class="wb-layer-chip"
-          :class="{ 'is-active': workFilter === wKey }"
-          @click="workFilter = workFilter === wKey ? 'all' : wKey"
-        >
-          <img :src="wMeta.icon" alt="" style="width: 14px; height: 14px; object-fit: contain;" />
-          <span>{{ lang === 'zh' ? wMeta.labelZh : wMeta.labelEn }}</span>
-        </button>
+      <div style="display: flex; align-items: flex-start; gap: 8px;">
+        <span class="wb-muted" style="font-size: 12px; min-width: 38px; padding-top: 5px; flex-shrink: 0;">工种：</span>
+        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 1;">
+          <button
+            type="button"
+            class="wb-layer-chip"
+            :class="{ 'is-active': workFilter === 'all' }"
+            @click="workFilter = 'all'"
+          >
+            不限
+          </button>
+          <button
+            v-for="[wKey, wMeta] in workEntries"
+            :key="wKey"
+            type="button"
+            class="wb-layer-chip"
+            :class="{ 'is-active': workFilter === wKey }"
+            @click="workFilter = workFilter === wKey ? 'all' : wKey"
+          >
+            <img :src="wMeta.icon" alt="" style="width: 14px; height: 14px; object-fit: contain;" />
+            <span>{{ lang === 'zh' ? wMeta.labelZh : wMeta.labelEn }}</span>
+          </button>
+        </div>
       </div>
 
       <!-- 统计与分页头 -->

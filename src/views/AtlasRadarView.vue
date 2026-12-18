@@ -628,7 +628,11 @@ const nearestFastTravelForSelected = computed(() => {
           :class="{ 'is-active': selectedTypes.includes(cfg.type) }"
           :style="
             selectedTypes.includes(cfg.type)
-              ? { borderColor: `${cfg.color}88`, boxShadow: `0 0 0 1px ${cfg.color}22 inset` }
+              ? {
+                  background: `${cfg.color}22`,
+                  borderColor: `${cfg.color}b8`,
+                  boxShadow: `inset 0 1px 0 rgba(255,255,255,0.12), 0 0 10px ${cfg.color}26`,
+                }
               : {}
           "
           @click="toggleType(cfg.type)"

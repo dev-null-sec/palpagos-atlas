@@ -625,7 +625,7 @@ function formatLocation(pal: ParsedPalInstance): string {
           </div>
         </n-card>
 
-        <n-card title="反向查表：目标帕鲁可用双亲" size="small" class="wb-card" :bordered="false">
+        <n-card title="反向查表：可用双亲" size="small" class="wb-card" :bordered="false">
           <template #header-extra>
             <n-button size="small" type="primary" secondary @click="lookupPickerField = 'T'">
               切换目标：{{ formatSpeciesDisplayName(comboTarget, speciesMap, lang) }}

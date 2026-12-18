@@ -259,27 +259,29 @@ const condensationSummary = computed(() => {
                   : ''
               "
             >
-              <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 10px; gap: 10px;">
-                <div style="display: flex; align-items: center; gap: 10px;">
+              <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 10px; gap: 8px;">
+                <div style="display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1;">
                   <PalAvatar
                     :species="speciesMap.get(pal.speciesId)"
                     :species-id="pal.speciesId"
                     :size="44"
                   />
-                  <div>
-                    <div style="display: flex; align-items: center; gap: 6px;">
-                      <strong style="font-size: 14.5px;">{{ formatSpeciesDisplayName(pal.speciesId, speciesMap, lang) }}</strong>
-                      <span style="font-size: 12px; color: var(--wb-gold); letter-spacing: 1px;">
+                  <div style="min-width: 0; flex: 1;">
+                    <strong
+                      style="display: block; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"
+                      :title="formatSpeciesDisplayName(pal.speciesId, speciesMap, lang)"
+                    >
+                      {{ formatSpeciesDisplayName(pal.speciesId, speciesMap, lang) }}
+                    </strong>
+                    <div class="wb-muted" style="display: flex; align-items: center; gap: 5px; flex-wrap: nowrap; white-space: nowrap; margin-top: 2px;">
+                      <span>{{ pal.gender === 'Male' ? '♂' : pal.gender === 'Female' ? '♀' : '?' }} Lv.{{ pal.level }}</span>
+                      <span style="font-size: 11px; color: var(--wb-gold); letter-spacing: 0.5px;">
                         {{ '★'.repeat(pal.condensationStar) }}{{ '☆'.repeat(4 - pal.condensationStar) }}
                       </span>
                     </div>
-                    <div class="wb-muted">
-                      {{ pal.gender === 'Male' ? '♂' : pal.gender === 'Female' ? '♀' : '?' }} Lv.{{ pal.level }}
-                      <span v-if="pal.nickname"> · {{ pal.nickname }}</span>
-                    </div>
                   </div>
                 </div>
-                <n-tag size="tiny" type="info" :bordered="false">{{ formatLoc(pal) }}</n-tag>
+                <n-tag size="tiny" type="info" :bordered="false" style="flex-shrink: 0;">{{ formatLoc(pal) }}</n-tag>
               </div>
 
               <div v-if="pal.awakeningTier > 0 || pal.isMutated || pal.isLucky" style="display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px;">
@@ -340,7 +342,7 @@ const condensationSummary = computed(() => {
                 已持有：<b class="tabular-nums" style="color: var(--wb-gold);">{{ ownedSchematicCount }}</b> / {{ gameData.schematics.length }}
               </span>
               <span class="wb-muted">
-                已合并「个人背包 + {{ guild?.guildName ?? '所属公会' }} 储物箱」· 当前命中 <b class="tabular-nums">{{ filteredSchematics.length }}</b> 张
+                已合并「个人背包 + {{ (!guild?.guildName || guild.guildName === '无名公会' || guild.guildName === 'Unnamed Guild') ? '个人默认公会' : guild.guildName }} 储物箱」· 当前命中 <b class="tabular-nums">{{ filteredSchematics.length }}</b> 张
               </span>
             </div>
             <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
@@ -401,8 +403,13 @@ const condensationSummary = computed(() => {
                 />
               </div>
               <div style="flex: 1; min-width: 0;">
-                <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 6px; margin-bottom: 6px;">
-                  <strong style="font-size: 13.5px; line-height: 1.3;">{{ lang === 'zh' ? sc.nameZh : sc.nameEn }}</strong>
+                <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 6px;">
+                  <strong
+                    style="font-size: 13px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1;"
+                    :title="lang === 'zh' ? sc.nameZh : sc.nameEn"
+                  >
+                    {{ lang === 'zh' ? sc.nameZh : sc.nameEn }}
+                  </strong>
                   <n-tag size="tiny" :bordered="false" :type="ownedSchematicSet.has(sc.itemId) ? 'success' : 'error'" style="flex-shrink: 0;">
                     {{ ownedSchematicSet.has(sc.itemId) ? '已持有' : '未获得' }}
                   </n-tag>
