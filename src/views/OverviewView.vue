@@ -122,6 +122,12 @@ const displayGuildName = computed(() => {
   }
   return raw;
 });
+const healthAlerts = computed(() =>
+  props.save.health.alerts.filter((a) => a.severity === 'error' || a.severity === 'warn')
+);
+const hasHealthIssue = computed(
+  () => healthAlerts.value.length > 0 || props.save.warnings.length > 0
+);
 const cleanWorldName = computed(() => props.save.worldMeta.worldName.replace(/（Skeleton Demo）|\(Skeleton Demo\)/g, '').trim());
 </script>
 
@@ -135,13 +141,22 @@ const cleanWorldName = computed(() => props.save.worldMeta.worldName.replace(/�
       <div style="display: flex; gap: 8px; flex-wrap: wrap;">
         <span class="wb-pill-stat">{{ isZh ? `第 ${save.worldMeta.inGameDay} 天` : `Day ${save.worldMeta.inGameDay}` }}</span>
         <span class="wb-pill-stat">{{ isZh ? `据点上限 ${save.worldMeta.baseCampWorkerMaxNum ?? 15} 只` : `Worker Cap ${save.worldMeta.baseCampWorkerMaxNum ?? 15}` }}</span>
-        <span class="wb-pill-stat">{{ isZh ? `掉落物 ${save.health.dynamicDroppedItemCount} · 幽灵实体 ${save.health.orphanPalCount}` : `Drops ${save.health.dynamicDroppedItemCount} · Orphans ${save.health.orphanPalCount}` }}</span>
+        <span class="wb-pill-stat">{{ isZh ? `动态物品 ${save.health.dynamicDroppedItemCount} · 幽灵实体 ${save.health.orphanPalCount}` : `Dynamic Items ${save.health.dynamicDroppedItemCount} · Orphans ${save.health.orphanPalCount}` }}</span>
       </div>
     </div>
 
     <n-alert v-if="!save.worldMeta.loadedParts.hasPlayerSav" type="error" :bordered="false">
       <strong>未检测到玩家个人存档：</strong>
       翠叶鼠雕像、12 捕计数、传送点与 1.1 高塔招募进度存放在个人存档中，请拖入整个世界目录或补拖 <code>Players/*.sav</code>。
+    </n-alert>
+
+    <n-alert
+      v-for="(ha, idx) in healthAlerts"
+      :key="`ha-${idx}`"
+      :type="ha.severity === 'error' ? 'error' : 'warning'"
+      :bordered="false"
+    >
+      <strong>{{ ha.title }}：</strong>{{ ha.detail }}
     </n-alert>
 
     <!-- 世界遥测 Hero 条（世界树氛围底图 + 定制徽章） -->
@@ -173,7 +188,9 @@ const cleanWorldName = computed(() => props.save.worldMeta.worldName.replace(/�
           <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
             <strong style="font-size: 16.5px; color: #f8fafc;">{{ cleanWorldName }}</strong>
             <n-tag size="tiny" type="info" :bordered="false">档案解析 · {{ save.worldMeta.parseDurationMs }} 毫秒</n-tag>
-            <n-tag size="tiny" type="success" :bordered="false">健康状态良好</n-tag>
+            <n-tag size="tiny" :type="hasHealthIssue ? 'warning' : 'success'" :bordered="false">
+              {{ hasHealthIssue ? `需关注（${healthAlerts.length + save.warnings.length} 项提示）` : '健康状态良好' }}
+            </n-tag>
           </div>
           <div class="wb-muted" style="margin-top: 4px; color: #cbd5e1;">
             {{ isZh ? `当前视角：${player.nickname} · ${displayGuildName} · 已完成 ${completedQuestCount} / ${gameData.questChains.length} 条 1.1 核心支线` : `${player.nickname} · ${displayGuildName} · ${completedQuestCount}/${gameData.questChains.length} 1.1 quests` }}
@@ -372,7 +389,7 @@ const cleanWorldName = computed(() => props.save.worldMeta.worldName.replace(/�
             />
             <div style="flex: 1; min-width: 0;">
               <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
-                <strong style="font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+                <strong style="font-size: 12.5px; line-height: 1.25;">
                   {{ shortTowerTitle(qc) }}
                 </strong>
                 <n-tag

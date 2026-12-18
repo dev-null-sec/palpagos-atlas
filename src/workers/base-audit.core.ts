@@ -2,13 +2,18 @@ import type { PalSpecies, PassiveSkill, WorkSuitabilityType } from '../contracts
 import type { ParsedPalInstance } from '../contracts/save-schema';
 import type { BaseAuditRequest, BaseAuditResult, WorkSuitabilityGap } from '../contracts/workers';
 
-/** 工作等级权重表（严格对齐 docs/GAME_RULES.md 三.1） */
+/** 工作等级权重表（适配 1.0/1.1 突破 Lv.5 上限至 Lv.6–10 的实机表现） */
 export const WORK_LEVEL_WEIGHT: Record<number, number> = {
   1: 1,
   2: 2.5,
   3: 6,
   4: 15,
   5: 30,
+  6: 46,
+  7: 64,
+  8: 84,
+  9: 106,
+  10: 130,
 };
 
 const HARVEST_WORK_TYPES: ReadonlySet<WorkSuitabilityType> = new Set([
@@ -63,7 +68,7 @@ function getEffectiveWorkLevel(
   if (baseLv <= 0) return 0;
   const bonusLv =
     (pal.condensationStar === 4 ? 1 : 0) + (pal.workSuitabilityBonus?.[workType] ?? 0);
-  return Math.min(5, baseLv + bonusLv);
+  return Math.min(10, baseLv + bonusLv);
 }
 
 function isPalNocturnal(
@@ -301,7 +306,7 @@ export function auditBaseCampCore(req: BaseAuditRequest): BaseAuditResult {
   const missingWorks = workBreakdown.filter((w) => w.status === 'missing');
   if (missingWorks.length > 0) {
     alerts.push({
-      severity: 'warn',
+      severity: 'error',
       title: `${missingWorks.length} 项工种红灯空缺`,
       detail: `当前无人负责：${missingWorks.map((m) => WORK_LABEL_ZH[m.workType] ?? m.workType).join('、')}，可在下方直接挑选闲置替补。`,
     });

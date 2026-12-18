@@ -82,7 +82,7 @@ async function generatePoster() {
   rendering.value = true;
   try {
     const W = 1080;
-    const H = 1350;
+    const H = 1260;
     const canvas = document.createElement('canvas');
     canvas.width = W;
     canvas.height = H;
@@ -309,8 +309,8 @@ async function generatePoster() {
       }
     });
 
-    // 底部据点 & 存档健康摘要
-    drawRoundedRect(ctx, 56, 1160, W - 112, 92, 14);
+    // 底部据点 & 存档健康摘要（紧凑贴合第 3 张主力卡片）
+    drawRoundedRect(ctx, 56, 1106, W - 112, 86, 14);
     ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
     ctx.fill();
     ctx.strokeStyle = 'rgba(148, 163, 184, 0.18)';
@@ -323,12 +323,12 @@ async function generatePoster() {
         ? `公会据点：${guildCamps.length} 座   ·   全局帕鲁箱：${props.save.pals.filter((p) => p.location.kind === 'global_storage').length} 只   ·   世界规则：工人上限 ${props.save.worldMeta.baseCampWorkerMaxNum ?? 15} / 孵蛋 ${props.save.worldMeta.palEggDefaultHatchingTimeHours ?? 2}h`
         : `Guild Bases: ${guildCamps.length}   ·   Global Storage: ${props.save.pals.filter((p) => p.location.kind === 'global_storage').length}   ·   Workers Max ${props.save.worldMeta.baseCampWorkerMaxNum ?? 15}`,
       82,
-      1213
+      1156
     );
 
     ctx.fillStyle = '#64748b';
     ctx.font = '17px "Segoe UI", "Microsoft YaHei", sans-serif';
-    ctx.fillText('Palpagos Atlas · 100% Local Read-Only Workbench · Generated in Browser Canvas', 56, 1300);
+    ctx.fillText('Palpagos Atlas · 100% Local Read-Only Workbench · Generated in Browser Canvas', 56, 1230);
 
     posterDataUrl.value = canvas.toDataURL('image/png');
   } finally {
@@ -394,7 +394,7 @@ async function copyPoster() {
       <div style="display: flex; justify-content: space-between; align-items: center; width: 100%; gap: 10px;">
         <span class="wb-muted" style="font-size: 12px;">
           <ImageIcon :size="13" style="vertical-align: -2px; margin-right: 4px;" />
-          1080 × 1350 PNG · {{ isZh ? '纯本地浏览器绘制，不上传存档' : 'Rendered locally in Canvas' }}
+          1080 × 1260 PNG · {{ isZh ? '纯本地浏览器绘制，不上传存档' : 'Rendered locally in Canvas' }}
         </span>
         <div style="display: flex; gap: 8px;">
           <n-button size="small" secondary :disabled="!posterDataUrl" @click="copyPoster">

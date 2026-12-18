@@ -32,9 +32,12 @@ def copy_icon_rel(raw_icon_path: str) -> str:
 
 
 def is_world_tree_coords(world_x: float, world_y: float, hint: str = "") -> bool:
-    if "WorldTree" in hint or "worldtree" in hint.lower():
+    # 「FootOfWorldTree（世界树下）」位于帕洛斯主岛西北角，严禁误归为世界树子图层
+    if "FootOfWorldTree" in hint:
+        return False
+    if 347000.0 <= world_x <= 690000.0 and -819000.0 <= world_y <= -476000.0:
         return True
-    return 347000.0 <= world_x <= 690000.0 and -819000.0 <= world_y <= -476000.0
+    return "WorldTree_" in hint or "SkillFruits_WorldTree" in hint
 
 
 def ue_to_pixel(world_x: float, world_y: float, map_size: int = MAP_SIZE, world_tree: bool = False):
@@ -211,11 +214,29 @@ def main():
             tech_by_recipe[bo] = min(tech_by_recipe.get(bo, lv_cap), lv_cap)
 
     pal_info = bd.get("pal_info", {})
+    pal_info_lower = {k.lower(): v for k, v in pal_info.items()}
+    # 从 breedingdata 常规配种反查表推导官方同 Rank 平局优先级（优先保留常规可出生顺序）
+    pal_info_order = {k.lower(): idx for idx, k in enumerate(pal_info.keys(), start=1)}
 
-    # 2. 规范化帕鲁物种（过滤掉 BOSS_/GYM_/NPC_/SUMMON_/*_Tower 等内部条目，保留正式图鉴与可区分亚种）
+    # 2. 规范化帕鲁物种（过滤掉 BOSS_/GYM_/NPC_/SUMMON_/*_Quest_*/*_Tower 等内部条目，保留正式图鉴与可区分亚种）
     VARIANT_NAME_OVERRIDES = {
         "ChickenPal_Gold": ("皮皮鸡（黄金变体）", "Chikipi (Gold)"),
         "PlantSlime_Flower": ("叶泥泥（花朵变体）", "Gumoss (Flower)"),
+    }
+    KNOWN_MALE_PROB = {
+        "cowpal": 20,
+        "lilyqueen": 10,
+        "lilyqueen_dark": 10,
+        "nightlady": 10,
+        "nightlady_dark": 10,
+        "kingalpaca": 90,
+        "kingalpaca_ice": 90,
+        "flowerdoll": 20,
+        "fairy": 20,
+        "blueberryfairy": 20,
+        "siren": 20,
+        "moonqueen": 10,
+        "darkmutant": 50,
     }
     species_list = []
     seen_ids = set()
@@ -226,7 +247,7 @@ def main():
         if (
             pid.startswith(("BOSS_", "GYM_", "RAID_", "Predator_", "Quest_", "SUMMON_"))
             or pid.endswith(("_Tower", "_MAX"))
-            or any(suf in pid for suf in ("_Oilrig", "_Arena", "_Summon", "_NPC", "_Test"))
+            or any(suf in pid for suf in ("_Oilrig", "_Arena", "_Summon", "_NPC", "_Test", "_Quest_"))
         ):
             continue
         seen_ids.add(pid)
@@ -235,8 +256,9 @@ def main():
         if zukan is None or zukan <= 0:
             continue
 
-        loc_zh = zh_chars.get(pid, {})
-        binfo = pal_info.get(pid, {})
+        base_stem = pid.split("_")[0]
+        loc_zh = zh_chars.get(pid) or zh_chars.get(base_stem) or {}
+        binfo = pal_info.get(pid) or pal_info_lower.get(pid.lower()) or {}
         elems = [el for el in (stats.get("element_type1"), stats.get("element_type2")) if el and el != "None"]
         work_raw = p.get("work_suitabilities", {})
         work_clean = {k: int(v) for k, v in work_raw.items() if isinstance(v, (int, float)) and v > 0}
@@ -248,24 +270,33 @@ def main():
                     pal_learn.append({"skillId": wid, "level": int(entry.get("level", 1) or 1)})
 
         ov_zh, ov_en = VARIANT_NAME_OVERRIDES.get(pid, (None, None))
+        # 特殊外观变体若无独立配种值，回退基种配种值但禁止常规公式产出
+        base_binfo = pal_info_lower.get(base_stem.lower(), {})
+        has_own_binfo = bool(binfo)
+        combi_rank = int(binfo.get("combi_rank", base_binfo.get("combi_rank", 9999)))
+        allow_regular = (not bool(binfo.get("ignore_combi", False))) if has_own_binfo else False
+
+        desc_zh_raw = loc_zh.get("description") or (zh_chars.get(base_stem, {}).get("description") if pid in VARIANT_NAME_OVERRIDES else "") or p.get("description") or ""
+        partner_zh_raw = loc_zh.get("partner_skill") or (zh_chars.get(base_stem, {}).get("partner_skill") if pid in VARIANT_NAME_OVERRIDES else "") or p.get("partner_skill") or ""
+
         species_list.append({
             "id": pid,
             "zukanIndex": str(zukan),
-            "indexOrder": idx,
+            "indexOrder": pal_info_order.get(pid.lower(), idx),
             "nameZh": ov_zh or loc_zh.get("name") or p.get("name") or pid,
             "nameEn": ov_en or p.get("name") or pid,
             "elements": elems or ["Normal"],
-            "combiRank": int(binfo.get("combi_rank", 9999)),
-            "allowRegularBreeding": not bool(binfo.get("ignore_combi", False)),
-            "maleProbability": 50,
+            "combiRank": combi_rank,
+            "allowRegularBreeding": allow_regular,
+            "maleProbability": KNOWN_MALE_PROB.get(pid.lower(), 50),
             "isNocturnal": "Dark" in elems,
             "foodAmount": int(stats.get("food_amount", 3) or 3),
             "workSuitability": work_clean,
             "canAwaken": True,
             "unlockTechLevel": min(80, max(1, int(stats.get("rarity", 1) or 1) * 4)),
             "iconPath": copy_icon_rel(p.get("icon", "")),
-            "partnerSkillNameZh": loc_zh.get("partner_skill") or p.get("partner_skill") or "",
-            "partnerSkillDescZh": loc_zh.get("description") or p.get("description") or "",
+            "partnerSkillNameZh": partner_zh_raw,
+            "partnerSkillDescZh": desc_zh_raw,
             "partnerSkillNameEn": p.get("partner_skill") or "",
             "partnerSkillDescEn": p.get("description") or "",
             "rarity": int(stats.get("rarity", 1) or 1),
@@ -390,6 +421,10 @@ def main():
                 return p
         return copy_icon_rel(fallback_icon)
 
+    SCHEMATIC_ZH_FIXES = {
+        "Blueprint_Accessory_HCHP_1": "先遣队护身符设计图",
+        "Blueprint_Furniture_PalEgg_WorldTreeDragon": "世界树龙蛋模型设计图",
+    }
     schematics_list = []
     seen_bp_names = set()
     for it in items.get("items", []):
@@ -400,7 +435,7 @@ def main():
         if rarity_num < 3:
             continue  # 重点查漏 史诗(3) / 传奇(4+)
         loc = zh_items.get(iid, {})
-        name_zh = loc.get("name") or it.get("name") or iid
+        name_zh = SCHEMATIC_ZH_FIXES.get(iid) or (loc.get("name") or it.get("name") or iid).replace("先遣队队", "先遣队")
         dedup_key = (name_zh, rarity_num)
         if dedup_key in seen_bp_names:
             continue
@@ -841,9 +876,9 @@ def main():
                 "recommendedLevel": 80,
                 "bossElements": ["Water", "Dragon"],
                 "counterElements": ["Electricity", "Ice"],
-                "minAwakeningTier": 2,
+                "minAwakeningTier": 1,
                 "minCondensationStar": 3,
-                "keyMechanicsTipZh": "高血量范围跃击，建议准备 Lv.75~80 高觉醒/高浓缩电或冰系主力。",
+                "keyMechanicsTipZh": "高血量范围跃击，建议准备 Lv.75~80 已觉醒、高浓缩电或冰系主力（优先带高爆发雷/冰主动技）。",
             },
             {
                 "id": "Supreme_WorldTreeDragon",
@@ -852,9 +887,42 @@ def main():
                 "recommendedLevel": 80,
                 "bossElements": ["Dragon", "Leaf"],
                 "counterElements": ["Ice", "Fire"],
-                "minAwakeningTier": 3,
+                "minAwakeningTier": 1,
                 "minCondensationStar": 4,
-                "keyMechanicsTipZh": "高频光束扫射，极度依赖 4 星浓缩 + 觉醒减伤与高防御 IV。",
+                "keyMechanicsTipZh": "高频光束扫射，极度依赖 4 星浓缩 + 觉醒状态与高防御 IV。",
+            },
+            {
+                "id": "Raid_Xenolord_Ultra",
+                "nameZh": "【极】异星霸主 · 杰诺多兰",
+                "nameEn": "Xenolord (Ultra)",
+                "recommendedLevel": 65,
+                "bossElements": ["Dark", "Dragon"],
+                "counterElements": ["Ice", "Dragon"],
+                "minAwakeningTier": 1,
+                "minCondensationStar": 4,
+                "keyMechanicsTipZh": "高频召唤小怪与全场横扫激光，建议准备多只 4 星冰/龙系团战主力（如霜牙王、唤冬兽）。",
+            },
+            {
+                "id": "Raid_BlazamutRyu_Ultra",
+                "nameZh": "【极】裂焰魔龙 · 殁殃",
+                "nameEn": "Blazamut Ryu (Ultra)",
+                "recommendedLevel": 60,
+                "bossElements": ["Dragon", "Fire"],
+                "counterElements": ["Water", "Ice", "Earth"],
+                "minAwakeningTier": 0,
+                "minCondensationStar": 3,
+                "keyMechanicsTipZh": "二阶段切换雷属性，建议第一批上水/地系压血、转阶段后换地系收尾（阿努比斯/覆海龙表现优异）。",
+            },
+            {
+                "id": "Raid_BellanoirLibero_Ultra",
+                "nameZh": "【极】暗黑魔女 · 贝菈露洁",
+                "nameEn": "Bellanoir Libero (Ultra)",
+                "recommendedLevel": 55,
+                "bossElements": ["Dark"],
+                "counterElements": ["Dragon", "Fire"],
+                "minAwakeningTier": 0,
+                "minCondensationStar": 3,
+                "keyMechanicsTipZh": "二阶段转冰属性，开局用龙系（空涡龙/腾炎龙）强攻，转阶段切火系集中斩杀。",
             },
         ],
         "worldMap": {

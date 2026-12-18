@@ -1691,12 +1691,13 @@ pub fn parse_save_bundle(input: &SaveBundleInput<'_>) -> Result<ParsedSaveContra
     let map_object_count = level_data.as_ref().map(|ld| ld.map_object_count).unwrap_or(0);
 
     let mut alerts = Vec::new();
-    if dynamic_dropped_item_count >= 500 {
+    // DynamicItemSaveData 记录全图带独立状态的动态物品（背包/箱内武器、护甲、护盾、帕鲁蛋及掉落物），中后期常规破千，仅在明显膨胀（>= 5000）时提示
+    if dynamic_dropped_item_count >= 5000 {
         alerts.push(HealthAlert {
             severity: "warn".to_string(),
-            title: "地面掉落物堆积偏高".to_string(),
+            title: "动态物品实例偏高（读档膨胀提示）".to_string(),
             detail: format!(
-                "检测到 {dynamic_dropped_item_count} 件地面未拾取物品，长期堆积可能拖慢读档与帧率。"
+                "检测到 {dynamic_dropped_item_count} 条动态物品实例（含背包/储物箱装备、蛋及未拾取掉落物），长期堆积可能拖慢读档速度。"
             ),
         });
     }
@@ -1721,7 +1722,7 @@ pub fn parse_save_bundle(input: &SaveBundleInput<'_>) -> Result<ParsedSaveContra
             severity: "info".to_string(),
             title: "存档健康良好".to_string(),
             detail: format!(
-                "地面掉落物 {dynamic_dropped_item_count} 件，未挂载幽灵实体 {orphan_pal_count} 条，结构校验正常。"
+                "动态物品实例 {dynamic_dropped_item_count} 条，未挂载幽灵实体 {orphan_pal_count} 条，结构校验正常。"
             ),
         });
     }

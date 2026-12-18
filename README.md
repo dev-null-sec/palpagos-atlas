@@ -1,33 +1,64 @@
-# 《帕洛斯图志》 · Palpagos Atlas
+# 《帕洛斯图志》（Palpagos Atlas）
 
-100% 本地只读、零数据库的《幻兽帕鲁》（1.0 / 1.1）存档决策与全岛收集导航工具：
-- **核心架构**：`Rust`（`uesave` + `ooz` 同源编译为桌面独立 CLI 与浏览器轻量 WASM）+ `Vue 3 / TypeScript / Naive UI`（计算密集型 Solver 运行在独立 Web Worker）
-- **核心功能**：真库存多代配种路线规划、据点工种体检与换人调度、翠叶鼠雕像与全岛收集查漏地图、帕鲁全库与 12 捕/浓缩账本
+> **100% 本地只读、不改档、零上传** 的《幻兽帕鲁》（Palworld 1.0 / 1.1）存档决策与互动地图工作台。  
+> 由 **纯 Rust 解析引擎**（原生 `PlZ` / `PlM1` Oodle 解压 + 线性游标跳块扫描，同源编译为 Windows 单文件 `.exe` 与浏览器轻量 `WASM`）+ **Vue 3 / TypeScript / Web Worker** 构建。
 
-## 目录结构（双人契约协作）
+🌐 **在线网页版（纯本地浏览器 WASM 解析，直接拖入存档目录即用）**：  
+👉 [https://dev-null-sec.github.io/palpagos-atlas/](https://dev-null-sec.github.io/palpagos-atlas/)
 
-```text
-palpagos-atlas/
-├── crates/                  # [协作者/工程底座] Rust 解析核心（CLI + WASM）
-│   ├── pal-save-core/       # PlZ/PlM1 解压 + 流式投影 -> ParsedSaveContract
-│   ├── pal-save-cli/        # Windows 独立零依赖命令行
-│   └── pal-save-wasm/       # 浏览器端轻量 WASM 封装
-├── src/
-│   ├── contracts/           # [双人强类型契约] 游戏数据/存档输出/Worker 协议
-│   ├── workers/             # [协作者/重算力] 配种求解、据点调度、顺路路线 Worker
-│   ├── services/            # 数据加载与 Mock/WASM/本地桥接适配层
-│   ├── views/               # [我方/体验骨架] 5 大专属工作台视区
-│   └── components/          # 共享 UI 组件（帕鲁卡片、词条悬停微百科等）
-├── public/data/game/        # [我方/离线解包] 标准静态游戏 JSON + 图标 + 地图
-├── fixtures/                # 脱敏真存档样例与黄金测试集
-└── docs/GAME_RULES.md       # 给协作者与 AI 的确定性游戏规则白皮书
-```
+---
 
-- 完整协作规范请看 [CONTRIBUTING.md](CONTRIBUTING.md) 与 [项目规划书](docs/PROJECT_PLAN.md)。
+## 核心功能一览
 
-## 前端开发启动（无需安装游戏与 Rust）
+1. **牧场总览与 1.1 版本进度**
+   - 追踪 **8 位高塔首领招募支线** 与 **世界树「遗失的记忆」主线**；
+   - 一屏汇总当前 `1.1` 地图实消翠叶鼠雕像、个人背包 + 公会箱设计图缺口、12 捕临门一脚榜单、存档健康告警，支持一键生成 **1080×1260 高清一图流毕业名片**。
+2. **配种与「霸」难度实验室**
+   - **真库存多代配种规划**：读取 `Level.sav` + 跨世界 `GlobalPalStorage.sav`，在 4 重防状态爆炸剪枝（`<= 4` 代、800ms 预算熔断）下给出带**箱内页码槽位**的最短繁育树；
+   - **配种公式正反查（离线）**：支持已知双亲预测子代、查目标帕鲁全部常规/261 条特殊固定配方并标注仓库已有亲代；
+   - **1.1「霸」难度 & 终局团本备战体检**：覆盖奥沧鲸、世界树巨龙、杰诺多兰【极】、殁殃【极】、贝菈露洁【极】，从属性克制、满级、浓缩星级、觉醒/突变、个体 IV、战斗词条与主动配招全维度体检。
+3. **据点红灯体检仪（尊重专精流水线）**
+   - 按 `GroupSaveDataMap` 隔离多人存档公会归属，自动识别据点所在岛屿与职能（原油矿场 / 主生产制造 / 牧场 / 配种），展示**当前在岗帕鲁全览（含 1.0/1.1 Lv.6–8 工作突破与 4 星 +1）**与关键生产设施；
+   - 只报夜班停工、床位/饲料箱短缺、搬运失衡与工种红灯空缺，并在缺口旁推荐仓库闲置高阶替补（精确到页格与建议替换对象）。
+4. **全岛收集雷达（8K 切片 + 原版图标）**
+   - 覆盖 **帕洛斯主岛** 与 **世界树区域** 双图层（按需加载 `8192×8192` 4×4 高清瓦片、最高 `2400%` 缩放），接入全套游戏原版实机图标；
+   - 收录翠叶鼠雕像、地表技能果实树、外海三油田 & 三禁猎区高阶宝箱、传送点、野外头目与探索手记，并按**「最近已解锁传送点分组」**给出顺路补漏清单。
+5. **帕鲁全库与传奇设计图查漏**
+   - 帕鲁箱 + 全局箱多维检索（觉醒 / 突变 / 4 星浓缩 / 三围 IV / 115 条纯帕鲁词条）；
+   - 合并个人背包与公会据点储物箱，实档核销 280 张传奇/史诗设计图并展示装备攻防与科技等级。
+6. **帕鲁图鉴与词条百科**
+   - 290 种正式图鉴帕鲁（属性/工种原版图标平铺筛选，实时透出 12 捕与箱内持宠状态）、115 条实机帕鲁被动词条（反查仓库持宠）、326 个主动技能与技能果实（反查升级习得物种）。
+
+---
+
+## 两种使用方式（均 100% 本地只读）
+
+### 方式 A：纯网页即开即用（零安装）
+1. 打开 [在线工作台](https://dev-null-sec.github.io/palpagos-atlas/)；
+2. 直接把你的世界存档文件夹（默认位于 `%LOCALAPPDATA%\Pal\Saved\SaveGames\<SteamID>\<世界ID>`）拖入窗口；
+3. 如需跨世界全局箱数据，可把上一级目录中的 `GlobalPalStorage.sav` 一并补拖进来。
+
+### 方式 B：Windows 单文件伴侣（双击自动跟进读档）
+1. 从 GitHub Releases 下载免安装单文件 `palpagos-atlas.exe`（零 Runtime 依赖）；
+2. **直接双击运行**：自动探测本机 Steam 帕鲁存档、在 `127.0.0.1:17865` 启动纯只读本地服务并自动打开工作台网页；
+3. 游戏中保存存档后，工作台自动热刷新（`ETag 304` 极低占用），支持脱敏多世界切换。
+
+---
+
+## 本地开发与校验
 
 ```bash
-npm install
+# 前端开发与生产构建
+npm ci
 npm run dev
+npm run build
+
+# 运行静态数据包完整性校验 + Worker/WASM/桥接单测
+npm test
+
+# Rust 解析内核与本地伴侣测试 / 打包
+cargo test --workspace
+cargo build --release -p pal-save-cli --locked
 ```
+
+详见架构与协作文档：[docs/PROJECT_PLAN.md](./docs/PROJECT_PLAN.md) · [docs/GAME_RULES.md](./docs/GAME_RULES.md) · [docs/RAWDATA_BINARY_SPEC.md](./docs/RAWDATA_BINARY_SPEC.md) · [CONTRIBUTING.md](./CONTRIBUTING.md)。

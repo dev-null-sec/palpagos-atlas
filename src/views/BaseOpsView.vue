@@ -35,7 +35,19 @@ const guildCamps = computed(() =>
 );
 
 const selectedBaseId = ref(guildCamps.value[0]?.baseCampId ?? '');
-const focus = ref<BaseAuditFocus>('nocturnal_24h');
+const savedFocus = (typeof localStorage !== 'undefined' && localStorage.getItem('palpagos_base_focus')) as BaseAuditFocus | null;
+const focus = ref<BaseAuditFocus>(
+  savedFocus === 'nocturnal_24h' || savedFocus === 'daytime_output' || savedFocus === 'balanced'
+    ? savedFocus
+    : 'nocturnal_24h'
+);
+watch(focus, (v) => {
+  try {
+    localStorage.setItem('palpagos_base_focus', v);
+  } catch {
+    // ignore storage quota errors
+  }
+});
 const result = ref<BaseAuditResult | null>(null);
 
 const speciesMap = computed(() => buildSpeciesLookup(props.gameData.species));
@@ -184,10 +196,13 @@ const currentCampWorkers = computed(() => {
       const sp = speciesMap.value.get(pal.speciesId);
       const works: Array<{ work: WorkSuitabilityType; level: number }> = [];
       if (sp) {
+        const starBonus = pal.condensationStar === 4 ? 1 : 0;
         for (const [wk, lv] of Object.entries(sp.workSuitability)) {
-          const bonus = pal.workSuitabilityBonus?.[wk as WorkSuitabilityType] ?? 0;
-          const total = (lv ?? 0) + bonus;
-          if (total > 0) works.push({ work: wk as WorkSuitabilityType, level: total });
+          const base = lv ?? 0;
+          if (base <= 0) continue;
+          const bonus = starBonus + (pal.workSuitabilityBonus?.[wk as WorkSuitabilityType] ?? 0);
+          const total = Math.min(10, base + bonus);
+          works.push({ work: wk as WorkSuitabilityType, level: total });
         }
         works.sort((a, b) => b.level - a.level);
       }

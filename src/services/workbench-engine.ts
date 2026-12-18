@@ -42,9 +42,15 @@ export async function collectSaveBundleFromDataTransfer(
       allFiles.push({ relPath: `${prefix}${entry.name}`, file });
     } else if (entry.isDirectory) {
       const reader = (entry as FileSystemDirectoryEntry).createReader();
-      const entries = await new Promise<FileSystemEntry[]>((resolve, reject) =>
-        reader.readEntries(resolve, reject)
-      );
+      // Chromium 的 readEntries 单次最多返回 100 条，必须循环读取直至空数组避免多人档漏读 Players/*.sav
+      const entries: FileSystemEntry[] = [];
+      for (;;) {
+        const batch = await new Promise<FileSystemEntry[]>((resolve, reject) =>
+          reader.readEntries(resolve, reject)
+        );
+        if (batch.length === 0) break;
+        entries.push(...batch);
+      }
       for (const child of entries) {
         if (child.name === 'backup' || child.name === 'Palworld-Pal-Editor-Backup') continue;
         await walkEntry(child, `${prefix}${entry.name}/`);
@@ -150,9 +156,10 @@ export function groupMarkersByFastTravel(req: FastTravelGroupRequest): FastTrave
 export function auditSupremeBossReadiness(
   boss: SupremeBossAuditProfile,
   ownedPals: ParsedPalInstance[],
-  gameData: Pick<GameDataBundle, 'species'>
+  gameData: Pick<GameDataBundle, 'species'> & Partial<Pick<GameDataBundle, 'passives'>>
 ): SupremeReadinessResult {
   const spMap = buildSpeciesLookup(gameData.species);
+  const passiveMap = new Map((gameData.passives ?? []).map((p) => [p.id, p]));
   const scored = ownedPals.map((pal) => {
     const sp = spMap.get(pal.speciesId);
     const passedChecks: string[] = [];
@@ -161,7 +168,7 @@ export function auditSupremeBossReadiness(
 
     if (sp && sp.elements.some((el) => boss.counterElements.includes(el))) {
       passedChecks.push('属性克制');
-      score += 30;
+      score += 28;
     } else {
       const counterZh = boss.counterElements.map((el) => getElementLabel(el, 'zh')).join(' / ');
       gaps.push(`非克制属性（推荐 ${counterZh}）`);
@@ -169,31 +176,52 @@ export function auditSupremeBossReadiness(
 
     if (pal.level >= boss.recommendedLevel - 5) {
       passedChecks.push(`Lv.${pal.level}`);
-      score += 25;
+      score += 22;
     } else {
       gaps.push(`等级偏低（Lv.${pal.level}/${boss.recommendedLevel}）`);
     }
 
     if (pal.condensationStar >= boss.minCondensationStar) {
       passedChecks.push(`${pal.condensationStar}星浓缩`);
-      score += 20;
+      score += 18;
     } else {
       gaps.push(`浓缩不足（${pal.condensationStar}/${boss.minCondensationStar}星）`);
     }
 
-    if (pal.awakeningTier >= boss.minAwakeningTier) {
-      passedChecks.push(`觉醒+${pal.awakeningTier}`);
-      score += 15;
+    if (boss.minAwakeningTier === 0 || pal.awakeningTier >= boss.minAwakeningTier) {
+      if (pal.awakeningTier > 0) passedChecks.push(`觉醒+${pal.awakeningTier}`);
+      score += 12;
     } else {
-      gaps.push(`觉醒偏低（${pal.awakeningTier}/${boss.minAwakeningTier}阶）`);
+      gaps.push(`未觉醒（建议完成觉醒）`);
+    }
+
+    const avgIv = Math.round((pal.ivs.hp + Math.max(pal.ivs.shot, pal.ivs.melee) + pal.ivs.defense) / 3);
+    if (avgIv >= 80) {
+      passedChecks.push(`高个体 IV ${avgIv}`);
+      score += 10;
+    } else if (avgIv < 60) {
+      gaps.push(`个体偏低（均值 ${avgIv}）`);
+    } else {
+      score += 5;
+    }
+
+    const combatPassiveCount = pal.passiveIds.filter((pid) => {
+      const pk = passiveMap.get(pid);
+      return pk && (pk.tags.includes('attack') || pk.tags.includes('defense') || pk.tier === 'rainbow');
+    }).length;
+    if (combatPassiveCount >= 2) {
+      passedChecks.push(`${combatPassiveCount} 条战斗/虹词条`);
+      score += 10;
+    } else if (combatPassiveCount === 1) {
+      score += 5;
     }
 
     if (pal.isMutated) {
-      passedChecks.push('已突变');
-      score += 10;
+      passedChecks.push(pal.mutationTag ? `突变·${pal.mutationTag}` : '已突变');
+      score = Math.min(100, score + 6);
     }
 
-    return { pal, score, passedChecks, gaps };
+    return { pal, score: Math.min(100, score), passedChecks, gaps };
   });
 
   scored.sort((a, b) => b.score - a.score);

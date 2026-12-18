@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { NAlert, NButton, NCard, NProgress, NRadioButton, NRadioGroup, NSwitch, NTabs, NTabPane, NTag, NSpace } from 'naive-ui';
-import { CheckCircle2, ChevronDown, Plus, ShieldAlert, SlidersHorizontal, X } from 'lucide-vue-next';
-import type { GameDataBundle } from '@/contracts/game-data';
+import { ArrowRight, CheckCircle2, ChevronDown, GitFork, Plus, ShieldAlert, SlidersHorizontal, X } from 'lucide-vue-next';
+import type { GameDataBundle, PalSpecies } from '@/contracts/game-data';
 import type { ParsedPalInstance, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
 import type { BreedingSolveResult, BreedingStepNode } from '@/contracts/workers';
 import { auditSupremeBossReadiness, solveBreedingPath } from '@/services/workbench-engine';
@@ -27,11 +27,15 @@ const emit = defineEmits<{
   (e: 'locate-pal', pal: ParsedPalInstance): void;
 }>();
 
+const activeSubTab = ref<'breeding' | 'lookup' | 'supreme'>('breeding');
 const targetSpeciesId = ref(props.initialTargetSpeciesId || 'Anubis');
 watch(
   () => props.initialTargetSpeciesId,
   (id) => {
-    if (id) targetSpeciesId.value = id;
+    if (id) {
+      targetSpeciesId.value = id;
+      activeSubTab.value = 'breeding';
+    }
   }
 );
 const requiredPassiveIds = ref<string[]>(['CraftSpeed_up2', 'CraftSpeed_up3']);
@@ -42,6 +46,12 @@ const showPalPicker = ref(false);
 const showPassivePicker = ref(false);
 const solving = ref(false);
 const result = ref<BreedingSolveResult | null>(null);
+
+// 配种公式正反查（从百科合并至此）
+const comboParentA = ref('LazyDragon');
+const comboParentB = ref('ElecCat');
+const comboTarget = ref('Anubis');
+const lookupPickerField = ref<'A' | 'B' | 'T' | null>(null);
 
 const selectedBossId = ref(props.gameData.supremeBosses[0]?.id ?? '');
 
@@ -88,6 +98,117 @@ function updateRequiredPassives(nextIds: string[]) {
 
 const speciesMap = computed(() => buildSpeciesLookup(props.gameData.species));
 const passiveMap = computed(() => new Map(props.gameData.passives.map((p) => [p.id, p])));
+const activeSkillMap = computed(() => {
+  const map = new Map<string, { nameZh: string; nameEn: string; element: string }>();
+  for (const s of props.gameData.activeSkills ?? []) {
+    map.set(s.id, s);
+    map.set(s.id.toLowerCase(), s);
+  }
+  return map;
+});
+
+function formatActiveSkillName(rawId: string): string {
+  const clean = rawId.replace(/^EPalWazaID::/i, '').trim();
+  const hit = activeSkillMap.value.get(clean) ?? activeSkillMap.value.get(clean.toLowerCase());
+  if (!hit) return clean;
+  return props.lang === 'zh' ? hit.nameZh : hit.nameEn;
+}
+
+// 正反配种公式查表计算
+const uniqueComboPairMap = computed(() => {
+  const map = new Map<string, string>();
+  for (const u of props.gameData.uniqueCombos) {
+    map.set(`${u.parentA.toLowerCase()}|${u.parentB.toLowerCase()}`, u.child);
+    map.set(`${u.parentB.toLowerCase()}|${u.parentA.toLowerCase()}`, u.child);
+  }
+  return map;
+});
+
+const regularChildrenPool = computed(() =>
+  props.gameData.species
+    .filter((s) => s.allowRegularBreeding && s.combiRank < 9000)
+    .sort((a, b) => a.combiRank - b.combiRank || a.indexOrder - b.indexOrder)
+);
+
+function predictBreedingChild(idA: string, idB: string): { child: PalSpecies | null; isUnique: boolean } {
+  const a = speciesMap.value.get(idA);
+  const b = speciesMap.value.get(idB);
+  if (!a || !b) return { child: null, isUnique: false };
+  const uniqId = uniqueComboPairMap.value.get(`${a.id.toLowerCase()}|${b.id.toLowerCase()}`);
+  if (uniqId) return { child: speciesMap.value.get(uniqId) ?? null, isUnique: true };
+  if (a.id === b.id) return { child: a, isUnique: false };
+  const avgRank = Math.floor((a.combiRank + b.combiRank + 1) / 2);
+  let best: PalSpecies | null = null;
+  let bestDist = Infinity;
+  for (const cand of regularChildrenPool.value) {
+    const d = Math.abs(cand.combiRank - avgRank);
+    if (d < bestDist) {
+      bestDist = d;
+      best = cand;
+    }
+  }
+  return { child: best, isUnique: false };
+}
+
+const forwardBreedingResult = computed(() => predictBreedingChild(comboParentA.value, comboParentB.value));
+
+const reverseRecipesForTarget = computed(() => {
+  const target = speciesMap.value.get(comboTarget.value);
+  if (!target) return [];
+  const rows: Array<{ a: PalSpecies; b: PalSpecies; isUnique: boolean; ownedPairScore: number }> = [];
+  const seen = new Set<string>();
+  for (const u of props.gameData.uniqueCombos) {
+    if (u.child.toLowerCase() === target.id.toLowerCase()) {
+      const a = speciesMap.value.get(u.parentA);
+      const b = speciesMap.value.get(u.parentB);
+      if (a && b) {
+        const key = [a.id, b.id].sort().join('|');
+        if (!seen.has(key)) {
+          seen.add(key);
+          const oa = (ownedSpeciesCounts.value[a.id] ?? 0) > 0 ? 1 : 0;
+          const ob = (ownedSpeciesCounts.value[b.id] ?? 0) > 0 ? 1 : 0;
+          rows.push({ a, b, isUnique: true, ownedPairScore: oa + ob });
+        }
+      }
+    }
+  }
+  if (target.allowRegularBreeding && target.combiRank < 9000) {
+    const pool = regularChildrenPool.value;
+    const tRank = target.combiRank;
+    for (let i = 0; i < pool.length; i++) {
+      const a = pool[i];
+      for (let j = i; j < pool.length; j++) {
+        const b = pool[j];
+        if (Math.abs((a.combiRank + b.combiRank + 1) / 2 - tRank) > 120) continue;
+        const pred = predictBreedingChild(a.id, b.id);
+        if (pred.child?.id === target.id) {
+          const key = [a.id, b.id].sort().join('|');
+          if (!seen.has(key)) {
+            seen.add(key);
+            const oa = (ownedSpeciesCounts.value[a.id] ?? 0) > 0 ? 1 : 0;
+            const ob = (ownedSpeciesCounts.value[b.id] ?? 0) > 0 ? 1 : 0;
+            rows.push({ a, b, isUnique: false, ownedPairScore: oa + ob });
+          }
+        }
+      }
+    }
+  }
+  rows.sort(
+    (x, y) =>
+      Number(y.isUnique) - Number(x.isUnique) ||
+      y.ownedPairScore - x.ownedPairScore ||
+      (x.a.rarity ?? 5) + (x.b.rarity ?? 5) - ((y.a.rarity ?? 5) + (y.b.rarity ?? 5))
+  );
+  return rows.slice(0, 40);
+});
+
+function onLookupPickerSelect(speciesId: string) {
+  if (lookupPickerField.value === 'A') comboParentA.value = speciesId;
+  else if (lookupPickerField.value === 'B') comboParentB.value = speciesId;
+  else if (lookupPickerField.value === 'T') comboTarget.value = speciesId;
+  lookupPickerField.value = null;
+}
+
 const passiveLabels = computed<Record<string, string>>(() => {
   const out: Record<string, string> = {};
   for (const p of props.gameData.passives) {
@@ -101,7 +222,10 @@ const supremeAudit = computed(() => {
     props.gameData.supremeBosses.find((b) => b.id === selectedBossId.value) ??
     props.gameData.supremeBosses[0];
   if (!boss) return null;
-  return auditSupremeBossReadiness(boss, props.save.pals, { species: props.gameData.species });
+  return auditSupremeBossReadiness(boss, props.save.pals, {
+    species: props.gameData.species,
+    passives: props.gameData.passives,
+  });
 });
 
 let solveSeq = 0;
@@ -192,7 +316,7 @@ function formatLocation(pal: ParsedPalInstance): string {
       </div>
     </div>
 
-    <n-tabs type="line" animated>
+    <n-tabs v-model:value="activeSubTab" type="line" animated>
     <n-tab-pane name="breeding" tab="真库存多代配种规划">
       <div style="display: flex; flex-direction: column; gap: 16px;">
         <n-card size="small" class="wb-card" :bordered="false">
@@ -372,15 +496,15 @@ function formatLocation(pal: ParsedPalInstance): string {
               </n-tag>
             </n-space>
 
-            <!-- 分代水平繁育树 -->
-            <div style="display: flex; gap: 14px; overflow-x: auto; align-items: stretch; padding-bottom: 4px;">
+            <!-- 分代水平繁育树（紧凑列宽确保 3 代 4 列在 1440px 屏幕不横向裁切） -->
+            <div style="display: flex; gap: 8px; overflow-x: auto; align-items: stretch; padding-bottom: 4px;">
               <template v-for="(col, cIdx) in groupNodesByGen(route.nodes)" :key="col.gen">
-                <div style="min-width: 265px; flex: 1; display: flex; flex-direction: column; gap: 10px;">
-                  <div class="wb-muted" style="font-weight: 600; letter-spacing: 0.4px;">
+                <div style="min-width: 196px; flex: 1 1 200px; display: flex; flex-direction: column; gap: 8px;">
+                  <div class="wb-muted" style="font-weight: 600; font-size: 12px; letter-spacing: 0.3px;">
                     {{
                       col.gen === 0
                         ? col.items.some((n) => !n.sourcePal)
-                          ? 'G0 · 亲代来源（含野外补抓）'
+                          ? 'G0 · 亲代来源（含补抓）'
                           : 'G0 · 仓库现成亲代'
                         : `G${col.gen} · 合成子代`
                     }}
@@ -388,7 +512,7 @@ function formatLocation(pal: ParsedPalInstance): string {
                   <div
                     v-for="node in col.items"
                     :key="node.stepId"
-                    style="padding: 12px; border-radius: 10px; background: var(--wb-surface-2); border: 1px solid var(--wb-border);"
+                    style="padding: 10px; border-radius: 10px; background: var(--wb-surface-2); border: 1px solid var(--wb-border);"
                     :style="
                       node.generation === 0 && !node.sourcePal
                         ? 'border-color: rgba(245, 158, 11, 0.5);'
@@ -397,32 +521,32 @@ function formatLocation(pal: ParsedPalInstance): string {
                           : ''
                     "
                   >
-                    <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 8px;">
+                    <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 7px;">
                       <PalAvatar
                         :species="speciesMap.get(node.speciesId)"
                         :species-id="node.speciesId"
-                        :size="42"
+                        :size="36"
                       />
                       <div style="flex: 1; min-width: 0;">
-                        <div style="font-weight: 600; font-size: 14.5px;">
+                        <div style="font-weight: 600; font-size: 13.5px; line-height: 1.25;">
                           {{ speciesMap.get(node.speciesId)?.nameZh ?? node.speciesId }}
-                          <span v-if="node.sourcePal" class="wb-muted">
+                          <span v-if="node.sourcePal" class="wb-muted" style="font-size: 11.5px;">
                             ({{ node.sourcePal.gender === 'Male' ? '♂' : '♀' }} Lv.{{ node.sourcePal.level }})
                           </span>
                         </div>
-                        <div v-if="nodeParentNames(node, route.nodes)" class="wb-muted" style="color: var(--wb-emerald);">
+                        <div v-if="nodeParentNames(node, route.nodes)" class="wb-muted" style="color: var(--wb-emerald); font-size: 11.5px;">
                           配方：{{ nodeParentNames(node, route.nodes) }}
                         </div>
-                        <div v-else-if="node.sourcePal" class="wb-muted">
+                        <div v-else-if="node.sourcePal" class="wb-muted" style="font-size: 11.5px;">
                           {{ formatLocation(node.sourcePal) }}
                         </div>
-                        <div v-else-if="node.generation === 0" class="wb-muted" style="color: var(--wb-gold);">
-                          野外补抓 · 建议抓任意白板亲代
+                        <div v-else-if="node.generation === 0" class="wb-muted" style="color: var(--wb-gold); font-size: 11.5px;">
+                          野外补抓 · 抓任意白板亲代
                         </div>
                       </div>
                     </div>
 
-                    <n-space v-if="node.expectedPassives.length > 0" size="small" style="margin-bottom: 8px;">
+                    <n-space v-if="node.expectedPassives.length > 0" size="small" style="margin-bottom: 7px;">
                       <PassiveBadge v-for="pid in node.expectedPassives" :key="pid" :skill-id="pid" :skill-map="passiveMap" :lang="lang" />
                     </n-space>
 
@@ -431,22 +555,22 @@ function formatLocation(pal: ParsedPalInstance): string {
                         在帕鲁箱定位 ↗
                       </n-button>
                     </div>
-                    <div v-else-if="node.generation === 0" class="wb-muted">
-                      当前库存缺少该亲代物种，前往帕洛斯群岛捕捉 1~2 只即可开孵
+                    <div v-else-if="node.generation === 0" class="wb-muted" style="font-size: 11.5px;">
+                      缺少该亲代物种，野外捕捉 1~2 只即可开孵
                     </div>
-                    <div v-else class="wb-muted">
-                      单步遗传率 ~{{ Math.round(node.estimatedStepProbability * 100) }}% · 预计 {{ node.estimatedCakes }} 蛋糕
+                    <div v-else class="wb-muted" style="font-size: 11.5px;">
+                      单步遗传 ~{{ Math.round(node.estimatedStepProbability * 100) }}% · 约 {{ node.estimatedCakes }} 蛋糕
                     </div>
                   </div>
                 </div>
 
                 <div
                   v-if="cIdx < groupNodesByGen(route.nodes).length - 1"
-                  style="display: flex; align-items: center; justify-content: center; padding: 0 4px; flex-shrink: 0;"
+                  style="display: flex; align-items: center; justify-content: center; flex-shrink: 0;"
                 >
-                  <svg width="36" height="24" viewBox="0 0 36 24" fill="none" aria-hidden="true">
-                    <path d="M2 12H31" stroke="rgba(56, 189, 248, 0.55)" stroke-width="1.8" stroke-linecap="round" stroke-dasharray="3 3" />
-                    <path d="M25 6L32 12L25 18" stroke="#38bdf8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+                  <svg width="22" height="20" viewBox="0 0 22 20" fill="none" aria-hidden="true">
+                    <path d="M1 10H18" stroke="rgba(56, 189, 248, 0.55)" stroke-width="1.8" stroke-linecap="round" stroke-dasharray="3 3" />
+                    <path d="M13 5L19 10L13 15" stroke="#38bdf8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
                   </svg>
                 </div>
               </template>
@@ -456,7 +580,94 @@ function formatLocation(pal: ParsedPalInstance): string {
       </div>
     </n-tab-pane>
 
-    <n-tab-pane name="supreme" tab="1.1「霸」难度备战体检">
+    <!-- 从百科合并进来的离线正反配种公式查表 -->
+    <n-tab-pane name="lookup" tab="配种公式正反查">
+      <div class="wb-card-grid-2" style="align-items: start;">
+        <n-card title="正向试配：已知双亲查子代" size="small" class="wb-card" :bordered="false">
+          <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+            <n-button secondary @click="lookupPickerField = 'A'">
+              {{ formatSpeciesDisplayName(comboParentA, speciesMap, lang) }}
+            </n-button>
+            <span class="wb-muted">×</span>
+            <n-button secondary @click="lookupPickerField = 'B'">
+              {{ formatSpeciesDisplayName(comboParentB, speciesMap, lang) }}
+            </n-button>
+            <ArrowRight :size="16" class="wb-muted" />
+            <div
+              v-if="forwardBreedingResult.child"
+              style="display: inline-flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 10px; background: var(--wb-surface-2); border: 1px solid var(--wb-border);"
+            >
+              <PalAvatar :species="forwardBreedingResult.child" :species-id="forwardBreedingResult.child.id" :size="34" />
+              <div>
+                <strong style="font-size: 13.5px;">{{ forwardBreedingResult.child.nameZh }}</strong>
+                <div>
+                  <n-tag size="tiny" :bordered="false" :type="forwardBreedingResult.isUnique ? 'warning' : 'info'">
+                    {{ forwardBreedingResult.isUnique ? '特殊固定配方' : `Rank ${forwardBreedingResult.child.combiRank}` }}
+                  </n-tag>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div style="margin-top: 14px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+            <span class="wb-muted" style="font-size: 12px;">
+              依据 Palworld 配种力均值公式与 {{ gameData.uniqueCombos.length }} 条特殊配方实时计算
+            </span>
+            <n-button
+              v-if="forwardBreedingResult.child"
+              size="small"
+              type="info"
+              secondary
+              @click="targetSpeciesId = forwardBreedingResult.child.id; activeSubTab = 'breeding';"
+            >
+              <template #icon><GitFork :size="13" /></template>
+              用实档词条算多代路线
+            </n-button>
+          </div>
+        </n-card>
+
+        <n-card title="反向查表：目标帕鲁可用双亲" size="small" class="wb-card" :bordered="false">
+          <template #header-extra>
+            <n-button size="small" type="primary" secondary @click="lookupPickerField = 'T'">
+              切换目标：{{ formatSpeciesDisplayName(comboTarget, speciesMap, lang) }}
+            </n-button>
+          </template>
+          <div v-if="reverseRecipesForTarget.length === 0" class="wb-muted">
+            该物种仅支持同种配对或野外捕捉。
+          </div>
+          <div v-else style="display: flex; flex-direction: column; gap: 7px; max-height: 440px; overflow-y: auto;">
+            <div
+              v-for="(row, rIdx) in reverseRecipesForTarget"
+              :key="rIdx"
+              style="display: flex; align-items: center; justify-content: space-between; padding: 7px 10px; border-radius: 8px; background: var(--wb-surface-2); border: 1px solid var(--wb-border); font-size: 12.5px;"
+            >
+              <div style="display: flex; align-items: center; gap: 6px; min-width: 0;">
+                <PalAvatar :species="row.a" :species-id="row.a.id" :size="24" />
+                <span>{{ row.a.nameZh }}</span>
+                <span class="wb-muted">×</span>
+                <PalAvatar :species="row.b" :species-id="row.b.id" :size="24" />
+                <span>{{ row.b.nameZh }}</span>
+              </div>
+              <div style="display: flex; gap: 5px; flex-shrink: 0;">
+                <n-tag v-if="row.isUnique" size="tiny" type="warning" :bordered="false">固定配方</n-tag>
+                <n-tag v-if="row.ownedPairScore === 2" size="tiny" type="success" :bordered="false">双亲已有</n-tag>
+                <n-tag v-else-if="row.ownedPairScore === 1" size="tiny" type="info" :bordered="false">已有1亲</n-tag>
+              </div>
+            </div>
+          </div>
+        </n-card>
+      </div>
+      <PalPickerModal
+        :show="lookupPickerField !== null"
+        :species-list="gameData.species"
+        :owned-counts="ownedSpeciesCounts"
+        :lang="lang"
+        :selected-id="lookupPickerField === 'A' ? comboParentA : lookupPickerField === 'B' ? comboParentB : comboTarget"
+        @update:show="(v) => { if (!v) lookupPickerField = null; }"
+        @select="onLookupPickerSelect"
+      />
+    </n-tab-pane>
+
+    <n-tab-pane name="supreme" tab="1.1「霸」难度与团本备战体检">
       <div v-if="supremeAudit" style="display: flex; flex-direction: column; gap: 14px;">
         <div class="wb-hero-strip">
           <div style="display: flex; flex-direction: column; gap: 12px; flex: 1; min-width: 280px;">
@@ -528,7 +739,10 @@ function formatLocation(pal: ParsedPalInstance): string {
                 <div>
                   <strong style="font-size: 14.5px;">{{ formatSpeciesDisplayName(cand.pal.speciesId, speciesMap, lang) }}</strong>
                   <div class="wb-muted">
-                    Lv.{{ cand.pal.level }} · 觉醒 +{{ cand.pal.awakeningTier }} · {{ '★'.repeat(cand.pal.condensationStar) || '0星' }}
+                    Lv.{{ cand.pal.level }} · 觉醒 +{{ cand.pal.awakeningTier }} ·
+                    <span style="color: var(--wb-gold); letter-spacing: 0.5px;">
+                      {{ '★'.repeat(cand.pal.condensationStar) }}{{ '☆'.repeat(4 - cand.pal.condensationStar) }}
+                    </span>
                   </div>
                 </div>
               </div>
@@ -563,7 +777,7 @@ function formatLocation(pal: ParsedPalInstance): string {
                 :bordered="false"
                 style="background: rgba(56,189,248,0.1); color: #bae6fd;"
               >
-                {{ sk }}
+                {{ formatActiveSkillName(sk) }}
               </n-tag>
               <span v-if="cand.pal.equippedActiveSkills.length === 0" class="wb-muted">未读取主动技</span>
             </div>

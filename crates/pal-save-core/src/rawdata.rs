@@ -272,7 +272,8 @@ pub fn parse_save_parameter_props(payload: &[u8]) -> Result<RawSaveParameter, Pa
                         .collect();
                 }
             }
-            "GotWorkSuitabilityAddRankList" => {
+            "GotWorkSuitabilityAddRankList" | "WorkSuitabilityOverflowGrantedRankList" => {
+                let is_overflow = prop.name == "WorkSuitabilityOverflowGrantedRankList";
                 if let Ok((_st, count, mut ac)) = enter_struct_array(&prop) {
                     for _ in 0..count {
                         let mut suit = String::new();
@@ -290,10 +291,17 @@ pub fn parse_save_parameter_props(payload: &[u8]) -> Result<RawSaveParameter, Pa
                         }
                         if !suit.is_empty() && suit != "None" && suit != "MAX" && rank > 0 {
                             let val = rank.clamp(1, 255) as u8;
-                            out.work_suitability_bonus
-                                .entry(suit)
-                                .and_modify(|cur| *cur = (*cur).max(val))
-                                .or_insert(val);
+                            if is_overflow {
+                                out.work_suitability_bonus
+                                    .entry(suit)
+                                    .and_modify(|cur| *cur = cur.saturating_add(val))
+                                    .or_insert(val);
+                            } else {
+                                out.work_suitability_bonus
+                                    .entry(suit)
+                                    .and_modify(|cur| *cur = (*cur).max(val))
+                                    .or_insert(val);
+                            }
                         }
                     }
                 }
@@ -341,6 +349,28 @@ pub fn parse_save_parameter_props(payload: &[u8]) -> Result<RawSaveParameter, Pa
     }
     if is_awakening_flag && out.awakening_tier == 0 {
         out.awakening_tier = 1;
+    }
+
+    // 1.0/1.1 实机突变（Palworld-Win64-Shipping.exe 核实）：通过 MutationPal_* 突变专属被动词条体现
+    if !out.is_mutated {
+        for pid in &out.passive_ids {
+            if let Some(tag) = match pid.as_str() {
+                "MutationPal_Babysitter" => Some("育婴师".to_string()),
+                "MutationPal_ExplosionResist" => Some("重装甲".to_string()),
+                "MutationPal_Immortal" => Some("不死之身".to_string()),
+                "MutationPal_Mutant" => Some("特殊体质".to_string()),
+                s if s.starts_with("MutationPal_") => {
+                    Some(s.trim_start_matches("MutationPal_").to_string())
+                }
+                _ => None,
+            } {
+                out.is_mutated = true;
+                if out.mutation_tag.is_none() {
+                    out.mutation_tag = Some(tag);
+                }
+                break;
+            }
+        }
     }
 
     Ok(out)

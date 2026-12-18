@@ -484,6 +484,47 @@ test('据点红灯体检：搬运严重失衡（满地掉矿）、床位/饲料�
     !transportGap.topIdleCandidates.some((c) => c.pal.instanceId === 'IDLE_LOCKED'),
     '严禁推荐其他据点已锁定的在岗帕鲁'
   );
+  // 缺失工种应报红灯 error 而非黄灯 warn
+  const missingAlert = audit.alerts.find((a) => a.title.includes('工种红灯空缺'));
+  assert.ok(missingAlert, '缺工人时应报工种红灯空缺预警');
+  assert.equal(missingAlert.severity, 'error', '工种硬缺口应使用 error 红灯级别');
+
+  // 1.0/1.1 超越 Lv.5 的工作适应性（如满星阿努比斯基础手工 6 + 浓缩 +1 = Lv.7）不得被旧版 5 级上限截断
+  const handcraftFacility = gameData.facilities.find((f) => f.requiredWork === 'Handcraft');
+  assert.ok(handcraftFacility, 'gameData.facilities 应包含手工设施');
+  const highTierAudit = auditBaseCampCore({
+    baseCamp: {
+      baseCampId: 'BASE_CRAFT',
+      name: '流水线制造',
+      guildId: 'G1',
+      level: 20,
+      pixelX: 500,
+      pixelY: 500,
+      gameX: 0,
+      gameY: 0,
+      workerPalIds: ['W_ANUBIS_4STAR'],
+      facilities: [{ instanceId: 'FC1', objectId: handcraftFacility.id, isBuilt: true }],
+      storedSchematicItemIds: [],
+      palBedCount: 5,
+      hotSpringCount: 1,
+      foodBoxCount: 1,
+    },
+    focus: 'general',
+    candidatePals: [
+      makePal({ instanceId: 'W_ANUBIS_4STAR', speciesId: 'Anubis', level: 80, condensationStar: 4 }),
+    ],
+    lockedOtherBasePalIds: [],
+    gameData: {
+      species: gameData.species,
+      passives: gameData.passives,
+      facilities: gameData.facilities,
+    },
+  });
+  const handcraftItem = highTierAudit.workBreakdown.find((w) => w.workType === 'Handcraft');
+  assert.ok(
+    handcraftItem && handcraftItem.currentMaxLevel >= 7,
+    `满星阿努比斯手工等级应 >= 7（不再截断在 5），实际=${handcraftItem?.currentMaxLevel}`
+  );
 });
 
 test('真实 2026 存档 326 只帕鲁端到端压测（通过环境变量 PALPAGOS_PARSED_JSON 启用）', () => {

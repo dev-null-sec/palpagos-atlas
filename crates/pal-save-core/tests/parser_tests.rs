@@ -448,6 +448,38 @@ fn test_save_parameter_and_slots_decoding() {
     assert_eq!(parsed.work_suitability_bonus.get("Mining"), Some(&3));
     assert_eq!(parsed.work_suitability_bonus.get("Handcraft"), Some(&1));
 
+    // 1.0/1.1 实机突变反推（MutationPal_* 被动词条）与 WorkSuitabilityOverflowGrantedRankList 溢满书测试
+    let mut sp_mut = Vec::new();
+    push_prop_byte(&mut sp_mut, "Level", 80);
+    push_prop_bool(&mut sp_mut, "bIsAwakening", true);
+    push_prop_string_array(
+        &mut sp_mut,
+        "PassiveSkillList",
+        "NameProperty",
+        &["Legend", "MutationPal_Immortal"],
+    );
+    let mut ov1 = Vec::new();
+    push_prop_enum(
+        &mut ov1,
+        "WorkSuitability",
+        "EPalWorkSuitability",
+        "EPalWorkSuitability::Handcraft",
+    );
+    push_prop_plain(&mut ov1, "Rank", "IntProperty", &2i32.to_le_bytes());
+    push_none(&mut ov1);
+    push_prop_struct_array(
+        &mut sp_mut,
+        "WorkSuitabilityOverflowGrantedRankList",
+        "PalWorkSuitabilityInfo",
+        &[ov1],
+    );
+    push_none(&mut sp_mut);
+    let parsed_mut = parse_save_parameter_props(&sp_mut).unwrap();
+    assert_eq!(parsed_mut.awakening_tier, 1);
+    assert!(parsed_mut.is_mutated);
+    assert_eq!(parsed_mut.mutation_tag.as_deref(), Some("不死之身"));
+    assert_eq!(parsed_mut.work_suitability_bonus.get("Handcraft"), Some(&2));
+
     // CharacterContainer slot: 0B 空槽 & 38B 新版非空槽
     assert!(parse_character_container_slot_rawdata(&[]).is_none());
     let mut slot38 = Vec::new();

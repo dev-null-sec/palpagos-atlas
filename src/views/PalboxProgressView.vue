@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { NButton, NCollapse, NCollapseItem, NInput, NPagination, NRadioButton, NRadioGroup, NSelect, NSwitch, NTabs, NTabPane, NTag, NSpace } from 'naive-ui';
+import { NCollapse, NCollapseItem, NInput, NPagination, NRadioButton, NRadioGroup, NSelect, NSwitch, NTabs, NTabPane, NTag, NSpace } from 'naive-ui';
 import type { GameDataBundle, SchematicDef } from '@/contracts/game-data';
 import type { GuildSummary, ParsedPalInstance, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
 import { buildSpeciesLookup } from '@/workers/base-audit.core';
@@ -18,10 +18,6 @@ const props = defineProps<{
   lang: 'zh' | 'en';
 }>();
 const isZh = computed(() => props.lang === 'zh');
-
-const emit = defineEmits<{
-  (e: 'locate-schematic', relatedMarkerGuid?: string): void;
-}>();
 
 const keyword = ref('');
 const locationFilter = ref<'all' | 'palbox' | 'global_storage' | 'base' | 'party'>('all');
@@ -430,11 +426,6 @@ const condensationSummary = computed(() => {
                 </div>
                 <div class="wb-muted" style="font-size: 12px; line-height: 1.45;">
                   {{ sc.dropSourceZh }}
-                </div>
-                <div style="margin-top: 6px;">
-                  <n-button size="tiny" secondary type="info" @click="emit('locate-schematic', sc.relatedMarkerGuid)">
-                    在雷达看掉落宝箱
-                  </n-button>
                 </div>
               </div>
             </div>

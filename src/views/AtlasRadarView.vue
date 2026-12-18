@@ -56,24 +56,49 @@ const WORLD_REGIONS: Array<{
   zoom: number;
 }> = [
   { label: '全岛', levelText: '', pixelX: 1024, pixelY: 1024, zoom: 1 },
-  { label: '初始台地', levelText: 'Lv.1-18级', pixelX: 1350, pixelY: 940, zoom: 4.4 },
-  { label: '黑曜火山', levelText: 'Lv.35-55级', pixelX: 885, pixelY: 960, zoom: 3.8 },
-  { label: '干燥沙漠', levelText: 'Lv.40-60级', pixelX: 1565, pixelY: 445, zoom: 3.6 },
-  { label: '白银灵峰', levelText: 'Lv.48-60级', pixelX: 1185, pixelY: 360, zoom: 3.8 },
-  { label: '樱岛', levelText: 'Lv.45-55级', pixelX: 900, pixelY: 530, zoom: 4.8 },
-  { label: '天坠之地', levelText: 'Lv.58-70级', pixelX: 470, pixelY: 1545, zoom: 3.2 },
-  { label: '天屿浮岛', levelText: 'Lv.65-70级', pixelX: 975, pixelY: 1600, zoom: 4.2 },
+  { label: '初始台地', levelText: 'Lv.1-18', pixelX: 1350, pixelY: 940, zoom: 4.4 },
+  { label: '黑曜火山', levelText: 'Lv.35-55', pixelX: 885, pixelY: 960, zoom: 3.8 },
+  { label: '干燥沙漠', levelText: 'Lv.40-60', pixelX: 1565, pixelY: 445, zoom: 3.6 },
+  { label: '白银灵峰', levelText: 'Lv.48-60', pixelX: 1185, pixelY: 360, zoom: 3.8 },
+  { label: '樱岛', levelText: 'Lv.45-55', pixelX: 900, pixelY: 530, zoom: 4.8 },
+  { label: '天坠之地', levelText: 'Lv.58-70', pixelX: 470, pixelY: 1545, zoom: 3.2 },
+  { label: '天屿浮岛', levelText: 'Lv.65-70', pixelX: 975, pixelY: 1600, zoom: 4.2 },
 ];
 const activeRegionLabel = ref<string>('全岛');
 
-const selectedTypes = ref<MapMarkerType[]>([
-  'lifmunk_effigy',
-  'skill_fruit_tree',
-  'schematic_drop',
-  'fast_travel',
-  'field_boss',
-]);
-const uncollectedOnly = ref(true);
+function loadStoredTypes(): MapMarkerType[] {
+  const fallback: MapMarkerType[] = ['lifmunk_effigy', 'skill_fruit_tree', 'schematic_drop', 'fast_travel', 'field_boss'];
+  try {
+    const raw = localStorage.getItem('palpagos_atlas_types');
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed) && parsed.length > 0) return parsed as MapMarkerType[];
+  } catch {
+    // ignore
+  }
+  return fallback;
+}
+
+const selectedTypes = ref<MapMarkerType[]>(loadStoredTypes());
+const uncollectedOnly = ref(
+  typeof localStorage !== 'undefined' && localStorage.getItem('palpagos_atlas_uncollected') !== null
+    ? localStorage.getItem('palpagos_atlas_uncollected') === '1'
+    : true
+);
+watch(selectedTypes, (v) => {
+  try {
+    localStorage.setItem('palpagos_atlas_types', JSON.stringify(v));
+  } catch {
+    // ignore
+  }
+});
+watch(uncollectedOnly, (v) => {
+  try {
+    localStorage.setItem('palpagos_atlas_uncollected', v ? '1' : '0');
+  } catch {
+    // ignore
+  }
+});
 const mapLayer = ref<'world' | 'tree'>('world');
 const showRoutePanel = ref(true);
 const routeSearch = ref('');
@@ -281,6 +306,23 @@ function onBaseCampClick(camp: BaseCampSummary, idx: number) {
   selectedMarker.value = null;
   selectedBaseCamp.value = { camp, idx };
 }
+
+function onMapCanvasClick() {
+  if (movedDuringDrag) return;
+  selectedMarker.value = null;
+  selectedBaseCamp.value = null;
+}
+
+function isBaseCampInWorldTree(camp: BaseCampSummary): boolean {
+  // 世界树子图层对应的实机 gameX <= -1350 且 gameY >= 1020
+  return camp.gameX <= -1350 && camp.gameY >= 1020;
+}
+
+const layerBaseCamps = computed(() =>
+  props.save.baseCamps
+    .map((camp, idx) => ({ camp, idx }))
+    .filter(({ camp }) => (mapLayer.value === 'tree' ? isBaseCampInWorldTree(camp) : !isBaseCampInWorldTree(camp)))
+);
 
 function toggleType(t: MapMarkerType) {
   if (selectedTypes.value.includes(t)) {
@@ -641,10 +683,10 @@ const nearestFastTravelForSelected = computed(() => {
           @pointerup="onPointerUp"
           @pointerleave="onPointerUp"
         >
-          <!-- 左上角地区速跳条（不挡地图正中，附带各区域建议等级范围） -->
+          <!-- 左上角地区速跳条（不挡地图正中，移动端自动避让右侧缩放条） -->
           <div
             v-if="mapLayer === 'world'"
-            style="position: absolute; top: 10px; left: 10px; z-index: 10; display: flex; flex-wrap: wrap; gap: 5px; max-width: calc(100% - 175px); pointer-events: none;"
+            class="wb-region-bar"
           >
             <button
               v-for="reg in WORLD_REGIONS"
@@ -680,12 +722,13 @@ const nearestFastTravelForSelected = computed(() => {
             </n-button>
           </div>
 
-          <!-- 交互式 SVG 矢量画布 -->
+          <!-- 交互式 SVG 矢量画布（点击空白处自动关闭悬浮标点卡） -->
           <svg
             ref="svgRef"
             :viewBox="viewBoxStr"
             preserveAspectRatio="xMidYMid meet"
             style="width: 100%; height: 100%; display: block; user-select: none;"
+            @click="onMapCanvasClick"
           >
             <defs>
               <clipPath id="atlas-boss-avatar-clip" clipPathUnits="objectBoundingBox">
@@ -712,9 +755,9 @@ const nearestFastTravelForSelected = computed(() => {
               :height="tile.size"
             />
 
-            <!-- 据点圈（pixelX/pixelY 已对齐 2048 地图基准坐标系，支持点击查看与跳转体检） -->
+            <!-- 据点圈（严格按帕洛斯主岛/世界树图层隔离，不再把主岛据点误绘到世界树） -->
             <g
-              v-for="(camp, cIdx) in save.baseCamps"
+              v-for="{ camp, idx: cIdx } in layerBaseCamps"
               :key="camp.baseCampId"
               style="cursor: pointer;"
               @click.stop="onBaseCampClick(camp, cIdx)"
