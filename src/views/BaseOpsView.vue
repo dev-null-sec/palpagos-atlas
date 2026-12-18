@@ -11,6 +11,7 @@ import { formatPalContainerLabel, formatSpeciesDisplayName } from '@/utils/displ
 import { WORK_META, getWorkIcon, getWorkLabel } from '@/utils/work-icons';
 import PassiveBadge from '@/components/PassiveBadge.vue';
 import PalAvatar from '@/components/PalAvatar.vue';
+import GuideHelpButton from '@/components/GuideHelpButton.vue';
 
 const props = defineProps<{
   save: ParsedSaveContract;
@@ -24,6 +25,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'locate-camp', camp: BaseCampSummary): void;
   (e: 'locate-pal', pal: ParsedPalInstance): void;
+  (e: 'open-guide'): void;
 }>();
 
 const isZh = computed(() => props.lang === 'zh');
@@ -337,7 +339,10 @@ watch(
   <div style="display: flex; flex-direction: column; gap: 16px;">
     <div class="wb-page-header" style="margin-bottom: 0;">
       <div>
-        <h1 class="wb-page-title">{{ isZh ? '据点产能与挂机检查' : 'Base Production & Sustainability' }}</h1>
+        <div class="wb-title-row">
+          <h1 class="wb-page-title">{{ isZh ? '据点产能与挂机检查' : 'Base Production & Sustainability' }}</h1>
+          <GuideHelpButton @click="emit('open-guide')" />
+        </div>
         <p class="wb-page-sub">
           {{
             isZh

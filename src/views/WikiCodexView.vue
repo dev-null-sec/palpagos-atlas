@@ -23,6 +23,8 @@ import { formatPalContainerLabel, formatSpeciesDisplayName, stripUeRichText } fr
 import { ELEMENT_META, WORK_META, getElementIcon, getElementLabel, getWorkIcon, getWorkLabel } from '@/utils/work-icons';
 import PalAvatar from '@/components/PalAvatar.vue';
 import PassiveBadge from '@/components/PassiveBadge.vue';
+import PalHabitatMap, { type HabitatDataset, type SpeciesHabitatRecord } from '@/components/PalHabitatMap.vue';
+import GuideHelpButton from '@/components/GuideHelpButton.vue';
 
 const props = defineProps<{
   save: ParsedSaveContract;
@@ -38,6 +40,7 @@ const emit = defineEmits<{
   (e: 'lookup-species', speciesId: string): void;
   (e: 'locate-boss', speciesId: string): void;
   (e: 'locate-pal', pal: ParsedPalInstance): void;
+  (e: 'open-guide'): void;
 }>();
 
 const subTab = ref<'paldex' | 'skills'>('paldex');
@@ -84,6 +87,37 @@ const palIncompleteTwelveOnly = ref(false);
 const palSortBy = ref<'dex_asc' | 'dex_desc' | 'rank_asc' | 'work_desc' | 'owned_desc' | 'capture_near' | 'atk_desc' | 'hp_desc'>('dex_asc');
 const selectedSpecies = ref<PalSpecies | null>(props.gameData.species[0] ?? null);
 const showPalDetailModal = ref(false);
+const habitatDataset = ref<HabitatDataset | null>(null);
+const habitatLoading = ref(false);
+
+async function ensureHabitatsLoaded() {
+  if (habitatDataset.value || habitatLoading.value) return;
+  habitatLoading.value = true;
+  try {
+    const resp = await fetch('./data/game/habitats.json');
+    if (resp.ok) {
+      habitatDataset.value = (await resp.json()) as HabitatDataset;
+    }
+  } catch {
+    // 离线回退：静默不阻断图鉴主功能
+  } finally {
+    habitatLoading.value = false;
+  }
+}
+
+const selectedSpeciesHabitat = computed<SpeciesHabitatRecord | null>(() => {
+  const sp = selectedSpecies.value;
+  const ds = habitatDataset.value;
+  if (!sp || !ds) return null;
+  if (ds.species[sp.id]) return ds.species[sp.id];
+  const low = sp.id.toLowerCase();
+  const hitKey = Object.keys(ds.species).find((k) => k.toLowerCase() === low);
+  return hitKey ? ds.species[hitKey] : null;
+});
+
+watch(showPalDetailModal, (open) => {
+  if (open) void ensureHabitatsLoaded();
+}, { immediate: true });
 
 watch(
   () => [props.initialSpeciesId, props.navigationTick],
@@ -371,7 +405,10 @@ const learnersOfSelectedSkill = computed(() => {
   <div style="display: flex; flex-direction: column; gap: 16px;">
     <div class="wb-page-header" style="margin-bottom: 0;">
       <div>
-        <h1 class="wb-page-title">帕鲁图鉴与词条百科</h1>
+        <div class="wb-title-row">
+          <h1 class="wb-page-title">帕鲁图鉴与词条百科</h1>
+          <GuideHelpButton @click="emit('open-guide')" />
+        </div>
         <p class="wb-page-sub">
           全游戏 {{ gameData.species.length }} 种帕鲁图鉴、{{ gameData.passives.length }} 条实机帕鲁词条与 {{ gameData.activeSkills?.length ?? 0 }} 个主动技能果实，实时联动你的存档持宠状态
         </p>
@@ -739,7 +776,7 @@ const learnersOfSelectedSkill = computed(() => {
     <n-modal
       v-model:show="showPalDetailModal"
       preset="card"
-      style="width: min(760px, 94vw);"
+      style="width: min(820px, 95vw);"
       :title="selectedSpecies ? `#${selectedSpecies.zukanIndex} ${selectedSpecies.nameZh}` : ''"
     >
       <div v-if="selectedSpecies" style="display: flex; flex-direction: column; gap: 14px;">
@@ -794,6 +831,17 @@ const learnersOfSelectedSkill = computed(() => {
             </n-button>
           </div>
         </div>
+
+        <!-- 1.1 官方栖息区域分布云图（昼/夜切换 + 主岛/世界树双图 + 头目坐标） -->
+        <PalHabitatMap
+          :species-id="selectedSpecies.id"
+          :species-name="selectedSpecies.nameZh"
+          :habitat="selectedSpeciesHabitat"
+          :loading="habitatLoading"
+          :has-field-boss="bossSpeciesSet.has(selectedSpecies.id.toLowerCase())"
+          @locate-boss="showPalDetailModal = false; emit('locate-boss', selectedSpecies.id)"
+          @breed-lookup="showPalDetailModal = false; emit('lookup-species', selectedSpecies.id)"
+        />
 
         <!-- 快捷配种双亲预览（点击直达全部公式） -->
         <div

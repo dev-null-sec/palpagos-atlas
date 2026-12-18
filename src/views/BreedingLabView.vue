@@ -21,6 +21,7 @@ import PassiveBadge from '@/components/PassiveBadge.vue';
 import PalAvatar from '@/components/PalAvatar.vue';
 import PalPickerModal from '@/components/PalPickerModal.vue';
 import PassivePickerModal from '@/components/PassivePickerModal.vue';
+import GuideHelpButton from '@/components/GuideHelpButton.vue';
 
 const props = defineProps<{
   save: ParsedSaveContract;
@@ -37,6 +38,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'locate-pal', pal: ParsedPalInstance): void;
+  (e: 'open-guide'): void;
 }>();
 
 const activeSubTab = ref<'breeding' | 'lookup' | 'supreme'>(props.initialSubTab || 'breeding');
@@ -478,7 +480,10 @@ function formatLocation(pal: ParsedPalInstance): string {
   <div style="display: flex; flex-direction: column; gap: 16px;">
     <div class="wb-page-header" style="margin-bottom: 0;">
       <div>
-        <h1 class="wb-page-title">配种规划与「霸」备战</h1>
+        <div class="wb-title-row">
+          <h1 class="wb-page-title">配种规划与「霸」备战</h1>
+          <GuideHelpButton @click="emit('open-guide')" />
+        </div>
         <p class="wb-page-sub">直接按你仓库现有帕鲁算最短配种路线，并检查挑战「霸」与团本头目的主力达标情况</p>
       </div>
     </div>

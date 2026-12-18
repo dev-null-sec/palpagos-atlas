@@ -10,6 +10,7 @@ import { formatSpeciesDisplayName } from '@/utils/display-names';
 import { ELEMENT_META, WORK_META } from '@/utils/work-icons';
 import PassiveBadge from '@/components/PassiveBadge.vue';
 import PalAvatar from '@/components/PalAvatar.vue';
+import GuideHelpButton from '@/components/GuideHelpButton.vue';
 
 const props = defineProps<{
   save: ParsedSaveContract;
@@ -25,6 +26,7 @@ const emit = defineEmits<{
   (e: 'open-codex', speciesId: string): void;
   (e: 'breed-target', speciesId: string): void;
   (e: 'breed-as-parent', speciesId: string): void;
+  (e: 'open-guide'): void;
 }>();
 
 const isZh = computed(() => props.lang === 'zh');
@@ -311,7 +313,10 @@ const condensationSummary = computed(() => {
   <div style="display: flex; flex-direction: column; gap: 16px;">
     <div class="wb-page-header" style="margin-bottom: 0;">
       <div>
-        <h1 class="wb-page-title">{{ isZh ? '帕鲁箱与设计图查漏' : 'Palbox & Schematics' }}</h1>
+        <div class="wb-title-row">
+          <h1 class="wb-page-title">{{ isZh ? '帕鲁箱与设计图查漏' : 'Palbox & Schematics' }}</h1>
+          <GuideHelpButton @click="emit('open-guide')" />
+        </div>
         <p class="wb-page-sub">{{ isZh ? '合并查看帕鲁箱与跨世界全局箱，同时对照背包与公会箱子盘点还缺哪些传奇/史诗设计图' : 'Inspect Palbox/Global Storage Pals & audit inventory + guild chest schematics' }}</p>
       </div>
     </div>

@@ -1,0 +1,50 @@
+{
+  "overview": {
+    "durationSec": 12.33,
+    "stepTimes": [
+      0,
+      4.42,
+      9
+    ]
+  },
+  "breeding": {
+    "durationSec": 12.92,
+    "stepTimes": [
+      0,
+      3.5,
+      8.42
+    ]
+  },
+  "base": {
+    "durationSec": 11.33,
+    "stepTimes": [
+      0,
+      3.83,
+      6.75
+    ]
+  },
+  "atlas": {
+    "durationSec": 12.5,
+    "stepTimes": [
+      0,
+      3.83,
+      7.25
+    ]
+  },
+  "palbox": {
+    "durationSec": 13,
+    "stepTimes": [
+      0,
+      3.92,
+      8.17
+    ]
+  },
+  "codex": {
+    "durationSec": 11.17,
+    "stepTimes": [
+      0,
+      2.25,
+      8.33
+    ]
+  }
+}

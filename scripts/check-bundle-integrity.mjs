@@ -58,6 +58,20 @@ for (const m of bundle.markers) {
 }
 checkRelAsset(bundle.worldMap?.imagePath);
 checkRelAsset('./data/game/tree_map.webp');
+checkRelAsset('./data/game/demo_save.json');
+checkRelAsset('./data/game/habitats.json');
+
+const demoSave = JSON.parse(fs.readFileSync(path.join(PUBLIC_DIR, 'data', 'game', 'demo_save.json'), 'utf8'));
+assert(Array.isArray(demoSave.pals) && demoSave.pals.length >= 100, `Expected real demo_save.json with >=100 pals, got ${demoSave.pals?.length}`);
+assert(Array.isArray(demoSave.baseCamps) && demoSave.baseCamps.length >= 2, `Expected real demo_save.json with >=2 bases, got ${demoSave.baseCamps?.length}`);
+
+const habitats = JSON.parse(fs.readFileSync(path.join(PUBLIC_DIR, 'data', 'game', 'habitats.json'), 'utf8'));
+assert(habitats.species && Object.keys(habitats.species).length >= 250, `Expected >=250 habitat species, got ${Object.keys(habitats.species || {}).length}`);
+
+for (const guideName of ['overview', 'breeding', 'base', 'atlas', 'palbox', 'codex']) {
+  const gp = path.join(PUBLIC_DIR, 'guides', `${guideName}.mp4`);
+  assert(fs.existsSync(gp) && fs.statSync(gp).size > 50_000, `Missing or truncated guide clip: public/guides/${guideName}.mp4`);
+}
 
 for (const mapIcon of [
   './icons/map/lifmunk_effigy.webp',

@@ -6,6 +6,7 @@ import type { GameDataBundle } from '@/contracts/game-data';
 import type { GuildSummary, ParsedPalInstance, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
 import { buildSpeciesLookup } from '@/workers/base-audit.core';
 import { formatSpeciesDisplayName } from '@/utils/display-names';
+import { useToast } from '@/utils/toast';
 
 const props = defineProps<{
   show: boolean;
@@ -23,6 +24,7 @@ const emit = defineEmits<{
 const rendering = ref(false);
 const posterDataUrl = ref<string | null>(null);
 const copied = ref(false);
+const toast = useToast();
 
 const speciesMap = computed(() => buildSpeciesLookup(props.gameData.species));
 const passiveMap = computed(() => new Map(props.gameData.passives.map((p) => [p.id, p])));
@@ -352,6 +354,7 @@ function downloadPoster() {
   a.href = posterDataUrl.value;
   a.download = `palpagos-atlas-report.png`;
   a.click();
+  toast.success('高清一图流名片已保存为 PNG');
 }
 
 async function copyPoster() {
@@ -362,10 +365,12 @@ async function copyPoster() {
     if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
       copied.value = true;
+      toast.success('已复制高清名片图片到剪贴板');
       window.setTimeout(() => (copied.value = false), 2000);
     }
   } catch {
     // 某些浏览器或非 HTTPS 上下文不支持写入图片剪贴板，回退下载即可
+    toast.info('当前浏览器不支持直接写入图片剪贴板，已自动转为下载 PNG');
     downloadPoster();
   }
 }

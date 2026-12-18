@@ -58,6 +58,9 @@ import PalboxProgressView from '@/views/PalboxProgressView.vue';
 import WikiCodexView from '@/views/WikiCodexView.vue';
 import PosterExportModal from '@/components/PosterExportModal.vue';
 import ChangelogModal, { type VersionManifest } from '@/components/ChangelogModal.vue';
+import PageGuideModal from '@/components/PageGuideModal.vue';
+import ToastHost from '@/components/ToastHost.vue';
+import { useToast } from '@/utils/toast';
 
 const APP_VERSION = '1.0.0';
 const REMOTE_VERSION_ENDPOINTS: Array<{ label: string; url: string }> = [
@@ -145,6 +148,13 @@ const crossNavTick = ref(0);
 const atlasFocusMarkerGuid = ref<string | undefined>(undefined);
 const showPosterModal = ref(false);
 const showChangelogModal = ref(false);
+const showGuideModal = ref(false);
+const activeGuidePage = ref<WorkbenchTab>('overview');
+
+function openPageGuide(page?: WorkbenchTab) {
+  activeGuidePage.value = page ?? activeTab.value;
+  showGuideModal.value = true;
+}
 const remoteManifest = ref<VersionManifest | null>(null);
 const checkingUpdate = ref(false);
 const NOTICE_DISMISS_STORAGE_KEY = `palpagos_notice_dismissed_${APP_VERSION}`;
@@ -165,8 +175,10 @@ function dismissNoticeBar() {
 const lang = ref<'zh' | 'en'>('zh');
 const isZh = computed(() => lang.value === 'zh');
 const techFilterEnabled = ref(false);
+const toast = useToast();
 const gameData = ref<GameDataBundle>(DEMO_GAME_DATA);
 const dataSourceLoaded = ref(false);
+const defaultDemoSave = ref<ParsedSaveContract>(DEMO_SAVE_SNAPSHOT);
 const currentSave = ref<ParsedSaveContract>(DEMO_SAVE_SNAPSHOT);
 const isRealSaveLoaded = ref(false);
 const parsingSave = ref(false);
@@ -251,15 +263,21 @@ function applyParsedSaveContract(
   if (parts.hasLevelSav && !parts.hasPlayerSav) {
     uploadHintType.value = 'warning';
     uploadHint.value = `${sourceLabel}「${parsed.worldMeta.worldName}」主档（${parsed.pals.length} 只帕鲁 · ${parsed.baseCamps.length} 座据点 · 耗时 ${parsed.worldMeta.parseDurationMs} ms），但尚未载入 Players/*.sav，可继续补拖 Players 文件夹以补齐翠叶鼠/传送点/1.1 任务进度${warnSuffix}。`;
+    toast.warning(`已载入主档（${parsed.pals.length} 只帕鲁），可补拖 Players 文件夹补齐个人进度`);
   } else if (parsed.warnings.length > 0) {
     uploadHintType.value = 'warning';
     uploadHint.value = `已通过${sourceLabel}载入「${parsed.worldMeta.worldName}」：${parsed.pals.length} 只帕鲁 · ${parsed.baseCamps.length} 座据点 · ${parsed.guilds.length} 个公会（${parsed.worldMeta.compression}，耗时 ${parsed.worldMeta.parseDurationMs} ms）${warnSuffix}。`;
+    toast.warning(`已载入「${parsed.worldMeta.worldName}」（含 ${parsed.warnings.length} 条可恢复提示）`);
   } else if (source === 'wasm') {
     uploadHintType.value = 'success';
     uploadHint.value = `已载入「${parsed.worldMeta.worldName}」：${parsed.pals.length} 只帕鲁 · ${parsed.baseCamps.length} 座据点 · ${parsed.guilds.length} 个公会（耗时 ${parsed.worldMeta.parseDurationMs} ms）。`;
+    toast.success(`已载入「${parsed.worldMeta.worldName}」：${parsed.pals.length} 只帕鲁 · ${parsed.baseCamps.length} 座据点`);
   } else {
-    // 本机自动跟进正常读档时不弹出占屏绿条，由顶部状态栏安静展示连接与同步状态
+    // 本机自动跟进正常读档时不弹出占屏绿条，由顶部状态栏与轻量胶囊提示
     uploadHint.value = null;
+    if (!preserveContext) {
+      toast.success(`已同步本机存档「${parsed.worldMeta.worldName}」：${parsed.pals.length} 只帕鲁`);
+    }
   }
 }
 
@@ -279,11 +297,15 @@ async function initOrRefreshBridge(manualProbe = false) {
         uploadHintType.value = 'info';
         uploadHint.value =
           '未检测到本机只读服务（127.0.0.1:17865）。直接双击 palpagos-atlas.exe（或运行 cargo run -p pal-save-cli -- serve）即可开启自动跟进；未启动时仍可直接拖放世界目录。';
+        toast.warning('未检测到本机跟进服务，请先双击 palpagos-atlas.exe 或直接拖入存档');
       }
       return;
     }
 
     bridgeConnected.value = true;
+    if (manualProbe) {
+      toast.success(`已连接本机自动跟进服务（v${health.version}）`);
+    }
     bridgeVersion.value = health.version;
     bridgeOfflineWeb.value = Boolean(health.offlineWeb);
     bridgeSupportsSelfUpdate.value = Boolean(health.supportsSelfUpdate);
@@ -348,10 +370,14 @@ async function refreshBridgeNow() {
     if (res.status === 'modified') {
       bridgeLastSyncLabel.value = formatSyncTime();
       applyParsedSaveContract(res.contract, 'bridge', res.worldId || wid);
+      toast.success(`已刷新本机存档（${bridgeLastSyncLabel.value}）`);
+    } else {
+      toast.info('当前本机存档已是最新，暂无新变动');
     }
   } catch (err) {
     uploadHintType.value = 'warning';
     uploadHint.value = `手动刷新本机存档失败：${err instanceof Error ? err.message : String(err)}`;
+    toast.error('刷新本机存档失败，请确认本机服务仍在运行');
   } finally {
     bridgeProbing.value = false;
   }
@@ -391,11 +417,13 @@ function onBridgeAutoFollowChange(enabled: boolean) {
   if (enabled) {
     if (bridgeWatcher && bridgeConnected.value) {
       bridgeWatcher.start();
+      toast.success('已开启自动跟进读档（游戏保存后自动刷新）');
     } else {
       void initOrRefreshBridge(true);
     }
   } else {
     bridgeWatcher?.stop();
+    toast.info('已暂停自动跟进，可随时点击「刷新存档」手动同步');
   }
 }
 
@@ -422,6 +450,7 @@ async function fetchJsonWithTimeout<T>(url: string, timeoutMs = 4500): Promise<T
 
 async function checkRemoteVersion(preferRemote = false) {
   checkingUpdate.value = true;
+  let remoteSourceHit: string | null = null;
   try {
     const isLocalHost =
       typeof window !== 'undefined' &&
@@ -439,11 +468,23 @@ async function checkRemoteVersion(preferRemote = false) {
       for (const ep of REMOTE_VERSION_ENDPOINTS.slice(1)) {
         const remote = await fetchJsonWithTimeout<VersionManifest>(ep.url, 3800);
         if (remote && remote.version) {
+          remoteSourceHit = ep.label;
           if (compareSemver(remote.version, currentKnownVer) > 0 || !remoteManifest.value) {
             remoteManifest.value = remote;
           }
           break;
         }
+      }
+    }
+
+    if (preferRemote) {
+      const latestVer = remoteManifest.value?.version ?? APP_VERSION;
+      if (hasAppUpdate.value || hasCliUpdate.value) {
+        toast.info(`发现新版本 v${latestVer}，可直接在弹窗内一键更新或下载便携包`, 4200);
+      } else if (remoteSourceHit) {
+        toast.success(`检查完成：当前已是最新版本 v${APP_VERSION}（来源：${remoteSourceHit}）`);
+      } else {
+        toast.warning(`远端版本源暂不可达，已核对本地清单（v${APP_VERSION}）`);
       }
     }
   } finally {
@@ -645,13 +686,26 @@ async function startBridgeOnlineUpdate(force = false) {
 
 onMounted(async () => {
   try {
-    const resp = await fetch('./data/game/game_data.json');
-    if (resp.ok) {
-      const realBundle = (await resp.json()) as GameDataBundle;
+    const [gameResp, demoResp] = await Promise.all([
+      fetch('./data/game/game_data.json').catch(() => null),
+      fetch('./data/game/demo_save.json').catch(() => null),
+    ]);
+    if (gameResp && gameResp.ok) {
+      const realBundle = (await gameResp.json()) as GameDataBundle;
       gameData.value = realBundle;
       dataSourceLoaded.value = true;
       if (isRealSaveLoaded.value) {
         currentSave.value = normalizeParsedContract({ ...currentSave.value }, realBundle.species);
+      }
+    }
+    if (demoResp && demoResp.ok) {
+      const rawDemo = (await demoResp.json()) as ParsedSaveContract;
+      const normalizedDemo = normalizeParsedContract(rawDemo, gameData.value.species);
+      defaultDemoSave.value = normalizedDemo;
+      if (!isRealSaveLoaded.value) {
+        currentSave.value = normalizedDemo;
+        selectedPlayerUid.value =
+          normalizedDemo.defaultPlayerUid || normalizedDemo.players[0]?.playerUid || DEMO_SAVE_SNAPSHOT.defaultPlayerUid;
       }
     }
   } catch {
@@ -772,6 +826,7 @@ function goBack() {
 function handleLocatePal(pal: ParsedPalInstance) {
   highlightedPalId.value = pal.instanceId;
   switchTab('palbox', true);
+  toast.info('已在帕鲁箱高亮定位该帕鲁');
 }
 
 function handleOpenCodexSpecies(speciesId: string) {
@@ -787,6 +842,8 @@ function handleCodexBreedTarget(speciesId: string) {
   breedingLookupSpeciesId.value = undefined;
   crossNavTick.value++;
   switchTab('breeding', true);
+  const name = gameData.value.species.find((s) => s.id.toLowerCase() === speciesId.toLowerCase())?.nameZh ?? speciesId;
+  toast.info(`已将「${name}」设为多代词条配种目标`);
 }
 
 function handleOpenBreedingLookup(speciesId: string, mode: 'reverse' | 'forward' | 'chain' = 'reverse') {
@@ -795,6 +852,8 @@ function handleOpenBreedingLookup(speciesId: string, mode: 'reverse' | 'forward'
   breedingLookupSpeciesId.value = speciesId;
   crossNavTick.value++;
   switchTab('breeding', true);
+  const name = gameData.value.species.find((s) => s.id.toLowerCase() === speciesId.toLowerCase())?.nameZh ?? speciesId;
+  toast.info(mode === 'forward' ? `已带入「${name}」开始正向试配与单亲推演` : `正在查看「${name}」全部可行双亲公式`);
 }
 
 const loadedPartsCount = computed(() => {
@@ -839,6 +898,7 @@ function exportSanitizedDiagnostic() {
   a.download = 'palpagos-diagnostic-sanitized.json';
   a.click();
   URL.revokeObjectURL(url);
+  toast.success('已导出脱敏排查日志（不含任何本机隐私路径）');
 }
 
 function handleCodexLocateBoss(speciesId: string) {
@@ -898,6 +958,7 @@ const hasMobileCmdbarControls = computed(
 
 const moreToolsOptions = computed<DropdownOption[]>(() => {
   const opts: DropdownOption[] = [
+    { label: '新手操作演示教程（动图）', key: 'guide' },
     { label: '生成一图流名片', key: 'poster' },
     { label: `版本公告与在线更新 (v${APP_VERSION})`, key: 'changelog' },
     { label: '导出排查日志（不含隐私路径）', key: 'diagnostic' },
@@ -912,6 +973,10 @@ const moreToolsOptions = computed<DropdownOption[]>(() => {
 });
 
 function onMoreToolsSelect(key: string) {
+  if (key === 'guide') {
+    openPageGuide(activeTab.value);
+    return;
+  }
   if (key === 'poster') {
     showPosterModal.value = true;
     return;
@@ -1017,14 +1082,18 @@ function resetToDemoSave() {
   bridgeAutoFollow.value = false;
   bridgeWatcher?.stop();
   pendingBundle.value = { playerSavs: [] };
-  currentSave.value = DEMO_SAVE_SNAPSHOT;
-  selectedPlayerUid.value = DEMO_SAVE_SNAPSHOT.defaultPlayerUid;
+  currentSave.value = defaultDemoSave.value;
+  selectedPlayerUid.value =
+    defaultDemoSave.value.defaultPlayerUid ||
+    defaultDemoSave.value.players[0]?.playerUid ||
+    DEMO_SAVE_SNAPSHOT.defaultPlayerUid;
   highlightedPalId.value = undefined;
   backTabStack.value = [];
   isRealSaveLoaded.value = false;
   parsingSave.value = false;
   uploadHintType.value = 'info';
-  uploadHint.value = '已切回 1.1 示范存档，可直接拖入新的世界存档文件夹（或开启本机自动跟进）重新分析。';
+  uploadHint.value = '已切回 1.1 真实示范存档，可直接拖入新的世界存档文件夹（或开启本机自动跟进）重新分析。';
+  toast.info(`已切回 1.1 真实示范档（${defaultDemoSave.value.pals.length} 只帕鲁 · ${defaultDemoSave.value.baseCamps.length} 座据点）`);
 }
 
 function mergePickedFiles(files: FileList) {
@@ -1465,6 +1534,7 @@ onBeforeUnmount(() => {
             @navigate="(tab) => switchTab(tab)"
             @export-poster="showPosterModal = true"
             @open-codex="handleOpenCodexSpecies"
+            @open-guide="openPageGuide('overview')"
           />
           <BreedingLabView
             v-else-if="activeTab === 'breeding'"
@@ -1479,6 +1549,7 @@ onBeforeUnmount(() => {
             :navigation-tick="crossNavTick"
             :lang="lang"
             @locate-pal="handleLocatePal"
+            @open-guide="openPageGuide('breeding')"
           />
           <BaseOpsView
             v-else-if="activeTab === 'base'"
@@ -1490,6 +1561,7 @@ onBeforeUnmount(() => {
             :lang="lang"
             @locate-camp="(camp) => { atlasFocusMarkerGuid = `camp:${camp.baseCampId}`; switchTab('atlas', true); }"
             @locate-pal="handleLocatePal"
+            @open-guide="openPageGuide('base')"
           />
           <AtlasRadarView
             v-else-if="activeTab === 'atlas'"
@@ -1500,6 +1572,7 @@ onBeforeUnmount(() => {
             :focus-marker-guid="atlasFocusMarkerGuid"
             :lang="lang"
             @navigate-base="() => switchTab('base', true)"
+            @open-guide="openPageGuide('atlas')"
           />
           <PalboxProgressView
             v-else-if="activeTab === 'palbox'"
@@ -1513,6 +1586,7 @@ onBeforeUnmount(() => {
             @open-codex="handleOpenCodexSpecies"
             @breed-target="handleCodexBreedTarget"
             @breed-as-parent="(id) => handleOpenBreedingLookup(id, 'forward')"
+            @open-guide="openPageGuide('palbox')"
           />
           <WikiCodexView
             v-else-if="activeTab === 'codex'"
@@ -1526,6 +1600,7 @@ onBeforeUnmount(() => {
             @lookup-species="(id) => handleOpenBreedingLookup(id, 'reverse')"
             @locate-boss="handleCodexLocateBoss"
             @locate-pal="handleLocatePal"
+            @open-guide="openPageGuide('codex')"
           />
         </main>
       </div>
@@ -1557,6 +1632,13 @@ onBeforeUnmount(() => {
         @apply-online-update="startBridgeOnlineUpdate"
         @export-diagnostic="exportSanitizedDiagnostic"
       />
+
+      <PageGuideModal
+        v-model:show="showGuideModal"
+        v-model:page-id="activeGuidePage"
+      />
+
+      <ToastHost />
     </div>
   </n-config-provider>
 </template>

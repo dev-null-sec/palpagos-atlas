@@ -10,6 +10,7 @@ import type { GameDataBundle } from '@/contracts/game-data';
 import type { GuildSummary, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
 import { inspectSaveModStats } from '@/services/save-scoping';
 import PalAvatar from '@/components/PalAvatar.vue';
+import GuideHelpButton from '@/components/GuideHelpButton.vue';
 
 export type WorkbenchTab = 'overview' | 'breeding' | 'base' | 'atlas' | 'palbox' | 'codex';
 
@@ -38,6 +39,7 @@ const emit = defineEmits<{
   (e: 'navigate', tab: WorkbenchTab): void;
   (e: 'export-poster'): void;
   (e: 'open-codex', speciesId: string): void;
+  (e: 'open-guide'): void;
 }>();
 
 const isZh = computed(() => props.lang === 'zh');
@@ -169,7 +171,10 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
   <div style="display: flex; flex-direction: column; gap: 18px;">
     <div class="wb-page-header" style="margin-bottom: 0;">
       <div>
-        <h1 class="wb-page-title">{{ isZh ? '牧场总览与版本进度' : 'Ranch Overview & 1.1 Progress' }}</h1>
+        <div class="wb-title-row">
+          <h1 class="wb-page-title">{{ isZh ? '牧场总览与版本进度' : 'Ranch Overview & 1.1 Progress' }}</h1>
+          <GuideHelpButton @click="emit('open-guide')" />
+        </div>
         <p class="wb-page-sub">{{ isZh ? '一屏扫清 1.1 高塔招募进度、传奇设计图缺口、翠叶鼠补漏与据点隐患' : 'Track 1.1 tower recruit quests, schematic gaps, effigies & base health at a glance' }}</p>
       </div>
       <div style="display: flex; gap: 8px; flex-wrap: wrap;">

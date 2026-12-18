@@ -21,6 +21,8 @@ import type { GameDataBundle, MapMarker, MapMarkerType } from '@/contracts/game-
 import type { BaseCampSummary, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
 import { groupMarkersByFastTravel } from '@/services/workbench-engine';
 import { formatBaseCampName } from '@/utils/display-names';
+import { useToast } from '@/utils/toast';
+import GuideHelpButton from '@/components/GuideHelpButton.vue';
 
 const props = defineProps<{
   save: ParsedSaveContract;
@@ -33,9 +35,11 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'navigate-base', baseCampId: string): void;
+  (e: 'open-guide'): void;
 }>();
 
 const isZh = computed(() => props.lang === 'zh');
+const toast = useToast();
 
 const LAYER_CONFIG: Array<{
   type: MapMarkerType;
@@ -143,13 +147,17 @@ function toggleManualCollected(m: MapMarker) {
   const key = markerManualKey(m);
   if (manualCollectedSet.value.has(key)) {
     manualCollectedList.value = manualCollectedList.value.filter((k) => k !== key);
+    toast.info(`已取消「${m.nameZh}」的手动打勾`);
   } else {
     manualCollectedList.value = [...manualCollectedList.value, key];
+    toast.success(`已手动打勾「${m.nameZh}」（本地自动保存）`);
   }
 }
 
 function clearManualCollected() {
+  const n = manualCollectedList.value.length;
   manualCollectedList.value = [];
+  toast.info(`已清空 ${n} 条手动打勾记录`);
 }
 
 // 流畅平移、滚轮缩放与移动端双指捏合缩放状态（基于 2048px 逻辑坐标系 + 8192px 4×4 按需高清瓦片）
@@ -643,14 +651,17 @@ function toggleType(t: MapMarkerType) {
 
 function soloType(t: MapMarkerType) {
   selectedTypes.value = [t];
+  toast.info(`已仅显示「${markerTypeLabel(t)}」，点「全选」可一键恢复`);
 }
 
 function selectAllTypes() {
   selectedTypes.value = LAYER_CONFIG.map((c) => c.type);
+  toast.info('已开启全部 6 类地图标点');
 }
 
 function clearAllTypes() {
   selectedTypes.value = [];
+  toast.info('已清空当前地图标点显示');
 }
 
 watch(mapLayer, () => {
@@ -671,6 +682,7 @@ async function copyCoords(m: MapMarker) {
     // 兼容无剪贴板权限环境
   }
   copiedKey.value = m.guid ?? m.nameZh;
+  toast.success(`已复制坐标 (${text})`);
   window.setTimeout(() => {
     if (copiedKey.value === (m.guid ?? m.nameZh)) copiedKey.value = null;
   }, 1600);
@@ -1092,7 +1104,10 @@ const nearestFastTravelForSelected = computed(() => {
   <div style="display: flex; flex-direction: column; gap: 12px;">
     <div class="wb-page-header wb-atlas-page-head" style="margin-bottom: 0;">
       <div>
-        <h1 class="wb-page-title">{{ isZh ? '全岛收集地图' : 'Interactive World Map' }}</h1>
+        <div class="wb-title-row">
+          <h1 class="wb-page-title">{{ isZh ? '全岛收集地图' : 'Interactive World Map' }}</h1>
+          <GuideHelpButton @click="emit('open-guide')" />
+        </div>
         <p class="wb-page-sub wb-atlas-sub-desktop">{{ isZh ? '滚轮缩放与按住拖拽浏览，接入原版地图与头目头像图标，点选任意标点可复制坐标或按最近传送点补漏' : 'Zoom & pan HD map with official game icons; click any pin to copy coords or plan fast-travel routes' }}</p>
       </div>
       <div style="display: flex; align-items: center; gap: 8px; flex-wrap: nowrap;">
