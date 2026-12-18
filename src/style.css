@@ -1111,15 +1111,43 @@ body,
   justify-content: space-between;
   gap: 16px;
   flex-wrap: wrap;
-  min-height: 92px;
-  padding: 16px 22px;
+  min-height: 112px;
+  padding: 18px 24px;
   border-radius: 14px;
-  background: linear-gradient(135deg, rgba(13, 24, 26, 0.98), rgba(16, 25, 23, 0.98));
+  background:
+    radial-gradient(320px 140px at calc(100% - 110px) 52%, rgba(45, 212, 191, 0.14), transparent 72%),
+    linear-gradient(115deg, rgba(10, 19, 21, 0.99) 0%, rgba(12, 23, 25, 0.98) 60%, rgba(13, 27, 29, 0.96) 100%);
   border: 1px solid rgba(45, 212, 191, 0.3);
   box-shadow: inset 0 1px 0 rgba(234, 182, 77, 0.12), var(--wb-shadow);
 }
 
-/* 4 列对称典藏数据卡（去彩虹条、纯白主数字、右上柔光水印、统一三段节奏） */
+/* 右锚定定比世界树景窗：锁定高度推算宽度，羽化遮罩直接作用于图片自身，杜绝任何左侧色差接缝 */
+.wb-hero-art-stage {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(440px, 62%);
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.wb-hero-art-img {
+  position: absolute;
+  right: -6px;
+  top: 50%;
+  height: 120%;
+  width: auto;
+  max-width: none;
+  transform: translateY(-48%);
+  opacity: 0.92;
+  filter: saturate(1.08) contrast(1.04);
+  display: block;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, transparent 20%, rgba(0, 0, 0, 0.45) 45%, rgba(0, 0, 0, 0.94) 68%, #000 100%);
+  mask-image: linear-gradient(90deg, transparent 0%, transparent 20%, rgba(0, 0, 0, 0.45) 45%, rgba(0, 0, 0, 0.94) 68%, #000 100%);
+}
+
+/* 4 列对称典藏数据卡（纯白主数字 + 右侧暗玻璃内凹徽位，零遮挡、克制点缀） */
 .wb-kpi-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -1128,7 +1156,9 @@ body,
 
 .wb-stat-card {
   --stat-accent: #2dd4bf;
-  --stat-glow: rgba(45, 212, 191, 0.11);
+  --stat-glow: rgba(45, 212, 191, 0.12);
+  --stat-emblem-border: rgba(45, 212, 191, 0.24);
+  --stat-emblem-border-hover: rgba(45, 212, 191, 0.56);
   --stat-border-hover: rgba(45, 212, 191, 0.42);
   position: relative;
   overflow: hidden;
@@ -1139,7 +1169,7 @@ body,
   padding: 16px 18px 14px;
   border-radius: 14px;
   background:
-    radial-gradient(170px circle at 92% 16%, var(--stat-glow), transparent 72%),
+    radial-gradient(200px circle at 92% 58%, var(--stat-glow), transparent 72%),
     linear-gradient(160deg, rgba(18, 30, 33, 0.96) 0%, rgba(10, 18, 20, 0.99) 100%);
   border: 1px solid rgba(148, 179, 174, 0.15);
   box-shadow: inset 0 1px 0 rgba(232, 248, 244, 0.08), 0 8px 24px rgba(2, 8, 9, 0.42);
@@ -1148,13 +1178,17 @@ body,
 
 .wb-stat-card.is-gold {
   --stat-accent: #eab64d;
-  --stat-glow: rgba(234, 182, 77, 0.12);
+  --stat-glow: rgba(234, 182, 77, 0.13);
+  --stat-emblem-border: rgba(234, 182, 77, 0.26);
+  --stat-emblem-border-hover: rgba(234, 182, 77, 0.58);
   --stat-border-hover: rgba(234, 182, 77, 0.44);
 }
 
 .wb-stat-card.is-danger {
   --stat-accent: #f87171;
   --stat-glow: rgba(248, 113, 113, 0.12);
+  --stat-emblem-border: rgba(248, 113, 113, 0.28);
+  --stat-emblem-border-hover: rgba(248, 113, 113, 0.58);
   --stat-border-hover: rgba(248, 113, 113, 0.45);
 }
 
@@ -1168,32 +1202,46 @@ body,
   box-shadow: inset 0 1px 0 rgba(232, 248, 244, 0.12), 0 14px 32px rgba(2, 8, 9, 0.56);
 }
 
-.wb-stat-watermark {
-  position: absolute;
-  right: 10px;
-  top: 12px;
-  width: 74px;
-  height: 74px;
+.wb-stat-body-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.wb-stat-emblem {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  opacity: 0.14;
-  pointer-events: none;
-  color: var(--stat-accent);
-  -webkit-mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.95) 8%, rgba(0, 0, 0, 0.08) 100%);
-  mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.95) 8%, rgba(0, 0, 0, 0.08) 100%);
-  transition: opacity 0.22s ease, transform 0.22s ease;
+  background:
+    radial-gradient(circle at 30% 22%, rgba(255, 255, 255, 0.065), rgba(8, 15, 17, 0.62) 74%);
+  border: 1px solid var(--stat-emblem-border);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 4px 12px rgba(2, 8, 9, 0.36);
+  transition: border-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
 }
 
-.wb-stat-watermark img {
-  width: 100%;
-  height: 100%;
+.wb-stat-emblem img {
+  width: 28px;
+  height: 28px;
   object-fit: contain;
-  filter: saturate(0.85);
+  opacity: 0.8;
+  filter: saturate(0.92) drop-shadow(0 2px 6px rgba(0, 0, 0, 0.45));
+  transition: opacity 0.2s ease, transform 0.2s ease, filter 0.2s ease;
 }
 
-.wb-stat-card.is-clickable:hover .wb-stat-watermark {
-  opacity: 0.24;
+.wb-stat-card.is-clickable:hover .wb-stat-emblem {
+  border-color: var(--stat-emblem-border-hover);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 0 16px var(--stat-glow);
+  transform: translateY(-1px);
+}
+
+.wb-stat-card.is-clickable:hover .wb-stat-emblem img {
+  opacity: 1;
+  filter: saturate(1.06) drop-shadow(0 3px 8px rgba(0, 0, 0, 0.55));
   transform: scale(1.05);
 }
 
@@ -1541,6 +1589,14 @@ body,
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 9px;
   }
+  .wb-hero-strip {
+    min-height: 92px;
+    padding: 13px 14px;
+  }
+  .wb-hero-art-stage {
+    width: 72%;
+    opacity: 0.38;
+  }
   .wb-stat-card {
     min-height: 118px;
     padding: 12px 12px 10px;
@@ -1548,11 +1604,14 @@ body,
   .wb-stat-num {
     font-size: 24px;
   }
-  .wb-stat-watermark {
-    width: 48px;
-    height: 48px;
-    right: 6px;
-    top: 8px;
+  .wb-stat-emblem {
+    width: 32px;
+    height: 32px;
+    border-radius: 9px;
+  }
+  .wb-stat-emblem img {
+    width: 20px;
+    height: 20px;
   }
   .wb-stat-foot {
     margin-top: 9px;

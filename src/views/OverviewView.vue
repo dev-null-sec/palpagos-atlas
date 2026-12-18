@@ -199,19 +199,16 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
       <strong>{{ ha.title }}：</strong>{{ ha.detail }}
     </n-alert>
 
-    <!-- 世界遥测 Hero 条（世界树氛围底图 + 定制徽章） -->
+    <!-- 世界档案 Hero 条（右锚定定比世界树景窗 + 左侧自然羽化融合，超宽屏不拉伸裁切） -->
     <div class="wb-hero-strip">
-      <img
-        :src="'./brand/hero_backdrop.webp'"
-        alt=""
-        aria-hidden="true"
-        decoding="sync"
-        style="position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: right center; opacity: 0.72; pointer-events: none;"
-      />
-      <div
-        aria-hidden="true"
-        style="position: absolute; inset: 0; background: linear-gradient(90deg, rgba(10,19,20,0.96) 0%, rgba(12,23,24,0.84) 48%, rgba(12,23,24,0.26) 100%); pointer-events: none;"
-      />
+      <div class="wb-hero-art-stage" aria-hidden="true">
+        <img
+          :src="'./brand/hero_backdrop.webp'"
+          alt=""
+          decoding="sync"
+          class="wb-hero-art-img"
+        />
+      </div>
 
       <div style="position: relative; z-index: 1; display: flex; align-items: center; gap: 15px;">
         <div
@@ -256,7 +253,7 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
       </div>
     </div>
 
-    <!-- 4 列对称典藏数据卡（整卡可点，翠金克制点缀 + 右上大图标水印） -->
+    <!-- 4 列对称典藏数据卡（纯白主数字 + 右侧内凹暗玻璃徽位，绝不压百分比胶囊、宽屏不空洞） -->
     <div class="wb-kpi-grid">
       <div
         role="button"
@@ -265,17 +262,19 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
         @click="emit('navigate', 'atlas')"
         @keydown.enter="emit('navigate', 'atlas')"
       >
-        <div class="wb-stat-watermark" aria-hidden="true">
-          <img :src="'./icons/pals/T_Carbunclo_icon_normal.webp'" alt="" decoding="sync" style="border-radius: 50%; object-fit: cover;" />
-        </div>
         <div class="wb-stat-head">
           <span class="wb-stat-label">{{ isZh ? '翠叶鼠雕像进度' : 'Lifmunk Effigies' }}</span>
           <span class="wb-stat-pct">{{ effigyPct }}%</span>
         </div>
         <div class="wb-stat-body">
-          <div class="wb-stat-value">
-            <span class="wb-stat-num">{{ matchedRelicCount }}</span>
-            <span class="wb-stat-denom">/ {{ relicMarkers.length || 155 }}</span>
+          <div class="wb-stat-body-row">
+            <div class="wb-stat-value">
+              <span class="wb-stat-num">{{ matchedRelicCount }}</span>
+              <span class="wb-stat-denom">/ {{ relicMarkers.length || 155 }}</span>
+            </div>
+            <div class="wb-stat-emblem" aria-hidden="true">
+              <img :src="'./icons/map/lifmunk_effigy.webp'" alt="" decoding="sync" />
+            </div>
           </div>
           <div class="wb-stat-track">
             <div class="wb-stat-fill" :style="{ width: `${Math.max(effigyPct, matchedRelicCount > 0 ? 3 : 0)}%` }" />
@@ -296,17 +295,19 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
         @click="emit('navigate', 'palbox')"
         @keydown.enter="emit('navigate', 'palbox')"
       >
-        <div class="wb-stat-watermark" aria-hidden="true">
-          <img :src="'./icons/items/T_itemicon_Material_Blueprint.webp'" alt="" decoding="sync" />
-        </div>
         <div class="wb-stat-head">
           <span class="wb-stat-label">{{ isZh ? '传奇 / 史诗设计图' : 'High-Tier Schematics' }}</span>
           <span class="wb-stat-pct">{{ schematicPct }}%</span>
         </div>
         <div class="wb-stat-body">
-          <div class="wb-stat-value">
-            <span class="wb-stat-num">{{ ownedSchematicCount }}</span>
-            <span class="wb-stat-denom">/ {{ gameData.schematics.length }}</span>
+          <div class="wb-stat-body-row">
+            <div class="wb-stat-value">
+              <span class="wb-stat-num">{{ ownedSchematicCount }}</span>
+              <span class="wb-stat-denom">/ {{ gameData.schematics.length }}</span>
+            </div>
+            <div class="wb-stat-emblem" aria-hidden="true">
+              <img :src="'./icons/items/T_itemicon_Material_Blueprint.webp'" alt="" decoding="sync" />
+            </div>
           </div>
           <div class="wb-stat-track">
             <div class="wb-stat-fill" :style="{ width: `${Math.max(schematicPct, ownedSchematicCount > 0 ? 3 : 0)}%` }" />
@@ -325,17 +326,19 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
         @click="emit('navigate', 'breeding')"
         @keydown.enter="emit('navigate', 'breeding')"
       >
-        <div class="wb-stat-watermark" aria-hidden="true">
-          <img :src="'./icons/ui/T_Icon_PalGlobalInport.webp'" alt="" decoding="sync" />
-        </div>
         <div class="wb-stat-head">
           <span class="wb-stat-label">{{ isZh ? '帕鲁箱与「霸」备战' : 'Palbox & Supreme Prep' }}</span>
           <span class="wb-stat-pct">{{ ownedUniqueSpeciesCount }} 种</span>
         </div>
         <div class="wb-stat-body">
-          <div class="wb-stat-value">
-            <span class="wb-stat-num">{{ save.pals.length }}</span>
-            <span class="wb-stat-denom">只持宠</span>
+          <div class="wb-stat-body-row">
+            <div class="wb-stat-value">
+              <span class="wb-stat-num">{{ save.pals.length }}</span>
+              <span class="wb-stat-denom">只持宠</span>
+            </div>
+            <div class="wb-stat-emblem" aria-hidden="true">
+              <img :src="'./icons/ui/T_Icon_PalGlobalInport.webp'" alt="" decoding="sync" />
+            </div>
           </div>
           <div class="wb-stat-track">
             <div class="wb-stat-fill" :style="{ width: `${Math.max(speciesCoveragePct, save.pals.length > 0 ? 4 : 0)}%` }" />
@@ -354,17 +357,19 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
         @click="emit('navigate', 'base')"
         @keydown.enter="emit('navigate', 'base')"
       >
-        <div class="wb-stat-watermark" aria-hidden="true">
-          <img :src="'./icons/ui/T_icon_palwork_04.webp'" alt="" decoding="sync" />
-        </div>
         <div class="wb-stat-head">
           <span class="wb-stat-label">{{ isZh ? '公会据点产能与挂机' : 'Guild Base Check' }}</span>
           <span class="wb-stat-pct">在岗 {{ guildWorkerTotal }} 只</span>
         </div>
         <div class="wb-stat-body">
-          <div class="wb-stat-value">
-            <span class="wb-stat-num">{{ guildCamps.length }}</span>
-            <span class="wb-stat-denom">座据点</span>
+          <div class="wb-stat-body-row">
+            <div class="wb-stat-value">
+              <span class="wb-stat-num">{{ guildCamps.length }}</span>
+              <span class="wb-stat-denom">座据点</span>
+            </div>
+            <div class="wb-stat-emblem" aria-hidden="true">
+              <img :src="'./icons/map/base_camp.webp'" alt="" decoding="sync" />
+            </div>
           </div>
           <div class="wb-stat-track">
             <div class="wb-stat-fill" :style="{ width: `${Math.max(guildWorkerUsagePct, guildWorkerTotal > 0 ? 6 : 0)}%` }" />
