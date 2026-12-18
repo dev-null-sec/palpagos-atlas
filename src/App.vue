@@ -7,7 +7,6 @@ import {
   NConfigProvider,
   NDropdown,
   NSelect,
-  NSwitch,
   NTooltip,
   type DropdownOption,
   type GlobalThemeOverrides,
@@ -18,17 +17,17 @@ import {
   ChevronDown,
   Compass,
   Database,
-  Download,
   Factory,
   GitFork,
-  History,
   Image as ImageIcon,
   LayoutDashboard,
+  MoreHorizontal,
   Radio,
   RefreshCw,
   ShieldCheck,
   Upload,
   Users,
+  Zap,
 } from 'lucide-vue-next';
 import { DEMO_GAME_DATA, DEMO_SAVE_SNAPSHOT } from '@/services/demo-data';
 import { collectSaveBundleFromDataTransfer } from '@/services/workbench-engine';
@@ -141,9 +140,20 @@ const showPosterModal = ref(false);
 const showChangelogModal = ref(false);
 const remoteManifest = ref<VersionManifest | null>(null);
 const checkingUpdate = ref(false);
-const updateSourceLabel = ref('本地清单');
-const dismissedUpdateBanner = ref(false);
+const NOTICE_DISMISS_STORAGE_KEY = `palpagos_notice_dismissed_${APP_VERSION}`;
+const noticeDismissed = ref(
+  typeof localStorage !== 'undefined' && localStorage.getItem(NOTICE_DISMISS_STORAGE_KEY) === '1'
+);
 const scopeToActivePlayer = ref(true);
+
+function dismissNoticeBar() {
+  noticeDismissed.value = true;
+  try {
+    localStorage.setItem(NOTICE_DISMISS_STORAGE_KEY, '1');
+  } catch {
+    // ignore storage errors
+  }
+}
 
 const lang = ref<'zh' | 'en'>('zh');
 const isZh = computed(() => lang.value === 'zh');
@@ -228,9 +238,12 @@ function applyParsedSaveContract(
   } else if (parsed.warnings.length > 0) {
     uploadHintType.value = 'warning';
     uploadHint.value = `已通过${sourceLabel}载入「${parsed.worldMeta.worldName}」：${parsed.pals.length} 只帕鲁 · ${parsed.baseCamps.length} 座据点 · ${parsed.guilds.length} 个公会（${parsed.worldMeta.compression}，耗时 ${parsed.worldMeta.parseDurationMs} ms）${warnSuffix}。`;
-  } else if (source === 'wasm' || !preserveContext) {
+  } else if (source === 'wasm') {
     uploadHintType.value = 'success';
-    uploadHint.value = `已通过${sourceLabel}载入「${parsed.worldMeta.worldName}」：${parsed.pals.length} 只帕鲁 · ${parsed.baseCamps.length} 座据点 · ${parsed.guilds.length} 个公会（${parsed.worldMeta.compression}，耗时 ${parsed.worldMeta.parseDurationMs} ms）。`;
+    uploadHint.value = `已载入「${parsed.worldMeta.worldName}」：${parsed.pals.length} 只帕鲁 · ${parsed.baseCamps.length} 座据点 · ${parsed.guilds.length} 个公会（耗时 ${parsed.worldMeta.parseDurationMs} ms）。`;
+  } else {
+    // 本机自动跟进正常读档时不弹出占屏绿条，由顶部状态栏安静展示连接与同步状态
+    uploadHint.value = null;
   }
 }
 
@@ -399,15 +412,16 @@ async function checkRemoteVersion(preferRemote = false) {
     const localData = await fetchJsonWithTimeout<VersionManifest>('./version.json', 2500);
     if (localData && (!remoteManifest.value || compareSemver(localData.version, remoteManifest.value.version) >= 0)) {
       remoteManifest.value = localData;
-      updateSourceLabel.value = '本地清单';
     }
 
     if (preferRemote || isLocalHost) {
+      const currentKnownVer = remoteManifest.value?.version ?? APP_VERSION;
       for (const ep of REMOTE_VERSION_ENDPOINTS.slice(1)) {
         const remote = await fetchJsonWithTimeout<VersionManifest>(ep.url, 3800);
         if (remote && remote.version) {
-          remoteManifest.value = remote;
-          updateSourceLabel.value = ep.label;
+          if (compareSemver(remote.version, currentKnownVer) > 0 || !remoteManifest.value) {
+            remoteManifest.value = remote;
+          }
           break;
         }
       }
@@ -658,6 +672,67 @@ const saveSwitchOptions = computed<DropdownOption[]>(() => {
   return opts;
 });
 
+const moreToolsOptions = computed<DropdownOption[]>(() => {
+  const opts: DropdownOption[] = [
+    { label: `版本公告与在线更新 (v${APP_VERSION})`, key: 'changelog' },
+    { label: '导出排查日志（不含隐私路径）', key: 'diagnostic' },
+  ];
+  if (isRealSaveLoaded.value) {
+    opts.push({ label: '清空并切回 1.1 示范档', key: 'reset-demo' });
+  }
+  opts.push({ type: 'divider', key: 'div-links' });
+  opts.push({ label: 'CNB 国内高速镜像下载', key: 'cnb-download' });
+  opts.push({ label: 'GitHub 问题反馈 / 提建议', key: 'issues' });
+  return opts;
+});
+
+function onMoreToolsSelect(key: string) {
+  if (key === 'changelog') {
+    showChangelogModal.value = true;
+    return;
+  }
+  if (key === 'diagnostic') {
+    exportSanitizedDiagnostic();
+    return;
+  }
+  if (key === 'reset-demo') {
+    resetToDemoSave();
+    return;
+  }
+  if (key === 'cnb-download') {
+    window.open(
+      remoteManifest.value?.cnbReleaseUrl ?? 'https://cnb.cool/dev-null-sec/palpagos-atlas/-/releases',
+      '_blank',
+      'noopener,noreferrer'
+    );
+    return;
+  }
+  if (key === 'issues') {
+    window.open('https://github.com/dev-null-sec/palpagos-atlas/issues/new/choose', '_blank', 'noopener,noreferrer');
+  }
+}
+
+const showNoticeBar = computed(() => {
+  if (noticeDismissed.value) return false;
+  return Boolean(remoteManifest.value) || hasAppUpdate.value || hasCliUpdate.value;
+});
+
+const noticeBarBadge = computed(() => {
+  if (hasAppUpdate.value && remoteManifest.value) return `v${remoteManifest.value.version}`;
+  if (hasCliUpdate.value && remoteManifest.value) return `v${remoteManifest.value.version}`;
+  return `v${APP_VERSION}`;
+});
+
+const noticeBarSummary = computed(() => {
+  if (hasAppUpdate.value && remoteManifest.value) {
+    return `发现新版本：${remoteManifest.value.title}`;
+  }
+  if (hasCliUpdate.value && remoteManifest.value && bridgeVersion.value) {
+    return `本机自动跟进程序（v${bridgeVersion.value}）可升级至 v${remoteManifest.value.version}，建议更新至最新离线便携包`;
+  }
+  return remoteManifest.value?.title ?? '正式版首发：1.1 全面适配、据点产能检测与联机 / Mod 兼容';
+});
+
 function onSaveSwitchSelect(key: string) {
   if (key === 'pick-folder') {
     triggerFolderSelect();
@@ -860,100 +935,190 @@ onBeforeUnmount(() => {
         @change="onFilePicked"
       />
 
-      <!-- 单行 SaaS 指挥顶栏 -->
-      <header class="wb-topbar">
-        <div class="wb-brand">
-          <div class="wb-brand-mark">
-            <img
-              :src="'./brand/logo.webp'"
-              alt="帕洛斯图志"
-              decoding="sync"
-              style="width: 100%; height: 100%; object-fit: cover; display: block;"
-            />
+      <!-- 顶部双层统一指挥栏：品牌与偏好 + 一字排开的存档控制条 -->
+      <header class="wb-header">
+        <div class="wb-topbar">
+          <div class="wb-brand">
+            <div class="wb-brand-mark">
+              <img
+                :src="'./brand/logo.webp'"
+                alt="帕洛斯图志"
+                decoding="sync"
+                style="width: 100%; height: 100%; object-fit: cover; display: block;"
+              />
+            </div>
+            <strong style="font-size: 16px; letter-spacing: -0.01em; color: #f4faf8;">
+              {{ isZh ? '《帕洛斯图志》' : 'Palpagos Atlas' }}
+            </strong>
+            <button
+              type="button"
+              class="wb-ver-pill"
+              title="查看版本公告与在线更新"
+              @click="showChangelogModal = true"
+            >
+              <span>v{{ APP_VERSION }}</span>
+              <span v-if="hasAppUpdate || hasCliUpdate" class="wb-ver-dot" />
+            </button>
+            <span class="wb-muted wb-brand-ver" style="font-size: 12px;">
+              {{ isZh ? '幻兽帕鲁 1.1 只读存档工作台' : 'Palworld 1.1 Read-Only Workbench' }}
+            </span>
           </div>
-          <div style="display: flex; align-items: baseline; gap: 8px; white-space: nowrap;">
-            <strong style="font-size: 15.5px; letter-spacing: -0.01em; color: #f8fafc;">{{ isZh ? '《帕洛斯图志》' : 'Palpagos Atlas' }}</strong>
-            <span class="wb-muted wb-brand-ver" style="font-size: 11.5px;">{{ isZh ? '1.1 存档工作台' : 'Palworld 1.1 Suite' }}</span>
+
+          <div class="wb-topbar-actions">
+            <button
+              type="button"
+              class="wb-tool-btn is-gold"
+              @click="showPosterModal = true"
+            >
+              <ImageIcon :size="14" />
+              <span>一图流</span>
+            </button>
+
+            <n-dropdown
+              trigger="click"
+              placement="bottom-end"
+              :options="moreToolsOptions"
+              @select="onMoreToolsSelect"
+            >
+              <button type="button" class="wb-tool-btn">
+                <MoreHorizontal :size="14" />
+                <span>更多工具</span>
+                <ChevronDown :size="12" style="opacity: 0.7;" />
+              </button>
+            </n-dropdown>
           </div>
-          <span
-            class="wb-pill-stat wb-readonly-badge"
-            style="border-color: rgba(52,211,153,0.3); color: #6ee7b7; background: rgba(16,185,129,0.08);"
-          >
-            <ShieldCheck :size="13" />
-            {{ isZh ? '本地只读不改档' : '100% Read-Only' }}
-          </span>
         </div>
 
-        <div class="wb-topbar-actions">
-          <n-tooltip trigger="hover" placement="bottom">
-            <template #trigger>
-              <span
-                class="wb-pill-stat wb-save-summary-pill tabular-nums"
-                :style="
-                  currentSave.worldMeta.loadedParts.hasPlayerSav
-                    ? 'border-color: rgba(52,211,153,0.34); color: #6ee7b7; background: rgba(16,185,129,0.08); cursor: default;'
-                    : 'border-color: rgba(248,113,113,0.42); color: #fca5a5; background: rgba(248,113,113,0.1); cursor: default;'
-                "
+        <!-- 第二行：统一存档操作条（实时连接 / 世界选择 / 导入换档 / 刷新 / 自动跟进 / 玩家视角） -->
+        <div class="wb-cmdbar">
+          <div class="wb-cmdbar-left">
+            <n-tooltip v-if="bridgeConnected" trigger="hover" placement="bottom-start">
+              <template #trigger>
+                <span class="wb-status-chip is-online" style="cursor: default;">
+                  <Radio :size="13" />
+                  <span>实时服务已连接</span>
+                </span>
+              </template>
+              <div style="font-size: 12px; line-height: 1.6;">
+                <div>本机只读服务：127.0.0.1:17865（v{{ bridgeVersion ?? '?' }}）</div>
+                <div v-if="bridgeLastSyncLabel">最近同步：{{ bridgeLastSyncLabel }}</div>
+                <div>状态：{{ bridgeAutoFollow ? '已开启自动跟进读档' : '已暂停自动轮询，可手动刷新' }}</div>
+              </div>
+            </n-tooltip>
+            <button
+              v-else
+              type="button"
+              class="wb-tool-btn"
+              :disabled="bridgeProbing"
+              title="探测并连接本机 palpagos-atlas.exe 自动跟进服务"
+              @click="initOrRefreshBridge(true)"
+            >
+              <Radio :size="13" style="color: var(--wb-accent);" />
+              <span>{{ bridgeProbing ? '探测中…' : '连接本机跟进' }}</span>
+            </button>
+
+            <n-select
+              v-if="bridgeConnected && bridgeWorldOptions.length > 0"
+              :value="selectedBridgeWorldId"
+              size="small"
+              style="width: 242px; flex-shrink: 0;"
+              :options="bridgeWorldOptions"
+              @update:value="onBridgeWorldChange"
+            />
+
+            <n-dropdown trigger="click" placement="bottom-start" :options="saveSwitchOptions" @select="onSaveSwitchSelect">
+              <button type="button" class="wb-tool-btn is-primary" :disabled="parsingSave">
+                <Upload :size="13" />
+                <span>{{ parsingSave ? '解析中…' : '导入 / 换档' }}</span>
+                <ChevronDown :size="12" style="opacity: 0.75;" />
+              </button>
+            </n-dropdown>
+
+            <template v-if="bridgeConnected">
+              <button
+                type="button"
+                class="wb-tool-btn is-gold"
+                :disabled="bridgeProbing"
+                title="立即从本机重新读取最新存档"
+                @click="refreshBridgeNow"
               >
-                {{ currentSave.worldMeta.loadedParts.hasPlayerSav ? `✓ 存档 ${loadedPartsCount}/4` : '! 缺个人存档' }}
-              </span>
-            </template>
-            <div style="font-size: 12px; line-height: 1.6;">
-              <div>{{ currentSave.worldMeta.loadedParts.hasLevelSav ? '✓' : '○' }} 主世界档 (Level.sav)</div>
-              <div>{{ currentSave.worldMeta.loadedParts.hasPlayerSav ? '✓' : '✕' }} 玩家个人档 (Players/*.sav)</div>
-              <div>{{ currentSave.worldMeta.loadedParts.hasGlobalPalStorage ? '✓' : '○' }} 跨世界全局箱 (GlobalPalStorage.sav)</div>
-              <div>{{ currentSave.worldMeta.loadedParts.hasWorldOptionSav ? '✓' : '○' }} 世界规则参数 (WorldOption.sav)</div>
-            </div>
-          </n-tooltip>
+                <RefreshCw :size="13" />
+                <span>刷新存档</span>
+              </button>
 
-          <n-select
-            v-if="playerOptions.length > 1"
-            v-model:value="selectedPlayerUid"
-            size="small"
-            class="wb-player-pill"
-            style="width: 164px;"
-            :options="playerOptions"
-          />
-          <n-tooltip v-if="isMultiplayerSave" trigger="hover" placement="bottom">
-            <template #trigger>
-              <n-button
-                size="small"
-                :type="scopeToActivePlayer ? 'info' : 'warning'"
-                secondary
-                @click="scopeToActivePlayer = !scopeToActivePlayer"
+              <button
+                type="button"
+                class="wb-tool-btn"
+                :class="{ 'is-live': bridgeAutoFollow }"
+                :title="bridgeAutoFollow ? '点击暂停自动轮询（游戏保存后自动刷新）' : '点击开启游戏存盘自动跟进'"
+                @click="onBridgeAutoFollowChange(!bridgeAutoFollow)"
               >
-                <template #icon><Users :size="13" /></template>
-                {{ scopeToActivePlayer ? '仅看本人与公会' : '全服视角' }}
-              </n-button>
+                <Zap :size="13" />
+                <span>{{ bridgeAutoFollow ? '自动跟进：开' : '自动跟进：关' }}</span>
+              </button>
             </template>
-            <div style="max-width: 260px; font-size: 12px; line-height: 1.55;">
-              {{
-                scopeToActivePlayer
-                  ? '已隔离其他玩家私人帕鲁箱与他家公会据点（点击可切换为服主全服视角）。'
-                  : '当前展示全服所有玩家的帕鲁与据点（点击可切回仅看所选玩家与所属公会）。'
-              }}
-            </div>
-          </n-tooltip>
-          <span
-            v-else-if="playerOptions.length === 1"
-            class="wb-pill-stat wb-player-pill"
-            style="height: 28px; white-space: nowrap;"
-          >
-            {{ playerOptions[0].label }}
-          </span>
 
-          <n-button size="small" secondary type="warning" @click="showPosterModal = true">
-            <template #icon><ImageIcon :size="14" /></template>
-            一图流
-          </n-button>
+            <n-select
+              v-if="playerOptions.length > 1"
+              v-model:value="selectedPlayerUid"
+              size="small"
+              class="wb-player-pill"
+              style="width: 164px; flex-shrink: 0;"
+              :options="playerOptions"
+            />
+            <span
+              v-else-if="playerOptions.length === 1"
+              class="wb-status-chip wb-player-pill"
+            >
+              {{ playerOptions[0].label }}
+            </span>
 
-          <n-dropdown trigger="click" placement="bottom-end" :options="saveSwitchOptions" @select="onSaveSwitchSelect">
-            <n-button key="pick-save-btn" size="small" type="info" :loading="parsingSave">
-              <template #icon><Upload :size="14" /></template>
-              {{ parsingSave ? '解析中…' : '换档 / 导入' }}
-              <ChevronDown :size="13" style="margin-left: 3px;" />
-            </n-button>
-          </n-dropdown>
+            <n-tooltip v-if="isMultiplayerSave" trigger="hover" placement="bottom">
+              <template #trigger>
+                <button
+                  type="button"
+                  class="wb-tool-btn"
+                  :class="scopeToActivePlayer ? 'is-primary' : 'is-gold'"
+                  @click="scopeToActivePlayer = !scopeToActivePlayer"
+                >
+                  <Users :size="13" />
+                  <span>{{ scopeToActivePlayer ? '仅看本公会' : '全服视角' }}</span>
+                </button>
+              </template>
+              <div style="max-width: 260px; font-size: 12px; line-height: 1.55;">
+                {{
+                  scopeToActivePlayer
+                    ? '已隔离其他玩家私人帕鲁箱与他家公会据点（点击可切换为服主全服视角）。'
+                    : '当前展示全服所有玩家的帕鲁与据点（点击可切回仅看所选玩家与所属公会）。'
+                }}
+              </div>
+            </n-tooltip>
+          </div>
+
+          <div class="wb-cmdbar-right">
+            <n-tooltip trigger="hover" placement="bottom-end">
+              <template #trigger>
+                <span
+                  class="wb-status-chip wb-save-summary-pill tabular-nums"
+                  :class="currentSave.worldMeta.loadedParts.hasPlayerSav ? 'is-online' : 'is-warn'"
+                  style="cursor: default;"
+                >
+                  {{ currentSave.worldMeta.loadedParts.hasPlayerSav ? `✓ 存档 ${loadedPartsCount}/4` : '! 缺个人存档' }}
+                </span>
+              </template>
+              <div style="font-size: 12px; line-height: 1.6;">
+                <div>{{ currentSave.worldMeta.loadedParts.hasLevelSav ? '✓' : '○' }} 主世界档 (Level.sav)</div>
+                <div>{{ currentSave.worldMeta.loadedParts.hasPlayerSav ? '✓' : '✕' }} 玩家个人档 (Players/*.sav)</div>
+                <div>{{ currentSave.worldMeta.loadedParts.hasGlobalPalStorage ? '✓' : '○' }} 跨世界全局箱 (GlobalPalStorage.sav)</div>
+                <div>{{ currentSave.worldMeta.loadedParts.hasWorldOptionSav ? '✓' : '○' }} 世界规则参数 (WorldOption.sav)</div>
+              </div>
+            </n-tooltip>
+
+            <span class="wb-status-chip wb-readonly-badge">
+              <ShieldCheck :size="13" style="color: var(--wb-emerald);" />
+              <span>只读不改档</span>
+            </span>
+          </div>
         </div>
       </header>
 
@@ -1001,125 +1166,41 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
-          <!-- 左侧底部数据版本、本机伴侣跟进与当前状态锚定卡 -->
+          <!-- 左侧极简静默数据锚点（所有操作已归位顶栏指挥条） -->
           <div class="wb-rail-footer">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-              <span style="font-size: 12px; font-weight: 600; color: #e2e8f0;">
-                {{ dataSourceLoaded ? '1.1.0 实机数据库' : '离线示范库' }}
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+              <span style="font-size: 12px; font-weight: 600; color: #dbe7e4;">
+                {{ dataSourceLoaded ? '1.1 实机数据库' : '离线示范库' }}
               </span>
-              <span style="font-size: 10.5px; color: #34d399;">● 就绪</span>
+              <span style="font-size: 10.5px; color: var(--wb-emerald);">● 就绪</span>
             </div>
-            <div class="wb-muted" style="font-size: 11.5px; line-height: 1.55;">
-              <div>• 帕鲁图鉴：{{ gameData.species.length }} 种</div>
-              <div>• 传奇/史诗图纸：{{ gameData.schematics.length }} 张</div>
-              <div>• {{ isRealSaveLoaded ? `实档：${currentSave.worldMeta.worldName}` : '示范存档预览中（支持直拖）' }}</div>
+            <div class="wb-muted tabular-nums" style="font-size: 11px; margin-top: 4px; line-height: 1.45;">
+              {{ gameData.species.length }} 种帕鲁 · {{ gameData.schematics.length }} 张图纸
             </div>
-
-            <!-- 本机伴侣微服务（自动发现 + F5 热跟进） -->
-            <div style="margin-top: 10px; padding-top: 9px; border-top: 1px solid rgba(148,163,184,0.14);">
-              <template v-if="bridgeConnected">
-                <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 6px;">
-                  <span style="display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 600; color: #6ee7b7; white-space: nowrap;">
-                    <Radio :size="12" style="flex-shrink: 0;" />
-                    本机跟进在线
-                  </span>
-                  <n-button size="tiny" quaternary :loading="bridgeProbing" title="立即从本机读取最新存档" @click="refreshBridgeNow">
-                    <template #icon><RefreshCw :size="12" /></template>
-                    刷新
-                  </n-button>
-                </div>
-
-                <n-select
-                  v-if="bridgeWorldOptions.length > 1"
-                  :value="selectedBridgeWorldId"
-                  size="tiny"
-                  style="margin-bottom: 6px;"
-                  :options="bridgeWorldOptions"
-                  @update:value="onBridgeWorldChange"
-                />
-
-                <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px;">
-                  <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer; user-select: none;">
-                    <n-switch :value="bridgeAutoFollow" size="small" @update:value="onBridgeAutoFollowChange" />
-                    <span class="wb-muted" style="font-size: 11.5px;">自动跟进读档</span>
-                  </label>
-                  <span v-if="bridgeLastSyncLabel" class="wb-muted tabular-nums" style="font-size: 10.5px;">
-                    {{ bridgeLastSyncLabel }}
-                  </span>
-                </div>
-              </template>
-
-              <n-button
-                v-else
-                size="tiny"
-                quaternary
-                type="info"
-                style="width: 100%; justify-content: center;"
-                :loading="bridgeProbing"
-                @click="initOrRefreshBridge(true)"
-              >
-                <template #icon><Radio :size="12" /></template>
-                连接本机自动跟进服务
-              </n-button>
-            </div>
-
-            <n-button
-              v-if="isRealSaveLoaded"
-              size="tiny"
-              secondary
-              style="margin-top: 8px; width: 100%;"
-              @click="resetToDemoSave"
-            >
-              清空并恢复示范档
-            </n-button>
-            <n-button
-              size="tiny"
-              quaternary
-              style="margin-top: 4px; width: 100%;"
-              title="导出不含个人路径的结构日志，方便排查读档问题"
-              @click="exportSanitizedDiagnostic"
-            >
-              <template #icon><Download :size="12" /></template>
-              导出排查日志
-            </n-button>
-            <n-button
-              size="tiny"
-              quaternary
-              style="margin-top: 2px; width: 100%; justify-content: center;"
-              @click="showChangelogModal = true"
-            >
-              <template #icon><History :size="12" /></template>
-              <span style="display: inline-flex; align-items: center; gap: 5px;">
-                <span>v{{ APP_VERSION }} · 更新日志</span>
-                <span
-                  v-if="hasAppUpdate || hasCliUpdate"
-                  style="width: 6px; height: 6px; border-radius: 50%; background: var(--wb-gold); box-shadow: 0 0 8px rgba(234,182,77,0.8);"
-                />
-              </span>
-            </n-button>
           </div>
         </aside>
 
         <main class="wb-main">
-          <n-alert
-            v-if="(hasAppUpdate || hasCliUpdate) && !dismissedUpdateBanner && remoteManifest"
-            type="warning"
-            closable
-            style="margin-bottom: 14px;"
-            @close="dismissedUpdateBanner = true"
-          >
-            <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
-              <span v-if="hasAppUpdate">
-                发现工作台新版本 <strong>v{{ remoteManifest.version }}</strong>（{{ remoteManifest.title }}）
+          <!-- BG3 风格克制单行公告细条（可一键收起） -->
+          <div v-if="showNoticeBar" class="wb-notice-bar">
+            <div class="wb-notice-main">
+              <span
+                class="tabular-nums"
+                style="padding: 1px 7px; border-radius: 5px; font-size: 11px; font-weight: 600; background: rgba(234,182,77,0.16); color: #f3c86b; flex-shrink: 0;"
+              >
+                {{ noticeBarBadge }}
               </span>
-              <span v-else>
-                检测到本机自动跟进程序（<strong>v{{ bridgeVersion }}</strong>）早于最新版 <strong>v{{ remoteManifest.version }}</strong>，建议更新至最新 Windows 离线整合包以获得完整兼容。
-              </span>
-              <n-button size="tiny" secondary type="warning" @click="showChangelogModal = true">
-                查看更新日志与下载
-              </n-button>
+              <span class="wb-notice-text">{{ noticeBarSummary }}</span>
             </div>
-          </n-alert>
+            <div class="wb-notice-actions">
+              <button type="button" class="wb-notice-btn" @click="showChangelogModal = true">
+                查看完整公告
+              </button>
+              <button type="button" class="wb-notice-btn is-ghost" @click="dismissNoticeBar">
+                知道了
+              </button>
+            </div>
+          </div>
 
           <n-alert v-if="draggingOver" type="info" style="margin-bottom: 14px;">
             松手即可自动递归识别整个世界存档目录（<code>Level.sav</code> + <code>Players/*.sav</code> + <code>WorldOption.sav</code>），也支持单独补拖上一级目录中的 <code>GlobalPalStorage.sav</code>。
@@ -1226,8 +1307,8 @@ onBeforeUnmount(() => {
         :checking="checkingUpdate"
         :has-app-update="hasAppUpdate"
         :has-cli-update="hasCliUpdate"
-        :update-source-label="updateSourceLabel"
         @check-update="checkRemoteVersion(true)"
+        @export-diagnostic="exportSanitizedDiagnostic"
       />
     </div>
   </n-config-provider>

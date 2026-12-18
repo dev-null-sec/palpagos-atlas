@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { NAlert, NButton, NTag, NTooltip } from 'naive-ui';
+import { NAlert, NTag, NTooltip } from 'naive-ui';
 import {
   ArrowUpRight,
   CheckCircle2,
@@ -246,18 +246,6 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
             {{ isZh ? `当前视角：${player.nickname} · ${displayGuildName} · 已完成 ${completedQuestCount} / ${gameData.questChains.length} 条 1.1 核心支线` : `${player.nickname} · ${displayGuildName} · ${completedQuestCount}/${gameData.questChains.length} 1.1 quests` }}
           </div>
         </div>
-      </div>
-
-      <div style="position: relative; z-index: 1; display: flex; gap: 8px; flex-wrap: wrap;">
-        <n-button size="small" secondary type="warning" @click="emit('export-poster')">
-          {{ isZh ? '生成一图流名片' : 'Export Poster' }}
-        </n-button>
-        <n-button size="small" secondary type="info" @click="emit('navigate', 'breeding')">
-          {{ isZh ? '配种 &「霸」战备' : 'Breeding & Supreme' }}
-        </n-button>
-        <n-button size="small" secondary type="success" @click="emit('navigate', 'codex')">
-          {{ isZh ? '打开帕鲁百科' : 'Wiki & Codex' }}
-        </n-button>
       </div>
     </div>
 
