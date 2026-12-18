@@ -283,7 +283,7 @@ watch(
             @click="selectedBaseId = opt.camp.baseCampId"
           >
             <div style="display: flex; align-items: center; gap: 6px; font-weight: 600;">
-              <MapPin :size="13" style="color: #38bdf8;" />
+              <MapPin :size="13" style="color: #2dd4bf;" />
               <span>{{ opt.meta.title }}</span>
               <span class="wb-muted tabular-nums" style="font-size: 11px;">({{ Math.round(opt.camp.gameX) }}, {{ Math.round(opt.camp.gameY) }})</span>
             </div>
@@ -496,7 +496,7 @@ watch(
                 <div
                   v-for="cand in gap.topIdleCandidates"
                   :key="cand.pal.instanceId"
-                  style="padding: 8px 10px; border-radius: 8px; background: rgba(15, 23, 42, 0.7); border: 1px solid var(--wb-border); display: flex; align-items: center; gap: 10px; cursor: pointer;"
+                  style="padding: 8px 10px; border-radius: 8px; background: rgba(14, 24, 27, 0.76); border: 1px solid var(--wb-border); display: flex; align-items: center; gap: 10px; cursor: pointer;"
                   @click="emit('locate-pal', cand.pal)"
                 >
                   <PalAvatar

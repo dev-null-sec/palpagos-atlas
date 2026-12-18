@@ -89,26 +89,26 @@ async function generatePoster() {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    // 背景深邃渐变
+    // 世界树秘境 · 翠金暗调背景渐变
     const bgGrad = ctx.createLinearGradient(0, 0, 0, H);
-    bgGrad.addColorStop(0, '#070d18');
-    bgGrad.addColorStop(0.55, '#0b1322');
-    bgGrad.addColorStop(1, '#060a12');
+    bgGrad.addColorStop(0, '#081012');
+    bgGrad.addColorStop(0.55, '#0c171a');
+    bgGrad.addColorStop(1, '#060b0c');
     ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, W, H);
 
-    // 顶部星云光晕与 Hero 氛围图
+    // 顶部世界树氛围图与柔光衔接
     const [heroImg, logoImg] = await Promise.all([
       loadImageSafe('./brand/hero_backdrop.webp'),
       loadImageSafe('./brand/logo.webp'),
     ]);
     if (heroImg) {
       ctx.save();
-      ctx.globalAlpha = 0.28;
+      ctx.globalAlpha = 0.3;
       ctx.drawImage(heroImg, 0, 0, W, 320);
       const fade = ctx.createLinearGradient(0, 60, 0, 320);
-      fade.addColorStop(0, 'rgba(7,13,24,0)');
-      fade.addColorStop(1, 'rgba(7,13,24,1)');
+      fade.addColorStop(0, 'rgba(8,16,18,0)');
+      fade.addColorStop(1, 'rgba(8,16,18,1)');
       ctx.fillStyle = fade;
       ctx.globalAlpha = 1;
       ctx.fillRect(0, 0, W, 320);
@@ -163,7 +163,7 @@ async function generatePoster() {
       {
         label: isZh.value ? '1.1 高塔首领招募' : '1.1 Tower Recruits',
         val: `${towerDone} / ${towerTotal}`,
-        accent: '#38bdf8',
+        accent: '#2dd4bf',
       },
       {
         label: isZh.value ? '翠叶鼠雕像收集' : 'Lifmunk Effigies',
@@ -173,12 +173,12 @@ async function generatePoster() {
       {
         label: isZh.value ? '传奇/史诗设计图' : 'High-Tier Schematics',
         val: `${bpCount} / ${props.gameData.schematics.length}`,
-        accent: '#f5b942',
+        accent: '#eab64d',
       },
       {
         label: isZh.value ? '已满 12 捕物种' : '12-Cap Maxed',
         val: `${twelveMaxed} ${isZh.value ? '种' : ''}`,
-        accent: '#a78bfa',
+        accent: '#b794f4',
       },
     ];
 
@@ -189,9 +189,9 @@ async function generatePoster() {
     kpis.forEach((k, idx) => {
       const cx = startX + idx * (cardW + gap);
       drawRoundedRect(ctx, cx, kpiY, cardW, 118, 16);
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+      ctx.fillStyle = 'rgba(14, 24, 27, 0.92)';
       ctx.fill();
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
+      ctx.strokeStyle = 'rgba(148, 179, 174, 0.22)';
       ctx.lineWidth = 1.5;
       ctx.stroke();
 
@@ -230,9 +230,9 @@ async function generatePoster() {
     topPals.forEach((pal, idx) => {
       const y = 372 + idx * 255;
       drawRoundedRect(ctx, 56, y, W - 112, 232, 18);
-      ctx.fillStyle = 'rgba(13, 21, 36, 0.94)';
+      ctx.fillStyle = 'rgba(14, 24, 27, 0.94)';
       ctx.fill();
-      ctx.strokeStyle = 'rgba(56, 189, 248, 0.25)';
+      ctx.strokeStyle = 'rgba(45, 212, 191, 0.28)';
       ctx.lineWidth = 1.5;
       ctx.stroke();
 
@@ -242,9 +242,9 @@ async function generatePoster() {
       ctx.save();
       ctx.beginPath();
       ctx.arc(avX + 64, avY + 64, 64, 0, Math.PI * 2);
-      ctx.fillStyle = '#09101c';
+      ctx.fillStyle = '#091214';
       ctx.fill();
-      ctx.strokeStyle = '#38bdf8';
+      ctx.strokeStyle = idx === 0 ? '#eab64d' : '#2dd4bf';
       ctx.lineWidth = 3;
       ctx.stroke();
       ctx.clip();
@@ -285,21 +285,21 @@ async function generatePoster() {
         const tier = sk?.tier ?? 'white';
         ctx.fillStyle =
           tier === 'rainbow'
-            ? 'rgba(56, 189, 248, 0.22)'
+            ? 'rgba(45, 212, 191, 0.22)'
             : tier === 'gold'
-              ? 'rgba(245, 185, 66, 0.2)'
+              ? 'rgba(234, 182, 77, 0.2)'
               : tier === 'negative'
-                ? 'rgba(251, 113, 133, 0.2)'
-                : 'rgba(148, 163, 184, 0.16)';
+                ? 'rgba(248, 113, 113, 0.2)'
+                : 'rgba(148, 179, 174, 0.16)';
         ctx.fill();
         ctx.strokeStyle =
           tier === 'rainbow'
-            ? '#38bdf8'
+            ? '#2dd4bf'
             : tier === 'gold'
-              ? '#f5b942'
+              ? '#eab64d'
               : tier === 'negative'
-                ? '#fb7185'
-                : 'rgba(148,163,184,0.4)';
+                ? '#f87171'
+                : 'rgba(148,179,174,0.4)';
         ctx.lineWidth = 1.2;
         ctx.stroke();
 
@@ -311,9 +311,9 @@ async function generatePoster() {
 
     // 底部据点 & 存档健康摘要（紧凑贴合第 3 张主力卡片）
     drawRoundedRect(ctx, 56, 1106, W - 112, 86, 14);
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+    ctx.fillStyle = 'rgba(14, 24, 27, 0.82)';
     ctx.fill();
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.18)';
+    ctx.strokeStyle = 'rgba(148, 179, 174, 0.2)';
     ctx.stroke();
 
     ctx.fillStyle = '#cbd5e1';
@@ -326,7 +326,7 @@ async function generatePoster() {
       1156
     );
 
-    ctx.fillStyle = '#64748b';
+    ctx.fillStyle = '#7a9691';
     ctx.font = '17px "Segoe UI", "Microsoft YaHei", sans-serif';
     ctx.fillText('Palpagos Atlas · 100% Local Read-Only Workbench · Generated in Browser Canvas', 56, 1230);
 

@@ -123,6 +123,9 @@ let movedDuringDrag = false;
 let resizeObs: ResizeObserver | null = null;
 
 onMounted(() => {
+  // 预加载世界树地图底图，切换图层时瞬间呈现无旧图残留
+  const preload = new Image();
+  preload.src = './data/game/tree_map.webp';
   if (!viewportRef.value) return;
   const updateBox = () => {
     if (!viewportRef.value) return;
@@ -546,7 +549,7 @@ function markerStatusInfo(m: MapMarker): { text: string; color: string; hint?: s
   }
   if (m.type === 'field_boss') {
     if (isCollected(m)) {
-      return { text: '已击败（可重复挑战）', color: '#7dd3fc' };
+      return { text: '已击败（可重复挑战）', color: '#5eead4' };
     }
     const captured = m.speciesId ? (props.player.palCaptureCounts[m.speciesId] ?? 0) : 0;
     const text =
@@ -710,7 +713,7 @@ const nearestFastTravelForSelected = computed(() => {
           <div
             class="notranslate"
             translate="no"
-            style="position: absolute; top: 10px; right: 10px; z-index: 10; display: inline-flex; align-items: center; gap: 2px; padding: 3px 6px; border-radius: 999px; background: rgba(8,13,22,0.86); backdrop-filter: blur(10px); border: 1px solid var(--wb-border); white-space: nowrap;"
+            style="position: absolute; top: 10px; right: 10px; z-index: 10; display: inline-flex; align-items: center; gap: 2px; padding: 3px 6px; border-radius: 999px; background: rgba(8,15,17,0.88); backdrop-filter: blur(10px); border: 1px solid var(--wb-border); white-space: nowrap;"
           >
             <n-button size="tiny" quaternary @click.stop="setZoom(zoom / 1.5)">
               <template #icon><Minus :size="13" /></template>
@@ -742,6 +745,7 @@ const nearestFastTravelForSelected = computed(() => {
 
             <image
               v-if="mapImageSrc"
+              :key="mapLayer"
               :href="mapImageSrc"
               x="0"
               y="0"
@@ -770,8 +774,8 @@ const nearestFastTravelForSelected = computed(() => {
                 :cx="camp.pixelX"
                 :cy="camp.pixelY"
                 :r="baseCampPinRadius()"
-                fill="rgba(56,189,248,0.18)"
-                :stroke="selectedBaseCamp?.camp.baseCampId === camp.baseCampId ? '#ffffff' : '#38bdf8'"
+                fill="rgba(45,212,191,0.2)"
+                :stroke="selectedBaseCamp?.camp.baseCampId === camp.baseCampId ? '#ffffff' : '#2dd4bf'"
                 :stroke-width="(selectedBaseCamp?.camp.baseCampId === camp.baseCampId ? 2.8 : 2) * svgUnitsPerCssPx"
               />
               <image
@@ -797,7 +801,7 @@ const nearestFastTravelForSelected = computed(() => {
                 <circle
                   r="11.5"
                   fill="rgba(7, 13, 24, 0.74)"
-                  :stroke="selectedMarker === m ? '#ffffff' : isCollected(m) ? 'rgba(56,189,248,0.7)' : 'rgba(251,191,36,0.8)'"
+                  :stroke="selectedMarker === m ? '#ffffff' : isCollected(m) ? 'rgba(45,212,191,0.72)' : 'rgba(234,182,77,0.85)'"
                   :stroke-width="selectedMarker === m ? 2.4 : 1.5"
                 />
                 <image
@@ -840,7 +844,7 @@ const nearestFastTravelForSelected = computed(() => {
             >
               <circle
                 r="14"
-                fill="#0b1220"
+                fill="#0b1315"
                 :stroke="selectedMarker === m ? '#ffffff' : '#fb7185'"
                 :stroke-width="selectedMarker === m ? 2.8 : 2"
               />
@@ -875,13 +879,13 @@ const nearestFastTravelForSelected = computed(() => {
           <!-- 左下角悬浮据点详情卡 -->
           <div
             v-if="selectedBaseCamp"
-            style="position: absolute; left: 12px; bottom: 12px; z-index: 12; width: min(340px, calc(100% - 24px)); padding: 12px 14px; border-radius: 12px; background: rgba(9, 15, 27, 0.92); backdrop-filter: blur(12px); border: 1px solid rgba(56, 189, 248, 0.45); box-shadow: 0 12px 32px rgba(2, 6, 14, 0.65);"
+            style="position: absolute; left: 12px; bottom: 12px; z-index: 12; width: min(340px, calc(100% - 24px)); padding: 12px 14px; border-radius: 12px; background: rgba(9, 17, 19, 0.94); backdrop-filter: blur(12px); border: 1px solid rgba(45, 212, 191, 0.45); box-shadow: 0 12px 32px rgba(2, 8, 9, 0.68);"
           >
             <div style="display: flex; align-items: flex-start; gap: 10px;">
               <img
                 :src="'./icons/map/base_camp.webp'"
                 alt=""
-                style="width: 38px; height: 38px; border-radius: 50%; background: #0b1220; border: 1.5px solid #38bdf8; flex-shrink: 0; padding: 3px;"
+                style="width: 38px; height: 38px; border-radius: 50%; background: #0c1517; border: 1.5px solid #2dd4bf; flex-shrink: 0; padding: 3px;"
               />
               <div style="flex: 1; min-width: 0;">
                 <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
@@ -913,14 +917,14 @@ const nearestFastTravelForSelected = computed(() => {
           <!-- 左下角悬浮标点详情卡（点击标点即刻弹出，不占侧栏） -->
           <div
             v-else-if="selectedMarker"
-            style="position: absolute; left: 12px; bottom: 12px; z-index: 12; width: min(340px, calc(100% - 24px)); padding: 12px 14px; border-radius: 12px; background: rgba(9, 15, 27, 0.92); backdrop-filter: blur(12px); border: 1px solid rgba(56, 189, 248, 0.32); box-shadow: 0 12px 32px rgba(2, 6, 14, 0.65);"
+            style="position: absolute; left: 12px; bottom: 12px; z-index: 12; width: min(340px, calc(100% - 24px)); padding: 12px 14px; border-radius: 12px; background: rgba(9, 17, 19, 0.94); backdrop-filter: blur(12px); border: 1px solid rgba(45, 212, 191, 0.34); box-shadow: 0 12px 32px rgba(2, 8, 9, 0.68);"
           >
             <div style="display: flex; align-items: flex-start; gap: 10px;">
               <img
                 :src="markerIconSrc(selectedMarker)"
                 alt=""
                 decoding="sync"
-                style="width: 38px; height: 38px; border-radius: 50%; background: #0b1220; flex-shrink: 0; object-fit: contain; padding: 2px;"
+                style="width: 38px; height: 38px; border-radius: 50%; background: #0c1517; flex-shrink: 0; object-fit: contain; padding: 2px;"
                 :style="{ border: `1.5px solid ${markerColor(selectedMarker.type)}` }"
               />
               <div style="flex: 1; min-width: 0;">

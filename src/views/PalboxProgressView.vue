@@ -157,7 +157,7 @@ function formatLoc(p: ParsedPalInstance): string {
 function ivColor(v: number): string {
   if (v >= 95) return '#f5b942';
   if (v >= 80) return '#34d399';
-  return '#38bdf8';
+  return '#2dd4bf';
 }
 
 const condensationSummary = computed(() => {
@@ -255,7 +255,7 @@ const condensationSummary = computed(() => {
               class="wb-card wb-card-interactive"
               :style="
                 highlightedPalId === pal.instanceId
-                  ? 'border-color: var(--wb-accent); box-shadow: 0 0 0 2px rgba(56,189,248,0.35);'
+                  ? 'border-color: var(--wb-accent); box-shadow: 0 0 0 2px rgba(45,212,191,0.35);'
                   : ''
               "
             >
@@ -399,7 +399,7 @@ const condensationSummary = computed(() => {
                   :src="'./icons/items/T_itemicon_Material_Blueprint.webp'"
                   alt=""
                   decoding="sync"
-                  style="position: absolute; right: -4px; bottom: -4px; width: 17px; height: 17px; border-radius: 4px; background: #0b1220; border: 1px solid rgba(148,163,184,0.35); padding: 1px;"
+                  style="position: absolute; right: -4px; bottom: -4px; width: 17px; height: 17px; border-radius: 4px; background: #0c1416; border: 1px solid rgba(148,179,174,0.35); padding: 1px;"
                 />
               </div>
               <div style="flex: 1; min-width: 0;">

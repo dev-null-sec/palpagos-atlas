@@ -170,12 +170,12 @@ const cleanWorldName = computed(() => props.save.worldMeta.worldName.replace(/�
       />
       <div
         aria-hidden="true"
-        style="position: absolute; inset: 0; background: linear-gradient(90deg, rgba(9,15,27,0.96) 0%, rgba(11,19,34,0.84) 48%, rgba(11,19,34,0.28) 100%); pointer-events: none;"
+        style="position: absolute; inset: 0; background: linear-gradient(90deg, rgba(10,19,20,0.96) 0%, rgba(12,23,24,0.84) 48%, rgba(12,23,24,0.26) 100%); pointer-events: none;"
       />
 
       <div style="position: relative; z-index: 1; display: flex; align-items: center; gap: 15px;">
         <div
-          style="width: 54px; height: 54px; border-radius: 14px; overflow: hidden; flex-shrink: 0; border: 1px solid rgba(56,189,248,0.45); box-shadow: 0 0 20px rgba(52,211,153,0.2); background: #0d1729;"
+          style="width: 54px; height: 54px; border-radius: 14px; overflow: hidden; flex-shrink: 0; border: 1px solid rgba(234,182,77,0.46); box-shadow: 0 0 22px rgba(45,212,191,0.24); background: #0c1718;"
         >
           <img
             :src="'./brand/world_crest.webp'"
@@ -320,7 +320,7 @@ const cleanWorldName = computed(() => props.save.worldMeta.worldName.replace(/�
       <!-- 世界树主线独占一行横幅卡 -->
       <div
         v-if="worldTreeQuest"
-        style="padding: 13px 16px; border-radius: 12px; background: linear-gradient(135deg, rgba(56,189,248,0.1), rgba(16,185,129,0.06)); border: 1px solid rgba(56,189,248,0.28); margin-bottom: 12px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px;"
+        style="padding: 13px 16px; border-radius: 12px; background: linear-gradient(135deg, rgba(45,212,191,0.11), rgba(234,182,77,0.06)); border: 1px solid rgba(45,212,191,0.3); margin-bottom: 12px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px;"
       >
         <div style="display: flex; align-items: center; gap: 12px;">
           <PalAvatar
@@ -353,7 +353,7 @@ const cleanWorldName = computed(() => props.save.worldMeta.worldName.replace(/�
           <div
             v-for="st in worldTreeQuest.steps"
             :key="st.stepId"
-            style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; padding: 4px 10px; border-radius: 999px; background: rgba(10,16,27,0.6); border: 1px solid var(--wb-border);"
+            style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; padding: 4px 10px; border-radius: 999px; background: rgba(10,19,20,0.65); border: 1px solid var(--wb-border);"
             :style="player.questProgress[worldTreeQuest.id]?.completedStepIds.includes(st.stepId) ? 'color: #a7f3d0; border-color: rgba(52,211,153,0.35);' : 'color: var(--wb-muted);'"
           >
             <CheckCircle2

@@ -123,14 +123,14 @@ function tierMeta(tier: PassiveRankTier): { label: string; type: 'info' | 'warni
     :show="show"
     preset="card"
     :bordered="false"
-    style="width: min(940px, 94vw); background: #0c1322; border: 1px solid rgba(148, 163, 184, 0.2);"
+    style="width: min(940px, 94vw); background: #0e1619; border: 1px solid rgba(148, 179, 174, 0.22);"
     :title="`选择期望必带词条（严格上限 ${maxCount} 个）`"
     @update:show="(v) => emit('update:show', v)"
   >
     <div style="display: flex; flex-direction: column; gap: 12px;">
       <!-- 已选 4 格槽位固定展示区 -->
       <div
-        style="padding: 10px 12px; border-radius: 10px; background: rgba(15, 23, 42, 0.8); border: 1px solid var(--wb-border); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;"
+        style="padding: 10px 12px; border-radius: 10px; background: rgba(14, 24, 27, 0.84); border: 1px solid var(--wb-border); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;"
       >
         <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px;">
           <span class="wb-muted" style="font-size: 12px;">
@@ -255,7 +255,7 @@ function tierMeta(tier: PassiveRankTier): { label: string; type: 'info' | 'warni
           style="text-align: left; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; transition: border-color 0.15s, opacity 0.15s;"
           :style="
             selectedIds.includes(p.id)
-              ? 'cursor: pointer; border-color: rgba(56,189,248,0.85); background: rgba(56,189,248,0.12);'
+              ? 'cursor: pointer; border-color: rgba(45,212,191,0.85); background: rgba(45,212,191,0.13);'
               : isFull
                 ? 'cursor: not-allowed; opacity: 0.45;'
                 : 'cursor: pointer;'

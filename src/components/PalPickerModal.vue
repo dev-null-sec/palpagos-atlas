@@ -89,7 +89,7 @@ function topWorks(sp: PalSpecies): Array<{ type: WorkSuitabilityType; level: num
     :show="show"
     preset="card"
     :bordered="false"
-    style="width: min(1020px, 94vw); background: #0c1322; border: 1px solid rgba(148, 163, 184, 0.2);"
+    style="width: min(1020px, 94vw); background: #0e1619; border: 1px solid rgba(148, 179, 174, 0.22);"
     title="选择目标子代帕鲁"
     @update:show="(v) => emit('update:show', v)"
   >
@@ -199,7 +199,7 @@ function topWorks(sp: PalSpecies): Array<{ type: WorkSuitabilityType; level: num
           style="text-align: left; cursor: pointer; display: flex; flex-direction: column; gap: 8px; padding: 11px 12px;"
           :style="
             selectedId === sp.id
-              ? 'border-color: rgba(56,189,248,0.85); background: rgba(56,189,248,0.12); box-shadow: 0 0 0 1px rgba(56,189,248,0.35) inset;'
+              ? 'border-color: rgba(45,212,191,0.85); background: rgba(45,212,191,0.13); box-shadow: 0 0 0 1px rgba(45,212,191,0.35) inset;'
               : ''
           "
           @click="pickSpecies(sp.id)"

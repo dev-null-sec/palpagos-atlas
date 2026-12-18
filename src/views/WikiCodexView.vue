@@ -375,7 +375,7 @@ const learnersOfSelectedSkill = computed(() => {
                 v-for="p in filteredPassives"
                 :key="p.id"
                 style="padding: 8px 10px; border-radius: 8px; cursor: pointer; border: 1px solid var(--wb-border); background: var(--wb-surface-2); transition: all 0.14s ease;"
-                :style="focusedPassiveId === p.id ? { borderColor: 'rgba(56, 189, 248, 0.72)', background: 'rgba(56, 189, 248, 0.13)', boxShadow: '0 0 0 1px rgba(56, 189, 248, 0.25) inset' } : {}"
+                :style="focusedPassiveId === p.id ? { borderColor: 'rgba(45, 212, 191, 0.72)', background: 'rgba(45, 212, 191, 0.14)', boxShadow: '0 0 0 1px rgba(45, 212, 191, 0.25) inset' } : {}"
                 @click="focusedPassiveId = p.id"
               >
                 <div style="display: flex; justify-content: space-between; align-items: center;">

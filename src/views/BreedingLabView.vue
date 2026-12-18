@@ -364,7 +364,7 @@ function formatLocation(pal: ParsedPalInstance): string {
               <button
                 type="button"
                 class="wb-card-interactive"
-                style="flex: 1; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border-radius: 10px; background: rgba(15, 23, 42, 0.72); border: 1px solid rgba(56, 189, 248, 0.32); cursor: pointer; text-align: left;"
+                style="flex: 1; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border-radius: 10px; background: rgba(14, 24, 27, 0.78); border: 1px solid rgba(45, 212, 191, 0.34); cursor: pointer; text-align: left;"
                 @click="showPalPicker = true"
               >
                 <div style="display: flex; align-items: center; gap: 11px; min-width: 0;">
@@ -402,7 +402,7 @@ function formatLocation(pal: ParsedPalInstance): string {
                 </n-button>
               </div>
               <div
-                style="flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 10px; background: rgba(15, 23, 42, 0.72); border: 1px solid var(--wb-border);"
+                style="flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 10px; background: rgba(14, 24, 27, 0.78); border: 1px solid var(--wb-border);"
               >
                 <span
                   v-for="pid in requiredPassiveIds"
@@ -423,7 +423,7 @@ function formatLocation(pal: ParsedPalInstance): string {
                 <button
                   v-if="requiredPassiveIds.length < 4"
                   type="button"
-                  style="display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; border-radius: 7px; border: 1px dashed rgba(56, 189, 248, 0.42); background: rgba(56, 189, 248, 0.06); color: var(--wb-accent); font-size: 12px; cursor: pointer;"
+                  style="display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; border-radius: 7px; border: 1px dashed rgba(45, 212, 191, 0.45); background: rgba(45, 212, 191, 0.07); color: var(--wb-accent); font-size: 12px; cursor: pointer;"
                   @click="showPassivePicker = true"
                 >
                   <Plus :size="13" /> 添加词条（还可加 {{ 4 - requiredPassiveIds.length }} 个）
@@ -569,8 +569,8 @@ function formatLocation(pal: ParsedPalInstance): string {
                   style="display: flex; align-items: center; justify-content: center; flex-shrink: 0;"
                 >
                   <svg width="22" height="20" viewBox="0 0 22 20" fill="none" aria-hidden="true">
-                    <path d="M1 10H18" stroke="rgba(56, 189, 248, 0.55)" stroke-width="1.8" stroke-linecap="round" stroke-dasharray="3 3" />
-                    <path d="M13 5L19 10L13 15" stroke="#38bdf8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+                    <path d="M1 10H18" stroke="rgba(45, 212, 191, 0.58)" stroke-width="1.8" stroke-linecap="round" stroke-dasharray="3 3" />
+                    <path d="M13 5L19 10L13 15" stroke="#2dd4bf" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
                   </svg>
                 </div>
               </template>
@@ -775,7 +775,7 @@ function formatLocation(pal: ParsedPalInstance): string {
                 :key="sk"
                 size="tiny"
                 :bordered="false"
-                style="background: rgba(56,189,248,0.1); color: #bae6fd;"
+                style="background: rgba(45,212,191,0.12); color: #99f6e4;"
               >
                 {{ formatActiveSkillName(sk) }}
               </n-tag>
