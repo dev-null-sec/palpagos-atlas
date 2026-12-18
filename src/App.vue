@@ -24,7 +24,6 @@ import {
   MoreHorizontal,
   Radio,
   RefreshCw,
-  ShieldCheck,
   Upload,
   Users,
   Zap,
@@ -213,6 +212,7 @@ function applyParsedSaveContract(
     const snapLabel = `${parsed.worldMeta.worldName}（第${parsed.worldMeta.inGameDay}天 · ${parsed.pals.length}只帕鲁）`;
     const rest = loadedSnapshots.value.filter((s) => s.id !== snapId);
     loadedSnapshots.value = [{ id: snapId, label: snapLabel, contract: parsed }, ...rest].slice(0, 6);
+    selectedSnapshotId.value = snapId;
   }
   if (!preserveContext) {
     highlightedPalId.value = undefined;
@@ -633,44 +633,34 @@ function triggerFolderSelect() {
   folderInputRef.value?.click();
 }
 
-const saveSwitchOptions = computed<DropdownOption[]>(() => {
-  const opts: DropdownOption[] = [
-    { label: '选择整个世界文件夹（推荐，一次读齐）', key: 'pick-folder' },
-    { label: '选择单个 / 多个 .sav 文件', key: 'pick-files' },
-  ];
+const importSaveOptions: DropdownOption[] = [
+  { label: '选择整个世界文件夹（推荐，一次读齐）', key: 'pick-folder' },
+  { label: '选择单个 / 多个 .sav 文件', key: 'pick-files' },
+];
 
-  if (bridgeConnected.value && bridgeWorlds.value.length > 0) {
-    opts.push({ type: 'divider', key: 'div-bridge' });
-    opts.push({
-      type: 'group',
-      label: '本机世界存档（点击一键换档）',
-      key: 'grp-bridge',
-      children: bridgeWorlds.value.map((w) => ({
-        key: `bridge:${w.worldId}`,
-        label: `${w.worldId === selectedBridgeWorldId.value && isRealSaveLoaded.value ? '✓ ' : ''}${w.worldName}（第${w.inGameDay}天 · ${w.playerCount}人）`,
-      })),
-    });
-  }
+const selectedSnapshotId = ref('');
 
-  if (loadedSnapshots.value.length > 0) {
-    opts.push({ type: 'divider', key: 'div-snap' });
-    opts.push({
-      type: 'group',
-      label: '本次已导入存档（秒切对比）',
-      key: 'grp-snap',
-      children: loadedSnapshots.value.map((s) => ({
-        key: `snap:${s.id}`,
-        label: `${currentSave.value === s.contract ? '✓ ' : ''}${s.label}`,
-      })),
-    });
-  }
+const snapshotWorldOptions = computed(() =>
+  loadedSnapshots.value.map((s) => ({
+    label: s.label,
+    value: s.id,
+  }))
+);
 
-  if (isRealSaveLoaded.value) {
-    opts.push({ type: 'divider', key: 'div-demo' });
-    opts.push({ label: '切回 1.1 示范存档', key: 'reset-demo' });
-  }
-  return opts;
-});
+function onSnapshotWorldChange(sid: string) {
+  const found = loadedSnapshots.value.find((s) => s.id === sid);
+  if (!found) return;
+  selectedSnapshotId.value = sid;
+  bridgeAutoFollow.value = false;
+  bridgeWatcher?.stop();
+  currentSave.value = found.contract;
+  isRealSaveLoaded.value = true;
+  selectedPlayerUid.value =
+    found.contract.defaultPlayerUid || found.contract.players[0]?.playerUid || DEMO_SAVE_SNAPSHOT.defaultPlayerUid;
+  highlightedPalId.value = undefined;
+  backTabStack.value = [];
+  uploadHint.value = null;
+}
 
 const moreToolsOptions = computed<DropdownOption[]>(() => {
   const opts: DropdownOption[] = [
@@ -733,39 +723,13 @@ const noticeBarSummary = computed(() => {
   return remoteManifest.value?.title ?? '正式版首发：1.1 全面适配、据点产能检测与联机 / Mod 兼容';
 });
 
-function onSaveSwitchSelect(key: string) {
+function onImportSaveSelect(key: string) {
   if (key === 'pick-folder') {
     triggerFolderSelect();
     return;
   }
   if (key === 'pick-files') {
     triggerFileSelect();
-    return;
-  }
-  if (key === 'reset-demo') {
-    resetToDemoSave();
-    return;
-  }
-  if (key.startsWith('bridge:')) {
-    const wid = key.slice('bridge:'.length);
-    void onBridgeWorldChange(wid);
-    return;
-  }
-  if (key.startsWith('snap:')) {
-    const sid = key.slice('snap:'.length);
-    const found = loadedSnapshots.value.find((s) => s.id === sid);
-    if (found) {
-      bridgeAutoFollow.value = false;
-      bridgeWatcher?.stop();
-      currentSave.value = found.contract;
-      isRealSaveLoaded.value = true;
-      selectedPlayerUid.value =
-        found.contract.defaultPlayerUid || found.contract.players[0]?.playerUid || DEMO_SAVE_SNAPSHOT.defaultPlayerUid;
-      highlightedPalId.value = undefined;
-      backTabStack.value = [];
-      uploadHintType.value = 'success';
-      uploadHint.value = `已切换至存档「${found.label}」。`;
-    }
   }
 }
 
@@ -1025,11 +989,19 @@ onBeforeUnmount(() => {
               :options="bridgeWorldOptions"
               @update:value="onBridgeWorldChange"
             />
+            <n-select
+              v-else-if="snapshotWorldOptions.length > 1"
+              :value="selectedSnapshotId"
+              size="small"
+              style="width: 242px; flex-shrink: 0;"
+              :options="snapshotWorldOptions"
+              @update:value="onSnapshotWorldChange"
+            />
 
-            <n-dropdown trigger="click" placement="bottom-start" :options="saveSwitchOptions" @select="onSaveSwitchSelect">
+            <n-dropdown trigger="click" placement="bottom-start" :options="importSaveOptions" @select="onImportSaveSelect">
               <button type="button" class="wb-tool-btn is-primary" :disabled="parsingSave">
                 <Upload :size="13" />
-                <span>{{ parsingSave ? '解析中…' : '导入 / 换档' }}</span>
+                <span>{{ parsingSave ? '解析中…' : '导入存档' }}</span>
                 <ChevronDown :size="12" style="opacity: 0.75;" />
               </button>
             </n-dropdown>
@@ -1113,11 +1085,6 @@ onBeforeUnmount(() => {
                 <div>{{ currentSave.worldMeta.loadedParts.hasWorldOptionSav ? '✓' : '○' }} 世界规则参数 (WorldOption.sav)</div>
               </div>
             </n-tooltip>
-
-            <span class="wb-status-chip wb-readonly-badge">
-              <ShieldCheck :size="13" style="color: var(--wb-emerald);" />
-              <span>只读不改档</span>
-            </span>
           </div>
         </div>
       </header>

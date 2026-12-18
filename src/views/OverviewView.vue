@@ -172,9 +172,16 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
         <p class="wb-page-sub">{{ isZh ? '一屏扫清 1.1 高塔招募进度、传奇设计图缺口、翠叶鼠补漏与据点隐患' : 'Track 1.1 tower recruit quests, schematic gaps, effigies & base health at a glance' }}</p>
       </div>
       <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-        <span class="wb-pill-stat">{{ isZh ? `第 ${save.worldMeta.inGameDay} 天` : `Day ${save.worldMeta.inGameDay}` }}</span>
-        <span class="wb-pill-stat">{{ isZh ? `据点上限 ${save.worldMeta.baseCampWorkerMaxNum ?? 15} 只` : `Worker Cap ${save.worldMeta.baseCampWorkerMaxNum ?? 15}` }}</span>
-        <span class="wb-pill-stat">{{ isZh ? `动态物品 ${save.health.dynamicDroppedItemCount} · 幽灵实体 ${save.health.orphanPalCount}` : `Dynamic Items ${save.health.dynamicDroppedItemCount} · Orphans ${save.health.orphanPalCount}` }}</span>
+        <span class="wb-pill-stat tabular-nums">
+          {{ isZh ? `第 ${save.worldMeta.inGameDay} 天 · 据点上限 ${save.worldMeta.baseCampWorkerMaxNum ?? 15} 只` : `Day ${save.worldMeta.inGameDay} · Cap ${save.worldMeta.baseCampWorkerMaxNum ?? 15}` }}
+        </span>
+        <span
+          v-if="save.health.orphanPalCount > 0"
+          class="wb-pill-stat tabular-nums"
+          style="border-color: rgba(248,113,113,0.4); color: #fca5a5;"
+        >
+          {{ isZh ? `异常幽灵实体 ${save.health.orphanPalCount}` : `Orphan Pals ${save.health.orphanPalCount}` }}
+        </span>
       </div>
     </div>
 

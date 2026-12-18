@@ -348,18 +348,24 @@ watch(
             </n-radio-group>
           </div>
         </div>
-      </div>
-    </n-card>
-
-    <template v-if="result && selectedCamp && selectedCampEntry">
-      <!-- 基地实机身份与设施概览卡 -->
-      <div class="wb-card" style="padding: 13px 16px;">
-        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 10px;">
-          <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
-            <strong style="font-size: 15px; color: #f8fafc;">{{ selectedCampEntry.meta.title }}</strong>
-            <n-tag size="tiny" type="info" :bordered="false">{{ selectedCampEntry.meta.roleTag }}</n-tag>
-            <span class="wb-muted tabular-nums" style="font-size: 12px;">
-              {{ isZh ? '游戏坐标' : 'Coords' }} ({{ Math.round(selectedCamp.gameX) }}, {{ Math.round(selectedCamp.gameY) }})
+        <div
+          v-if="selectedCamp && selectedCampEntry"
+          style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding-top: 8px; border-top: 1px solid var(--wb-border);"
+        >
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0;">
+            <span class="wb-muted" style="font-size: 11.5px; display: inline-flex; align-items: center; gap: 4px;">
+              <Hammer :size="12" /> {{ isZh ? '关键生产设施：' : 'Key Facilities:' }}
+            </span>
+            <span
+              v-for="fc in selectedCampEntry.meta.facilityChips"
+              :key="fc.id"
+              class="wb-pill-stat tabular-nums"
+              style="font-size: 11.5px; padding: 2px 8px;"
+            >
+              {{ fc.label }} ×{{ fc.count }}
+            </span>
+            <span v-if="selectedCampEntry.meta.facilityChips.length === 0" class="wb-muted" style="font-size: 11.5px;">
+              暂无主要生产设施
             </span>
           </div>
           <n-button size="tiny" secondary type="info" @click="emit('locate-camp', selectedCamp)">
@@ -367,21 +373,10 @@ watch(
             {{ isZh ? '在地图看据点' : 'Locate on Map' }}
           </n-button>
         </div>
-
-        <div v-if="selectedCampEntry.meta.facilityChips.length > 0" style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px;">
-          <span class="wb-muted" style="font-size: 11.5px; display: inline-flex; align-items: center; gap: 4px;">
-            <Hammer :size="12" /> {{ isZh ? '关键生产设施：' : 'Key Facilities:' }}
-          </span>
-          <span
-            v-for="fc in selectedCampEntry.meta.facilityChips"
-            :key="fc.id"
-            class="wb-pill-stat tabular-nums"
-            style="font-size: 11.5px; padding: 2px 8px;"
-          >
-            {{ fc.label }} ×{{ fc.count }}
-          </span>
-        </div>
       </div>
+    </n-card>
+
+    <template v-if="result && selectedCamp && selectedCampEntry">
 
       <div class="wb-kpi-grid">
         <div class="wb-stat-card" :class="result.healthScore >= 80 ? '' : result.healthScore >= 55 ? 'is-gold' : 'is-danger'">

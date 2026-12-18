@@ -350,10 +350,6 @@ function formatLocation(pal: ParsedPalInstance): string {
               <PalAvatar :species="speciesMap.get('KingWhale')" species-id="KingWhale" :size="20" :show-element="false" />
               <span>「霸」备战奥沧鲸</span>
             </button>
-            <span v-if="targetSpeciesObj" class="wb-muted" style="margin-left: auto;">
-              配种值 <b class="tabular-nums" style="color: var(--wb-text);">{{ targetSpeciesObj.combiRank }}</b>
-              · {{ targetSpeciesObj.allowRegularBreeding ? '支持常规合成' : '仅限同种/固定配方' }}
-            </span>
           </div>
 
           <!-- 两列可视化触发器：左侧目标帕鲁弹窗卡 + 右侧 4 词条槽位面板（小屏自动单列） -->
@@ -380,7 +376,8 @@ function formatLocation(pal: ParsedPalInstance): string {
                     </div>
                     <div class="wb-muted" style="font-size: 12px; margin-top: 2px;">
                       仓库现有 {{ ownedSpeciesCounts[targetSpeciesObj?.id ?? targetSpeciesId] ?? 0 }} 只 ·
-                      配种值 {{ targetSpeciesObj?.combiRank ?? '?' }}
+                      配种值 {{ targetSpeciesObj?.combiRank ?? '?' }} ·
+                      {{ targetSpeciesObj?.allowRegularBreeding ? '常规可合成' : '仅限同种/固定配方' }}
                     </div>
                   </div>
                 </div>
@@ -394,11 +391,11 @@ function formatLocation(pal: ParsedPalInstance): string {
             <div style="display: flex; flex-direction: column; gap: 6px;">
               <div style="display: flex; justify-content: space-between; align-items: center;">
                 <span class="wb-muted">
-                  期望必带词条（严格上限 <b class="tabular-nums" style="color: var(--wb-text);">{{ requiredPassiveIds.length }}/4</b>）
+                  期望必带词条（上限 <b class="tabular-nums" style="color: var(--wb-text);">{{ requiredPassiveIds.length }}/4</b>）
                 </span>
-                <n-button size="tiny" secondary type="info" @click="showPassivePicker = true">
+                <n-button v-if="requiredPassiveIds.length >= 4" size="tiny" quaternary type="info" @click="showPassivePicker = true">
                   <template #icon><SlidersHorizontal :size="12" /></template>
-                  选择 / 调整词条
+                  更换词条
                 </n-button>
               </div>
               <div
@@ -458,7 +455,9 @@ function formatLocation(pal: ParsedPalInstance): string {
               </label>
             </div>
 
-            <n-button type="info" size="small" :loading="solving" @click="runSolve">重新求解</n-button>
+            <span class="wb-muted tabular-nums" style="font-size: 12px;">
+              {{ solving ? '正在计算路线…' : result ? `已自动计算 · ${result.elapsedMs} ms` : '修改条件后自动计算' }}
+            </span>
           </div>
         </n-card>
 

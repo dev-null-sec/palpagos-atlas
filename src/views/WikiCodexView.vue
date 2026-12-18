@@ -292,7 +292,7 @@ const learnersOfSelectedSkill = computed(() => {
             @click="openPalDetail(sp)"
           >
             <div style="display: flex; gap: 10px; align-items: center;">
-              <PalAvatar :species="sp" :species-id="sp.id" :size="48" />
+              <PalAvatar :species="sp" :species-id="sp.id" :size="48" :show-element="false" />
               <div style="flex: 1; min-width: 0;">
                 <div style="display: flex; justify-content: space-between; align-items: center; gap: 4px;">
                   <strong style="font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
