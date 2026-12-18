@@ -9,9 +9,11 @@ import { fileURLToPath } from 'node:url';
 
 import {
   fetchBridgeSave,
+  fetchBridgeUpdateStatus,
   listBridgeWorlds,
   LocalBridgeWatcher,
   probeLocalBridge,
+  triggerBridgeOnlineUpdate,
 } from '../../src/services/local-bridge-client.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -87,10 +89,57 @@ test('local-bridge-client: 离线静默探测、ETag 304 与指纹变化热更�
         JSON.stringify({
           ok: true,
           service: 'pal-save-cli',
-          version: '0.1.0',
+          version: '1.0.0',
           mode: 'read-only',
+          offlineWeb: true,
+          supportsSelfUpdate: true,
+          port: 17865,
+          pid: 4242,
           worldCount: 1,
           defaultWorldId: 'w_mock1',
+        })
+      );
+      return;
+    }
+    if (url.pathname === '/api/update/status') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          stage: 'downloading',
+          percent: 48,
+          running: true,
+          message: '正在从 CNB 国内高速通道下载更新包…',
+          source: 'CNB 国内高速通道',
+          targetVersion: '1.0.0',
+          loadedBytes: 4_800_000,
+          totalBytes: 10_000_000,
+          error: null,
+        })
+      );
+      return;
+    }
+    if (url.pathname === '/api/update/apply') {
+      if (req.method !== 'POST' || req.headers['x-pal-update-action'] !== 'apply') {
+        res.writeHead(403, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'CSRF_GUARD_REQUIRED', message: 'forbidden' }));
+        return;
+      }
+      res.writeHead(202, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          ok: true,
+          started: true,
+          status: {
+            stage: 'checking',
+            percent: 5,
+            running: true,
+            message: url.searchParams.get('force') === '1' ? '强制同步检查中…' : '正在检查更新…',
+            source: null,
+            targetVersion: null,
+            loadedBytes: 0,
+            totalBytes: 0,
+            error: null,
+          },
         })
       );
       return;
@@ -147,6 +196,19 @@ test('local-bridge-client: 离线静默探测、ETag 304 与指纹变化热更�
     const health = await probeLocalBridge(baseUrl);
     assert.ok(health?.ok);
     assert.equal(health.mode, 'read-only');
+    assert.equal(health.supportsSelfUpdate, true);
+    assert.equal(health.pid, 4242);
+
+    const updateStatus = await fetchBridgeUpdateStatus(baseUrl);
+    assert.equal(updateStatus.stage, 'downloading');
+    assert.equal(updateStatus.percent, 48);
+    assert.equal(updateStatus.loadedBytes, 4_800_000);
+
+    const applied = await triggerBridgeOnlineUpdate({ baseUrl, force: true });
+    assert.equal(applied.ok, true);
+    assert.equal(applied.started, true);
+    assert.equal(applied.status.stage, 'checking');
+    assert.ok(applied.status.message.includes('强制同步'));
 
     const first = await fetchBridgeSave({ baseUrl, speciesList: gameData.species });
     assert.equal(first.status, 'modified');

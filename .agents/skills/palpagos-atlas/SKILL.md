@@ -6,9 +6,9 @@ description: Project-specific engineering constraints, build/test gates, version
 # 《帕洛斯图志》(palpagos-atlas) 工程与发版操作规范
 
 ## 1. 铁律与不可破坏的边界
-1. **100% 纯本地只读不改档**：
-   - `pal-save-cli` 本地 HTTP 服务（`127.0.0.1:17865`）**严禁新增任何 `POST / PUT / DELETE / PATCH` 写盘或自更新接口**，只允许 `GET / OPTIONS`。
-   - Windows 本机版的一键在线更新必须通过独立的 `scripts/update-workbench.ps1` + `一键更新工作台.bat` 完成。
+1. **存档零修改与严格回环边界**：
+   - `pal-save-cli` 本地 HTTP 服务（`127.0.0.1:17865`）的所有存档读取路由（`/api/health`、`/api/worlds`、`/api/status`、`/api/save`）**严禁开放写操作**，严格维持只读 `GET / OPTIONS`，绝不修改任何游戏存档文件。
+   - 唯一的例外是受防跨站保护的 `POST /api/update/apply`（同时校验回环 `Host`、授权 `Origin` 白名单与自定义请求头 `X-Pal-Update-Action: apply`），仅用于拉起复制至 `%TEMP%` 的 `scripts/update-workbench.ps1 -HotRestart` 完成程序自更新与静默热重启；仍同时保留独立双击 `一键更新工作台.bat` 兜底。
 2. **绝不泄露用户隐私路径**：
    - `/api/worlds`、`/api/status`、`/api/save` 与前端「导出排查日志」严禁包含 Windows 用户名、SteamID、磁盘绝对路径或世界哈希目录名。
 3. **跨平台 / Windows 编码安全**：

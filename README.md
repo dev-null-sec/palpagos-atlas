@@ -89,7 +89,7 @@
 1. 从 **[国内镜像（CNB）](https://cnb.cool/dev-null-sec/palpagos-atlas/-/releases)** 或 **[GitHub Releases](https://github.com/dev-null-sec/palpagos-atlas/releases/latest)** 下载压缩包并解压到本地普通目录。
 2. 双击运行 **`palpagos-atlas.exe`**，程序会自动查找本机帕鲁存档并在浏览器中打开工作台。
 3. 游戏内保存存档后，页面会自动刷新最新数据；顶栏可直接切换本机不同的世界存档。
-4. 后续有新版本时，双击目录中的 **`一键更新工作台.bat`** 即可自动更新。
+4. 后续有新版本时，可直接在页面左上角版本号弹窗中点击 **「立即在线更新」** 自动下载、校验并热重启刷新，也可双击目录中的 **`一键更新工作台.bat`** 完成更新。
 
 ---
 

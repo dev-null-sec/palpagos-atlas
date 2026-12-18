@@ -3,10 +3,13 @@ import { computed } from 'vue';
 import { NModal, NTag } from 'naive-ui';
 import {
   AlertTriangle,
+  CheckCircle2,
   Download,
   ExternalLink,
+  Loader2,
   RefreshCw,
 } from 'lucide-vue-next';
+import type { LocalBridgeUpdateStatus } from '@/services/local-bridge-client';
 
 export interface VersionHistoryItem {
   version: string;
@@ -35,17 +38,65 @@ const props = defineProps<{
   bridgeConnected: boolean;
   bridgeVersion: string | null;
   bridgeOfflineWeb: boolean;
+  bridgeSupportsSelfUpdate: boolean;
   manifest: VersionManifest | null;
   checking: boolean;
   hasAppUpdate: boolean;
   hasCliUpdate: boolean;
+  updateApplying: boolean;
+  updateStatus: LocalBridgeUpdateStatus | null;
+  updateError: string | null;
 }>();
 
 const emit = defineEmits<{
   (e: 'update:show', value: boolean): void;
   (e: 'check-update'): void;
+  (e: 'apply-online-update', force: boolean): void;
   (e: 'export-diagnostic'): void;
 }>();
+
+function formatBytesMb(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 MB';
+  const mb = bytes / (1024 * 1024);
+  return `${mb >= 10 ? mb.toFixed(1) : mb.toFixed(2)} MB`;
+}
+
+const showUpdateProgress = computed(
+  () =>
+    props.updateApplying ||
+    Boolean(props.updateError) ||
+    props.updateStatus?.stage === 'done' ||
+    props.updateStatus?.stage === 'up_to_date'
+);
+
+const progressPercent = computed(() => {
+  if (props.updateError) return 100;
+  return Math.max(0, Math.min(100, props.updateStatus?.percent ?? (props.updateApplying ? 8 : 0)));
+});
+
+const progressHeadline = computed(() => {
+  if (props.updateError) return props.updateError;
+  if (props.updateStatus?.message) return props.updateStatus.message;
+  if (props.updateApplying) return '正在准备在线更新…';
+  return '';
+});
+
+const progressRightMeta = computed(() => {
+  if (props.updateError) return '更新失败';
+  const st = props.updateStatus;
+  if (st?.stage === 'downloading' && st.loadedBytes > 0) {
+    if (st.totalBytes > 0) {
+      return `${formatBytesMb(st.loadedBytes)} / ${formatBytesMb(st.totalBytes)} · ${progressPercent.value}%`;
+    }
+    return `${formatBytesMb(st.loadedBytes)} · ${progressPercent.value}%`;
+  }
+  if (st?.stage === 'done' || st?.stage === 'up_to_date') return '100%';
+  return `${progressPercent.value}%`;
+});
+
+const canTriggerPrimaryOnlineUpdate = computed(
+  () => props.bridgeConnected && props.bridgeSupportsSelfUpdate && (props.hasAppUpdate || props.hasCliUpdate)
+);
 
 const effectiveManifest = computed<VersionManifest>(() => {
   if (props.manifest) return props.manifest;
@@ -118,6 +169,7 @@ function openExternal(url: string) {
   <n-modal
     :show="show"
     preset="card"
+    :mask-closable="!updateApplying"
     style="width: min(680px, 94vw); background: #0e1619; border: 1px solid rgba(148,179,174,0.24);"
     :bordered="false"
     @update:show="emit('update:show', $event)"
@@ -144,6 +196,16 @@ function openExternal(url: string) {
             <n-tag v-else size="tiny" :bordered="false" type="success">
               已是最新 ✓
             </n-tag>
+            <button
+              v-if="bridgeConnected && bridgeSupportsSelfUpdate && !hasAppUpdate && !hasCliUpdate"
+              type="button"
+              class="wb-cl-resync-link"
+              :disabled="updateApplying"
+              title="强制重新拉取最新安装包并热重启本机程序"
+              @click="emit('apply-online-update', true)"
+            >
+              {{ updateApplying ? '同步中…' : '重新覆盖同步' }}
+            </button>
           </div>
           <span class="wb-muted tabular-nums" style="font-size: 11.5px;">
             <template v-if="bridgeConnected">
@@ -154,10 +216,70 @@ function openExternal(url: string) {
         </div>
 
         <div class="wb-muted" style="font-size: 12px; line-height: 1.55;">
-          网页版刷新即更新；Windows 便携版支持双击目录内 <code style="color: #cbd5e1;">一键更新工作台.bat</code>，自动走 CNB 国内镜像校验并原地升级。
+          <template v-if="bridgeConnected && bridgeSupportsSelfUpdate">
+            当前已连接支持在线热更新的本机服务，点击下方按钮即可自动走 CNB 国内镜像校验、替换并静默重启页面。
+          </template>
+          <template v-else-if="bridgeConnected && !bridgeSupportsSelfUpdate && hasCliUpdate">
+            当前运行的本机程序（v{{ bridgeVersion }}）为早期版本，重新下载最新便携包替换一次后，后续即可直接在弹窗内一键更新并热重启。
+          </template>
+          <template v-else>
+            网页版刷新即更新；Windows 便携版可在弹窗内一键热更新，也可双击 <code style="color: #cbd5e1;">一键更新工作台.bat</code> 升级。
+          </template>
+        </div>
+
+        <div
+          v-if="showUpdateProgress"
+          class="wb-cl-progress"
+          :class="{
+            'is-error': Boolean(updateError),
+            'is-done': !updateError && (updateStatus?.stage === 'done' || updateStatus?.stage === 'up_to_date'),
+          }"
+        >
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12px;">
+            <span style="display: inline-flex; align-items: center; gap: 6px; color: #eef7f5; min-width: 0;">
+              <AlertTriangle v-if="updateError" :size="14" style="color: #f87171; flex-shrink: 0;" />
+              <CheckCircle2
+                v-else-if="updateStatus?.stage === 'done' || updateStatus?.stage === 'up_to_date'"
+                :size="14"
+                style="color: #34d399; flex-shrink: 0;"
+              />
+              <Loader2 v-else :size="14" class="wb-spin" style="color: var(--wb-accent); flex-shrink: 0;" />
+              <span style="overflow: hidden; text-overflow: ellipsis;">{{ progressHeadline }}</span>
+            </span>
+            <span class="wb-muted tabular-nums" style="font-size: 11.5px; flex-shrink: 0;">
+              {{ progressRightMeta }}
+            </span>
+          </div>
+          <div class="wb-cl-progress-track">
+            <div class="wb-cl-progress-fill" :style="{ width: `${progressPercent}%` }" />
+          </div>
+          <div
+            v-if="updateError && bridgeConnected && bridgeSupportsSelfUpdate"
+            style="display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11.5px;"
+          >
+            <span class="wb-muted">原程序已受备份保护，未影响您的游戏存档。</span>
+            <button
+              type="button"
+              class="wb-cl-resync-link"
+              @click="emit('apply-online-update', hasCliUpdate || !hasAppUpdate)"
+            >
+              重试在线更新
+            </button>
+          </div>
         </div>
 
         <div class="wb-cl-actions">
+          <button
+            v-if="canTriggerPrimaryOnlineUpdate"
+            type="button"
+            class="wb-tool-btn is-primary"
+            :disabled="updateApplying"
+            @click="emit('apply-online-update', hasCliUpdate)"
+          >
+            <Loader2 v-if="updateApplying" :size="13" class="wb-spin" />
+            <Download v-else :size="13" />
+            <span>{{ updateApplying ? '正在在线更新…' : '立即在线更新' }}</span>
+          </button>
           <button
             type="button"
             class="wb-tool-btn"

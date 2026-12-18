@@ -71,7 +71,7 @@ Open your local world save folder (or auto-refresh when the game saves on Window
 ### Option B: Windows Portable Bundle (Offline UI + Auto-Refresh)
 1. Download and extract the latest `.zip` from **[GitHub Releases](https://github.com/dev-null-sec/palpagos-atlas/releases/latest)** (or **[CNB Mirror](https://cnb.cool/dev-null-sec/palpagos-atlas/-/releases)**).
 2. Double-click **`palpagos-atlas.exe`** to auto-detect local Palworld saves and open the local workbench; the page refreshes automatically as the game saves.
-3. Run the included updater batch file anytime a new version is released.
+3. When a new version is released, click the version badge in the top bar and use **Online Update** inside the page to download, verify, and hot-restart automatically (or run the included updater batch file).
 
 ---
 

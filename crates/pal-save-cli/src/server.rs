@@ -6,15 +6,20 @@ use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread;
 #[cfg(test)]
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 #[cfg(test)]
 use std::sync::atomic::{AtomicBool, Ordering};
-#[cfg(test)]
-use std::time::SystemTime;
+#[cfg(target_os = "windows")]
+use std::os::windows::process::CommandExt;
+
+#[cfg(target_os = "windows")]
+const CREATE_NO_WINDOW: u32 = 0x08000000;
+const UPDATE_CSRF_HEADER: &str = "x-pal-update-action";
 
 pub const DEFAULT_BRIDGE_PORT: u16 = 17865;
 const MAX_REQUEST_HEADER_BYTES: usize = 16 * 1024;
@@ -90,9 +95,35 @@ struct BridgeCache {
     parsed_by_world: HashMap<String, CachedWorldParse>,
 }
 
+/// 探测可执行文件同级或上级目录的在线更新脚本（`scripts/update-workbench.ps1`）。
+pub fn detect_updater_script() -> Option<(PathBuf, PathBuf)> {
+    #[cfg(target_os = "windows")]
+    {
+        if let Ok(exe) = env::current_exe() {
+            if let Some(exe_dir) = exe.parent() {
+                let bundled = exe_dir.join("scripts").join("update-workbench.ps1");
+                if bundled.is_file() {
+                    return Some((exe_dir.to_path_buf(), bundled));
+                }
+            }
+        }
+        None
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        None
+    }
+}
+
+fn update_status_file_path(port: u16) -> PathBuf {
+    env::temp_dir().join(format!("palpagos-atlas-update-status-{port}.json"))
+}
+
 struct BridgeRuntime {
     config: ServerConfig,
+    listen_port: u16,
     cache: Mutex<BridgeCache>,
+    update_lock: Mutex<()>,
 }
 
 #[cfg(test)]
@@ -165,7 +196,9 @@ pub fn start_bridge_server(config: ServerConfig) -> std::io::Result<RunningBridg
     let shutdown_loop = Arc::clone(&shutdown);
     let runtime = Arc::new(BridgeRuntime {
         config,
+        listen_port: actual_addr.port(),
         cache: Mutex::new(BridgeCache::default()),
+        update_lock: Mutex::new(()),
     });
 
     let handle = thread::spawn(move || {
@@ -209,7 +242,9 @@ where
     let actual_addr = listener.local_addr()?;
     let runtime = Arc::new(BridgeRuntime {
         config: config.clone(),
+        listen_port: actual_addr.port(),
         cache: Mutex::new(BridgeCache::default()),
+        update_lock: Mutex::new(()),
     });
 
     let worlds = discover_worlds(&config.save_root);
@@ -450,8 +485,8 @@ fn write_http_response(
         head.push_str(&format!(
             "Access-Control-Allow-Origin: {origin}\r\n\
              Vary: Origin\r\n\
-             Access-Control-Allow-Methods: GET, OPTIONS\r\n\
-             Access-Control-Allow-Headers: If-None-Match, Content-Type\r\n\
+             Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n\
+             Access-Control-Allow-Headers: If-None-Match, Content-Type, X-Pal-Update-Action\r\n\
              Access-Control-Expose-Headers: ETag, X-Pal-World-Id, X-Pal-Fingerprint\r\n"
         ));
         if opts.include_pna {
@@ -564,6 +599,12 @@ fn handle_client_connection(mut stream: TcpStream, rt: &BridgeRuntime) {
         return;
     }
 
+    // 仅允许受防跨站头保护的 /api/update/apply 使用 POST；所有存档读取路由严格维持只读 GET / OPTIONS。
+    if req.method == "POST" && req.path == "/api/update/apply" {
+        handle_update_apply(&mut stream, rt, &req, allowed_origin);
+        return;
+    }
+
     if req.method != "GET" {
         let allow_hdr = [("Allow", "GET, OPTIONS".to_string())];
         write_json(
@@ -577,7 +618,7 @@ fn handle_client_connection(mut stream: TcpStream, rt: &BridgeRuntime) {
             },
             &json!({
                 "error": "READ_ONLY_SERVICE",
-                "message": "本地伴侣微服务严格只读，仅支持 GET 与 OPTIONS 请求。"
+                "message": "存档接口严格只读，仅支持 GET 与 OPTIONS 请求。"
             }),
         );
         return;
@@ -588,6 +629,7 @@ fn handle_client_connection(mut stream: TcpStream, rt: &BridgeRuntime) {
         "/api/worlds" => handle_worlds(&mut stream, rt, allowed_origin),
         "/api/status" => handle_status(&mut stream, rt, &req, allowed_origin),
         "/api/save" | "/api/save/latest" => handle_save(&mut stream, rt, &req, allowed_origin),
+        "/api/update/status" => handle_update_status(&mut stream, rt, allowed_origin),
         path if !path.starts_with("/api/") => {
             if let Some(ref web_dir) = rt.config.static_web_dir {
                 handle_static_file(&mut stream, web_dir, path, allowed_origin);
@@ -773,10 +815,272 @@ fn handle_health(stream: &mut TcpStream, rt: &BridgeRuntime, allowed_origin: Opt
             "version": env!("CARGO_PKG_VERSION"),
             "mode": "read-only",
             "offlineWeb": rt.config.static_web_dir.is_some(),
+            "supportsSelfUpdate": detect_updater_script().is_some(),
+            "port": rt.listen_port,
+            "pid": std::process::id(),
             "worldCount": worlds.len(),
             "defaultWorldId": default_world_id,
         }),
     );
+}
+
+fn now_unix_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+fn read_live_update_status(port: u16) -> Value {
+    let path = update_status_file_path(port);
+    let idle = json!({
+        "stage": "idle",
+        "percent": 0,
+        "running": false,
+        "message": "",
+        "source": null,
+        "targetVersion": null,
+        "loadedBytes": 0,
+        "totalBytes": 0,
+        "error": null
+    });
+    let Ok(raw) = fs::read_to_string(&path) else {
+        return idle;
+    };
+    let trimmed = raw.trim_start_matches('\u{feff}').trim();
+    let Ok(mut val) = serde_json::from_str::<Value>(trimmed) else {
+        return idle;
+    };
+    // 超过 10 分钟未刷新的遗留状态视为已过期，重置为 idle
+    if let Some(ts) = val.get("updatedAtMs").and_then(Value::as_u64) {
+        let now = now_unix_ms();
+        if now > ts && now - ts > 10 * 60 * 1000 {
+            let _ = fs::remove_file(&path);
+            return idle;
+        }
+    }
+    if val.get("running").is_none() {
+        let stage = val.get("stage").and_then(Value::as_str).unwrap_or("idle");
+        let is_running = matches!(
+            stage,
+            "checking" | "downloading" | "verifying" | "extracting" | "applying" | "restarting"
+        );
+        if let Some(obj) = val.as_object_mut() {
+            obj.insert("running".to_string(), json!(is_running));
+        }
+    }
+    val
+}
+
+fn handle_update_status(stream: &mut TcpStream, rt: &BridgeRuntime, allowed_origin: Option<&str>) {
+    let status = read_live_update_status(rt.listen_port);
+    write_json(
+        stream,
+        &ResponseOptions {
+            status: 200,
+            reason: "OK",
+            allowed_origin,
+            include_pna: false,
+            extra_headers: &[],
+        },
+        &status,
+    );
+}
+
+fn handle_update_apply(
+    stream: &mut TcpStream,
+    rt: &BridgeRuntime,
+    req: &HttpRequest,
+    allowed_origin: Option<&str>,
+) {
+    // 强制校验防跨站自定义请求头，杜绝非白名单简单请求触发更新
+    let csrf_ok = req
+        .headers
+        .get(UPDATE_CSRF_HEADER)
+        .is_some_and(|v| v.eq_ignore_ascii_case("apply"));
+    if !csrf_ok {
+        write_json(
+            stream,
+            &ResponseOptions {
+                status: 403,
+                reason: "Forbidden",
+                allowed_origin,
+                include_pna: false,
+                extra_headers: &[],
+            },
+            &json!({
+                "error": "CSRF_GUARD_REQUIRED",
+                "message": "缺少合法的更新确认请求头（X-Pal-Update-Action: apply）。"
+            }),
+        );
+        return;
+    }
+
+    let Some((install_dir, script_src)) = detect_updater_script() else {
+        write_json(
+            stream,
+            &ResponseOptions {
+                status: 501,
+                reason: "Not Implemented",
+                allowed_origin,
+                include_pna: false,
+                extra_headers: &[],
+            },
+            &json!({
+                "error": "UPDATER_NOT_AVAILABLE",
+                "message": "未在程序目录找到随包更新脚本（scripts/update-workbench.ps1），请手动下载最新 Windows 便携整合包。"
+            }),
+        );
+        return;
+    };
+
+    let _guard = rt.update_lock.lock().unwrap_or_else(|e| e.into_inner());
+    let current = read_live_update_status(rt.listen_port);
+    if current.get("running").and_then(Value::as_bool).unwrap_or(false) {
+        write_json(
+            stream,
+            &ResponseOptions {
+                status: 200,
+                reason: "OK",
+                allowed_origin,
+                include_pna: false,
+                extra_headers: &[],
+            },
+            &json!({
+                "ok": true,
+                "alreadyRunning": true,
+                "status": current
+            }),
+        );
+        return;
+    }
+
+    let force = req
+        .query
+        .get("force")
+        .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"));
+    let pid = std::process::id();
+    let status_file = update_status_file_path(rt.listen_port);
+    let temp_script = env::temp_dir().join(format!(
+        "palpagos-atlas-updater-{pid}-{}.ps1",
+        now_unix_ms()
+    ));
+
+    if let Err(e) = fs::copy(&script_src, &temp_script) {
+        write_json(
+            stream,
+            &ResponseOptions {
+                status: 500,
+                reason: "Internal Server Error",
+                allowed_origin,
+                include_pna: false,
+                extra_headers: &[],
+            },
+            &json!({
+                "error": "UPDATER_STAGE_FAILED",
+                "message": format!("准备临时更新脚本失败：{e}")
+            }),
+        );
+        return;
+    }
+
+    let initial_status = json!({
+        "stage": "checking",
+        "percent": 5,
+        "running": true,
+        "message": "正在连接更新服务器检查最新版本…",
+        "source": null,
+        "targetVersion": null,
+        "loadedBytes": 0,
+        "totalBytes": 0,
+        "error": null,
+        "updatedAtMs": now_unix_ms()
+    });
+    let _ = fs::write(
+        &status_file,
+        serde_json::to_vec(&initial_status).unwrap_or_default(),
+    );
+
+    let mut cmd = Command::new("powershell.exe");
+    cmd.args([
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-WindowStyle",
+        "Hidden",
+        "-File",
+    ])
+    .arg(&temp_script)
+    .arg("-HotRestart")
+    .arg("-InstallDir")
+    .arg(&install_dir)
+    .arg("-ProgressFile")
+    .arg(&status_file)
+    .arg("-WaitPid")
+    .arg(pid.to_string())
+    .arg("-Port")
+    .arg(rt.listen_port.to_string())
+    .arg("-SaveDir")
+    .arg(&rt.config.save_root);
+    if force {
+        cmd.arg("-Force");
+    }
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    #[cfg(target_os = "windows")]
+    {
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+
+    match cmd.spawn() {
+        Ok(_) => {
+            write_json(
+                stream,
+                &ResponseOptions {
+                    status: 202,
+                    reason: "Accepted",
+                    allowed_origin,
+                    include_pna: false,
+                    extra_headers: &[],
+                },
+                &json!({
+                    "ok": true,
+                    "started": true,
+                    "status": initial_status
+                }),
+            );
+        }
+        Err(e) => {
+            let _ = fs::remove_file(&temp_script);
+            let err_status = json!({
+                "stage": "error",
+                "percent": 0,
+                "running": false,
+                "message": format!("无法启动本地更新程序：{e}"),
+                "error": format!("{e}"),
+                "updatedAtMs": now_unix_ms()
+            });
+            let _ = fs::write(
+                &status_file,
+                serde_json::to_vec(&err_status).unwrap_or_default(),
+            );
+            write_json(
+                stream,
+                &ResponseOptions {
+                    status: 500,
+                    reason: "Internal Server Error",
+                    allowed_origin,
+                    include_pna: false,
+                    extra_headers: &[],
+                },
+                &json!({
+                    "error": "UPDATER_SPAWN_FAILED",
+                    "message": format!("无法启动本地更新程序：{e}")
+                }),
+            );
+        }
+    }
 }
 
 fn handle_worlds(stream: &mut TcpStream, rt: &BridgeRuntime, allowed_origin: Option<&str>) {
@@ -1563,12 +1867,32 @@ mod tests {
         assert_eq!(st_host, 403);
         assert!(!hdrs_host.contains_key("access-control-allow-origin"));
 
-        // 2. 写方法必须 405 拒绝
+        // 2. 存档写方法必须 405 拒绝；/api/update/apply 缺防跨站头必须 403 拒绝；/api/update/status 正常返回 idle
         let (st, _, _) = send_raw_http(
             addr,
             "POST /api/save HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: http://localhost:5173\r\n\r\n",
         );
         assert_eq!(st, 405);
+
+        let (st_upd_no_hdr, _, _) = send_raw_http(
+            addr,
+            "POST /api/update/apply HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: http://localhost:5173\r\n\r\n",
+        );
+        assert_eq!(st_upd_no_hdr, 403);
+
+        let (st_upd_evil, _, _) = send_raw_http(
+            addr,
+            "POST /api/update/apply HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: https://evil.attacker.test\r\nX-Pal-Update-Action: apply\r\n\r\n",
+        );
+        assert_eq!(st_upd_evil, 403);
+
+        let (st_upd_status, _, body_upd_status) = send_raw_http(
+            addr,
+            "GET /api/update/status HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: http://localhost:5173\r\n\r\n",
+        );
+        assert_eq!(st_upd_status, 200);
+        let upd_json: Value = serde_json::from_str(&body_upd_status).unwrap();
+        assert_eq!(upd_json["stage"], "idle");
 
         // 3. OPTIONS PNA 预检必须放行白名单 Pages 来源
         let (st, hdrs, _) = send_raw_http(

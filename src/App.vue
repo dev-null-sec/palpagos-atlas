@@ -33,9 +33,12 @@ import { collectSaveBundleFromDataTransfer } from '@/services/workbench-engine';
 import { scopeSaveForPlayer } from '@/services/save-scoping';
 import {
   fetchBridgeSave,
+  fetchBridgeUpdateStatus,
   listBridgeWorlds,
   LocalBridgeWatcher,
   probeLocalBridge,
+  triggerBridgeOnlineUpdate,
+  type LocalBridgeUpdateStatus,
   type LocalBridgeWorldSummary,
 } from '@/services/local-bridge-client';
 import {
@@ -176,6 +179,8 @@ let parseSeq = 0;
 const bridgeConnected = ref(false);
 const bridgeVersion = ref<string | null>(null);
 const bridgeOfflineWeb = ref(false);
+const bridgeSupportsSelfUpdate = ref(false);
+const bridgePid = ref<number | null>(null);
 const bridgeProbing = ref(false);
 const bridgeAutoFollow = ref(true);
 const bridgeWorlds = ref<LocalBridgeWorldSummary[]>([]);
@@ -184,6 +189,12 @@ const bridgeLastSyncLabel = ref('');
 let bridgeWatcher: LocalBridgeWatcher | null = null;
 let bridgeWorldSwitchSeq = 0;
 let lastAppliedBridgeWorldId = '';
+
+// 本机在线一键热更新状态
+const updateApplying = ref(false);
+const updateStatus = ref<LocalBridgeUpdateStatus | null>(null);
+const updateError = ref<string | null>(null);
+let updateRunSeq = 0;
 
 function formatSyncTime(date = new Date()): string {
   const hh = String(date.getHours()).padStart(2, '0');
@@ -255,6 +266,8 @@ async function initOrRefreshBridge(manualProbe = false) {
       bridgeConnected.value = false;
       bridgeVersion.value = null;
       bridgeOfflineWeb.value = false;
+      bridgeSupportsSelfUpdate.value = false;
+      bridgePid.value = null;
       bridgeWatcher?.stop();
       bridgeWatcher = null;
       if (manualProbe) {
@@ -268,6 +281,8 @@ async function initOrRefreshBridge(manualProbe = false) {
     bridgeConnected.value = true;
     bridgeVersion.value = health.version;
     bridgeOfflineWeb.value = Boolean(health.offlineWeb);
+    bridgeSupportsSelfUpdate.value = Boolean(health.supportsSelfUpdate);
+    bridgePid.value = health.pid ?? null;
     const list = await listBridgeWorlds();
     bridgeWorlds.value = list.worlds;
     const targetWorldId =
@@ -444,6 +459,184 @@ const hasCliUpdate = computed(() => {
     compareSemver(targetVer, bridgeVersion.value) > 0
   );
 });
+
+function sleepMs(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function waitBridgeHotRestartAndReload(runSeq: number, prevPid: number | null, initialSawDisconnect: boolean) {
+  let sawDisconnect = initialSawDisconnect;
+  updateStatus.value = {
+    stage: 'restarting',
+    percent: Math.max(94, updateStatus.value?.percent ?? 94),
+    running: true,
+    message: '正在替换文件并热重启本机服务，等待重新连接…',
+    source: updateStatus.value?.source ?? null,
+    targetVersion: updateStatus.value?.targetVersion ?? remoteManifest.value?.version ?? null,
+    loadedBytes: updateStatus.value?.loadedBytes ?? 0,
+    totalBytes: updateStatus.value?.totalBytes ?? 0,
+    error: null,
+  };
+
+  for (let attempt = 0; attempt < 60; attempt++) {
+    if (runSeq !== updateRunSeq) return;
+    await sleepMs(500);
+    if (runSeq !== updateRunSeq) return;
+
+    const health = await probeLocalBridge(undefined, 1200);
+    if (!health) {
+      sawDisconnect = true;
+      updateStatus.value = {
+        ...(updateStatus.value as LocalBridgeUpdateStatus),
+        percent: 96,
+        message: '本机服务重启中，等待新版程序重新上线…',
+      };
+      continue;
+    }
+
+    // 若旧进程尚未退出（PID 未变化且尚未经历断连），先读一次状态以防早期失败，继续等待真正切换
+    if (prevPid !== null && health.pid === prevPid && !sawDisconnect) {
+      try {
+        const cur = await fetchBridgeUpdateStatus(undefined, 1200);
+        if (cur.stage === 'error') {
+          updateError.value = cur.error || cur.message || '在线更新失败';
+          updateStatus.value = cur;
+          updateApplying.value = false;
+          if (bridgeAutoFollow.value) bridgeWatcher?.start();
+          return;
+        }
+        if (cur.stage === 'up_to_date') {
+          updateStatus.value = cur;
+          updateApplying.value = false;
+          if (bridgeAutoFollow.value) bridgeWatcher?.start();
+          return;
+        }
+      } catch {
+        sawDisconnect = true;
+      }
+      continue;
+    }
+
+    // 新进程已响应：核查最终状态（防止替换失败回滚重启旧进程时误刷新）
+    try {
+      const postStatus = await fetchBridgeUpdateStatus(undefined, 1800);
+      if (postStatus.stage === 'error') {
+        updateError.value = postStatus.error || postStatus.message || '更新替换失败，已自动回滚至原版本。';
+        updateStatus.value = postStatus;
+        updateApplying.value = false;
+        bridgeVersion.value = health.version;
+        bridgePid.value = health.pid ?? null;
+        if (bridgeAutoFollow.value) bridgeWatcher?.start();
+        return;
+      }
+    } catch {
+      // 忽略单次状态读取异常，服务已健康上线
+    }
+
+    updateStatus.value = {
+      ...(updateStatus.value as LocalBridgeUpdateStatus),
+      stage: 'done',
+      percent: 100,
+      running: false,
+      message: `已更新至 v${health.version} 并完成热重启，正在刷新工作台…`,
+    };
+    await sleepMs(450);
+    if (runSeq === updateRunSeq) {
+      window.location.reload();
+    }
+    return;
+  }
+
+  if (runSeq === updateRunSeq) {
+    updateError.value = '热重启等待超时，请手动双击目录内 palpagos-atlas.exe 启动后刷新页面。';
+    updateApplying.value = false;
+  }
+}
+
+async function startBridgeOnlineUpdate(force = false) {
+  if (updateApplying.value) return;
+  showChangelogModal.value = true;
+  if (!bridgeConnected.value || !bridgeSupportsSelfUpdate.value) {
+    updateError.value = '当前未连接到支持一键热更新的本机服务，请先下载最新便携包或运行「一键更新工作台.bat」。';
+    return;
+  }
+
+  const runSeq = ++updateRunSeq;
+  const prevPid = bridgePid.value;
+  updateError.value = null;
+  updateApplying.value = true;
+  updateStatus.value = {
+    stage: 'checking',
+    percent: 5,
+    running: true,
+    message: '正在启动本机在线更新程序…',
+    source: null,
+    targetVersion: remoteManifest.value?.version ?? null,
+    loadedBytes: 0,
+    totalBytes: 0,
+    error: null,
+  };
+
+  // 更新期间暂停存档轮询，避免重启瞬间产生噪声提示
+  bridgeWatcher?.stop();
+
+  try {
+    const res = await triggerBridgeOnlineUpdate({ force });
+    if (runSeq !== updateRunSeq) return;
+    if (res.status) {
+      updateStatus.value = res.status;
+    }
+  } catch (err) {
+    if (runSeq !== updateRunSeq) return;
+    updateError.value = err instanceof Error ? err.message : String(err);
+    updateApplying.value = false;
+    if (bridgeAutoFollow.value) bridgeWatcher?.start();
+    return;
+  }
+
+  // 持续轮询下载与校验进度，直到完成、失败或进入热重启重连阶段
+  const deadline = Date.now() + 5 * 60 * 1000;
+  while (runSeq === updateRunSeq && Date.now() < deadline) {
+    await sleepMs(400);
+    if (runSeq !== updateRunSeq) return;
+    try {
+      const st = await fetchBridgeUpdateStatus(undefined, 2000);
+      if (runSeq !== updateRunSeq) return;
+      updateStatus.value = st;
+
+      if (st.stage === 'up_to_date') {
+        updateApplying.value = false;
+        if (bridgeAutoFollow.value) bridgeWatcher?.start();
+        return;
+      }
+      if (st.stage === 'error') {
+        updateError.value = st.error || st.message || '在线更新失败';
+        updateApplying.value = false;
+        if (bridgeAutoFollow.value) bridgeWatcher?.start();
+        return;
+      }
+      if (st.stage === 'done') {
+        await sleepMs(400);
+        if (runSeq === updateRunSeq) window.location.reload();
+        return;
+      }
+      if (st.stage === 'restarting') {
+        await waitBridgeHotRestartAndReload(runSeq, prevPid, false);
+        return;
+      }
+    } catch {
+      // 网络断开通常意味着旧版 palpagos-atlas.exe 已关闭并正在替换重启
+      await waitBridgeHotRestartAndReload(runSeq, prevPid, true);
+      return;
+    }
+  }
+
+  if (runSeq === updateRunSeq) {
+    updateError.value = '等待更新响应超时，请稍后重试或手动下载安装包。';
+    updateApplying.value = false;
+    if (bridgeAutoFollow.value) bridgeWatcher?.start();
+  }
+}
 
 onMounted(async () => {
   try {
@@ -867,6 +1060,7 @@ async function onGlobalDrop(e: DragEvent) {
 }
 
 onBeforeUnmount(() => {
+  updateRunSeq++;
   bridgeWatcher?.stop();
   bridgeWatcher = null;
   wasmSaveParser.dispose();
@@ -1160,6 +1354,16 @@ onBeforeUnmount(() => {
               <span class="wb-notice-text">{{ noticeBarSummary }}</span>
             </div>
             <div class="wb-notice-actions">
+              <button
+                v-if="bridgeConnected && bridgeSupportsSelfUpdate && (hasAppUpdate || hasCliUpdate)"
+                type="button"
+                class="wb-notice-btn"
+                style="border-color: rgba(45, 212, 191, 0.52); color: #5eead4;"
+                :disabled="updateApplying"
+                @click="startBridgeOnlineUpdate(hasCliUpdate)"
+              >
+                {{ updateApplying ? '正在更新…' : '立即在线更新' }}
+              </button>
               <button type="button" class="wb-notice-btn" @click="showChangelogModal = true">
                 查看完整公告
               </button>
@@ -1270,11 +1474,16 @@ onBeforeUnmount(() => {
         :bridge-connected="bridgeConnected"
         :bridge-version="bridgeVersion"
         :bridge-offline-web="bridgeOfflineWeb"
+        :bridge-supports-self-update="bridgeSupportsSelfUpdate"
         :manifest="remoteManifest"
         :checking="checkingUpdate"
         :has-app-update="hasAppUpdate"
         :has-cli-update="hasCliUpdate"
+        :update-applying="updateApplying"
+        :update-status="updateStatus"
+        :update-error="updateError"
         @check-update="checkRemoteVersion(true)"
+        @apply-online-update="startBridgeOnlineUpdate"
         @export-diagnostic="exportSanitizedDiagnostic"
       />
     </div>

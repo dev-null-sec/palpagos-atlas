@@ -10,8 +10,43 @@ export interface LocalBridgeHealth {
   version: string;
   mode: 'read-only';
   offlineWeb?: boolean;
+  supportsSelfUpdate?: boolean;
+  port?: number;
+  pid?: number;
   worldCount: number;
   defaultWorldId: string | null;
+}
+
+export type LocalBridgeUpdateStage =
+  | 'idle'
+  | 'checking'
+  | 'downloading'
+  | 'verifying'
+  | 'extracting'
+  | 'applying'
+  | 'restarting'
+  | 'done'
+  | 'up_to_date'
+  | 'error';
+
+export interface LocalBridgeUpdateStatus {
+  stage: LocalBridgeUpdateStage;
+  percent: number;
+  running: boolean;
+  message: string;
+  source: string | null;
+  targetVersion: string | null;
+  loadedBytes: number;
+  totalBytes: number;
+  error: string | null;
+  updatedAtMs?: number;
+}
+
+export interface TriggerBridgeUpdateResult {
+  ok: boolean;
+  started?: boolean;
+  alreadyRunning?: boolean;
+  status: LocalBridgeUpdateStatus;
 }
 
 export interface LocalBridgeWorldSummary {
@@ -66,8 +101,24 @@ export class LocalBridgeError extends Error {
 }
 
 function normalizeBaseUrl(baseUrl?: string): string {
-  const raw = (baseUrl ?? DEFAULT_LOCAL_BRIDGE_URL).trim();
-  return raw.endsWith('/') ? raw.slice(0, -1) : raw;
+  if (baseUrl && baseUrl.trim()) {
+    const raw = baseUrl.trim();
+    return raw.endsWith('/') ? raw.slice(0, -1) : raw;
+  }
+  if (typeof window !== 'undefined' && window.location) {
+    const { protocol, hostname, port, origin } = window.location;
+    if (
+      protocol === 'http:' &&
+      (hostname === '127.0.0.1' || hostname === 'localhost') &&
+      port &&
+      port !== '5173' &&
+      port !== '4173' &&
+      port !== '3000'
+    ) {
+      return origin;
+    }
+  }
+  return DEFAULT_LOCAL_BRIDGE_URL;
 }
 
 function stripEtagQuotes(etag: string | null): string {
@@ -115,7 +166,7 @@ async function parseErrorResponse(resp: Response): Promise<LocalBridgeError> {
  * 未启动或连接超时时返回 null，不抛出噪声异常，确保纯网页拖档体验零打扰。
  */
 export async function probeLocalBridge(
-  baseUrl = DEFAULT_LOCAL_BRIDGE_URL,
+  baseUrl?: string,
   timeoutMs = 1200
 ): Promise<LocalBridgeHealth | null> {
   const root = normalizeBaseUrl(baseUrl);
@@ -130,6 +181,9 @@ export async function probeLocalBridge(
       version: data.version ?? '0.0.0',
       mode: 'read-only',
       offlineWeb: Boolean(data.offlineWeb),
+      supportsSelfUpdate: Boolean(data.supportsSelfUpdate),
+      port: typeof data.port === 'number' ? data.port : undefined,
+      pid: typeof data.pid === 'number' ? data.pid : undefined,
       worldCount: Number(data.worldCount ?? 0),
       defaultWorldId: data.defaultWorldId ?? null,
     };
@@ -139,10 +193,63 @@ export async function probeLocalBridge(
 }
 
 /**
+ * 查询本机程序当前在线更新进度（下载字节、校验、替换、热重启状态）。
+ */
+export async function fetchBridgeUpdateStatus(
+  baseUrl?: string,
+  timeoutMs = 2500
+): Promise<LocalBridgeUpdateStatus> {
+  const root = normalizeBaseUrl(baseUrl);
+  const resp = await fetchWithTimeout(`${root}/api/update/status`, { method: 'GET' }, timeoutMs);
+  if (!resp.ok) {
+    throw await parseErrorResponse(resp);
+  }
+  const raw = (await resp.json()) as Partial<LocalBridgeUpdateStatus>;
+  return {
+    stage: (raw.stage ?? 'idle') as LocalBridgeUpdateStage,
+    percent: Number(raw.percent ?? 0),
+    running: Boolean(raw.running),
+    message: String(raw.message ?? ''),
+    source: raw.source ?? null,
+    targetVersion: raw.targetVersion ?? null,
+    loadedBytes: Number(raw.loadedBytes ?? 0),
+    totalBytes: Number(raw.totalBytes ?? 0),
+    error: raw.error ?? null,
+    updatedAtMs: typeof raw.updatedAtMs === 'number' ? raw.updatedAtMs : undefined,
+  };
+}
+
+/**
+ * 触发本机 palpagos-atlas.exe 一键在线更新与静默热重启（受本机 Origin 白名单与 X-Pal-Update-Action 防跨站头保护）。
+ */
+export async function triggerBridgeOnlineUpdate(options: {
+  baseUrl?: string;
+  force?: boolean;
+  timeoutMs?: number;
+} = {}): Promise<TriggerBridgeUpdateResult> {
+  const root = normalizeBaseUrl(options.baseUrl);
+  const query = options.force ? '?force=1' : '';
+  const resp = await fetchWithTimeout(
+    `${root}/api/update/apply${query}`,
+    {
+      method: 'POST',
+      headers: {
+        'X-Pal-Update-Action': 'apply',
+      },
+    },
+    options.timeoutMs ?? 8000
+  );
+  if (!resp.ok) {
+    throw await parseErrorResponse(resp);
+  }
+  return (await resp.json()) as TriggerBridgeUpdateResult;
+}
+
+/**
  * 获取本地伴侣自动发现的脱敏世界列表（不含用户名、SteamID 或磁盘绝对路径）。
  */
 export async function listBridgeWorlds(
-  baseUrl = DEFAULT_LOCAL_BRIDGE_URL,
+  baseUrl?: string,
   timeoutMs = 3000
 ): Promise<LocalBridgeWorldList> {
   const root = normalizeBaseUrl(baseUrl);
@@ -157,7 +264,7 @@ export async function listBridgeWorlds(
  * 轻量查询目标世界的当前指纹（服务端仅读文件元信息，用于 F5 轮询判断是否需要重新拉档）。
  */
 export async function fetchBridgeSaveStatus(
-  baseUrl = DEFAULT_LOCAL_BRIDGE_URL,
+  baseUrl?: string,
   worldId?: string,
   timeoutMs = 3000
 ): Promise<LocalBridgeSaveStatus> {
