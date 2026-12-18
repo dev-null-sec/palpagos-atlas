@@ -21,15 +21,18 @@ import {
   Download,
   Factory,
   GitFork,
+  History,
   Image as ImageIcon,
   LayoutDashboard,
   Radio,
   RefreshCw,
   ShieldCheck,
   Upload,
+  Users,
 } from 'lucide-vue-next';
 import { DEMO_GAME_DATA, DEMO_SAVE_SNAPSHOT } from '@/services/demo-data';
 import { collectSaveBundleFromDataTransfer } from '@/services/workbench-engine';
+import { scopeSaveForPlayer } from '@/services/save-scoping';
 import {
   fetchBridgeSave,
   listBridgeWorlds,
@@ -53,6 +56,24 @@ import AtlasRadarView from '@/views/AtlasRadarView.vue';
 import PalboxProgressView from '@/views/PalboxProgressView.vue';
 import WikiCodexView from '@/views/WikiCodexView.vue';
 import PosterExportModal from '@/components/PosterExportModal.vue';
+import ChangelogModal, { type VersionManifest } from '@/components/ChangelogModal.vue';
+
+const APP_VERSION = '1.0.0';
+const REMOTE_VERSION_ENDPOINTS: Array<{ label: string; url: string }> = [
+  { label: '本地清单', url: './version.json' },
+  { label: 'GitHub Pages', url: 'https://dev-null-sec.github.io/palpagos-atlas/version.json' },
+  { label: 'GitHub Raw', url: 'https://raw.githubusercontent.com/dev-null-sec/palpagos-atlas/main/public/version.json' },
+];
+
+function compareSemver(a: string, b: string): number {
+  const pa = a.replace(/^v/i, '').split('.').map((n) => Number.parseInt(n, 10) || 0);
+  const pb = b.replace(/^v/i, '').split('.').map((n) => Number.parseInt(n, 10) || 0);
+  for (let i = 0; i < 3; i++) {
+    const diff = (pa[i] ?? 0) - (pb[i] ?? 0);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
 
 const themeOverrides: GlobalThemeOverrides = {
   common: {
@@ -117,6 +138,12 @@ const highlightedPalId = ref<string | undefined>(undefined);
 const breedingPresetSpeciesId = ref<string | undefined>(undefined);
 const atlasFocusMarkerGuid = ref<string | undefined>(undefined);
 const showPosterModal = ref(false);
+const showChangelogModal = ref(false);
+const remoteManifest = ref<VersionManifest | null>(null);
+const checkingUpdate = ref(false);
+const updateSourceLabel = ref('本地清单');
+const dismissedUpdateBanner = ref(false);
+const scopeToActivePlayer = ref(true);
 
 const lang = ref<'zh' | 'en'>('zh');
 const isZh = computed(() => lang.value === 'zh');
@@ -138,6 +165,8 @@ let parseSeq = 0;
 
 // 本机只读微服（pal-save-cli serve）实时跟进状态
 const bridgeConnected = ref(false);
+const bridgeVersion = ref<string | null>(null);
+const bridgeOfflineWeb = ref(false);
 const bridgeProbing = ref(false);
 const bridgeAutoFollow = ref(true);
 const bridgeWorlds = ref<LocalBridgeWorldSummary[]>([]);
@@ -211,6 +240,8 @@ async function initOrRefreshBridge(manualProbe = false) {
     const health = await probeLocalBridge();
     if (!health) {
       bridgeConnected.value = false;
+      bridgeVersion.value = null;
+      bridgeOfflineWeb.value = false;
       bridgeWatcher?.stop();
       bridgeWatcher = null;
       if (manualProbe) {
@@ -222,6 +253,8 @@ async function initOrRefreshBridge(manualProbe = false) {
     }
 
     bridgeConnected.value = true;
+    bridgeVersion.value = health.version;
+    bridgeOfflineWeb.value = Boolean(health.offlineWeb);
     const list = await listBridgeWorlds();
     bridgeWorlds.value = list.worlds;
     const targetWorldId =
@@ -340,6 +373,64 @@ const bridgeWorldOptions = computed(() =>
   }))
 );
 
+async function fetchJsonWithTimeout<T>(url: string, timeoutMs = 4500): Promise<T | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const resp = await fetch(url, { cache: 'no-store', signal: controller.signal });
+    if (!resp.ok) return null;
+    return (await resp.json()) as T;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function checkRemoteVersion(preferRemote = false) {
+  checkingUpdate.value = true;
+  try {
+    const isLocalHost =
+      typeof window !== 'undefined' &&
+      (window.location.hostname === '127.0.0.1' ||
+        window.location.hostname === 'localhost' ||
+        window.location.protocol === 'file:');
+
+    const localData = await fetchJsonWithTimeout<VersionManifest>('./version.json', 2500);
+    if (localData && (!remoteManifest.value || compareSemver(localData.version, remoteManifest.value.version) >= 0)) {
+      remoteManifest.value = localData;
+      updateSourceLabel.value = '本地清单';
+    }
+
+    if (preferRemote || isLocalHost) {
+      for (const ep of REMOTE_VERSION_ENDPOINTS.slice(1)) {
+        const remote = await fetchJsonWithTimeout<VersionManifest>(ep.url, 3800);
+        if (remote && remote.version) {
+          remoteManifest.value = remote;
+          updateSourceLabel.value = ep.label;
+          break;
+        }
+      }
+    }
+  } finally {
+    checkingUpdate.value = false;
+  }
+}
+
+const hasAppUpdate = computed(() => {
+  if (!remoteManifest.value?.version) return false;
+  return compareSemver(remoteManifest.value.version, APP_VERSION) > 0;
+});
+
+const hasCliUpdate = computed(() => {
+  if (!bridgeConnected.value || !bridgeVersion.value || !remoteManifest.value) return false;
+  const targetVer = remoteManifest.value.minCliVersion ?? remoteManifest.value.version;
+  return (
+    compareSemver(remoteManifest.value.version, bridgeVersion.value) > 0 ||
+    compareSemver(targetVer, bridgeVersion.value) > 0
+  );
+});
+
 onMounted(async () => {
   try {
     const resp = await fetch('./data/game/game_data.json');
@@ -355,6 +446,7 @@ onMounted(async () => {
     // 离线 file:// 回退内置示范数据
   }
   void initOrRefreshBridge(false);
+  void checkRemoteVersion(false);
 });
 
 const activePlayer = computed(
@@ -365,7 +457,16 @@ const activePlayer = computed(
 
 const activeGuild = computed(() =>
   currentSave.value.guilds.find((g) => g.guildId === activePlayer.value?.guildId) ??
+  currentSave.value.guilds.find((g) =>
+    g.memberPlayerUids.some((m) => m.toLowerCase() === (activePlayer.value?.playerUid ?? '').toLowerCase())
+  ) ??
   currentSave.value.guilds[0]
+);
+
+const isMultiplayerSave = computed(() => currentSave.value.players.length > 1);
+
+const scopedSave = computed(() =>
+  scopeSaveForPlayer(currentSave.value, selectedPlayerUid.value, scopeToActivePlayer.value)
 );
 
 const playerOptions = computed(() =>
@@ -389,7 +490,7 @@ const coreNavItems = computed(() => [
     labelZh: '据点产能检查',
     labelEn: 'Base Check',
     icon: Factory,
-    badge: `${currentSave.value.baseCamps.length}`,
+    badge: `${scopedSave.value.baseCamps.length}`,
   },
 ]);
 
@@ -465,6 +566,8 @@ function exportSanitizedDiagnostic() {
   const s = currentSave.value;
   const payload = {
     tool: 'Palpagos Atlas',
+    appVersion: APP_VERSION,
+    bridgeVersion: bridgeVersion.value,
     exportedAt: new Date().toISOString(),
     schemaVersion: s.schemaVersion,
     gameDataSpeciesCount: gameData.value.species.length,
@@ -475,6 +578,7 @@ function exportSanitizedDiagnostic() {
       uncompressedBytes: s.worldMeta.uncompressedBytes,
       parseDurationMs: s.worldMeta.parseDurationMs,
       baseCampWorkerMaxNum: s.worldMeta.baseCampWorkerMaxNum,
+      savedUsingMod: Boolean(s.worldMeta.savedUsingMod),
       loadedParts: s.worldMeta.loadedParts,
     },
     counts: {
@@ -648,17 +752,40 @@ function resetToDemoSave() {
 function mergePickedFiles(files: FileList) {
   const incoming: SaveInputFileBundle = { playerSavs: [] };
   let matchedCount = 0;
+  let bestLevelDepth = Infinity;
+  let bestMetaDepth = Infinity;
+  let bestOptDepth = Infinity;
   for (const f of Array.from(files)) {
+    const rel = ((f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name).replace(/\\/g, '/');
+    const relLower = rel.toLowerCase();
+    if (
+      relLower.includes('/backup/') ||
+      relLower.startsWith('backup/') ||
+      relLower.includes('/palworld-pal-editor-backup/')
+    ) {
+      continue;
+    }
     const low = f.name.toLowerCase();
+    if (low.endsWith('_dps.sav')) continue;
+    const depth = rel.split('/').length;
     if (low === 'level.sav') {
-      incoming.levelSav = f;
-      matchedCount++;
+      if (depth <= bestLevelDepth) {
+        bestLevelDepth = depth;
+        incoming.levelSav = f;
+        matchedCount++;
+      }
     } else if (low === 'levelmeta.sav') {
-      incoming.levelMetaSav = f;
-      matchedCount++;
+      if (depth <= bestMetaDepth) {
+        bestMetaDepth = depth;
+        incoming.levelMetaSav = f;
+        matchedCount++;
+      }
     } else if (low === 'worldoption.sav') {
-      incoming.worldOptionSav = f;
-      matchedCount++;
+      if (depth <= bestOptDepth) {
+        bestOptDepth = depth;
+        incoming.worldOptionSav = f;
+        matchedCount++;
+      }
     } else if (low === 'globalpalstorage.sav') {
       incoming.globalPalStorageSav = f;
       matchedCount++;
@@ -746,7 +873,7 @@ onBeforeUnmount(() => {
           </div>
           <div style="display: flex; align-items: baseline; gap: 8px; white-space: nowrap;">
             <strong style="font-size: 15.5px; letter-spacing: -0.01em; color: #f8fafc;">{{ isZh ? '《帕洛斯图志》' : 'Palpagos Atlas' }}</strong>
-            <span class="wb-muted wb-brand-ver" style="font-size: 11.5px;">{{ isZh ? 'v1.1 工作台' : 'v1.1 Suite' }}</span>
+            <span class="wb-muted wb-brand-ver" style="font-size: 11.5px;">{{ isZh ? '1.1 存档工作台' : 'Palworld 1.1 Suite' }}</span>
           </div>
           <span
             class="wb-pill-stat wb-readonly-badge"
@@ -787,6 +914,26 @@ onBeforeUnmount(() => {
             style="width: 164px;"
             :options="playerOptions"
           />
+          <n-tooltip v-if="isMultiplayerSave" trigger="hover" placement="bottom">
+            <template #trigger>
+              <n-button
+                size="small"
+                :type="scopeToActivePlayer ? 'info' : 'warning'"
+                secondary
+                @click="scopeToActivePlayer = !scopeToActivePlayer"
+              >
+                <template #icon><Users :size="13" /></template>
+                {{ scopeToActivePlayer ? '仅看本人与公会' : '全服视角' }}
+              </n-button>
+            </template>
+            <div style="max-width: 260px; font-size: 12px; line-height: 1.55;">
+              {{
+                scopeToActivePlayer
+                  ? '已隔离其他玩家私人帕鲁箱与他家公会据点（点击可切换为服主全服视角）。'
+                  : '当前展示全服所有玩家的帕鲁与据点（点击可切回仅看所选玩家与所属公会）。'
+              }}
+            </div>
+          </n-tooltip>
           <span
             v-else-if="playerOptions.length === 1"
             class="wb-pill-stat wb-player-pill"
@@ -935,10 +1082,45 @@ onBeforeUnmount(() => {
               <template #icon><Download :size="12" /></template>
               导出排查日志
             </n-button>
+            <n-button
+              size="tiny"
+              quaternary
+              style="margin-top: 2px; width: 100%; justify-content: center;"
+              @click="showChangelogModal = true"
+            >
+              <template #icon><History :size="12" /></template>
+              <span style="display: inline-flex; align-items: center; gap: 5px;">
+                <span>v{{ APP_VERSION }} · 更新日志</span>
+                <span
+                  v-if="hasAppUpdate || hasCliUpdate"
+                  style="width: 6px; height: 6px; border-radius: 50%; background: var(--wb-gold); box-shadow: 0 0 8px rgba(234,182,77,0.8);"
+                />
+              </span>
+            </n-button>
           </div>
         </aside>
 
         <main class="wb-main">
+          <n-alert
+            v-if="(hasAppUpdate || hasCliUpdate) && !dismissedUpdateBanner && remoteManifest"
+            type="warning"
+            closable
+            style="margin-bottom: 14px;"
+            @close="dismissedUpdateBanner = true"
+          >
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
+              <span v-if="hasAppUpdate">
+                发现工作台新版本 <strong>v{{ remoteManifest.version }}</strong>（{{ remoteManifest.title }}）
+              </span>
+              <span v-else>
+                检测到本机自动跟进程序（<strong>v{{ bridgeVersion }}</strong>）早于最新版 <strong>v{{ remoteManifest.version }}</strong>，建议更新至最新 Windows 离线整合包以获得完整兼容。
+              </span>
+              <n-button size="tiny" secondary type="warning" @click="showChangelogModal = true">
+                查看更新日志与下载
+              </n-button>
+            </div>
+          </n-alert>
+
           <n-alert v-if="draggingOver" type="info" style="margin-bottom: 14px;">
             松手即可自动递归识别整个世界存档目录（<code>Level.sav</code> + <code>Players/*.sav</code> + <code>WorldOption.sav</code>），也支持单独补拖上一级目录中的 <code>GlobalPalStorage.sav</code>。
           </n-alert>
@@ -962,7 +1144,7 @@ onBeforeUnmount(() => {
 
           <OverviewView
             v-if="activeTab === 'overview'"
-            :save="currentSave"
+            :save="scopedSave"
             :player="activePlayer"
             :guild="activeGuild"
             :game-data="gameData"
@@ -973,7 +1155,7 @@ onBeforeUnmount(() => {
           />
           <BreedingLabView
             v-else-if="activeTab === 'breeding'"
-            :save="currentSave"
+            :save="scopedSave"
             :player="activePlayer"
             :game-data="gameData"
             :tech-filter-enabled="techFilterEnabled"
@@ -983,7 +1165,7 @@ onBeforeUnmount(() => {
           />
           <BaseOpsView
             v-else-if="activeTab === 'base'"
-            :save="currentSave"
+            :save="scopedSave"
             :guild="activeGuild"
             :game-data="gameData"
             :tech-filter-enabled="techFilterEnabled"
@@ -994,7 +1176,7 @@ onBeforeUnmount(() => {
           />
           <AtlasRadarView
             v-else-if="activeTab === 'atlas'"
-            :save="currentSave"
+            :save="scopedSave"
             :player="activePlayer"
             :game-data="gameData"
             :tech-filter-enabled="techFilterEnabled"
@@ -1004,7 +1186,7 @@ onBeforeUnmount(() => {
           />
           <PalboxProgressView
             v-else-if="activeTab === 'palbox'"
-            :save="currentSave"
+            :save="scopedSave"
             :player="activePlayer"
             :guild="activeGuild"
             :game-data="gameData"
@@ -1014,7 +1196,7 @@ onBeforeUnmount(() => {
           />
           <WikiCodexView
             v-else-if="activeTab === 'codex'"
-            :save="currentSave"
+            :save="scopedSave"
             :player="activePlayer"
             :game-data="gameData"
             :lang="lang"
@@ -1027,11 +1209,25 @@ onBeforeUnmount(() => {
 
       <PosterExportModal
         v-model:show="showPosterModal"
-        :save="currentSave"
+        :save="scopedSave"
         :player="activePlayer"
         :guild="activeGuild"
         :game-data="gameData"
         :lang="lang"
+      />
+
+      <ChangelogModal
+        v-model:show="showChangelogModal"
+        :app-version="APP_VERSION"
+        :bridge-connected="bridgeConnected"
+        :bridge-version="bridgeVersion"
+        :bridge-offline-web="bridgeOfflineWeb"
+        :manifest="remoteManifest"
+        :checking="checkingUpdate"
+        :has-app-update="hasAppUpdate"
+        :has-cli-update="hasCliUpdate"
+        :update-source-label="updateSourceLabel"
+        @check-update="checkRemoteVersion(true)"
       />
     </div>
   </n-config-provider>

@@ -77,6 +77,8 @@ export async function collectSaveBundleFromDataTransfer(
     const lower = file.name.toLowerCase();
     const pathLower = relPath.toLowerCase();
     if (!lower.endsWith('.sav')) continue;
+    // 跳过专属服务器 1.0/1.1 维度帕鲁终端伴生档（*_dps.sav），避免被当成玩家个人存档报错
+    if (lower.endsWith('_dps.sav')) continue;
     detectedNames.push(relPath);
 
     if (lower === 'level.sav') {

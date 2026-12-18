@@ -1,0 +1,34 @@
+name: 功能建议 / 数据补充 (Feature Request)
+description: 提出新功能想法、1.1 新玩法追踪需求、配种/据点建议或地图标点纠偏
+title: "[建议] "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: module
+    attributes:
+      label: 涉及的功能模块
+      options:
+        - 牧场总览与版本进度
+        - 配种规划与「霸」难度备战
+        - 据点产能与挂机检查
+        - 全岛与世界树互动地图
+        - 帕鲁箱与传奇设计图查漏
+        - 帕鲁百科图鉴与词条
+        - Windows 便携版 / 在线更新 / 其他
+    validations:
+      required: true
+
+  - type: textarea
+    id: scenario
+    attributes:
+      label: 你在游戏里的真实场景与痛点
+      description: 描述你在游玩时遇到了什么麻烦，希望工作台怎么帮你省事。
+      placeholder: 例如：我在规划配种时经常想知道……
+    validations:
+      required: true
+
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: 期望的实现效果（可选）
+      placeholder: 如有参考图或理想交互方式，欢迎贴在这里。

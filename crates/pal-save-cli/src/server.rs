@@ -25,6 +25,7 @@ const PARSE_RETRY_DELAY_MS: u64 = 150;
 const DEFAULT_ALLOWED_HTTPS_ORIGINS: &[&str] = &[
     "https://dev-null-sec.github.io",
     "https://luo-5.github.io",
+    "https://cnb.cool",
 ];
 
 #[derive(Debug, Clone)]
@@ -32,6 +33,23 @@ pub struct ServerConfig {
     pub save_root: PathBuf,
     pub port: u16,
     pub extra_allowed_origins: Vec<String>,
+    /// 随包附带的离线静态前端目录（`web/` 或 `dist/`），存在时由 `http://127.0.0.1:<port>/` 直接托管，国内无梯子也能秒开。
+    pub static_web_dir: Option<PathBuf>,
+}
+
+/// 探测可执行文件同级或工作目录下的离线前端静态包（优先 `<exe_dir>/web`，其次 `<exe_dir>/dist`）。
+pub fn detect_bundled_web_dir() -> Option<PathBuf> {
+    if let Ok(exe) = env::current_exe() {
+        if let Some(exe_dir) = exe.parent() {
+            for sub in ["web", "dist"] {
+                let candidate = exe_dir.join(sub);
+                if candidate.join("index.html").is_file() {
+                    return Some(candidate);
+                }
+            }
+        }
+    }
+    None
 }
 
 #[derive(Debug, Clone)]
@@ -570,6 +588,23 @@ fn handle_client_connection(mut stream: TcpStream, rt: &BridgeRuntime) {
         "/api/worlds" => handle_worlds(&mut stream, rt, allowed_origin),
         "/api/status" => handle_status(&mut stream, rt, &req, allowed_origin),
         "/api/save" | "/api/save/latest" => handle_save(&mut stream, rt, &req, allowed_origin),
+        path if !path.starts_with("/api/") => {
+            if let Some(ref web_dir) = rt.config.static_web_dir {
+                handle_static_file(&mut stream, web_dir, path, allowed_origin);
+            } else {
+                write_json(
+                    &mut stream,
+                    &ResponseOptions {
+                        status: 404,
+                        reason: "Not Found",
+                        allowed_origin,
+                        include_pna: false,
+                        extra_headers: &[],
+                    },
+                    &json!({ "error": "NOT_FOUND", "message": "未知接口路径" }),
+                );
+            }
+        }
         _ => write_json(
             &mut stream,
             &ResponseOptions {
@@ -581,6 +616,142 @@ fn handle_client_connection(mut stream: TcpStream, rt: &BridgeRuntime) {
             },
             &json!({ "error": "NOT_FOUND", "message": "未知接口路径" }),
         ),
+    }
+}
+
+fn guess_content_type(path: &Path) -> &'static str {
+    match path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .as_deref()
+    {
+        Some("html") => "text/html; charset=utf-8",
+        Some("js") | Some("mjs") => "application/javascript; charset=utf-8",
+        Some("css") => "text/css; charset=utf-8",
+        Some("json") => "application/json; charset=utf-8",
+        Some("wasm") => "application/wasm",
+        Some("webp") => "image/webp",
+        Some("png") => "image/png",
+        Some("jpg") | Some("jpeg") => "image/jpeg",
+        Some("svg") => "image/svg+xml",
+        Some("ico") => "image/x-icon",
+        Some("txt") => "text/plain; charset=utf-8",
+        Some("xml") => "application/xml; charset=utf-8",
+        _ => "application/octet-stream",
+    }
+}
+
+fn handle_static_file(
+    stream: &mut TcpStream,
+    web_root: &Path,
+    req_path: &str,
+    allowed_origin: Option<&str>,
+) {
+    let rel = req_path.trim_start_matches('/');
+    let rel = if rel.is_empty() { "index.html" } else { rel };
+    if rel.contains("..") || rel.contains('\\') || rel.contains('\0') {
+        write_http_response(
+            stream,
+            &ResponseOptions {
+                status: 403,
+                reason: "Forbidden",
+                allowed_origin,
+                include_pna: false,
+                extra_headers: &[],
+            },
+            Some("text/plain; charset=utf-8"),
+            b"Forbidden",
+        );
+        return;
+    }
+
+    let Ok(canon_root) = fs::canonicalize(web_root) else {
+        write_http_response(
+            stream,
+            &ResponseOptions {
+                status: 404,
+                reason: "Not Found",
+                allowed_origin,
+                include_pna: false,
+                extra_headers: &[],
+            },
+            Some("text/plain; charset=utf-8"),
+            b"Offline web root missing",
+        );
+        return;
+    };
+
+    let candidate = web_root.join(rel);
+    let target = if candidate.is_file() {
+        candidate
+    } else if !rel.contains('.') {
+        web_root.join("index.html")
+    } else {
+        candidate
+    };
+
+    let Ok(canon_target) = fs::canonicalize(&target) else {
+        write_http_response(
+            stream,
+            &ResponseOptions {
+                status: 404,
+                reason: "Not Found",
+                allowed_origin,
+                include_pna: false,
+                extra_headers: &[],
+            },
+            Some("text/plain; charset=utf-8"),
+            b"Not Found",
+        );
+        return;
+    };
+
+    if !canon_target.starts_with(&canon_root) || !canon_target.is_file() {
+        write_http_response(
+            stream,
+            &ResponseOptions {
+                status: 403,
+                reason: "Forbidden",
+                allowed_origin,
+                include_pna: false,
+                extra_headers: &[],
+            },
+            Some("text/plain; charset=utf-8"),
+            b"Forbidden",
+        );
+        return;
+    }
+
+    match fs::read(&canon_target) {
+        Ok(bytes) => {
+            write_http_response(
+                stream,
+                &ResponseOptions {
+                    status: 200,
+                    reason: "OK",
+                    allowed_origin,
+                    include_pna: false,
+                    extra_headers: &[],
+                },
+                Some(guess_content_type(&canon_target)),
+                &bytes,
+            );
+        }
+        Err(_) => {
+            write_http_response(
+                stream,
+                &ResponseOptions {
+                    status: 500,
+                    reason: "Internal Server Error",
+                    allowed_origin,
+                    include_pna: false,
+                    extra_headers: &[],
+                },
+                Some("text/plain; charset=utf-8"),
+                b"Read failed",
+            );
+        }
     }
 }
 
@@ -601,6 +772,7 @@ fn handle_health(stream: &mut TcpStream, rt: &BridgeRuntime, allowed_origin: Opt
             "service": "pal-save-cli",
             "version": env!("CARGO_PKG_VERSION"),
             "mode": "read-only",
+            "offlineWeb": rt.config.static_web_dir.is_some(),
             "worldCount": worlds.len(),
             "defaultWorldId": default_world_id,
         }),
@@ -938,9 +1110,12 @@ fn inspect_world_dir(root: &Path, world_dir: &Path) -> Option<DiscoveredWorld> {
                 .filter_map(|e| e.ok().map(|x| x.path()))
                 .filter(|p| {
                     p.is_file()
-                        && p.extension()
-                            .and_then(|ext| ext.to_str())
-                            .is_some_and(|ext| ext.eq_ignore_ascii_case("sav"))
+                        && p.file_name()
+                            .and_then(|n| n.to_str())
+                            .is_some_and(|n| {
+                                let lower = n.to_ascii_lowercase();
+                                lower.ends_with(".sav") && !lower.ends_with("_dps.sav")
+                            })
                 })
                 .collect();
             paths.sort();
@@ -1368,6 +1543,7 @@ mod tests {
             save_root: tmp.clone(),
             port: 0,
             extra_allowed_origins: Vec::new(),
+            static_web_dir: None,
         })
         .expect("start bridge server");
         let addr = srv.local_addr();

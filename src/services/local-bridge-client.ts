@@ -9,6 +9,7 @@ export interface LocalBridgeHealth {
   service: string;
   version: string;
   mode: 'read-only';
+  offlineWeb?: boolean;
   worldCount: number;
   defaultWorldId: string | null;
 }
@@ -128,6 +129,7 @@ export async function probeLocalBridge(
       service: data.service ?? 'pal-save-cli',
       version: data.version ?? '0.0.0',
       mode: 'read-only',
+      offlineWeb: Boolean(data.offlineWeb),
       worldCount: Number(data.worldCount ?? 0),
       defaultWorldId: data.defaultWorldId ?? null,
     };

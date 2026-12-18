@@ -43,6 +43,8 @@ pub struct SaveWorldMeta {
     pub parse_duration_ms: u64,
     pub base_camp_worker_max_num: Option<u32>,
     pub pal_egg_default_hatching_time_hours: Option<f32>,
+    #[serde(default)]
+    pub saved_using_mod: bool,
     pub loaded_parts: LoadedSaveParts,
 }
 

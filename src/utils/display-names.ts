@@ -28,6 +28,18 @@ const SPECIAL_SPECIES_LABELS: Array<{ test: RegExp; zh: string; en: string; badg
   },
 ];
 
+export function isKnownSpecialEntity(speciesId: string): boolean {
+  return SPECIAL_SPECIES_LABELS.some((rule) => rule.test.test(speciesId));
+}
+
+export function formatModPassiveLabel(rawId: string): string {
+  const cleaned = rawId
+    .replace(/^(MOD_|Mod_|Custom_)/, '')
+    .replace(/_/g, ' ')
+    .trim();
+  return cleaned || rawId;
+}
+
 export function formatSpeciesDisplayName(
   speciesId: string,
   lookup: SpeciesLookup,

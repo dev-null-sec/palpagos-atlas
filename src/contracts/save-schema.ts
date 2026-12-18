@@ -28,6 +28,8 @@ export interface SaveWorldMeta {
   /** 来自 WorldOption.sav（若未导入则显示默认估算值并标明） */
   baseCampWorkerMaxNum?: number;
   palEggDefaultHatchingTimeHours?: number;
+  /** 存档头是否记录了 bSavedUsingMod（存在 Mod 物种/词条/建筑时自动以安全兼容模式读取） */
+  savedUsingMod?: boolean;
   loadedParts: LoadedSaveParts;
 }
 

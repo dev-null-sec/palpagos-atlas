@@ -1244,6 +1244,11 @@ pub fn parse_save_bundle(input: &SaveBundleInput<'_>) -> Result<ParsedSaveContra
     let mut item_container_to_player: HashMap<String, String> = HashMap::new();
 
     for p_in in &input.player_savs {
+        // 跳过 1.0/1.1 联机/专用服 Players/ 目录中的次元帕鲁箱文件 (*_dps.sav)，防止误当成玩家个人档案报错
+        let lower_name = p_in.file_name.to_ascii_lowercase();
+        if lower_name.ends_with("_dps.sav") {
+            continue;
+        }
         match parse_player_sav(p_in, &mut warnings) {
             Ok((pf, comp, dec_len)) => {
                 if primary_compression == "RawGVAS" {
@@ -1774,6 +1779,7 @@ pub fn parse_save_bundle(input: &SaveBundleInput<'_>) -> Result<ParsedSaveContra
             pal_egg_default_hatching_time_hours: world_option
                 .as_ref()
                 .and_then(|o| o.pal_egg_default_hatching_time_hours),
+            saved_using_mod: level_data.as_ref().is_some_and(|ld| ld.saved_using_mod),
             loaded_parts: LoadedSaveParts {
                 has_level_sav,
                 has_player_sav,

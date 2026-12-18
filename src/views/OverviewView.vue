@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { NAlert, NButton, NTag } from 'naive-ui';
+import { NAlert, NButton, NTag, NTooltip } from 'naive-ui';
 import {
   ArrowUpRight,
   CheckCircle2,
@@ -8,6 +8,7 @@ import {
 } from 'lucide-vue-next';
 import type { GameDataBundle } from '@/contracts/game-data';
 import type { GuildSummary, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
+import { inspectSaveModStats } from '@/services/save-scoping';
 import PalAvatar from '@/components/PalAvatar.vue';
 
 export type WorkbenchTab = 'overview' | 'breeding' | 'base' | 'atlas' | 'palbox' | 'codex';
@@ -157,6 +158,10 @@ const hasHealthIssue = computed(
   () => healthAlerts.value.length > 0 || props.save.warnings.length > 0
 );
 const cleanWorldName = computed(() => props.save.worldMeta.worldName.replace(/（Skeleton Demo）|\(Skeleton Demo\)/g, '').trim());
+const modStats = computed(() =>
+  inspectSaveModStats(props.save, props.gameData.species, props.gameData.passives)
+);
+const isMultiplayerSave = computed(() => props.save.players.length > 1);
 </script>
 
 <template>
@@ -218,6 +223,23 @@ const cleanWorldName = computed(() => props.save.worldMeta.worldName.replace(/�
             <n-tag size="tiny" type="info" :bordered="false">读档 {{ save.worldMeta.parseDurationMs }} ms</n-tag>
             <n-tag size="tiny" :type="hasHealthIssue ? 'warning' : 'success'" :bordered="false">
               {{ hasHealthIssue ? `有 ${healthAlerts.length + save.warnings.length} 条提醒` : '存档正常' }}
+            </n-tag>
+            <n-tooltip v-if="modStats.isModded" trigger="hover" placement="top">
+              <template #trigger>
+                <n-tag
+                  size="tiny"
+                  :bordered="true"
+                  style="border-color: rgba(167,139,250,0.5); color: #ddd6fe; background: rgba(139,92,246,0.16); cursor: help;"
+                >
+                  Mod 兼容模式
+                </n-tag>
+              </template>
+              <div style="max-width: 280px; font-size: 12px; line-height: 1.55;">
+                已识别到非原版 Mod 内容（{{ modStats.unknownSpeciesIds.length }} 种自定义物种 · {{ modStats.unknownPassiveIds.length }} 条自定义词条，涉及 {{ modStats.modPalCount }} 只帕鲁）。工作台将安全保留展示，并在原版配种推导中自动跳过非原版物种。
+              </div>
+            </n-tooltip>
+            <n-tag v-if="isMultiplayerSave" size="tiny" type="info" :bordered="false">
+              联机档 · {{ save.players.length }} 人 / {{ save.guilds.length }} 公会
             </n-tag>
           </div>
           <div class="wb-muted" style="margin-top: 4px; color: #cbd5e1;">

@@ -1075,3 +1075,53 @@ fn test_real_samples_if_env_provided() {
         );
     }
 }
+
+#[test]
+fn mod_save_and_dedicated_server_dps_file_are_safely_handled() {
+    // 1. Mod 帕鲁/词条/超 80 级参数容错
+    let mut sp_mod = Vec::new();
+    let mut s_char = Vec::new();
+    push_fstring_ascii(&mut s_char, "Mod_CyberDragon_X");
+    push_prop_plain(&mut sp_mod, "CharacterID", "NameProperty", &s_char);
+    push_prop_byte(&mut sp_mod, "Level", 120);
+    push_prop_string_array(
+        &mut sp_mod,
+        "PassiveSkillList",
+        "NameProperty",
+        &["Legend", "Mod_HyperWork", "Mod_CustomCrit", "CraftSpeed_up3", "Mod_FifthSlot"],
+    );
+    push_none(&mut sp_mod);
+    let parsed_mod = parse_save_parameter_props(&sp_mod).unwrap();
+    assert_eq!(parsed_mod.species_id, "Mod_CyberDragon_X");
+    assert_eq!(parsed_mod.level, 120);
+    assert_eq!(parsed_mod.passive_ids.len(), 5);
+
+    // 2. 专用服 Players/ 中的 *_dps.sav 次元帕鲁箱文件应静默跳过，不产生伪报错或空玩家
+    let mut level_props = Vec::new();
+    push_none(&mut level_props);
+    let mut wsd = Vec::new();
+    push_prop_bool(&mut wsd, "bSavedUsingMod", true);
+    push_prop_struct(&mut wsd, "worldSaveData", "PalWorldSaveData", &level_props);
+    push_none(&mut wsd);
+    let mut gvas = Vec::new();
+    push_gvas_header(&mut gvas, "/Script/Pal.PalWorldSaveGame");
+    gvas.extend_from_slice(&wsd);
+    gvas.extend_from_slice(&0u32.to_le_bytes());
+
+    let out = parse_save_bundle(&SaveBundleInput {
+        level_sav: Some(&gvas),
+        player_savs: vec![PlayerSavInput {
+            file_name: "11223344556677889900AABBCCDDEEFF_dps.sav",
+            bytes: b"NOT_A_PLAYER_PROFILE_DPS_STUB",
+        }],
+        ..Default::default()
+    })
+    .unwrap();
+    assert!(out.world_meta.saved_using_mod, "应透出 bSavedUsingMod=true 标记");
+    assert!(
+        !out.warnings.iter().any(|w| w.code == "PLAYER_SAV_PARSE_FAILED"),
+        "应静默跳过 *_dps.sav 不报玩家解析失败警告: {:?}",
+        out.warnings
+    );
+    assert!(out.players.is_empty());
+}

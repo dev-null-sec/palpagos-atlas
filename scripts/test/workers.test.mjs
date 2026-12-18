@@ -11,6 +11,7 @@ import {
   DEFAULT_NODE_BUDGET,
 } from '../../src/workers/breeding-solver.core.ts';
 import { auditBaseCampCore, buildSpeciesLookup } from '../../src/workers/base-audit.core.ts';
+import { inspectSaveModStats, scopeSaveForPlayer } from '../../src/services/save-scoping.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '../..');
@@ -32,6 +33,8 @@ function makePal(overrides) {
     ivs: overrides.ivs ?? { hp: 70, shot: 70, melee: 70, defense: 70 },
     equippedActiveSkills: [],
     passiveIds: overrides.passiveIds ?? [],
+    ownerPlayerUid: overrides.ownerPlayerUid,
+    guildId: overrides.guildId,
     location: overrides.location ?? { kind: 'palbox', boxPage: 1, boxSlot: 1 },
   };
 }
@@ -597,6 +600,170 @@ test('据点红灯体检：搬运严重失衡（满地掉矿）、床位/饲料�
   });
   const copperNormal = normalAudit.productionEstimates?.find((e) => e.key === 'mine_copper')?.estimatedPerHour ?? 0;
   assert.ok(copperBrutal > copperNormal, `残酷换挡预估采矿产能 (${copperBrutal}) 应高于正常档 (${copperNormal})`);
+});
+
+test('Mod 存档兼容：未知 Mod 物种、5 词条超限、Lv.120 与 Mod 建筑安全跳过不崩溃', () => {
+  const moddedOwned = [
+    makePal({
+      instanceId: 'MOD_CYBER_1',
+      speciesId: 'Mod_CyberDragon_X',
+      level: 120,
+      gender: 'Female',
+      passiveIds: ['Legend', 'Mod_HyperWork', 'Mod_Overclock', 'CraftSpeed_up3', 'Mod_ExtraSlot5'],
+      location: { kind: 'base', baseCampId: 'BASE_MOD' },
+    }),
+    makePal({
+      instanceId: 'VANILLA_SHEEP_M',
+      speciesId: 'SheepBall',
+      level: 50,
+      gender: 'Male',
+      passiveIds: ['CraftSpeed_up2'],
+    }),
+    makePal({
+      instanceId: 'VANILLA_SHEEP_F',
+      speciesId: 'SheepBall',
+      level: 50,
+      gender: 'Female',
+      passiveIds: ['CraftSpeed_up3'],
+    }),
+  ];
+
+  const breedRes = solveBreedingCore({
+    targetSpeciesId: 'SheepBall',
+    requiredPassiveIds: ['CraftSpeed_up2', 'CraftSpeed_up3'],
+    inventoryOnly: true,
+    maxGenerations: 2,
+    prioritizeHighIv: false,
+    ownedPals: moddedOwned,
+    speciesList: gameData.species,
+    uniqueCombos: gameData.uniqueCombos,
+  });
+  assert.ok(breedRes.routes.length > 0, '含 Mod 帕鲁的库存应仍能为原版目标算出合法路线');
+  assert.ok(breedRes.note?.includes('已自动跳过 1 只 Mod 物种'), `应温和提示跳过的 Mod 物种：${breedRes.note}`);
+
+  const baseAudit = auditBaseCampCore({
+    baseCamp: {
+      baseCampId: 'BASE_MOD',
+      name: 'Mod 实验基地',
+      guildId: 'G1',
+      level: 25,
+      pixelX: 500,
+      pixelY: 500,
+      gameX: 0,
+      gameY: 0,
+      workerPalIds: ['MOD_CYBER_1', 'VANILLA_SHEEP_M'],
+      facilities: [
+        { instanceId: 'M1', objectId: 'Mod_SuperReactor_9000', isBuilt: true },
+        { instanceId: 'M2', objectId: 'CopperPit_2', isBuilt: true },
+      ],
+      storedSchematicItemIds: [],
+      palBedCount: 2,
+      hotSpringCount: 1,
+      foodBoxCount: 1,
+    },
+    focus: 'nocturnal_24h',
+    candidatePals: moddedOwned,
+    lockedOtherBasePalIds: [],
+    gameData: {
+      species: gameData.species,
+      passives: gameData.passives,
+      facilities: gameData.facilities,
+    },
+  });
+  assert.ok(baseAudit.healthScore >= 10 && baseAudit.healthScore <= 100);
+  assert.ok(baseAudit.sustainability && baseAudit.sustainability.pillars.length === 4);
+
+  const modStats = inspectSaveModStats(
+    {
+      schemaVersion: 2,
+      worldMeta: {
+        worldName: 'ModWorld',
+        inGameDay: 40,
+        hostPlayerLevel: 120,
+        compression: 'PlM1_Oodle',
+        uncompressedBytes: 1024,
+        parseDurationMs: 12,
+        savedUsingMod: true,
+        loadedParts: { hasLevelSav: true, hasPlayerSav: true, hasGlobalPalStorage: false, hasWorldOptionSav: true },
+      },
+      guilds: [],
+      players: [],
+      defaultPlayerUid: 'P1',
+      pals: moddedOwned,
+      baseCamps: [],
+      health: { dynamicDroppedItemCount: 0, totalCharacterCount: 3, orphanPalCount: 0, mapObjectCount: 2, alerts: [] },
+      warnings: [],
+    },
+    gameData.species,
+    gameData.passives
+  );
+  assert.equal(modStats.isModded, true);
+  assert.equal(modStats.modPalCount, 1);
+  assert.deepEqual(modStats.unknownSpeciesIds, ['Mod_CyberDragon_X']);
+  assert.ok(modStats.unknownPassiveIds.includes('Mod_HyperWork'));
+});
+
+test('多人联机 / 专属服务器视角隔离：按玩家与公会隔离帕鲁箱、队伍与据点，全服模式可一键展开', () => {
+  const mpSave = {
+    schemaVersion: 2,
+    worldMeta: {
+      worldName: 'Dedicated Server 1.1',
+      inGameDay: 120,
+      hostPlayerLevel: 80,
+      compression: 'PlM1_Oodle',
+      uncompressedBytes: 4096,
+      parseDurationMs: 42,
+      loadedParts: { hasLevelSav: true, hasPlayerSav: true, hasGlobalPalStorage: true, hasWorldOptionSav: true },
+    },
+    guilds: [
+      { guildId: 'GUILD_A', guildName: '拂晓公会', adminPlayerUid: 'P_ALICE', memberPlayerUids: ['P_ALICE', 'P_BOB'], baseCampIds: ['CAMP_A1'] },
+      { guildId: 'GUILD_B', guildName: '夜星公会', adminPlayerUid: 'P_CHARLIE', memberPlayerUids: ['P_CHARLIE'], baseCampIds: ['CAMP_B1'] },
+    ],
+    players: [
+      { playerUid: 'P_ALICE', nickname: 'Alice', level: 80, technologyPoints: 0, ancientTechnologyPoints: 0, unlockedRecipes: [], relicPossessNum: 0, obtainedRelicGuids: [], unlockedFastTravelGuids: [], obtainedNoteIds: [], defeatedBossIds: [], questProgress: {}, palCaptureCounts: {}, ownedSchematicItemIds: [], guildId: 'GUILD_A' },
+      { playerUid: 'P_BOB', nickname: 'Bob', level: 75, technologyPoints: 0, ancientTechnologyPoints: 0, unlockedRecipes: [], relicPossessNum: 0, obtainedRelicGuids: [], unlockedFastTravelGuids: [], obtainedNoteIds: [], defeatedBossIds: [], questProgress: {}, palCaptureCounts: {}, ownedSchematicItemIds: [], guildId: 'GUILD_A' },
+      { playerUid: 'P_CHARLIE', nickname: 'Charlie', level: 70, technologyPoints: 0, ancientTechnologyPoints: 0, unlockedRecipes: [], relicPossessNum: 0, obtainedRelicGuids: [], unlockedFastTravelGuids: [], obtainedNoteIds: [], defeatedBossIds: [], questProgress: {}, palCaptureCounts: {}, ownedSchematicItemIds: [], guildId: 'GUILD_B' },
+    ],
+    defaultPlayerUid: 'P_ALICE',
+    pals: [
+      makePal({ instanceId: 'ALICE_BOX', speciesId: 'Anubis', ownerPlayerUid: 'P_ALICE', guildId: 'GUILD_A', location: { kind: 'palbox', boxPage: 1, boxSlot: 1 } }),
+      makePal({ instanceId: 'BOB_PRIVATE_BOX', speciesId: 'JetDragon', ownerPlayerUid: 'P_BOB', guildId: 'GUILD_A', location: { kind: 'palbox', boxPage: 1, boxSlot: 2 } }),
+      makePal({ instanceId: 'BOB_IN_GUILD_A_BASE', speciesId: 'Umihebi_Fire', ownerPlayerUid: 'P_BOB', guildId: 'GUILD_A', location: { kind: 'base', baseCampId: 'CAMP_A1' } }),
+      makePal({ instanceId: 'CHARLIE_BOX', speciesId: 'KingWhale', ownerPlayerUid: 'P_CHARLIE', guildId: 'GUILD_B', location: { kind: 'palbox', boxPage: 1, boxSlot: 1 } }),
+      makePal({ instanceId: 'CHARLIE_BASE', speciesId: 'DrillGame', ownerPlayerUid: 'P_CHARLIE', guildId: 'GUILD_B', location: { kind: 'base', baseCampId: 'CAMP_B1' } }),
+      makePal({ instanceId: 'GLOBAL_PAL', speciesId: 'SheepBall', location: { kind: 'global_storage', boxPage: 1, boxSlot: 1 } }),
+    ],
+    baseCamps: [
+      { baseCampId: 'CAMP_A1', name: '拂晓主基地', guildId: 'GUILD_A', level: 20, pixelX: 100, pixelY: 100, gameX: 0, gameY: 0, workerPalIds: ['BOB_IN_GUILD_A_BASE'], facilities: [], storedSchematicItemIds: [], palBedCount: 5, hotSpringCount: 1, foodBoxCount: 1 },
+      { baseCampId: 'CAMP_B1', name: '夜星矿场', guildId: 'GUILD_B', level: 20, pixelX: 200, pixelY: 200, gameX: 10, gameY: 10, workerPalIds: ['CHARLIE_BASE'], facilities: [], storedSchematicItemIds: [], palBedCount: 5, hotSpringCount: 1, foodBoxCount: 1 },
+    ],
+    health: { dynamicDroppedItemCount: 0, totalCharacterCount: 6, orphanPalCount: 0, mapObjectCount: 0, alerts: [] },
+    warnings: [],
+  };
+
+  const aliceScoped = scopeSaveForPlayer(mpSave, 'P_ALICE', true);
+  assert.deepEqual(
+    aliceScoped.baseCamps.map((b) => b.baseCampId),
+    ['CAMP_A1'],
+    'Alice 视角应仅包含拂晓公会据点'
+  );
+  const alicePalIds = aliceScoped.pals.map((p) => p.instanceId).sort();
+  assert.deepEqual(
+    alicePalIds,
+    ['ALICE_BOX', 'BOB_IN_GUILD_A_BASE', 'GLOBAL_PAL'],
+    'Alice 视角应包含本人私人箱、同公会据点在岗帕鲁与全局箱，不得混入 Bob 私人箱或他公会帕鲁'
+  );
+
+  const charlieScoped = scopeSaveForPlayer(mpSave, 'P_CHARLIE', true);
+  assert.deepEqual(charlieScoped.baseCamps.map((b) => b.baseCampId), ['CAMP_B1']);
+  assert.deepEqual(
+    charlieScoped.pals.map((p) => p.instanceId).sort(),
+    ['CHARLIE_BASE', 'CHARLIE_BOX', 'GLOBAL_PAL']
+  );
+
+  const adminAll = scopeSaveForPlayer(mpSave, 'P_ALICE', false);
+  assert.equal(adminAll.pals.length, 6, '服主全服模式应展开全部玩家与公会帕鲁');
+  assert.equal(adminAll.baseCamps.length, 2, '服主全服模式应展开全部公会据点');
 });
 
 test('真实 2026 存档 326 只帕鲁端到端压测（通过环境变量 PALPAGOS_PARSED_JSON 启用）', () => {

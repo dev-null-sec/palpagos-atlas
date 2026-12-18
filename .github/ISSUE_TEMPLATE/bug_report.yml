@@ -1,0 +1,60 @@
+name: 问题反馈 / 读档异常 (Bug Report)
+description: 反馈存档解析异常、数据偏差、联机/Mod 兼容问题或界面显示 Bug
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！《帕洛斯图志》为 100% 本地只读工具，请勿在公开 Issue 中上传包含隐私路径或完整个人身份的敏感信息。
+        如遇**读档异常 / 数据不准**，建议先点击工作台左侧栏底部的 **「导出排查日志」**，把生成的 `palpagos-diagnostic-sanitized.json`（已去除本机路径与 SteamID）直接拖进下方输入框，能大幅加快定位。
+
+  - type: dropdown
+    id: platform
+    attributes:
+      label: 使用方式与版本
+      options:
+        - 在线网页版（浏览器拖放存档）
+        - Windows 便携版（双击 palpagos-atlas.exe）
+        - 本地源码自行编译运行
+    validations:
+      required: true
+
+  - type: dropdown
+    id: save_type
+    attributes:
+      label: 存档类型
+      options:
+        - 单人本地存档（原版无 Mod）
+        - 单人本地存档（安装了 Mod）
+        - 多人联机 / 专属服务器存档（原版）
+        - 多人联机 / 专属服务器存档（安装了 Mod）
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: 工作台版本号 & 游戏版本号
+      placeholder: 例如：工作台 v1.0.0 · 幻兽帕鲁 1.1.0（Steam）
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述与复现步骤
+      description: 请尽量说明你点了哪里、看到了什么异常，以及你预期看到的正确结果（可附上截图）。
+      placeholder: |
+        1. 拖入了世界文件夹后，打开「据点产能检查」……
+        2. 看到的问题是……
+        3. 游戏内实际情况是……
+    validations:
+      required: true
+
+  - type: textarea
+    id: diagnostic
+    attributes:
+      label: 排查日志（可选，强烈推荐）
+      description: 将工作台左下角导出的 `palpagos-diagnostic-sanitized.json` 拖入此处，或粘贴核心告警片段。
+      placeholder: 直接把 palpagos-diagnostic-sanitized.json 拖进来即可自动上传为附件

@@ -155,13 +155,29 @@ function summarizeBaseIdentity(camp: BaseCampSummary, idx: number): {
   };
 
   const mergedLabels = new Map<string, number>();
+  let modCustomFacilityCount = 0;
   for (const [oid, c] of counts.entries()) {
-    if (IGNORED_DECOR.has(oid) || oid.startsWith('ItemChest') || oid.startsWith('Container')) continue;
-    let label = oid.startsWith('FarmBlock')
+    if (
+      IGNORED_DECOR.has(oid) ||
+      oid.startsWith('ItemChest') ||
+      oid.startsWith('Container') ||
+      /^(Wood|Stone|Metal|Glass|Japanese|Wall|Floor|Roof|Foundation|Stair|Door|Window|Fence|Torch|Lamp|Light|Decor|Sign|Carpet|Chair|Table|Shelf|Bed|PalBed|MedicalPalBed|Defense|Trap|Gate|Pillar|Triangle)/i.test(oid)
+    ) {
+      continue;
+    }
+    const label = oid.startsWith('FarmBlock')
       ? (isZh.value ? '农田种植园' : 'Plantation')
       : (FRIENDLY_NAMES[oid] ?? facilityMap.value.get(oid.toLowerCase()) ?? '');
-    if (!label) continue;
+    if (!label) {
+      if (/^Mod_|Custom|Reactor|Hyper|Super/i.test(oid)) {
+        modCustomFacilityCount += c;
+      }
+      continue;
+    }
     mergedLabels.set(label, (mergedLabels.get(label) ?? 0) + c);
+  }
+  if (modCustomFacilityCount > 0) {
+    mergedLabels.set(isZh.value ? 'Mod 自定义建筑' : 'Mod Facilities', modCustomFacilityCount);
   }
   const facilityChips = Array.from(mergedLabels.entries())
     .sort((a, b) => b[1] - a[1])

@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import type { PalElementType, PalSpecies } from '@/contracts/game-data';
 import { getElementIcon } from '@/utils/work-icons';
-import { formatSpeciesAvatarFallback } from '@/utils/display-names';
+import { formatSpeciesAvatarFallback, isKnownSpecialEntity } from '@/utils/display-names';
 
 const props = withDefaults(
   defineProps<{
@@ -30,6 +30,10 @@ const primaryElement = computed<PalElementType | undefined>(
   () => props.species?.elements?.[0]
 );
 
+const isModSpecies = computed(
+  () => !props.species && Boolean(props.speciesId) && !isKnownSpecialEntity(props.speciesId)
+);
+
 const fallbackText = computed(() => formatSpeciesAvatarFallback(props.species, props.speciesId));
 </script>
 
@@ -44,12 +48,27 @@ const fallbackText = computed(() => formatSpeciesAvatarFallback(props.species, p
       :alt="species.nameZh"
       decoding="sync"
       @error="imgFailed = true"
-      style="width: 100%; height: 100%; object-fit: cover; border-radius: 50%; border: 1.5px solid rgba(148,163,184,0.35); background: #0f172a;"
+      style="width: 100%; height: 100%; object-fit: cover; border-radius: 50%; border: 1.5px solid rgba(148,179,174,0.35); background: #0f171a;"
     />
     <div
       v-else
-      style="width: 100%; height: 100%; border-radius: 50%; border: 1.5px solid rgba(148,163,184,0.35); background: #1e293b; color: #cbd5e1; display: flex; align-items: center; justify-content: center; font-weight: 700;"
-      :style="{ fontSize: `${Math.max(11, Math.round(size * 0.34))}px` }"
+      :title="isModSpecies ? `非原版 Mod 物种：${speciesId}` : speciesId"
+      style="width: 100%; height: 100%; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 700;"
+      :style="
+        isModSpecies
+          ? {
+              fontSize: `${Math.max(10, Math.round(size * 0.28))}px`,
+              border: '1.5px solid rgba(167,139,250,0.55)',
+              background: 'linear-gradient(135deg, rgba(139,92,246,0.22), rgba(15,23,26,0.95))',
+              color: '#ddd6fe',
+            }
+          : {
+              fontSize: `${Math.max(11, Math.round(size * 0.34))}px`,
+              border: '1.5px solid rgba(148,179,174,0.35)',
+              background: '#162326',
+              color: '#cbd5e1',
+            }
+      "
     >
       {{ fallbackText }}
     </div>
@@ -58,7 +77,13 @@ const fallbackText = computed(() => formatSpeciesAvatarFallback(props.species, p
       v-if="showElement && primaryElement"
       :src="getElementIcon(primaryElement)"
       :alt="primaryElement"
-      style="position: absolute; right: -3px; bottom: -3px; width: 17px; height: 17px; border-radius: 50%; background: #0b1018; border: 1px solid rgba(255,255,255,0.22); padding: 1px;"
+      style="position: absolute; right: -3px; bottom: -3px; width: 17px; height: 17px; border-radius: 50%; background: #080d0e; border: 1px solid rgba(255,255,255,0.22); padding: 1px;"
     />
+    <span
+      v-else-if="isModSpecies"
+      style="position: absolute; right: -4px; bottom: -3px; padding: 0 3px; border-radius: 4px; font-size: 8.5px; font-weight: 700; line-height: 13px; letter-spacing: 0.03em; background: #1e1633; color: #ddd6fe; border: 1px solid rgba(167,139,250,0.6);"
+    >
+      MOD
+    </span>
   </div>
 </template>

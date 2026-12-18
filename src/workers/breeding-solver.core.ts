@@ -737,12 +737,18 @@ export function solveBreedingCore(
   const g0RepMap = new Map<string, SearchState>();
   // 仅累计实际可进入 G0 的库存亲代；后注入的野生白板不自带目标词条。
   let achievableMask = 0;
+  let skippedModSpeciesCount = 0;
 
   for (const pal of req.ownedPals) {
     if (pal.gender !== 'Male' && pal.gender !== 'Female') continue;
     const spIdx =
       graph.idToIdx.get(pal.speciesId) ?? graph.lowerIdToIdx.get(pal.speciesId.toLowerCase());
-    if (spIdx === undefined) continue;
+    if (spIdx === undefined) {
+      if (!/^(Female|Male)_People|^People_|Merchant|Syndicate|Police|PalDealer|Visitor|^Yakushima/i.test(pal.speciesId)) {
+        skippedModSpeciesCount++;
+      }
+      continue;
+    }
 
     let mask = 0;
     let junkCount = 0;
@@ -1150,12 +1156,15 @@ export function solveBreedingCore(
 
   const elapsedMs = Math.max(1, Math.round(performance.now() - t0));
 
+  const modSkipNote =
+    skippedModSpeciesCount > 0 ? `（已自动跳过 ${skippedModSpeciesCount} 只 Mod 物种）` : '';
+
   if (routes.length === 0) {
     const reasonHint = !targetSpecies.allowRegularBreeding
-      ? `「${targetSpecies.nameZh}」仅支持同种自交或固定配方，当前库存缺少对应亲代组合`
+      ? `「${targetSpecies.nameZh}」仅支持同种自交或固定配方，当前库存缺少对应亲代组合${modSkipNote}`
       : req.inventoryOnly
-        ? `仅使用当前仓库库存时，在 ${maxGen} 代内未找到可合成「${targetSpecies.nameZh}」的合法配种链（可尝试放宽代数上限或关闭「仅用已有库存」）`
-        : `在 ${maxGen} 代与预算内暂未找到合成「${targetSpecies.nameZh}」的可行路线`;
+        ? `仅使用当前仓库库存时，在 ${maxGen} 代内未找到可合成「${targetSpecies.nameZh}」的合法配种链（可尝试放宽代数上限或关闭「仅用已有库存」）${modSkipNote}`
+        : `在 ${maxGen} 代与预算内暂未找到合成「${targetSpecies.nameZh}」的可行路线${modSkipNote}`;
     return {
       elapsedMs,
       truncatedByBudget,
@@ -1186,7 +1195,7 @@ export function solveBreedingCore(
     requiredPassives.length > 0
       ? `，最高命中 ${bestMatched}/${requiredPassives.length} 个必带词条`
       : '';
-  const note = `${missingPassiveNote}已在 1~${maxGen} 代剪枝搜索中找到 ${routes.length} 条真实配种方案（最优 ${best.totalGenerations} 代 · 预估 ${best.estimatedTotalCakes} 蛋糕${passiveNote}${wildNote}，扩展 ${nodesExpanded} 节点）。`;
+  const note = `${missingPassiveNote}已在 1~${maxGen} 代内找到 ${routes.length} 条真实配种方案（最优 ${best.totalGenerations} 代 · 预估 ${best.estimatedTotalCakes} 蛋糕${passiveNote}${wildNote}${modSkipNote}，扩展 ${nodesExpanded} 节点）。`;
 
   return {
     elapsedMs,

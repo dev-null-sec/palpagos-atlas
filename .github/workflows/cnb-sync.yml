@@ -1,0 +1,236 @@
+name: Sync Repo & Releases to CNB (cnb.cool)
+
+on:
+  push:
+    branches: [ main ]
+  release:
+    types: [ published, edited ]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to sync (e.g. v1.0.0; leave blank to sync latest release + main)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cnb-sync-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  sync-cnb:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check CNB configuration
+        env:
+          CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "$CNB_TOKEN" ]; then
+            echo "::warning::Missing repository secret CNB_TOKEN (create at cnb.cool -> Personal Settings -> Access Tokens with repo-code & repo-release). Skipping CNB sync."
+            echo "CNB_CONFIGURED=false" >> "$GITHUB_ENV"
+          else
+            echo "CNB_CONFIGURED=true" >> "$GITHUB_ENV"
+          fi
+
+      - name: Checkout full history & tags
+        if: env.CNB_CONFIGURED == 'true'
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Push branch and tags to CNB mirror
+        if: env.CNB_CONFIGURED == 'true'
+        env:
+          CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
+          CNB_REPO: ${{ vars.CNB_REPO || 'dev-null-sec/palpagos-atlas' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          CNB_REMOTE="https://cnb:${CNB_TOKEN}@cnb.cool/${CNB_REPO}.git"
+          git fetch origin main --tags --force
+          TARGET_MAIN="$(git rev-parse refs/remotes/origin/main 2>/dev/null || git rev-parse HEAD)"
+          CNB_MAIN="$(git ls-remote "$CNB_REMOTE" refs/heads/main 2>/dev/null | awk '{print $1}' || true)"
+          if [ "$TARGET_MAIN" != "$CNB_MAIN" ]; then
+            git push --force "$CNB_REMOTE" "${TARGET_MAIN}:refs/heads/main"
+          else
+            echo "CNB main already up to date ($TARGET_MAIN)"
+          fi
+          git push --force "$CNB_REMOTE" --tags
+
+      - name: Sync GitHub Release & assets to CNB Release
+        if: env.CNB_CONFIGURED == 'true' && (github.event_name == 'release' || github.event_name == 'workflow_dispatch')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
+          CNB_REPO: ${{ vars.CNB_REPO || 'dev-null-sec/palpagos-atlas' }}
+          EVENT_TAG: ${{ github.event.release.tag_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${EVENT_TAG:-$INPUT_TAG}"
+          if [ -z "$TAG" ]; then
+            TAG="$(gh release list --repo "${{ github.repository }}" --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName')"
+          fi
+          if [ -z "$TAG" ]; then
+            echo "::warning::No published GitHub release found to sync yet."
+            exit 0
+          fi
+
+          ASSET_LIST=""
+          for i in $(seq 1 18); do
+            ASSET_LIST="$(gh release view "$TAG" --repo "${{ github.repository }}" --json assets --jq '[.assets[] | select(((.name | endswith(".zip")) or (.name | endswith(".sha256"))) and (.state // "uploaded") == "uploaded") | .name] | join("\n")')"
+            if echo "$ASSET_LIST" | grep -q '\.zip$'; then
+              break
+            fi
+            echo "Waiting for uploaded .zip asset on $TAG (attempt $i/18)..."
+            sleep 10
+          done
+
+          mkdir -p ./dist-cnb
+          if [ -n "$ASSET_LIST" ]; then
+            while IFS= read -r fname; do
+              [ -z "$fname" ] && continue
+              gh release download "$TAG" --repo "${{ github.repository }}" --pattern "$fname" --dir ./dist-cnb --clobber
+            done <<< "$ASSET_LIST"
+          else
+            echo "::warning::No .zip asset found on GitHub Release $TAG after waiting 180s; syncing release text only."
+          fi
+
+          gh release view "$TAG" --repo "${{ github.repository }}" --json name,body,isPrerelease > ./gh_release_meta.json
+
+          TAG="$TAG" python3 - <<'PY'
+          import json
+          import os
+          import subprocess
+          import time
+          import urllib.error
+          import urllib.parse
+          import urllib.request
+
+          repo = os.environ["CNB_REPO"].strip().strip("/")
+          token = os.environ["CNB_TOKEN"].strip()
+          tag = os.environ["TAG"].strip()
+
+          with open("./gh_release_meta.json", "r", encoding="utf-8") as f:
+              gh_meta = json.load(f)
+
+          rel_name = (gh_meta.get("name") or tag).strip()
+          rel_body = gh_meta.get("body") or ""
+          is_pre = bool(gh_meta.get("isPrerelease"))
+          api_base = "https://api.cnb.cool"
+
+          def api_req(method, url_or_path, payload=None, use_auth=True, content_type="application/json"):
+              url = url_or_path if url_or_path.startswith("http") else f"{api_base}{url_or_path}"
+              headers = {"Accept": "application/json", "User-Agent": "palpagos-atlas-cnb-sync"}
+              if use_auth:
+                  headers["Authorization"] = f"Bearer {token}"
+              data = None
+              if payload is not None:
+                  data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+                  headers["Content-Type"] = content_type
+              req = urllib.request.Request(url, data=data, headers=headers, method=method)
+              try:
+                  with urllib.request.urlopen(req, timeout=60) as resp:
+                      raw = resp.read().decode("utf-8", errors="replace").strip()
+                      return resp.status, (json.loads(raw) if raw else {})
+              except urllib.error.HTTPError as err:
+                  err_body = err.read().decode("utf-8", errors="replace")
+                  return err.code, err_body
+
+          encoded_tag = urllib.parse.quote(tag, safe="")
+          st, res = api_req("GET", f"/{repo}/-/releases/tags/{encoded_tag}")
+          latest_tag = subprocess.check_output(
+              ["gh", "release", "list", "--repo", os.environ["GITHUB_REPOSITORY"], "--exclude-drafts", "--exclude-pre-releases", "--limit", "1", "--json", "tagName", "--jq", ".[0].tagName"],
+              text=True,
+          ).strip()
+          make_latest_val = "true" if (not is_pre and (not latest_tag or latest_tag == tag)) else "false"
+          release_payload = {
+              "name": rel_name,
+              "body": rel_body,
+              "draft": False,
+              "prerelease": is_pre,
+              "make_latest": make_latest_val,
+          }
+          if st == 404:
+              create_payload = dict(release_payload)
+              create_payload["tag_name"] = tag
+              create_payload["target_commitish"] = "main"
+              st2, res2 = api_req("POST", f"/{repo}/-/releases", create_payload)
+              if st2 not in (200, 201):
+                  raise RuntimeError(f"CNB create release failed ({st2}): {res2}")
+              rel_obj = res2
+          elif st == 200:
+              rel_id = str(res["id"])
+              st2, res2 = api_req("PATCH", f"/{repo}/-/releases/{rel_id}", release_payload)
+              if st2 not in (200, 201):
+                  raise RuntimeError(f"CNB update release failed ({st2}): {res2}")
+              rel_obj = res2 if isinstance(res2, dict) and res2.get("id") else res
+          else:
+              raise RuntimeError(f"CNB get release by tag failed ({st}): {res}")
+
+          rel_id = str(rel_obj["id"])
+          print(f"CNB release ready: tag={tag}, id={rel_id}")
+
+          for fname in sorted(os.listdir("./dist-cnb")):
+              fpath = os.path.join("./dist-cnb", fname)
+              if not os.path.isfile(fpath):
+                  continue
+              file_size = os.path.getsize(fpath)
+              last_err = None
+              for attempt in range(1, 4):
+                  try:
+                      st_u, up_info = api_req(
+                          "POST",
+                          f"/{repo}/-/releases/{rel_id}/asset-upload-url",
+                          {"asset_name": fname, "size": file_size, "overwrite": True, "ttl": 0},
+                      )
+                      if st_u not in (200, 201) or not isinstance(up_info, dict) or not up_info.get("upload_url"):
+                          raise RuntimeError(f"CNB get asset-upload-url failed ({st_u}): {up_info}")
+
+                      upload_url = up_info["upload_url"]
+                      verify_url = up_info["verify_url"]
+                      print(f"Uploading {fname} ({file_size} bytes) to CNB storage (attempt {attempt}/3)...")
+                      subprocess.run(
+                          [
+                              "curl", "-fsSL",
+                              "--max-time", "300",
+                              "--speed-time", "30",
+                              "--speed-limit", "1024",
+                              "-X", "PUT",
+                              "-H", "Content-Type: application/octet-stream",
+                              "-T", fpath,
+                              upload_url,
+                          ],
+                          check=True,
+                      )
+
+                      if "ttl=" not in verify_url:
+                          sep = "&" if "?" in verify_url else "?"
+                          verify_url = f"{verify_url}{sep}ttl=0"
+                      st_v, res_v = api_req("POST", verify_url, {})
+                      if st_v not in (200, 201, 204):
+                          raise RuntimeError(f"CNB verify upload failed ({st_v}): {res_v}")
+
+                      st_chk, chk = api_req("GET", f"/{repo}/-/releases/tags/{encoded_tag}")
+                      if st_chk != 200:
+                          raise RuntimeError(f"CNB post-upload verify GET failed ({st_chk}): {chk}")
+                      assets = chk.get("assets") or []
+                      matched = [a for a in assets if a.get("name") == fname]
+                      if not matched:
+                          raise RuntimeError(f"Uploaded asset {fname} missing from CNB release assets")
+                      print(f"CNB asset verified: {matched[0].get('name')} ({matched[0].get('size')} bytes)")
+                      last_err = None
+                      break
+                  except Exception as exc:
+                      last_err = exc
+                      print(f"CNB upload attempt {attempt}/3 failed for {fname}: {exc}")
+                      if attempt < 3:
+                          time.sleep(5 * attempt)
+              if last_err is not None:
+                  raise last_err
+          PY

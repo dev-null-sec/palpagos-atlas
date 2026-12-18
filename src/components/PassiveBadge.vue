@@ -2,7 +2,7 @@
 import { computed } from 'vue';
 import { NTag, NTooltip } from 'naive-ui';
 import type { PassiveSkill } from '@/contracts/game-data';
-import { stripUeRichText } from '@/utils/display-names';
+import { formatModPassiveLabel, stripUeRichText } from '@/utils/display-names';
 
 const props = defineProps<{
   skillId: string;
@@ -11,6 +11,7 @@ const props = defineProps<{
 }>();
 
 const skill = computed(() => props.skillMap.get(props.skillId));
+const isModPassive = computed(() => !skill.value);
 
 const tagType = computed(() => {
   switch (skill.value?.tier) {
@@ -26,12 +27,16 @@ const tagType = computed(() => {
 });
 
 const label = computed(() => {
-  if (!skill.value) return props.skillId;
+  if (!skill.value) return formatModPassiveLabel(props.skillId);
   return props.lang === 'zh' ? skill.value.nameZh : skill.value.nameEn;
 });
 
 const desc = computed(() => {
-  if (!skill.value) return '待解包词条说明';
+  if (!skill.value) {
+    return props.lang === 'zh'
+      ? `非原版 Mod 词条（原始 ID：${props.skillId}），工作台已安全兼容保留展示。`
+      : `Custom Mod passive (raw ID: ${props.skillId}), preserved safely in read-only mode.`;
+  }
   return stripUeRichText(props.lang === 'zh' ? skill.value.descZh : skill.value.descEn);
 });
 </script>
@@ -44,7 +49,13 @@ const desc = computed(() => {
         :type="tagType"
         :bordered="true"
         style="cursor: help; user-select: none;"
-        :style="skill?.tier === 'rainbow' ? 'border-color: rgba(167,139,250,0.65); color: #ddd6fe; background: rgba(139,92,246,0.16);' : ''"
+        :style="
+          skill?.tier === 'rainbow'
+            ? 'border-color: rgba(167,139,250,0.65); color: #ddd6fe; background: rgba(139,92,246,0.16);'
+            : isModPassive
+              ? 'border-color: rgba(167,139,250,0.42); color: #c4b5fd; background: rgba(139,92,246,0.1);'
+              : ''
+        "
       >
         <span style="display: inline-flex; align-items: center; gap: 4px;">
           <img
@@ -53,6 +64,12 @@ const desc = computed(() => {
             alt=""
             style="width: 12px; height: 12px; object-fit: contain;"
           />
+          <span
+            v-else-if="isModPassive"
+            style="font-size: 9px; font-weight: 700; opacity: 0.9; letter-spacing: 0.03em;"
+          >
+            MOD
+          </span>
           <span>{{ label }}</span>
         </span>
       </n-tag>

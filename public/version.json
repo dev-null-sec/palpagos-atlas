@@ -1,0 +1,27 @@
+{
+  "version": "1.0.0",
+  "tag": "v1.0.0",
+  "releasedAt": "2026-12-18",
+  "minCliVersion": "1.0.0",
+  "title": "《帕洛斯图志》v1.0.0 正式版发布：适配幻兽帕鲁 1.1、联机与 Mod 安全兼容",
+  "highlights": [
+    "全本地只读解析：网页版直接拖入整个世界存档文件夹即可秒开（不上传、不改档）；Windows 便携版内置离线网页与自动跟进，双击 palpagos-atlas.exe 即可无感同步游戏内保存。",
+    "紧贴幻兽帕鲁 1.0/1.1 核心玩法：一屏追踪 8 位高塔首领招募支线与世界树主线、280 张传奇/史诗设计图实档查漏、290 种帕鲁图鉴与 12 捕临门一脚提醒。",
+    "真实库存多代配种与「霸」难度备战：按帕鲁箱/全局箱实际持宠规划 1~4 代路线（支持正反查公式与 4 词条上限）、觉醒/突变标记与 6 大终局头目备战评分。",
+    "据点产能估算与 24h 挂机检查：自动识别各据点用途与实建建筑，支持监控台三档强度模拟、每小时产量估算、口粮/SAN/电力/搬运四项可持续检测与箱内替补推荐。",
+    "8K 全岛与世界树互动地图：覆盖 514 处实机坐标（含世界树 51 处标点），支持原版游戏图标、按最近传送点分组补漏与分步加载进度显示。",
+    "联机多公会隔离与 Mod 兼容模式：多人/专属服务器存档默认按所选玩家与所属公会隔离帕鲁箱和据点（支持一键切换全服视角），并安全兼容非原版 Mod 物种、词条、超限等级与自定义建筑。"
+  ],
+  "githubReleaseUrl": "https://github.com/dev-null-sec/palpagos-atlas/releases/tag/v1.0.0",
+  "cnbReleaseUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/releases/tag/v1.0.0",
+  "githubZipUrl": "https://github.com/dev-null-sec/palpagos-atlas/releases/download/v1.0.0/palpagos-atlas-v1.0.0-windows-x64.zip",
+  "cnbZipUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/releases/download/v1.0.0/palpagos-atlas-v1.0.0-windows-x64.zip",
+  "history": [
+    {
+      "version": "1.0.0",
+      "date": "2026-12-18",
+      "title": "正式版首发：1.1 全面适配、据点产能与可持续检测、联机隔离与 Mod 兼容",
+      "summary": "推出「世界树秘境 · 翠金暗调」正式版视觉，补齐据点每小时产能估算与监控台换挡模拟、全岛/世界树双图加载进度、多人公会隔离与 Mod 兼容模式、Windows 本地离线版及 CNB 国内镜像更新通道。"
+    }
+  ]
+}

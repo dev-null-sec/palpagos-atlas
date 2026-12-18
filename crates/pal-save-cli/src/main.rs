@@ -4,7 +4,8 @@ use pal_save_core::{
     decompress_sav, detect_container_magic, parse_save_bundle, PlayerSavInput, SaveBundleInput,
 };
 use server::{
-    detect_default_save_root, run_bridge_server_blocking, ServerConfig, DEFAULT_BRIDGE_PORT,
+    detect_bundled_web_dir, detect_default_save_root, run_bridge_server_blocking, ServerConfig,
+    DEFAULT_BRIDGE_PORT,
 };
 use std::env;
 use std::fs;
@@ -28,12 +29,15 @@ fn print_usage() {
     eprintln!("  - 本地只读伴侣（serve / --serve）：仅监听 127.0.0.1，纯只读不改档，支持 F5 热刷新与脱敏多世界发现");
 }
 
-fn pick_workbench_url() -> &'static str {
+fn pick_workbench_url(port: u16, has_offline_web: bool) -> String {
+    if has_offline_web {
+        return format!("http://127.0.0.1:{port}/");
+    }
     let preview_addr = SocketAddr::from(LOCAL_PREVIEW_ADDR);
     if TcpStream::connect_timeout(&preview_addr, Duration::from_millis(200)).is_ok() {
-        "http://127.0.0.1:5173/"
+        "http://127.0.0.1:5173/".to_string()
     } else {
-        PAGES_WORKBENCH_URL
+        PAGES_WORKBENCH_URL.to_string()
     }
 }
 
@@ -134,22 +138,29 @@ fn run_serve_command(args: &[String], double_clicked: bool) -> ! {
         std::process::exit(1);
     }
 
+    let static_web_dir = detect_bundled_web_dir();
+    let has_offline_web = static_web_dir.is_some();
+    if let Some(ref web_dir) = static_web_dir {
+        eprintln!("已检测到随包离线工作台: {}（国内免代理秒开）", web_dir.display());
+    }
+
     let config = ServerConfig {
         save_root,
         port,
         extra_allowed_origins,
+        static_web_dir,
     };
-    if let Err(e) = run_bridge_server_blocking(config, |_addr| {
+    if let Err(e) = run_bridge_server_blocking(config, move |addr| {
         if open_browser {
-            let url = pick_workbench_url();
+            let url = pick_workbench_url(addr.port(), has_offline_web);
             eprintln!("正在打开工作台网页: {url}");
-            open_browser_url(url);
+            open_browser_url(&url);
         }
     }) {
         if double_clicked && e.kind() == io::ErrorKind::AddrInUse {
-            let url = pick_workbench_url();
+            let url = pick_workbench_url(port, has_offline_web);
             eprintln!("本机伴侣服务已在端口 {port} 运行中，直接为您打开工作台网页: {url}");
-            open_browser_url(url);
+            open_browser_url(&url);
             std::process::exit(0);
         }
         eprintln!("本地伴侣微服务启动失败: {e}");
@@ -242,9 +253,12 @@ fn main() {
                     .filter_map(|e| e.ok().map(|x| x.path()))
                     .filter(|p| {
                         p.is_file()
-                            && p.extension()
-                                .and_then(|ext| ext.to_str())
-                                .is_some_and(|ext| ext.eq_ignore_ascii_case("sav"))
+                            && p.file_name()
+                                .and_then(|n| n.to_str())
+                                .is_some_and(|n| {
+                                    let lower = n.to_ascii_lowercase();
+                                    lower.ends_with(".sav") && !lower.ends_with("_dps.sav")
+                                })
                     })
                     .collect();
                 paths.sort();
