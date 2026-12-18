@@ -187,9 +187,9 @@ const cleanWorldName = computed(() => props.save.worldMeta.worldName.replace(/�
         <div>
           <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
             <strong style="font-size: 16.5px; color: #f8fafc;">{{ cleanWorldName }}</strong>
-            <n-tag size="tiny" type="info" :bordered="false">档案解析 · {{ save.worldMeta.parseDurationMs }} 毫秒</n-tag>
+            <n-tag size="tiny" type="info" :bordered="false">读档 {{ save.worldMeta.parseDurationMs }} ms</n-tag>
             <n-tag size="tiny" :type="hasHealthIssue ? 'warning' : 'success'" :bordered="false">
-              {{ hasHealthIssue ? `需关注（${healthAlerts.length + save.warnings.length} 项提示）` : '健康状态良好' }}
+              {{ hasHealthIssue ? `有 ${healthAlerts.length + save.warnings.length} 条提醒` : '存档正常' }}
             </n-tag>
           </div>
           <div class="wb-muted" style="margin-top: 4px; color: #cbd5e1;">
@@ -267,7 +267,7 @@ const cleanWorldName = computed(() => props.save.worldMeta.worldName.replace(/�
       <div class="wb-card wb-card-interactive wb-kpi-card wb-kpi-sky">
         <div>
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
-            <span class="wb-muted">{{ isZh ? '帕鲁全库与「霸」备战' : 'Palbox & Supreme Prep' }}</span>
+            <span class="wb-muted">{{ isZh ? '帕鲁箱与「霸」备战' : 'Palbox & Supreme Prep' }}</span>
             <span class="wb-kpi-icon" style="padding: 4px;">
               <img :src="'./icons/ui/T_Icon_PalGlobalInport.webp'" alt="" decoding="sync" style="width: 20px; height: 20px; object-fit: contain;" />
             </span>
@@ -278,7 +278,7 @@ const cleanWorldName = computed(() => props.save.worldMeta.worldName.replace(/�
           <div class="wb-muted" style="margin-top: 10px;">含跨世界全局箱 {{ globalBoxCount }} 只，可参与配种</div>
         </div>
         <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 12px;">
-          <span class="wb-muted">支持觉醒 / 突变体检</span>
+          <span class="wb-muted">含觉醒 / 突变与配种计算</span>
           <n-button size="tiny" quaternary type="info" @click="emit('navigate', 'breeding')">
             去规划 <ArrowUpRight :size="13" />
           </n-button>
@@ -288,7 +288,7 @@ const cleanWorldName = computed(() => props.save.worldMeta.worldName.replace(/�
       <div class="wb-card wb-card-interactive wb-kpi-card wb-kpi-violet">
         <div>
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
-            <span class="wb-muted">{{ isZh ? '公会据点红灯体检' : 'Guild Base Audit' }}</span>
+            <span class="wb-muted">{{ isZh ? '公会据点产能与挂机' : 'Guild Base Check' }}</span>
             <span class="wb-kpi-icon" style="padding: 4px;">
               <img :src="'./icons/ui/T_icon_palwork_04.webp'" alt="" decoding="sync" style="width: 20px; height: 20px; object-fit: contain;" />
             </span>
@@ -299,22 +299,22 @@ const cleanWorldName = computed(() => props.save.worldMeta.worldName.replace(/�
           <div class="wb-muted" style="margin-top: 10px;">{{ isZh ? `已按 ${displayGuildName} 隔离他人据点` : `Scoped to ${displayGuildName}` }}</div>
         </div>
         <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 12px;">
-          <span class="wb-muted">排查夜班停工与床位</span>
+          <span class="wb-muted">查产量、断电与挂机风险</span>
           <n-button size="tiny" quaternary @click="emit('navigate', 'base')">
-            体检 <ArrowUpRight :size="13" />
+            查看 <ArrowUpRight :size="13" />
           </n-button>
         </div>
       </div>
     </div>
 
-    <!-- 1.1 版本核心追踪矩阵（1 张全宽世界树主线卡 + 工整 4×2 塔主网格） -->
+    <!-- 1.1 高塔招募与世界树主线进度（1 张全宽世界树主线卡 + 工整 4×2 塔主网格） -->
     <div class="wb-card">
       <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; flex-wrap: wrap; gap: 8px;">
         <div style="display: flex; align-items: center; gap: 8px;">
           <span style="width: 3px; height: 15px; border-radius: 99px; background: var(--wb-accent);" />
-          <strong style="font-size: 15px;">{{ isZh ? '1.1 高塔首领招募 & 世界树「遗失的记忆」追踪矩阵' : '1.1 Tower Boss Recruits & World Tree Lost Memories' }}</strong>
+          <strong style="font-size: 15px;">{{ isZh ? '1.1 高塔首领招募 & 世界树主线进度' : '1.1 Tower Boss Recruits & World Tree Quests' }}</strong>
         </div>
-        <span class="wb-muted">{{ isZh ? '已收编 / 完成' : 'Completed' }} <b class="tabular-nums" style="color: var(--wb-text);">{{ completedQuestCount }} / {{ gameData.questChains.length }}</b></span>
+        <span class="wb-muted">{{ isZh ? '已完成' : 'Completed' }} <b class="tabular-nums" style="color: var(--wb-text);">{{ completedQuestCount }} / {{ gameData.questChains.length }}</b></span>
       </div>
 
       <!-- 世界树主线独占一行横幅卡 -->

@@ -311,13 +311,13 @@ function formatLocation(pal: ParsedPalInstance): string {
   <div style="display: flex; flex-direction: column; gap: 16px;">
     <div class="wb-page-header" style="margin-bottom: 0;">
       <div>
-        <h1 class="wb-page-title">配种与「霸」难度实验室</h1>
-        <p class="wb-page-sub">基于真实仓库库存规划最短多代繁育树，并审计奥沧鲸等终局高难战力达标情况</p>
+        <h1 class="wb-page-title">配种规划与「霸」备战</h1>
+        <p class="wb-page-sub">直接按你仓库现有帕鲁算最短配种路线，并检查挑战「霸」与团本头目的主力达标情况</p>
       </div>
     </div>
 
     <n-tabs v-model:value="activeSubTab" type="line" animated>
-    <n-tab-pane name="breeding" tab="真库存多代配种规划">
+    <n-tab-pane name="breeding" tab="按仓库算配种路线">
       <div style="display: flex; flex-direction: column; gap: 16px;">
         <n-card size="small" class="wb-card" :bordered="false">
           <!-- 快捷预设栏（带实机头像） -->
@@ -356,8 +356,8 @@ function formatLocation(pal: ParsedPalInstance): string {
             </span>
           </div>
 
-          <!-- 两列可视化触发器：左侧目标帕鲁弹窗卡 + 右侧 4 词条槽位面板 -->
-          <div style="display: grid; grid-template-columns: minmax(260px, 1fr) minmax(320px, 1.45fr); gap: 14px; align-items: stretch;">
+          <!-- 两列可视化触发器：左侧目标帕鲁弹窗卡 + 右侧 4 词条槽位面板（小屏自动单列） -->
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 14px; align-items: stretch;">
             <!-- 目标帕鲁弹窗按钮 -->
             <div style="display: flex; flex-direction: column; gap: 6px;">
               <div class="wb-muted">目标子代帕鲁（点击弹窗按头像 / 属性 / 工种筛选）</div>
@@ -481,8 +481,8 @@ function formatLocation(pal: ParsedPalInstance): string {
           @update:selected-ids="updateRequiredPassives"
         />
 
-        <n-alert v-if="result?.note" type="warning" :bordered="false" style="background: rgba(245, 185, 66, 0.08);">
-          {{ result.note }}（耗时 {{ result.elapsedMs }} ms{{ result.truncatedByBudget ? ' · 已按预算提前返回当前最优解' : '' }}）
+        <n-alert v-if="result?.note" type="warning" :bordered="false" style="background: rgba(234, 182, 77, 0.08);">
+          {{ result.note.replace(/剪枝搜索中/g, '').replace(/，扩展 \d+ 节点/g, '') }}（耗时 {{ result.elapsedMs }} ms{{ result.truncatedByBudget ? ' · 已返回当前最优方案' : '' }}）
         </n-alert>
 
         <div v-if="result && result.routes.length > 0" style="display: flex; flex-direction: column; gap: 12px;">
@@ -667,7 +667,7 @@ function formatLocation(pal: ParsedPalInstance): string {
       />
     </n-tab-pane>
 
-    <n-tab-pane name="supreme" tab="1.1「霸」难度与团本备战体检">
+    <n-tab-pane name="supreme" tab="1.1「霸」与团本战力检查">
       <div v-if="supremeAudit" style="display: flex; flex-direction: column; gap: 14px;">
         <div class="wb-hero-strip">
           <div style="display: flex; flex-direction: column; gap: 12px; flex: 1; min-width: 280px;">

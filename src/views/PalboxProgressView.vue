@@ -180,13 +180,13 @@ const condensationSummary = computed(() => {
   <div style="display: flex; flex-direction: column; gap: 16px;">
     <div class="wb-page-header" style="margin-bottom: 0;">
       <div>
-        <h1 class="wb-page-title">{{ isZh ? '帕鲁全库与设计图查漏' : 'Palbox, Global Storage & Schematics' }}</h1>
-        <p class="wb-page-sub">{{ isZh ? '跨世界全局箱 + 帕鲁箱多维秒查，并自动合并背包与公会储物箱盘点传奇设计图' : 'Inspect Palbox/Global Storage Pals & audit inventory + guild chest schematics' }}</p>
+        <h1 class="wb-page-title">{{ isZh ? '帕鲁箱与设计图查漏' : 'Palbox & Schematics' }}</h1>
+        <p class="wb-page-sub">{{ isZh ? '合并查看帕鲁箱与跨世界全局箱，同时对照背包与公会箱子盘点还缺哪些传奇/史诗设计图' : 'Inspect Palbox/Global Storage Pals & audit inventory + guild chest schematics' }}</p>
       </div>
     </div>
 
     <n-tabs type="line" animated>
-      <n-tab-pane name="palbox" :tab="isZh ? '帕鲁箱与全局箱透视（觉醒/突变/IV）' : 'Palbox & Global Storage'">
+      <n-tab-pane name="palbox" :tab="isZh ? '帕鲁箱与全局箱（觉醒/突变/IV）' : 'Palbox & Global Storage'">
         <div style="display: flex; flex-direction: column; gap: 14px;">
           <div class="wb-card" style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;">
             <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">

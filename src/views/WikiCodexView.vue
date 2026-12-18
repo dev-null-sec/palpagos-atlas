@@ -408,7 +408,7 @@ const learnersOfSelectedSkill = computed(() => {
                 </div>
                 <n-button size="tiny" secondary type="info" @click="emit('locate-pal', pal)">
                   <template #icon><LocateFixed :size="12" /></template>
-                  在全库高亮
+                  在帕鲁箱定位
                 </n-button>
               </div>
             </div>
@@ -564,7 +564,7 @@ const learnersOfSelectedSkill = computed(() => {
               @click="showPalDetailModal = false; emit('locate-boss', selectedSpecies.id)"
             >
               <template #icon><Compass :size="13" /></template>
-              雷达看头目
+              在地图看头目
             </n-button>
           </div>
         </div>

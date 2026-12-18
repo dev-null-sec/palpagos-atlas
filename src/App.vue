@@ -5,14 +5,17 @@ import {
   NAlert,
   NButton,
   NConfigProvider,
+  NDropdown,
   NSelect,
   NSwitch,
   NTooltip,
+  type DropdownOption,
   type GlobalThemeOverrides,
 } from 'naive-ui';
 import {
   ArrowLeft,
   BookOpen,
+  ChevronDown,
   Compass,
   Database,
   Download,
@@ -125,8 +128,10 @@ const isRealSaveLoaded = ref(false);
 const parsingSave = ref(false);
 const selectedPlayerUid = ref(DEMO_SAVE_SNAPSHOT.defaultPlayerUid);
 const fileInputRef = ref<HTMLInputElement | null>(null);
+const folderInputRef = ref<HTMLInputElement | null>(null);
 const draggingOver = ref(false);
 const pendingBundle = ref<SaveInputFileBundle>({ playerSavs: [] });
+const loadedSnapshots = ref<Array<{ id: string; label: string; contract: ParsedSaveContract }>>([]);
 const uploadHint = ref<string | null>(null);
 const uploadHintType = ref<'info' | 'success' | 'warning' | 'error'>('info');
 let parseSeq = 0;
@@ -163,6 +168,13 @@ function applyParsedSaveContract(
 
   currentSave.value = parsed;
   isRealSaveLoaded.value = true;
+  // 记录本次会话载入过的存档快照（最多保留 6 份，便于在浏览器里一键换档对比）
+  if (source === 'wasm') {
+    const snapId = `${parsed.worldMeta.worldName}::${parsed.worldMeta.inGameDay}::${parsed.pals.length}`;
+    const snapLabel = `${parsed.worldMeta.worldName}（第${parsed.worldMeta.inGameDay}天 · ${parsed.pals.length}只帕鲁）`;
+    const rest = loadedSnapshots.value.filter((s) => s.id !== snapId);
+    loadedSnapshots.value = [{ id: snapId, label: snapLabel, contract: parsed }, ...rest].slice(0, 6);
+  }
   if (!preserveContext) {
     highlightedPalId.value = undefined;
     backTabStack.value = [];
@@ -374,8 +386,8 @@ const coreNavItems = computed(() => [
   },
   {
     id: 'base' as WorkbenchTab,
-    labelZh: '据点红灯体检',
-    labelEn: 'Base Audit',
+    labelZh: '据点产能检查',
+    labelEn: 'Base Check',
     icon: Factory,
     badge: `${currentSave.value.baseCamps.length}`,
   },
@@ -384,14 +396,14 @@ const coreNavItems = computed(() => [
 const atlasNavItems = computed(() => [
   {
     id: 'atlas' as WorkbenchTab,
-    labelZh: '全岛收集雷达',
-    labelEn: 'Atlas Radar',
+    labelZh: '全岛收集地图',
+    labelEn: 'World Map',
     icon: Compass,
     badge: `${gameData.value.markers.length}`,
   },
   {
     id: 'palbox' as WorkbenchTab,
-    labelZh: '全库与设计图',
+    labelZh: '帕鲁箱与图纸',
     labelEn: 'Palbox & Schematics',
     icon: Database,
     badge: `${gameData.value.schematics.length}`,
@@ -497,6 +509,85 @@ function handleCodexLocateBoss(speciesId: string) {
 
 function triggerFileSelect() {
   fileInputRef.value?.click();
+}
+
+function triggerFolderSelect() {
+  folderInputRef.value?.click();
+}
+
+const saveSwitchOptions = computed<DropdownOption[]>(() => {
+  const opts: DropdownOption[] = [
+    { label: '选择整个世界文件夹（推荐，一次读齐）', key: 'pick-folder' },
+    { label: '选择单个 / 多个 .sav 文件', key: 'pick-files' },
+  ];
+
+  if (bridgeConnected.value && bridgeWorlds.value.length > 0) {
+    opts.push({ type: 'divider', key: 'div-bridge' });
+    opts.push({
+      type: 'group',
+      label: '本机世界存档（点击一键换档）',
+      key: 'grp-bridge',
+      children: bridgeWorlds.value.map((w) => ({
+        key: `bridge:${w.worldId}`,
+        label: `${w.worldId === selectedBridgeWorldId.value && isRealSaveLoaded.value ? '✓ ' : ''}${w.worldName}（第${w.inGameDay}天 · ${w.playerCount}人）`,
+      })),
+    });
+  }
+
+  if (loadedSnapshots.value.length > 0) {
+    opts.push({ type: 'divider', key: 'div-snap' });
+    opts.push({
+      type: 'group',
+      label: '本次已导入存档（秒切对比）',
+      key: 'grp-snap',
+      children: loadedSnapshots.value.map((s) => ({
+        key: `snap:${s.id}`,
+        label: `${currentSave.value === s.contract ? '✓ ' : ''}${s.label}`,
+      })),
+    });
+  }
+
+  if (isRealSaveLoaded.value) {
+    opts.push({ type: 'divider', key: 'div-demo' });
+    opts.push({ label: '切回 1.1 示范存档', key: 'reset-demo' });
+  }
+  return opts;
+});
+
+function onSaveSwitchSelect(key: string) {
+  if (key === 'pick-folder') {
+    triggerFolderSelect();
+    return;
+  }
+  if (key === 'pick-files') {
+    triggerFileSelect();
+    return;
+  }
+  if (key === 'reset-demo') {
+    resetToDemoSave();
+    return;
+  }
+  if (key.startsWith('bridge:')) {
+    const wid = key.slice('bridge:'.length);
+    void onBridgeWorldChange(wid);
+    return;
+  }
+  if (key.startsWith('snap:')) {
+    const sid = key.slice('snap:'.length);
+    const found = loadedSnapshots.value.find((s) => s.id === sid);
+    if (found) {
+      bridgeAutoFollow.value = false;
+      bridgeWatcher?.stop();
+      currentSave.value = found.contract;
+      isRealSaveLoaded.value = true;
+      selectedPlayerUid.value =
+        found.contract.defaultPlayerUid || found.contract.players[0]?.playerUid || DEMO_SAVE_SNAPSHOT.defaultPlayerUid;
+      highlightedPalId.value = undefined;
+      backTabStack.value = [];
+      uploadHintType.value = 'success';
+      uploadHint.value = `已切换至存档「${found.label}」。`;
+    }
+  }
 }
 
 async function parsePendingBundle(bundle: SaveInputFileBundle) {
@@ -632,6 +723,15 @@ onBeforeUnmount(() => {
         style="display: none;"
         @change="onFilePicked"
       />
+      <input
+        ref="folderInputRef"
+        type="file"
+        webkitdirectory
+        directory
+        multiple
+        style="display: none;"
+        @change="onFilePicked"
+      />
 
       <!-- 单行 SaaS 指挥顶栏 -->
       <header class="wb-topbar">
@@ -700,10 +800,13 @@ onBeforeUnmount(() => {
             一图流
           </n-button>
 
-          <n-button key="pick-save-btn" size="small" type="info" :loading="parsingSave" @click="triggerFileSelect">
-            <template #icon><Upload :size="14" /></template>
-            {{ parsingSave ? '解析中…' : '导入存档' }}
-          </n-button>
+          <n-dropdown trigger="click" placement="bottom-end" :options="saveSwitchOptions" @select="onSaveSwitchSelect">
+            <n-button key="pick-save-btn" size="small" type="info" :loading="parsingSave">
+              <template #icon><Upload :size="14" /></template>
+              {{ parsingSave ? '解析中…' : '换档 / 导入' }}
+              <ChevronDown :size="13" style="margin-left: 3px;" />
+            </n-button>
+          </n-dropdown>
         </div>
       </header>
 
@@ -711,7 +814,7 @@ onBeforeUnmount(() => {
         <aside class="wb-rail">
           <div class="wb-rail-groups">
             <div>
-              <div class="wb-rail-group-title">存档诊断与配种</div>
+              <div class="wb-rail-group-title">存档与据点</div>
               <div class="wb-rail-list">
                 <button
                   v-for="item in coreNavItems"
@@ -731,7 +834,7 @@ onBeforeUnmount(() => {
             </div>
 
             <div>
-              <div class="wb-rail-group-title">群岛雷达与百科</div>
+              <div class="wb-rail-group-title">地图与百科</div>
               <div class="wb-rail-list">
                 <button
                   v-for="item in atlasNavItems"
@@ -826,10 +929,11 @@ onBeforeUnmount(() => {
               size="tiny"
               quaternary
               style="margin-top: 4px; width: 100%;"
+              title="导出不含个人路径的结构日志，方便排查读档问题"
               @click="exportSanitizedDiagnostic"
             >
               <template #icon><Download :size="12" /></template>
-              导出脱敏诊断包
+              导出排查日志
             </n-button>
           </div>
         </aside>

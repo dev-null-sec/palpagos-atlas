@@ -525,6 +525,78 @@ test('据点红灯体检：搬运严重失衡（满地掉矿）、床位/饲料�
     handcraftItem && handcraftItem.currentMaxLevel >= 7,
     `满星阿努比斯手工等级应 >= 7（不再截断在 5），实际=${handcraftItem?.currentMaxLevel}`
   );
+
+  // 预估产能 + 可持续挂机检测 + 监控台换挡模拟验证
+  const brutalAudit = auditBaseCampCore({
+    baseCamp: {
+      baseCampId: 'BASE_OIL_TEST',
+      name: '原油与矿场',
+      guildId: 'G1',
+      level: 20,
+      pixelX: 500,
+      pixelY: 500,
+      gameX: 0,
+      gameY: 0,
+      workerPalIds: ['W_ANUBIS_4STAR'],
+      facilities: [
+        { instanceId: 'OIL1', objectId: 'OilPump', isBuilt: true },
+        { instanceId: 'MINE1', objectId: 'CopperPit_2', isBuilt: true },
+      ],
+      storedSchematicItemIds: [],
+      palBedCount: 4,
+      hotSpringCount: 0,
+      foodBoxCount: 1,
+    },
+    focus: 'nocturnal_24h',
+    workGear: 'brutal',
+    candidatePals: [
+      makePal({ instanceId: 'W_ANUBIS_4STAR', speciesId: 'Anubis', level: 80, condensationStar: 4, passiveIds: ['CraftSpeed_up3'] }),
+    ],
+    lockedOtherBasePalIds: [],
+    gameData: {
+      species: gameData.species,
+      passives: gameData.passives,
+      facilities: gameData.facilities,
+    },
+  });
+  assert.ok(brutalAudit.productionEstimates && brutalAudit.productionEstimates.length >= 2, '应输出原油与矿场预估产能');
+  assert.ok(brutalAudit.sustainability && brutalAudit.sustainability.pillars.length === 4, '应输出 4 项可持续发展支柱');
+  assert.equal(brutalAudit.sustainability.overall, 'risk', '无发电驱动采油机应报挂机风险');
+  const copperBrutal = brutalAudit.productionEstimates.find((e) => e.key === 'mine_copper')?.estimatedPerHour ?? 0;
+  const normalAudit = auditBaseCampCore({
+    baseCamp: {
+      baseCampId: 'BASE_OIL_TEST',
+      name: '原油与矿场',
+      guildId: 'G1',
+      level: 20,
+      pixelX: 500,
+      pixelY: 500,
+      gameX: 0,
+      gameY: 0,
+      workerPalIds: ['W_ANUBIS_4STAR'],
+      facilities: [
+        { instanceId: 'OIL1', objectId: 'OilPump', isBuilt: true },
+        { instanceId: 'MINE1', objectId: 'CopperPit_2', isBuilt: true },
+      ],
+      storedSchematicItemIds: [],
+      palBedCount: 4,
+      hotSpringCount: 0,
+      foodBoxCount: 1,
+    },
+    focus: 'nocturnal_24h',
+    workGear: 'normal',
+    candidatePals: [
+      makePal({ instanceId: 'W_ANUBIS_4STAR', speciesId: 'Anubis', level: 80, condensationStar: 4, passiveIds: ['CraftSpeed_up3'] }),
+    ],
+    lockedOtherBasePalIds: [],
+    gameData: {
+      species: gameData.species,
+      passives: gameData.passives,
+      facilities: gameData.facilities,
+    },
+  });
+  const copperNormal = normalAudit.productionEstimates?.find((e) => e.key === 'mine_copper')?.estimatedPerHour ?? 0;
+  assert.ok(copperBrutal > copperNormal, `残酷换挡预估采矿产能 (${copperBrutal}) 应高于正常档 (${copperNormal})`);
 });
 
 test('真实 2026 存档 326 只帕鲁端到端压测（通过环境变量 PALPAGOS_PARSED_JSON 启用）', () => {

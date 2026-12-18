@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { NAlert, NButton, NCard, NProgress, NRadioButton, NRadioGroup, NTag, NSpace } from 'naive-ui';
-import { Activity, AlertTriangle, BedDouble, Compass, Hammer, MapPin, Moon, Sun, Users } from 'lucide-vue-next';
+import { Activity, AlertTriangle, BedDouble, Compass, Gauge, Hammer, MapPin, Moon, ShieldCheck, Sun, Users, Zap } from 'lucide-vue-next';
 import type { GameDataBundle, WorkSuitabilityType } from '@/contracts/game-data';
 import type { BaseCampSummary, GuildSummary, ParsedPalInstance, ParsedSaveContract } from '@/contracts/save-schema';
-import type { BaseAuditFocus, BaseAuditResult } from '@/contracts/workers';
+import type { BaseAuditFocus, BaseAuditResult, BaseWorkGear } from '@/contracts/workers';
 import { auditBaseCamp } from '@/services/workbench-engine';
 import { buildSpeciesLookup } from '@/workers/base-audit.core';
 import { formatPalContainerLabel, formatSpeciesDisplayName } from '@/utils/display-names';
@@ -46,6 +46,17 @@ watch(focus, (v) => {
     localStorage.setItem('palpagos_base_focus', v);
   } catch {
     // ignore storage quota errors
+  }
+});
+const savedGear = (typeof localStorage !== 'undefined' && localStorage.getItem('palpagos_base_gear')) as BaseWorkGear | null;
+const workGear = ref<BaseWorkGear>(
+  savedGear === 'normal' || savedGear === 'hard' || savedGear === 'brutal' ? savedGear : 'normal'
+);
+watch(workGear, (v) => {
+  try {
+    localStorage.setItem('palpagos_base_gear', v);
+  } catch {
+    // ignore
   }
 });
 const result = ref<BaseAuditResult | null>(null);
@@ -172,14 +183,20 @@ const focusOptions = computed<Array<{ label: string; value: BaseAuditFocus }>>((
     ? [
         { label: '夜间 24h 不断工', value: 'nocturnal_24h' },
         { label: '白昼产能', value: 'daytime_output' },
-        { label: '均衡体检', value: 'balanced' },
+        { label: '均衡检查', value: 'balanced' },
       ]
     : [
         { label: '24h Night Shift', value: 'nocturnal_24h' },
         { label: 'Daytime Output', value: 'daytime_output' },
-        { label: 'Balanced Audit', value: 'balanced' },
+        { label: 'Balanced', value: 'balanced' },
       ]
 );
+
+const workGearOptions: Array<{ label: string; value: BaseWorkGear }> = [
+  { label: '正常 1.0×', value: 'normal' },
+  { label: '卖力 1.25×', value: 'hard' },
+  { label: '残酷 1.5×', value: 'brutal' },
+];
 
 const selectedCampEntry = computed(
   () => baseOptions.value.find((o) => o.camp.baseCampId === selectedBaseId.value) ?? baseOptions.value[0]
@@ -227,7 +244,7 @@ const issueCount = computed(
 );
 
 watch(
-  () => [selectedBaseId.value, focus.value, guildCamps.value, props.gameData.facilities],
+  () => [selectedBaseId.value, focus.value, workGear.value, guildCamps.value, props.gameData.facilities],
   async () => {
     const camp = guildCamps.value.find((b) => b.baseCampId === selectedBaseId.value) ?? guildCamps.value[0];
     if (!camp) {
@@ -241,6 +258,7 @@ watch(
     result.value = await auditBaseCamp({
       baseCamp: camp,
       focus: focus.value,
+      workGear: workGear.value,
       candidatePals: props.save.pals,
       lockedOtherBasePalIds: lockedIds,
       gameData: {
@@ -258,20 +276,20 @@ watch(
   <div style="display: flex; flex-direction: column; gap: 16px;">
     <div class="wb-page-header" style="margin-bottom: 0;">
       <div>
-        <h1 class="wb-page-title">{{ isZh ? '据点红灯体检仪' : 'Base Camp Operations Audit' }}</h1>
+        <h1 class="wb-page-title">{{ isZh ? '据点产能与挂机检查' : 'Base Production & Sustainability' }}</h1>
         <p class="wb-page-sub">
           {{
             isZh
-              ? '自动按坐标与建筑识别每个据点用途，列出当前在岗帕鲁名单、设施缺口与可直接替换的高阶帕鲁'
-              : 'Auto-identifies each base role by coords & structures, showing on-duty pals, night gaps & idle replacements'
+              ? '自动识别每个据点用途，估算每小时产量、检测 24 小时挂机可持续性（食宿/SAN/供电/搬运）并推荐箱内替补'
+              : 'Auto-identifies each base role, estimates hourly output, checks 24h sustainability & suggests idle replacements'
           }}
         </p>
       </div>
     </div>
 
-    <!-- 据点识别切换条（带区域+职能+坐标+工人） -->
+    <!-- 据点识别切换条 + 检查侧重 + 监控台工作强度模拟换挡 -->
     <n-card size="small" class="wb-card" :bordered="false">
-      <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;">
+      <div style="display: flex; flex-direction: column; gap: 10px;">
         <div style="display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px;">
           <button
             v-for="opt in baseOptions"
@@ -293,13 +311,26 @@ watch(
           </button>
         </div>
 
-        <div style="display: flex; align-items: center; gap: 8px;">
-          <span class="wb-muted">{{ isZh ? '体检侧重：' : 'Focus:' }}</span>
-          <n-radio-group v-model:value="focus" size="small">
-            <n-radio-button v-for="fo in focusOptions" :key="fo.value" :value="fo.value">
-              {{ fo.label }}
-            </n-radio-button>
-          </n-radio-group>
+        <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding-top: 8px; border-top: 1px solid var(--wb-border);">
+          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <span class="wb-muted">{{ isZh ? '检查侧重：' : 'Focus:' }}</span>
+            <n-radio-group v-model:value="focus" size="small">
+              <n-radio-button v-for="fo in focusOptions" :key="fo.value" :value="fo.value">
+                {{ fo.label }}
+              </n-radio-button>
+            </n-radio-group>
+          </div>
+          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <span class="wb-muted" style="display: inline-flex; align-items: center; gap: 4px;">
+              <Gauge :size="13" style="color: var(--wb-gold);" />
+              监控台换挡模拟：
+            </span>
+            <n-radio-group v-model:value="workGear" size="small">
+              <n-radio-button v-for="go in workGearOptions" :key="go.value" :value="go.value">
+                {{ go.label }}
+              </n-radio-button>
+            </n-radio-group>
+          </div>
         </div>
       </div>
     </n-card>
@@ -317,7 +348,7 @@ watch(
           </div>
           <n-button size="tiny" secondary type="info" @click="emit('locate-camp', selectedCamp)">
             <template #icon><Compass :size="12" /></template>
-            {{ isZh ? '在地图雷达查看据点位置' : 'Locate on Map' }}
+            {{ isZh ? '在地图看据点' : 'Locate on Map' }}
           </n-button>
         </div>
 
@@ -339,7 +370,7 @@ watch(
       <div class="wb-kpi-grid">
         <div class="wb-card wb-kpi-card" :class="result.healthScore >= 80 ? 'wb-kpi-emerald' : 'wb-kpi-gold'">
           <div style="display: flex; justify-content: space-between; align-items: center;">
-            <span class="wb-muted">{{ isZh ? '据点综合健康分' : 'Base Health' }}</span>
+            <span class="wb-muted">{{ isZh ? '据点运营评分' : 'Base Score' }}</span>
             <span class="wb-kpi-icon" style="color: var(--wb-emerald);"><Activity :size="15" /></span>
           </div>
           <div style="font-size: 28px; font-weight: 700; margin: 10px 0 4px;" class="tabular-nums">
@@ -389,6 +420,119 @@ watch(
             <span class="wb-muted" style="font-size: 14px;"> / {{ result.workBreakdown.length }}</span>
           </div>
           <div class="wb-muted">{{ isZh ? '下方列出在岗名单与可直接替换人选' : 'See on-duty roster & replacements below' }}</div>
+        </div>
+      </div>
+
+      <!-- 可持续挂机检测 + 预估每小时产能 -->
+      <div class="wb-card-grid-2" style="align-items: stretch;">
+        <!-- 可持续发展 4 项检测 -->
+        <div v-if="result.sustainability" class="wb-card" style="display: flex; flex-direction: column; gap: 12px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <span style="display: inline-flex; align-items: center; gap: 7px; font-weight: 600; font-size: 14.5px;">
+              <ShieldCheck :size="16" style="color: var(--wb-accent);" />
+              24h 可持续挂机检测
+            </span>
+            <n-tag
+              size="small"
+              :bordered="false"
+              :type="
+                result.sustainability.overall === 'sustainable'
+                  ? 'success'
+                  : result.sustainability.overall === 'watch'
+                    ? 'warning'
+                    : 'error'
+              "
+            >
+              {{ result.sustainability.verdictZh }}
+            </n-tag>
+          </div>
+          <div class="wb-muted" style="font-size: 12px; margin-top: -6px;">
+            {{ result.sustainability.summaryZh }}
+          </div>
+          <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; flex: 1;">
+            <div
+              v-for="p in result.sustainability.pillars"
+              :key="p.key"
+              style="padding: 9px 10px; border-radius: 9px; background: var(--wb-surface-2); border: 1px solid var(--wb-border); display: flex; flex-direction: column; gap: 4px;"
+              :style="
+                p.status === 'error'
+                  ? 'border-color: rgba(248, 113, 113, 0.45);'
+                  : p.status === 'warn'
+                    ? 'border-color: rgba(234, 182, 77, 0.36);'
+                    : 'border-color: rgba(52, 211, 153, 0.28);'
+              "
+            >
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
+                <span style="font-size: 12px; color: var(--wb-muted);">{{ p.labelZh }}</span>
+                <span
+                  style="font-size: 11px; font-weight: 600;"
+                  :style="{
+                    color: p.status === 'ok' ? 'var(--wb-emerald)' : p.status === 'warn' ? 'var(--wb-gold)' : 'var(--wb-danger)',
+                  }"
+                >
+                  {{ p.status === 'ok' ? '✓ 稳定' : p.status === 'warn' ? '! 需关注' : '✕ 高风险' }}
+                </span>
+              </div>
+              <strong style="font-size: 12.5px; color: var(--wb-text);">{{ p.headlineZh }}</strong>
+              <div class="wb-muted" style="font-size: 11.5px; line-height: 1.4;">{{ p.detailZh }}</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 预估每小时产量 / 产能 -->
+        <div class="wb-card" style="display: flex; flex-direction: column; gap: 12px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <span style="display: inline-flex; align-items: center; gap: 7px; font-weight: 600; font-size: 14.5px;">
+              <Zap :size="16" style="color: var(--wb-gold);" />
+              预估每小时产能
+            </span>
+            <span class="wb-pill-stat" style="font-size: 11px; padding: 2px 8px;">
+              档位：{{ workGear === 'brutal' ? '残酷 1.5×' : workGear === 'hard' ? '卖力 1.25×' : '正常 1.0×' }}
+            </span>
+          </div>
+          <div
+            v-if="!result.productionEstimates || result.productionEstimates.length === 0"
+            class="wb-muted"
+            style="padding: 18px 0; font-size: 12.5px;"
+          >
+            当前据点未检测到矿场、采油机、农田、牧场或流水线设施（可能为纯配种或传送中转基地）。
+          </div>
+          <div v-else style="display: flex; flex-direction: column; gap: 8px; flex: 1;">
+            <div
+              v-for="est in result.productionEstimates"
+              :key="est.key"
+              style="padding: 8px 10px; border-radius: 9px; background: var(--wb-surface-2); border: 1px solid var(--wb-border); display: flex; justify-content: space-between; align-items: center; gap: 10px;"
+            >
+              <div style="min-width: 0; flex: 1;">
+                <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                  <img :src="getWorkIcon(est.workType)" alt="" style="width: 14px; height: 14px;" />
+                  <strong style="font-size: 13px;">{{ est.labelZh }}</strong>
+                  <span class="wb-muted" style="font-size: 11px;">×{{ est.facilityCount }}</span>
+                  <n-tag
+                    size="tiny"
+                    :bordered="false"
+                    :type="est.status === 'optimal' ? 'success' : est.status === 'limited' ? 'warning' : 'error'"
+                  >
+                    {{ est.status === 'optimal' ? '满速' : est.status === 'limited' ? '受限' : '停摆' }}
+                  </n-tag>
+                </div>
+                <div class="wb-muted" style="font-size: 11.5px; margin-top: 2px;">{{ est.noteZh }}</div>
+              </div>
+              <div style="text-align: right; flex-shrink: 0;">
+                <b
+                  class="tabular-nums"
+                  style="font-size: 17px;"
+                  :style="{ color: est.status === 'stalled' ? 'var(--wb-danger)' : est.status === 'limited' ? 'var(--wb-gold)' : 'var(--wb-accent)' }"
+                >
+                  ~{{ est.estimatedPerHour }}
+                </b>
+                <div class="wb-muted" style="font-size: 11px;">{{ est.unitZh }}</div>
+              </div>
+            </div>
+          </div>
+          <div class="wb-muted" style="font-size: 11px; opacity: 0.82;">
+            口径：按实建建筑、在岗有效工种（含满星+1与技能书）、词条工速、昼夜出勤及监控台档位估算，不含研究所加成与寻路卡顿。
+          </div>
         </div>
       </div>
 

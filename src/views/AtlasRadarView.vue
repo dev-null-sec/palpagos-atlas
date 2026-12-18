@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { NButton, NInput, NRadioButton, NRadioGroup, NSwitch, NTag } from 'naive-ui';
+import { NButton, NInput, NProgress, NRadioButton, NRadioGroup, NSwitch, NTag } from 'naive-ui';
 import {
   Check,
   Copy,
@@ -122,10 +122,116 @@ let dragStartCenterY = 1024;
 let movedDuringDrag = false;
 let resizeObs: ResizeObserver | null = null;
 
+// 地图底图流式加载缓存（避免重复下载，并确保完整解码后再展示给用户）
+const DECODED_MAP_CACHE = new Map<string, string>();
+const mapLoadState = ref<'loading' | 'ready' | 'error'>('loading');
+const mapLoadPercent = ref(0);
+const mapLoadDetail = ref('正在准备地图资源…');
+const resolvedMapHref = ref('');
+const hdTilesPending = ref(0);
+let mapLoadSeq = 0;
+
+function formatByteSize(bytes: number): string {
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
+async function decodeImageUrl(src: string): Promise<void> {
+  await new Promise<void>((resolve) => {
+    const img = new Image();
+    img.decoding = 'async';
+    img.onload = () => {
+      if (typeof img.decode === 'function') {
+        img.decode().then(() => resolve()).catch(() => resolve());
+      } else {
+        resolve();
+      }
+    };
+    img.onerror = () => resolve();
+    img.src = src;
+  });
+}
+
+async function loadMapLayerWithProgress(layer: 'world' | 'tree', rawSrc: string) {
+  const seq = ++mapLoadSeq;
+  const cached = DECODED_MAP_CACHE.get(rawSrc);
+  if (cached) {
+    resolvedMapHref.value = cached;
+    mapLoadPercent.value = 100;
+    mapLoadState.value = 'ready';
+    return;
+  }
+
+  mapLoadState.value = 'loading';
+  mapLoadPercent.value = 6;
+  const layerName = layer === 'tree' ? '世界树区域地图' : '帕洛斯群岛地图';
+  mapLoadDetail.value = `正在加载${layerName}…`;
+
+  try {
+    const resp = await fetch(rawSrc);
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const totalBytes = Number(resp.headers.get('content-length') || 0);
+
+    let blob: Blob;
+    if (resp.body) {
+      const reader = resp.body.getReader();
+      const chunks: BlobPart[] = [];
+      let received = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (seq !== mapLoadSeq) return;
+        if (value) {
+          chunks.push(value);
+          received += value.byteLength;
+          if (totalBytes > 0) {
+            const pct = Math.min(88, Math.max(10, Math.round((received / totalBytes) * 88)));
+            mapLoadPercent.value = pct;
+            mapLoadDetail.value = `正在下载${layerName}（${formatByteSize(received)} / ${formatByteSize(totalBytes)}）`;
+          } else {
+            mapLoadPercent.value = Math.min(84, mapLoadPercent.value + 12);
+            mapLoadDetail.value = `正在下载${layerName}（已下载 ${formatByteSize(received)}）`;
+          }
+        }
+      }
+      blob = new Blob(chunks, { type: resp.headers.get('content-type') || 'image/webp' });
+    } else {
+      mapLoadPercent.value = 72;
+      blob = await resp.blob();
+    }
+
+    if (seq !== mapLoadSeq) return;
+    const blobUrl = URL.createObjectURL(blob);
+    mapLoadPercent.value = 92;
+    mapLoadDetail.value = `正在解码高清底图与标点图标…`;
+
+    // 同步解码底图与基础图例图标，确保界面出现瞬间即完整清晰
+    await Promise.all([
+      decodeImageUrl(blobUrl),
+      ...LAYER_CONFIG.map((cfg) => decodeImageUrl(cfg.icon)),
+    ]);
+
+    if (seq !== mapLoadSeq) return;
+    DECODED_MAP_CACHE.set(rawSrc, blobUrl);
+    resolvedMapHref.value = blobUrl;
+    mapLoadPercent.value = 100;
+    mapLoadDetail.value = '加载完成';
+    mapLoadState.value = 'ready';
+  } catch {
+    if (seq !== mapLoadSeq) return;
+    // 离线 file:// 等不支持 fetch 的环境回退直连解码
+    mapLoadPercent.value = 60;
+    mapLoadDetail.value = `正在解码${layerName}…`;
+    await decodeImageUrl(rawSrc);
+    if (seq !== mapLoadSeq) return;
+    DECODED_MAP_CACHE.set(rawSrc, rawSrc);
+    resolvedMapHref.value = rawSrc;
+    mapLoadPercent.value = 100;
+    mapLoadState.value = 'ready';
+  }
+}
+
 onMounted(() => {
-  // 预加载世界树地图底图，切换图层时瞬间呈现无旧图残留
-  const preload = new Image();
-  preload.src = './data/game/tree_map.webp';
   if (!viewportRef.value) return;
   const updateBox = () => {
     if (!viewportRef.value) return;
@@ -578,6 +684,26 @@ const mapImageSrc = computed(() =>
   mapLayer.value === 'tree' ? './data/game/tree_map.webp' : props.gameData.worldMap.imagePath
 );
 
+watch(
+  [mapLayer, mapImageSrc],
+  ([layer, src]) => {
+    if (src) void loadMapLayerWithProgress(layer, src);
+  },
+  { immediate: true }
+);
+
+watch(
+  visibleHdTiles,
+  (tiles) => {
+    hdTilesPending.value = tiles.length;
+  },
+  { immediate: true }
+);
+
+function onHdTileSettled() {
+  if (hdTilesPending.value > 0) hdTilesPending.value--;
+}
+
 const nearestFastTravelForSelected = computed(() => {
   const m = selectedMarker.value;
   if (!m || m.type === 'fast_travel' || fastTravelMarkers.value.length === 0) return null;
@@ -603,8 +729,8 @@ const nearestFastTravelForSelected = computed(() => {
   <div style="display: flex; flex-direction: column; gap: 12px;">
     <div class="wb-page-header" style="margin-bottom: 0;">
       <div>
-        <h1 class="wb-page-title">{{ isZh ? '群岛交互收集雷达' : 'Interactive Atlas Radar' }}</h1>
-        <p class="wb-page-sub">{{ isZh ? '滚轮缩放与按住拖拽探索，已全面接入原版游戏内标点图标，点选任意标点可复制坐标或按最近传送点补漏' : 'Zoom & pan HD map with official game icons; click any pin to copy coords or plan fast-travel routes' }}</p>
+        <h1 class="wb-page-title">{{ isZh ? '全岛收集地图' : 'Interactive World Map' }}</h1>
+        <p class="wb-page-sub">{{ isZh ? '滚轮缩放与按住拖拽浏览，接入原版地图与头目头像图标，点选任意标点可复制坐标或按最近传送点补漏' : 'Zoom & pan HD map with official game icons; click any pin to copy coords or plan fast-travel routes' }}</p>
       </div>
       <div style="display: flex; align-items: center; gap: 8px; flex-wrap: nowrap;">
         <span class="wb-pill-stat">{{ isZh ? '当前显示' : 'Showing' }} <b class="tabular-nums">{{ visibleMarkers.length }}</b> {{ isZh ? '个标点' : 'pins' }}</span>
@@ -612,7 +738,7 @@ const nearestFastTravelForSelected = computed(() => {
           <template #icon>
             <component :is="showRoutePanel ? PanelRightClose : PanelRightOpen" :size="14" />
           </template>
-          {{ showRoutePanel ? (isZh ? '收起顺路清单' : 'Hide Route') : (isZh ? '展开顺路清单' : 'Show Route') }}
+          {{ showRoutePanel ? (isZh ? '收起补漏清单' : 'Hide List') : (isZh ? '展开补漏清单' : 'Show List') }}
         </n-button>
       </div>
     </div>
@@ -729,8 +855,41 @@ const nearestFastTravelForSelected = computed(() => {
             </n-button>
           </div>
 
-          <!-- 交互式 SVG 矢量画布（点击空白处自动关闭悬浮标点卡） -->
+          <!-- 初次加载 / 切换大底图进度遮罩（完整下载并解码后再展示，不让标点漂在黑屏上） -->
+          <div
+            v-if="mapLoadState !== 'ready'"
+            style="position: absolute; inset: 0; z-index: 20; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: radial-gradient(circle at 50% 45%, rgba(16, 30, 33, 0.96), rgba(7, 13, 14, 0.98)); padding: 24px;"
+          >
+            <div style="width: min(340px, 84%); display: flex; flex-direction: column; gap: 10px; align-items: center;">
+              <div style="font-size: 14px; font-weight: 600; color: var(--wb-text);">
+                {{ mapLoadDetail }}
+              </div>
+              <n-progress
+                type="line"
+                :percentage="mapLoadPercent"
+                :height="8"
+                color="#2dd4bf"
+                rail-color="rgba(148, 179, 174, 0.18)"
+                indicator-placement="inside"
+                style="width: 100%;"
+              />
+              <div class="wb-muted" style="font-size: 11.5px; text-align: center;">
+                首次打开会完整加载并缓存高清底图，切图时秒开不重复消耗流量
+              </div>
+            </div>
+          </div>
+
+          <!-- 放大后按需加载 8K 局部高清瓦片时的轻提示 -->
+          <div
+            v-if="mapLoadState === 'ready' && hdTilesPending > 0 && zoom >= 1.8"
+            style="position: absolute; bottom: 12px; right: 12px; z-index: 11; padding: 4px 10px; border-radius: 999px; font-size: 11.5px; color: #99f6e4; background: rgba(8, 15, 17, 0.86); border: 1px solid rgba(45, 212, 191, 0.32); pointer-events: none;"
+          >
+            正在细化高清区块（余 {{ hdTilesPending }} 块）…
+          </div>
+
+          <!-- 交互式 SVG 矢量画布（底图完整解码后再显示；点击空白处自动关闭悬浮标点卡） -->
           <svg
+            v-show="mapLoadState === 'ready'"
             ref="svgRef"
             :viewBox="viewBoxStr"
             preserveAspectRatio="xMidYMid meet"
@@ -744,9 +903,9 @@ const nearestFastTravelForSelected = computed(() => {
             </defs>
 
             <image
-              v-if="mapImageSrc"
+              v-if="resolvedMapHref"
               :key="mapLayer"
-              :href="mapImageSrc"
+              :href="resolvedMapHref"
               x="0"
               y="0"
               :width="mapSize"
@@ -761,6 +920,8 @@ const nearestFastTravelForSelected = computed(() => {
               :y="tile.y"
               :width="tile.size"
               :height="tile.size"
+              @load="onHdTileSettled"
+              @error="onHdTileSettled"
             />
 
             <!-- 据点圈（严格按帕洛斯主岛/世界树图层隔离，不再把主岛据点误绘到世界树） -->
@@ -909,7 +1070,7 @@ const nearestFastTravelForSelected = computed(() => {
             </div>
             <div style="margin-top: 10px; display: flex; justify-content: flex-end;">
               <n-button size="tiny" type="info" secondary @click.stop="emit('navigate-base', selectedBaseCamp.camp.baseCampId)">
-                {{ isZh ? '进入该据点红灯体检' : 'Open Base Audit' }}
+                {{ isZh ? '查看该据点产能与挂机检查' : 'Open Base Check' }}
               </n-button>
             </div>
           </div>
@@ -991,8 +1152,8 @@ const nearestFastTravelForSelected = computed(() => {
         style="display: flex; flex-direction: column; gap: 10px; padding: 14px; height: clamp(540px, calc(100vh - 245px), 780px);"
       >
         <div style="display: flex; justify-content: space-between; align-items: center;">
-          <strong style="font-size: 14px;">顺路补漏清单</strong>
-          <span class="wb-muted tabular-nums">{{ groupedStops.groups.length }} 组锚点</span>
+          <strong style="font-size: 14px;">按最近传送点补漏</strong>
+          <span class="wb-muted tabular-nums">{{ groupedStops.groups.length }} 个传送点区域</span>
         </div>
 
         <n-input

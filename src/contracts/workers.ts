@@ -68,15 +68,45 @@ export interface BreedingSolveResult {
   note?: string;
 }
 
-// 3. 据点红灯体检仪 + 闲置高阶替补筛选器（不做破坏玩家专精布局的黑盒全量替换）
+// 3. 据点产能估算、挂机可持续检测与闲置高阶替补推荐（不做破坏玩家专精布局的黑盒全量替换）
 export type BaseAuditFocus = 'nocturnal_24h' | 'daytime_output' | 'balanced';
+export type BaseWorkGear = 'normal' | 'hard' | 'brutal';
 
 export interface BaseAuditRequest {
   baseCamp: BaseCampSummary;
   focus: BaseAuditFocus;
+  /** 监控台工作强度模拟换挡（默认 normal） */
+  workGear?: BaseWorkGear;
   candidatePals: ParsedPalInstance[];
   lockedOtherBasePalIds: string[];
   gameData: Pick<GameDataBundle, 'species' | 'passives' | 'facilities'>;
+}
+
+export interface BaseProductionEstimate {
+  key: string;
+  labelZh: string;
+  facilityCount: number;
+  workType: WorkSuitabilityType;
+  estimatedPerHour: number;
+  unitZh: string;
+  status: 'optimal' | 'limited' | 'stalled';
+  noteZh: string;
+}
+
+export interface BaseSustainabilityCheck {
+  overall: 'sustainable' | 'watch' | 'risk';
+  verdictZh: string;
+  summaryZh: string;
+  workGear: BaseWorkGear;
+  totalFoodDemandPerHour: number;
+  estimatedFoodOutputPerHour: number;
+  pillars: Array<{
+    key: 'food' | 'san' | 'power' | 'logistics';
+    labelZh: string;
+    status: 'ok' | 'warn' | 'error';
+    headlineZh: string;
+    detailZh: string;
+  }>;
 }
 
 export interface WorkSuitabilityGap {
@@ -87,7 +117,7 @@ export interface WorkSuitabilityGap {
   currentTotalScore: number;
   nightCoverageRatio: number;
   status: 'ok' | 'understaffed' | 'missing' | 'night_halt';
-  /** 针对该红灯缺口的闲置高阶替补推荐（Top 3，供玩家自挑） */
+  /** 针对该缺口的闲置高阶替补推荐（Top 3，供玩家自挑） */
   topIdleCandidates: Array<{
     pal: ParsedPalInstance;
     effectiveLevel: number;
@@ -101,6 +131,8 @@ export interface BaseAuditResult {
   healthScore: number;
   alerts: Array<{ severity: 'error' | 'warn' | 'info'; title: string; detail: string }>;
   workBreakdown: WorkSuitabilityGap[];
+  productionEstimates?: BaseProductionEstimate[];
+  sustainability?: BaseSustainabilityCheck;
 }
 
 // 4. 全岛收集点位：按最近已解锁传送点分组 + 直线距离排序（取代鸡肋 TSP）
