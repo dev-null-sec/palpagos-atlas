@@ -495,10 +495,10 @@ function formatLocation(pal: ParsedPalInstance): string {
               </n-tag>
             </n-space>
 
-            <!-- 分代水平繁育树（紧凑列宽确保 3 代 4 列在 1440px 屏幕不横向裁切） -->
-            <div style="display: flex; gap: 8px; overflow-x: auto; align-items: stretch; padding-bottom: 4px;">
+            <!-- 分代繁育树（桌面横向展开，手机端自动纵向顺排免横滑） -->
+            <div class="wb-breeding-tree" style="display: flex; gap: 8px; overflow-x: auto; align-items: stretch; padding-bottom: 4px;">
               <template v-for="(col, cIdx) in groupNodesByGen(route.nodes)" :key="col.gen">
-                <div style="min-width: 196px; flex: 1 1 200px; display: flex; flex-direction: column; gap: 8px;">
+                <div class="wb-breeding-tree-col" style="min-width: 196px; flex: 1 1 200px; display: flex; flex-direction: column; gap: 8px;">
                   <div class="wb-muted" style="font-weight: 600; font-size: 12px; letter-spacing: 0.3px;">
                     {{
                       col.gen === 0
@@ -565,6 +565,7 @@ function formatLocation(pal: ParsedPalInstance): string {
 
                 <div
                   v-if="cIdx < groupNodesByGen(route.nodes).length - 1"
+                  class="wb-breeding-tree-arrow"
                   style="display: flex; align-items: center; justify-content: center; flex-shrink: 0;"
                 >
                   <svg width="22" height="20" viewBox="0 0 22 20" fill="none" aria-hidden="true">
@@ -669,7 +670,7 @@ function formatLocation(pal: ParsedPalInstance): string {
     <n-tab-pane name="supreme" tab="1.1「霸」与团本战力检查">
       <div v-if="supremeAudit" style="display: flex; flex-direction: column; gap: 14px;">
         <div class="wb-hero-strip">
-          <div style="display: flex; flex-direction: column; gap: 12px; flex: 1; min-width: 280px;">
+          <div style="display: flex; flex-direction: column; gap: 12px; flex: 1; min-width: min(280px, 100%);">
             <div>
               <div class="wb-muted" style="margin-bottom: 8px;">选择挑战目标（对比 Lv.80 / 觉醒 / 突变 / 克制）</div>
               <div style="display: flex; flex-wrap: wrap; gap: 8px;">

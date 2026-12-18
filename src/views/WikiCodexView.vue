@@ -228,9 +228,9 @@ const learnersOfSelectedSkill = computed(() => {
             </div>
           </div>
 
-          <div style="display: flex; align-items: flex-start; gap: 8px;">
-            <span class="wb-muted" style="font-size: 11.5px; min-width: 34px; padding-top: 4px; flex-shrink: 0;">属性</span>
-            <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 1;">
+          <div style="display: flex; align-items: center; gap: 8px;">
+            <span class="wb-muted" style="font-size: 11.5px; min-width: 34px; flex-shrink: 0;">属性</span>
+            <div class="wb-chip-strip" style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 1; min-width: 0;">
               <button
                 type="button"
                 class="wb-layer-chip"
@@ -255,9 +255,9 @@ const learnersOfSelectedSkill = computed(() => {
             </div>
           </div>
 
-          <div style="display: flex; align-items: flex-start; gap: 8px;">
-            <span class="wb-muted" style="font-size: 11.5px; min-width: 34px; padding-top: 4px; flex-shrink: 0;">工种</span>
-            <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 1;">
+          <div style="display: flex; align-items: center; gap: 8px;">
+            <span class="wb-muted" style="font-size: 11.5px; min-width: 34px; flex-shrink: 0;">工种</span>
+            <div class="wb-chip-strip" style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 1; min-width: 0;">
               <button
                 type="button"
                 class="wb-layer-chip"

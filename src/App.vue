@@ -684,10 +684,11 @@ const playerOptions = computed(() =>
 );
 
 const coreNavItems = computed(() => [
-  { id: 'overview' as WorkbenchTab, labelZh: '牧场总览', labelEn: 'Overview', icon: LayoutDashboard, badge: undefined },
+  { id: 'overview' as WorkbenchTab, labelZh: '牧场总览', shortZh: '总览', labelEn: 'Overview', icon: LayoutDashboard, badge: undefined },
   {
     id: 'breeding' as WorkbenchTab,
     labelZh: '配种与「霸」',
+    shortZh: '配种',
     labelEn: 'Breeding & Supreme',
     icon: GitFork,
     badge: `${gameData.value.uniqueCombos.length}`,
@@ -695,6 +696,7 @@ const coreNavItems = computed(() => [
   {
     id: 'base' as WorkbenchTab,
     labelZh: '据点产能检查',
+    shortZh: '据点',
     labelEn: 'Base Check',
     icon: Factory,
     badge: `${scopedSave.value.baseCamps.length}`,
@@ -705,6 +707,7 @@ const atlasNavItems = computed(() => [
   {
     id: 'atlas' as WorkbenchTab,
     labelZh: '全岛收集地图',
+    shortZh: '地图',
     labelEn: 'World Map',
     icon: Compass,
     badge: `${gameData.value.markers.length}`,
@@ -712,6 +715,7 @@ const atlasNavItems = computed(() => [
   {
     id: 'palbox' as WorkbenchTab,
     labelZh: '帕鲁箱与图纸',
+    shortZh: '帕鲁箱',
     labelEn: 'Palbox & Schematics',
     icon: Database,
     badge: `${gameData.value.schematics.length}`,
@@ -719,6 +723,7 @@ const atlasNavItems = computed(() => [
   {
     id: 'codex' as WorkbenchTab,
     labelZh: '帕鲁百科图鉴',
+    shortZh: '图鉴',
     labelEn: 'Wiki & Codex',
     icon: BookOpen,
     badge: `${gameData.value.species.length}`,
@@ -855,8 +860,17 @@ function onSnapshotWorldChange(sid: string) {
   uploadHint.value = null;
 }
 
+const hasMobileCmdbarControls = computed(
+  () =>
+    bridgeConnected.value ||
+    snapshotWorldOptions.value.length > 1 ||
+    playerOptions.value.length > 1 ||
+    isMultiplayerSave.value
+);
+
 const moreToolsOptions = computed<DropdownOption[]>(() => {
   const opts: DropdownOption[] = [
+    { label: '生成一图流名片', key: 'poster' },
     { label: `版本公告与在线更新 (v${APP_VERSION})`, key: 'changelog' },
     { label: '导出排查日志（不含隐私路径）', key: 'diagnostic' },
   ];
@@ -870,6 +884,10 @@ const moreToolsOptions = computed<DropdownOption[]>(() => {
 });
 
 function onMoreToolsSelect(key: string) {
+  if (key === 'poster') {
+    showPosterModal.value = true;
+    return;
+  }
   if (key === 'changelog') {
     showChangelogModal.value = true;
     return;
@@ -1123,9 +1141,21 @@ onBeforeUnmount(() => {
           </div>
 
           <div class="wb-topbar-actions">
+            <n-dropdown
+              trigger="click"
+              placement="bottom-end"
+              :options="importSaveOptions"
+              @select="onImportSaveSelect"
+            >
+              <button type="button" class="wb-tool-btn is-primary wb-mobile-only" :disabled="parsingSave">
+                <Upload :size="13" />
+                <span>{{ parsingSave ? '解析中' : '导入' }}</span>
+              </button>
+            </n-dropdown>
+
             <button
               type="button"
-              class="wb-tool-btn is-gold"
+              class="wb-tool-btn is-gold wb-desktop-only"
               @click="showPosterModal = true"
             >
               <ImageIcon :size="14" />
@@ -1138,17 +1168,17 @@ onBeforeUnmount(() => {
               :options="moreToolsOptions"
               @select="onMoreToolsSelect"
             >
-              <button type="button" class="wb-tool-btn">
-                <MoreHorizontal :size="14" />
-                <span>更多工具</span>
-                <ChevronDown :size="12" style="opacity: 0.7;" />
+              <button type="button" class="wb-tool-btn" aria-label="更多工具">
+                <MoreHorizontal :size="15" />
+                <span class="wb-more-label">更多工具</span>
+                <ChevronDown :size="12" class="wb-more-label" style="opacity: 0.7;" />
               </button>
             </n-dropdown>
           </div>
         </div>
 
-        <!-- 第二行：统一存档操作条（实时连接 / 世界选择 / 导入换档 / 刷新 / 自动跟进 / 玩家视角） -->
-        <div class="wb-cmdbar">
+        <!-- 第二行：统一存档操作条（桌面端常驻；手机端仅在有世界/玩家/公会切换时按需展示） -->
+        <div class="wb-cmdbar" :class="{ 'is-mobile-empty': !hasMobileCmdbarControls }">
           <div class="wb-cmdbar-left">
             <n-tooltip v-if="bridgeConnected" trigger="hover" placement="bottom-start">
               <template #trigger>
@@ -1166,7 +1196,7 @@ onBeforeUnmount(() => {
             <button
               v-else
               type="button"
-              class="wb-tool-btn"
+              class="wb-tool-btn wb-desktop-only"
               :disabled="bridgeProbing"
               title="探测并连接本机 palpagos-atlas.exe 自动跟进服务"
               @click="initOrRefreshBridge(true)"
@@ -1193,7 +1223,7 @@ onBeforeUnmount(() => {
             />
 
             <n-dropdown trigger="click" placement="bottom-start" :options="importSaveOptions" @select="onImportSaveSelect">
-              <button type="button" class="wb-tool-btn is-primary" :disabled="parsingSave">
+              <button type="button" class="wb-tool-btn is-primary wb-desktop-only" :disabled="parsingSave">
                 <Upload :size="13" />
                 <span>{{ parsingSave ? '解析中…' : '导入存档' }}</span>
                 <ChevronDown :size="12" style="opacity: 0.75;" />
@@ -1297,9 +1327,10 @@ onBeforeUnmount(() => {
                   :class="{ 'is-active': activeTab === item.id }"
                   @click="switchTab(item.id)"
                 >
-                  <span style="display: inline-flex; align-items: center; gap: 9px;">
-                    <component :is="item.icon" :size="16" />
-                    <span>{{ item.labelZh }}</span>
+                  <span class="wb-nav-inner">
+                    <component :is="item.icon" :size="17" />
+                    <span class="wb-nav-label-full">{{ item.labelZh }}</span>
+                    <span class="wb-nav-label-short">{{ item.shortZh }}</span>
                   </span>
                   <span v-if="item.badge" class="wb-nav-badge">{{ item.badge }}</span>
                 </button>
@@ -1317,9 +1348,10 @@ onBeforeUnmount(() => {
                   :class="{ 'is-active': activeTab === item.id }"
                   @click="switchTab(item.id)"
                 >
-                  <span style="display: inline-flex; align-items: center; gap: 9px;">
-                    <component :is="item.icon" :size="16" />
-                    <span>{{ item.labelZh }}</span>
+                  <span class="wb-nav-inner">
+                    <component :is="item.icon" :size="17" />
+                    <span class="wb-nav-label-full">{{ item.labelZh }}</span>
+                    <span class="wb-nav-label-short">{{ item.shortZh }}</span>
                   </span>
                   <span v-if="item.badge" class="wb-nav-badge">{{ item.badge }}</span>
                 </button>

@@ -21,6 +21,47 @@
 
 * {
   box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button,
+a,
+label {
+  touch-action: manipulation;
+}
+
+.wb-hscroll {
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.wb-hscroll::-webkit-scrollbar {
+  display: none;
+}
+
+.wb-mobile-only {
+  display: none !important;
+}
+
+.wb-nav-inner {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.wb-nav-label-short {
+  display: none;
+}
+
+/* 全屏互动地图时隐藏全局壳层，确保手机端 100% 沉浸浏览 */
+body.wb-map-fullscreen {
+  overflow: hidden;
+}
+
+body.wb-map-fullscreen .wb-header,
+body.wb-map-fullscreen .wb-rail {
+  display: none !important;
 }
 
 /* 细暗滚动条，消除 Windows 原生灰条割裂感 */
@@ -726,6 +767,130 @@ body,
   grid-template-columns: minmax(0, 1fr);
 }
 
+.wb-atlas-filter-card {
+  padding: 10px 14px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+.wb-atlas-layers-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.wb-atlas-mode-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+
+.wb-atlas-canvas-card {
+  padding: 8px;
+  position: relative;
+}
+
+.wb-atlas-canvas-card.is-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  padding: 0;
+  border-radius: 0;
+  border: none;
+  background: #050911;
+}
+
+.wb-atlas-viewport {
+  position: relative;
+  overflow: hidden;
+  border-radius: 12px;
+  border: 1px solid var(--wb-border);
+  background: #050911;
+  height: clamp(540px, calc(100vh - 245px), 780px);
+  width: 100%;
+  touch-action: none;
+  user-select: none;
+}
+
+.wb-atlas-viewport.is-fullscreen {
+  height: 100dvh;
+  border-radius: 0;
+  border: none;
+}
+
+.wb-map-zoombar {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 15;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 6px;
+  border-radius: 999px;
+  background: rgba(8, 15, 17, 0.88);
+  backdrop-filter: blur(10px);
+  border: 1px solid var(--wb-border);
+  white-space: nowrap;
+}
+
+.wb-map-hd-toast {
+  position: absolute;
+  bottom: 12px;
+  right: 12px;
+  z-index: 11;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  color: #99f6e4;
+  background: rgba(8, 15, 17, 0.86);
+  border: 1px solid rgba(45, 212, 191, 0.32);
+  pointer-events: none;
+}
+
+.wb-map-gesture-hint {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  z-index: 10;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  color: #b7d3ce;
+  background: rgba(8, 15, 17, 0.84);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(148, 179, 174, 0.22);
+  pointer-events: none;
+}
+
+.wb-map-detail-card {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  z-index: 16;
+  width: min(340px, calc(100% - 24px));
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(9, 17, 19, 0.94);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(45, 212, 191, 0.34);
+  box-shadow: 0 12px 32px rgba(2, 8, 9, 0.68);
+}
+
+.wb-atlas-route-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  height: clamp(540px, calc(100vh - 245px), 780px);
+}
+
 .wb-layer-chip {
   display: inline-flex;
   align-items: center;
@@ -1046,6 +1211,10 @@ body,
   font-weight: 500;
   color: var(--wb-muted);
   letter-spacing: 0.01em;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .wb-stat-pct {
@@ -1057,6 +1226,8 @@ body,
   background: rgba(8, 15, 17, 0.68);
   border: 1px solid rgba(148, 179, 174, 0.16);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .wb-stat-body {
@@ -1226,42 +1397,83 @@ body,
   .wb-body {
     flex-direction: column;
   }
+  /* 手机与小平板端升级为原生应用风格的固定底部导航栏 */
   .wb-rail {
-    position: static;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    top: auto;
+    z-index: 45;
     height: auto;
     width: 100%;
     flex-direction: row;
-    overflow-x: auto;
+    overflow: hidden;
     border-right: none;
-    border-bottom: 1px solid var(--wb-border);
-    padding: 8px 10px;
-    gap: 6px;
+    border-top: 1px solid rgba(45, 212, 191, 0.2);
+    background: rgba(8, 14, 16, 0.96);
+    backdrop-filter: blur(16px);
+    padding: 4px 4px calc(5px + env(safe-area-inset-bottom, 0px));
+    gap: 0;
+    box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.55);
   }
   .wb-rail-groups {
-    flex-direction: row;
-    gap: 6px;
-    flex-wrap: nowrap;
+    display: contents;
+  }
+  .wb-rail-groups > div {
+    display: contents;
   }
   .wb-rail-list {
-    flex-direction: row;
-    gap: 6px;
-    flex-wrap: nowrap;
+    display: contents;
   }
   .wb-rail-group-title,
-  .wb-rail-footer {
+  .wb-rail-footer,
+  .wb-nav-badge {
     display: none;
   }
   .wb-nav-btn {
-    white-space: nowrap;
-    width: auto;
-    padding: 6px 10px;
-    font-size: 12.5px;
+    position: relative;
+    flex: 1 1 0;
+    min-width: 0;
+    justify-content: center;
+    padding: 6px 2px 5px;
+    border-radius: 8px;
+    border-color: transparent !important;
+    background: transparent !important;
+    box-shadow: none !important;
+  }
+  .wb-nav-btn.is-active {
+    color: #5eead4;
   }
   .wb-nav-btn.is-active::before {
+    content: '';
+    position: absolute;
+    top: -4px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 24px;
+    height: 2.5px;
+    border-radius: 99px;
+    background: #2dd4bf;
+    box-shadow: 0 0 8px rgba(45, 212, 191, 0.85);
+    display: block;
+  }
+  .wb-nav-inner {
+    flex-direction: column;
+    gap: 3px;
+    align-items: center;
+  }
+  .wb-nav-label-full {
     display: none;
   }
+  .wb-nav-label-short {
+    display: block;
+    font-size: 10.5px;
+    line-height: 1.1;
+    white-space: nowrap;
+  }
   .wb-main {
-    padding: 14px 12px 28px;
+    padding: 12px 10px calc(74px + env(safe-area-inset-bottom, 0px));
   }
   .wb-notice-bar {
     flex-direction: column;
@@ -1274,23 +1486,36 @@ body,
 }
 
 @media (max-width: 680px) {
+  .wb-desktop-only {
+    display: none !important;
+  }
+  .wb-mobile-only {
+    display: inline-flex !important;
+  }
+  .wb-more-label {
+    display: none;
+  }
+  .wb-cmdbar.is-mobile-empty {
+    display: none;
+  }
   .wb-topbar {
-    padding: 6px 10px;
+    min-height: 46px;
+    padding: 5px 10px;
     gap: 6px;
   }
   .wb-cmdbar {
-    padding: 5px 10px 7px;
+    padding: 5px 10px 6px;
   }
   .wb-brand {
     gap: 7px;
   }
   .wb-brand-mark {
-    width: 28px;
-    height: 28px;
+    width: 26px;
+    height: 26px;
     border-radius: 7px;
   }
   .wb-brand strong {
-    font-size: 14px !important;
+    font-size: 14.5px !important;
   }
   .wb-tool-btn {
     height: 28px;
@@ -1301,17 +1526,164 @@ body,
   .wb-save-summary-pill {
     display: none;
   }
+  .wb-page-title {
+    font-size: 17px;
+  }
+  .wb-page-sub {
+    font-size: 12px;
+  }
+  .wb-card {
+    padding: 12px;
+    border-radius: 12px;
+  }
+  /* 手机端保留 2×2 紧凑数据卡，一屏直接扫完四大指标 */
+  .wb-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 9px;
+  }
+  .wb-stat-card {
+    min-height: 118px;
+    padding: 12px 12px 10px;
+  }
+  .wb-stat-num {
+    font-size: 24px;
+  }
+  .wb-stat-watermark {
+    width: 48px;
+    height: 48px;
+    right: 6px;
+    top: 8px;
+  }
+  .wb-stat-foot {
+    margin-top: 9px;
+    padding-top: 7px;
+  }
   .wb-region-bar {
-    top: 48px;
-    max-width: calc(100% - 20px);
+    top: 8px;
+    left: 8px;
+    max-width: calc(100% - 16px);
     flex-wrap: nowrap;
     overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
     pointer-events: auto;
-    padding-bottom: 2px;
+    padding-bottom: 0;
+    mask-image: linear-gradient(90deg, #000 88%, transparent 100%);
+    -webkit-mask-image: linear-gradient(90deg, #000 88%, transparent 100%);
+    padding-right: 18px;
+  }
+  .wb-region-bar::-webkit-scrollbar {
+    display: none;
+  }
+  .wb-atlas-sub-desktop {
+    display: none;
+  }
+  .wb-atlas-page-head {
+    gap: 8px;
+  }
+  .wb-atlas-filter-card {
+    padding: 8px 10px;
+    gap: 8px;
+  }
+  .wb-atlas-layers-strip {
+    width: 100%;
+    flex-wrap: nowrap;
+    gap: 6px;
+    padding-right: 16px;
+    mask-image: linear-gradient(90deg, #000 90%, transparent 100%);
+    -webkit-mask-image: linear-gradient(90deg, #000 90%, transparent 100%);
+  }
+  .wb-atlas-layers-strip .wb-layer-chip {
+    padding: 4px 9px;
+    font-size: 12px;
+  }
+  .wb-atlas-mode-row {
+    width: 100%;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .wb-atlas-canvas-card {
+    padding: 4px;
+  }
+  .wb-atlas-viewport {
+    height: min(60dvh, 430px);
+    border-radius: 10px;
+  }
+  .wb-atlas-viewport.is-fullscreen {
+    height: 100dvh;
+    border-radius: 0;
+  }
+  /* 手机端缩放+全屏条下沉到右下角拇指区，彻底避开顶部地区胶囊 */
+  .wb-map-zoombar {
+    top: auto;
+    bottom: 10px;
+    right: 10px;
+    padding: 4px 6px;
+    gap: 3px;
+  }
+  .wb-map-zoombar.is-lifted {
+    display: none;
+  }
+  .wb-map-hd-toast {
+    bottom: 54px;
+    right: 10px;
+    font-size: 11px;
+    padding: 3px 9px;
+  }
+  .wb-map-gesture-hint {
+    bottom: 11px;
+    left: 8px;
+    font-size: 10.5px;
+    padding: 3px 8px;
+    max-width: calc(100% - 178px);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .wb-map-detail-card {
+    left: 8px;
+    right: 8px;
+    bottom: 8px;
+    width: auto;
+    padding: 11px 12px;
+  }
+  .wb-atlas-route-card {
+    height: auto;
+    max-height: 55dvh;
+    padding: 12px;
+  }
+  /* 手机端筛选芯片条改为单行横滑，避免把列表顶出首屏 */
+  .wb-chip-strip {
+    flex-wrap: nowrap !important;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+    padding-right: 14px;
+    mask-image: linear-gradient(90deg, #000 90%, transparent 100%);
+    -webkit-mask-image: linear-gradient(90deg, #000 90%, transparent 100%);
+  }
+  .wb-chip-strip::-webkit-scrollbar {
+    display: none;
+  }
+  /* 手机端多代配种树纵向顺排，免横滑 */
+  .wb-breeding-tree {
+    flex-direction: column !important;
+    overflow-x: visible !important;
+    gap: 10px !important;
+  }
+  .wb-breeding-tree-col {
+    min-width: 0 !important;
+    width: 100% !important;
+    flex: none !important;
+  }
+  .wb-breeding-tree-arrow {
+    transform: rotate(90deg);
+    align-self: center;
+    margin: -4px 0;
   }
 }
 
-@media (max-width: 600px) {
+@media (max-width: 350px) {
   .wb-kpi-grid {
     grid-template-columns: 1fr;
   }

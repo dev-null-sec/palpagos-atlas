@@ -5,6 +5,8 @@ import {
   Check,
   Copy,
   LocateFixed,
+  Maximize2,
+  Minimize2,
   Minus,
   Navigation,
   PanelRightClose,
@@ -100,12 +102,13 @@ watch(uncollectedOnly, (v) => {
   }
 });
 const mapLayer = ref<'world' | 'tree'>('world');
-const showRoutePanel = ref(true);
+const showRoutePanel = ref(typeof window !== 'undefined' ? window.innerWidth > 900 : true);
+const isMapFullscreen = ref(false);
 const routeSearch = ref('');
 const selectedMarker = ref<MapMarker | null>(null);
 const copiedKey = ref<string | null>(null);
 
-// 流畅平移与滚轮缩放视口状态（基于 2048px 逻辑坐标系 + 8192px 4×4 按需高清瓦片）
+// 流畅平移、滚轮缩放与移动端双指捏合缩放状态（基于 2048px 逻辑坐标系 + 8192px 4×4 按需高清瓦片）
 const MAX_ZOOM = 24;
 const zoom = ref(1);
 const viewCenterX = ref(1024);
@@ -115,12 +118,36 @@ const svgRef = ref<SVGSVGElement | null>(null);
 const boxWidth = ref(800);
 const boxHeight = ref(640);
 const isDragging = ref(false);
+const activePointers = new Map<number, { x: number; y: number }>();
+let dragPointerId: number | null = null;
 let dragStartClientX = 0;
 let dragStartClientY = 0;
 let dragStartCenterX = 1024;
 let dragStartCenterY = 1024;
+let pinchStartDist = 0;
+let pinchStartZoom = 1;
+let pinchAnchorWorldX = 1024;
+let pinchAnchorWorldY = 1024;
+let isPinching = false;
 let movedDuringDrag = false;
+let lastCanvasTapMs = 0;
+let lastCanvasTapX = 0;
+let lastCanvasTapY = 0;
 let resizeObs: ResizeObserver | null = null;
+
+function toggleMapFullscreen(next?: boolean) {
+  const val = next ?? !isMapFullscreen.value;
+  isMapFullscreen.value = val;
+  if (typeof document !== 'undefined') {
+    document.body.classList.toggle('wb-map-fullscreen', val);
+  }
+}
+
+function onFullscreenKeydown(e: KeyboardEvent) {
+  if (e.key === 'Escape' && isMapFullscreen.value) {
+    toggleMapFullscreen(false);
+  }
+}
 
 // 地图底图流式加载缓存（避免重复下载，并确保完整解码后再展示给用户）
 const DECODED_MAP_CACHE = new Map<string, string>();
@@ -232,6 +259,9 @@ async function loadMapLayerWithProgress(layer: 'world' | 'tree', rawSrc: string)
 }
 
 onMounted(() => {
+  if (typeof window !== 'undefined') {
+    window.addEventListener('keydown', onFullscreenKeydown);
+  }
   if (!viewportRef.value) return;
   const updateBox = () => {
     if (!viewportRef.value) return;
@@ -248,6 +278,12 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   resizeObs?.disconnect();
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('keydown', onFullscreenKeydown);
+  }
+  if (typeof document !== 'undefined') {
+    document.body.classList.remove('wb-map-fullscreen');
+  }
 });
 
 const mapSize = computed(() => props.gameData.worldMap.width || 2048);
@@ -376,8 +412,48 @@ function onWheel(e: WheelEvent) {
   setZoom(zoom.value * factor, e.clientX, e.clientY);
 }
 
+function beginPinchGesture() {
+  const pts = Array.from(activePointers.values());
+  if (pts.length < 2 || !viewportRef.value) return;
+  for (const pid of activePointers.keys()) {
+    try {
+      if (!viewportRef.value.hasPointerCapture(pid)) {
+        viewportRef.value.setPointerCapture(pid);
+      }
+    } catch {
+      // ignore
+    }
+  }
+  const rect = viewportRef.value.getBoundingClientRect();
+  const midX = (pts[0].x + pts[1].x) / 2;
+  const midY = (pts[0].y + pts[1].y) / 2;
+  const r = viewBoxRect.value;
+  const fx = (midX - rect.left) / Math.max(1, rect.width);
+  const fy = (midY - rect.top) / Math.max(1, rect.height);
+  pinchStartDist = Math.max(12, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
+  pinchStartZoom = zoom.value;
+  pinchAnchorWorldX = r.x + fx * r.w;
+  pinchAnchorWorldY = r.y + fy * r.h;
+  isPinching = true;
+  isDragging.value = true;
+  movedDuringDrag = true;
+}
+
 function onPointerDown(e: PointerEvent) {
-  if (e.button !== 0) return;
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
+  // 控件浮层（按钮/详情卡）上的点击不进入地图拖拽与捏合状态
+  if ((e.target as HTMLElement | null)?.closest('[data-map-ui]')) return;
+
+  activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+  if (activePointers.size >= 2) {
+    beginPinchGesture();
+    return;
+  }
+
+  // 注意：不可在 pointerdown 立即调用 setPointerCapture，否则浏览器会把后续 click 重定向到外层容器，吞掉子级 SVG 标点/数字簇点击
+  isPinching = false;
+  dragPointerId = e.pointerId;
   isDragging.value = true;
   movedDuringDrag = false;
   dragStartClientX = e.clientX;
@@ -387,10 +463,47 @@ function onPointerDown(e: PointerEvent) {
 }
 
 function onPointerMove(e: PointerEvent) {
-  if (!isDragging.value || !viewportRef.value) return;
+  if (!activePointers.has(e.pointerId) || !viewportRef.value) return;
+  activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+  if (activePointers.size >= 2 && isPinching) {
+    const pts = Array.from(activePointers.values());
+    const rect = viewportRef.value.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const curDist = Math.max(12, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
+    const nextZ = Math.max(1, Math.min(MAX_ZOOM, Number((pinchStartZoom * (curDist / pinchStartDist)).toFixed(2))));
+    const midX = (pts[0].x + pts[1].x) / 2;
+    const midY = (pts[0].y + pts[1].y) / 2;
+    const fx = (midX - rect.left) / rect.width;
+    const fy = (midY - rect.top) / rect.height;
+
+    const s = mapSize.value;
+    const aspect = boxHeight.value / Math.max(1, boxWidth.value);
+    const baseSpan = aspect < 1 ? s * (1 / aspect) : s;
+    const newW = baseSpan / nextZ;
+    const newH = newW * aspect;
+    const nextCx = pinchAnchorWorldX - (fx - 0.5) * newW;
+    const nextCy = pinchAnchorWorldY - (fy - 0.5) * newH;
+    zoom.value = nextZ;
+    const c = clampCenter(nextCx, nextCy, nextZ);
+    viewCenterX.value = c.cx;
+    viewCenterY.value = c.cy;
+    return;
+  }
+
+  if (!isDragging.value || dragPointerId !== e.pointerId) return;
   const dxPx = e.clientX - dragStartClientX;
   const dyPx = e.clientY - dragStartClientY;
-  if (Math.hypot(dxPx, dyPx) > 4) movedDuringDrag = true;
+  const moveThreshold = e.pointerType === 'touch' ? 7 : 4;
+  if (!movedDuringDrag && Math.hypot(dxPx, dyPx) > moveThreshold) {
+    movedDuringDrag = true;
+    try {
+      viewportRef.value.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore
+    }
+  }
+  if (!movedDuringDrag) return;
   const rect = viewportRef.value.getBoundingClientRect();
   if (rect.width <= 0) return;
   const unitsPerPx = viewBoxRect.value.w / rect.width;
@@ -399,8 +512,36 @@ function onPointerMove(e: PointerEvent) {
   viewCenterY.value = c.cy;
 }
 
-function onPointerUp() {
+function onPointerUp(e: PointerEvent) {
+  activePointers.delete(e.pointerId);
+  try {
+    if (viewportRef.value?.hasPointerCapture(e.pointerId)) {
+      viewportRef.value.releasePointerCapture(e.pointerId);
+    }
+  } catch {
+    // ignore
+  }
+
+  if (activePointers.size >= 2) {
+    beginPinchGesture();
+    return;
+  }
+
+  if (activePointers.size === 1) {
+    // 双指捏合抬起一指时，平滑续接剩余单指拖拽，不跳变视角
+    const [[remainId, pos]] = Array.from(activePointers.entries());
+    isPinching = false;
+    dragPointerId = remainId;
+    dragStartClientX = pos.x;
+    dragStartClientY = pos.y;
+    dragStartCenterX = viewBoxRect.value.cx;
+    dragStartCenterY = viewBoxRect.value.cy;
+    return;
+  }
+
+  isPinching = false;
   isDragging.value = false;
+  dragPointerId = null;
 }
 
 function onMarkerClick(m: MapMarker) {
@@ -416,8 +557,23 @@ function onBaseCampClick(camp: BaseCampSummary, idx: number) {
   selectedBaseCamp.value = { camp, idx };
 }
 
-function onMapCanvasClick() {
+function onMapCanvasClick(e: MouseEvent) {
   if (movedDuringDrag) return;
+  const now = Date.now();
+  const isDoubleTap =
+    now - lastCanvasTapMs < 320 && Math.hypot(e.clientX - lastCanvasTapX, e.clientY - lastCanvasTapY) < 30;
+  lastCanvasTapMs = now;
+  lastCanvasTapX = e.clientX;
+  lastCanvasTapY = e.clientY;
+  if (isDoubleTap) {
+    lastCanvasTapMs = 0;
+    if (zoom.value >= 10) {
+      resetViewport();
+    } else {
+      setZoom(zoom.value * 2.2, e.clientX, e.clientY);
+    }
+    return;
+  }
   selectedMarker.value = null;
   selectedBaseCamp.value = null;
 }
@@ -596,31 +752,123 @@ function markerIconSrc(m: MapMarker): string {
   return LAYER_CONFIG.find((c) => c.type === m.type)?.icon ?? './icons/T_icon_unknown.webp';
 }
 
-// 按屏幕实际 CSS 像素恒定尺寸反推 SVG 缩放比，确保放大后图标清晰可辨（1x->4x 平滑过渡）
+// 按屏幕实际 CSS 像素恒定尺寸反推 SVG 缩放比，并在手机窄屏上按容器比例收紧基础尺寸防拥挤
 const svgUnitsPerCssPx = computed(() => viewBoxRect.value.w / Math.max(1, boxWidth.value));
-
+const isCompactViewport = computed(() => boxWidth.value < 680);
 const zoomProgress = computed(() => Math.min(1, Math.max(0, (zoom.value - 1) / 3)));
 
+// 手机窄屏低倍视图自动空间聚合，彻底消除 400+ 标点重叠糊成一团；点击数字簇或双指放大自动展开
+interface MapClusterNode {
+  key: string;
+  x: number;
+  y: number;
+  count: number;
+  color: string;
+  markers: MapMarker[];
+}
+
+const shouldClusterMarkers = computed(
+  () => isCompactViewport.value && zoom.value < 2.6 && visibleMarkers.value.length > 42
+);
+
+const clusteredRenderData = computed<{ singles: MapMarker[]; clusters: MapClusterNode[] }>(() => {
+  if (!shouldClusterMarkers.value) {
+    return { singles: visibleMarkers.value, clusters: [] };
+  }
+  const cellCssPx = 52;
+  const cellUnits = Math.max(24, cellCssPx * svgUnitsPerCssPx.value);
+  const buckets = new Map<string, MapMarker[]>();
+  for (const m of visibleMarkers.value) {
+    const gx = Math.floor(m.pixelX / cellUnits);
+    const gy = Math.floor(m.pixelY / cellUnits);
+    const key = `${gx}:${gy}`;
+    const arr = buckets.get(key);
+    if (arr) arr.push(m);
+    else buckets.set(key, [m]);
+  }
+
+  const singles: MapMarker[] = [];
+  const clusters: MapClusterNode[] = [];
+  for (const [key, list] of buckets.entries()) {
+    if (list.length === 1) {
+      singles.push(list[0]);
+      continue;
+    }
+    let sx = 0;
+    let sy = 0;
+    const typeFreq = new Map<MapMarkerType, number>();
+    for (const m of list) {
+      sx += m.pixelX;
+      sy += m.pixelY;
+      typeFreq.set(m.type, (typeFreq.get(m.type) ?? 0) + 1);
+    }
+    let dominantColor = '#2dd4bf';
+    if (typeFreq.size === 1) {
+      dominantColor = markerColor(list[0].type);
+    } else if (typeFreq.has('field_boss')) {
+      dominantColor = '#fb7185';
+    }
+    clusters.push({
+      key,
+      x: sx / list.length,
+      y: sy / list.length,
+      count: list.length,
+      color: dominantColor,
+      markers: list,
+    });
+  }
+  return { singles, clusters };
+});
+
+const renderedRegularMarkers = computed(() =>
+  clusteredRenderData.value.singles.filter((x) => x.type !== 'field_boss')
+);
+
+const renderedBossMarkers = computed(() =>
+  clusteredRenderData.value.singles.filter((x) => x.type === 'field_boss')
+);
+
+function onClusterClick(cluster: MapClusterNode) {
+  if (movedDuringDrag) return;
+  selectedMarker.value = null;
+  selectedBaseCamp.value = null;
+  const nextZ = Math.min(MAX_ZOOM, Math.max(zoom.value * 2.25, 3.2));
+  zoom.value = Number(nextZ.toFixed(2));
+  const c = clampCenter(cluster.x, cluster.y, zoom.value);
+  viewCenterX.value = c.cx;
+  viewCenterY.value = c.cy;
+}
+
+function clusterRadius(count: number): number {
+  const px = Math.min(15.5, 10.5 + Math.log2(Math.max(2, count)) * 1.45);
+  return px * svgUnitsPerCssPx.value;
+}
+
 function bossPinScale(): number {
-  // 1x 时直径 20px -> 4x+ 时直径 36px（基圆直径 28 SVG units）
-  const targetDiameterPx = 20 + 16 * zoomProgress.value;
+  const basePx = isCompactViewport.value ? 15 : 20;
+  const maxAddPx = isCompactViewport.value ? 15 : 16;
+  const targetDiameterPx = basePx + maxAddPx * zoomProgress.value;
   return (targetDiameterPx * svgUnitsPerCssPx.value) / 28;
 }
 
 function iconPinScale(): number {
-  // 1x 时直径 16px -> 4x+ 时直径 28px（基圆直径 26 SVG units）
-  const targetDiameterPx = 16 + 12 * zoomProgress.value;
+  const basePx = isCompactViewport.value ? 12 : 16;
+  const maxAddPx = isCompactViewport.value ? 13 : 12;
+  const targetDiameterPx = basePx + maxAddPx * zoomProgress.value;
   return (targetDiameterPx * svgUnitsPerCssPx.value) / 26;
 }
 
 function fastTravelPinScale(): number {
-  // 1x 时 15px -> 4x+ 时 26px（原版鹰徽图标基尺寸 24 SVG units）
-  const targetSizePx = 15 + 11 * zoomProgress.value;
+  const basePx = isCompactViewport.value ? 12 : 15;
+  const maxAddPx = isCompactViewport.value ? 12 : 11;
+  const targetSizePx = basePx + maxAddPx * zoomProgress.value;
   return (targetSizePx * svgUnitsPerCssPx.value) / 24;
 }
 
 function baseCampPinRadius(): number {
-  return (16 + 12 * zoomProgress.value) * svgUnitsPerCssPx.value;
+  const basePx = isCompactViewport.value ? 12 : 16;
+  const maxAddPx = isCompactViewport.value ? 11 : 12;
+  return (basePx + maxAddPx * zoomProgress.value) * svgUnitsPerCssPx.value;
 }
 
 function selectionRingProps(m: MapMarker) {
@@ -727,28 +975,25 @@ const nearestFastTravelForSelected = computed(() => {
 
 <template>
   <div style="display: flex; flex-direction: column; gap: 12px;">
-    <div class="wb-page-header" style="margin-bottom: 0;">
+    <div class="wb-page-header wb-atlas-page-head" style="margin-bottom: 0;">
       <div>
         <h1 class="wb-page-title">{{ isZh ? '全岛收集地图' : 'Interactive World Map' }}</h1>
-        <p class="wb-page-sub">{{ isZh ? '滚轮缩放与按住拖拽浏览，接入原版地图与头目头像图标，点选任意标点可复制坐标或按最近传送点补漏' : 'Zoom & pan HD map with official game icons; click any pin to copy coords or plan fast-travel routes' }}</p>
+        <p class="wb-page-sub wb-atlas-sub-desktop">{{ isZh ? '滚轮缩放与按住拖拽浏览，接入原版地图与头目头像图标，点选任意标点可复制坐标或按最近传送点补漏' : 'Zoom & pan HD map with official game icons; click any pin to copy coords or plan fast-travel routes' }}</p>
       </div>
       <div style="display: flex; align-items: center; gap: 8px; flex-wrap: nowrap;">
-        <span class="wb-pill-stat">{{ isZh ? '当前显示' : 'Showing' }} <b class="tabular-nums">{{ visibleMarkers.length }}</b> {{ isZh ? '个标点' : 'pins' }}</span>
+        <span class="wb-pill-stat">{{ isZh ? '显示' : 'Pins' }} <b class="tabular-nums">{{ visibleMarkers.length }}</b></span>
         <n-button size="small" secondary @click="showRoutePanel = !showRoutePanel">
           <template #icon>
             <component :is="showRoutePanel ? PanelRightClose : PanelRightOpen" :size="14" />
           </template>
-          {{ showRoutePanel ? (isZh ? '收起补漏清单' : 'Hide List') : (isZh ? '展开补漏清单' : 'Show List') }}
+          {{ showRoutePanel ? (isZh ? '收起清单' : 'Hide List') : (isZh ? '补漏清单' : 'Show List') }}
         </n-button>
       </div>
     </div>
 
-    <!-- 单行图例即筛选条（消灭遮挡地图的悬浮小框与断行） -->
-    <div
-      class="wb-card"
-      style="padding: 10px 14px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px;"
-    >
-      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px;">
+    <!-- 图例筛选条（桌面自动换行，手机端为单行横向滑动条，不占首屏高度） -->
+    <div class="wb-card wb-atlas-filter-card">
+      <div class="wb-atlas-layers-strip wb-hscroll">
         <button
           v-for="cfg in LAYER_CONFIG"
           :key="cfg.type"
@@ -777,7 +1022,7 @@ const nearestFastTravelForSelected = computed(() => {
         </button>
       </div>
 
-      <div style="display: flex; align-items: center; gap: 12px; flex-wrap: nowrap; white-space: nowrap;">
+      <div class="wb-atlas-mode-row">
         <n-radio-group v-model:value="mapLayer" size="small">
           <n-radio-button value="world">{{ isZh ? '帕洛斯主岛' : 'Palpagos' }}</n-radio-button>
           <n-radio-button value="tree">{{ isZh ? '世界树区域' : 'World Tree' }}</n-radio-button>
@@ -804,22 +1049,24 @@ const nearestFastTravelForSelected = computed(() => {
     </div>
 
     <div class="wb-atlas-layout" :class="{ 'is-panel-collapsed': !showRoutePanel }">
-      <!-- 主地图画布 -->
-      <div class="wb-card" style="padding: 8px; position: relative;">
+      <!-- 主地图画布（支持手机端全屏沉浸浏览与双指捏合缩放） -->
+      <div class="wb-card wb-atlas-canvas-card" :class="{ 'is-fullscreen': isMapFullscreen }">
         <div
           ref="viewportRef"
-          style="position: relative; overflow: hidden; border-radius: 12px; border: 1px solid var(--wb-border); background: #050911; height: clamp(540px, calc(100vh - 245px), 780px); width: 100%;"
+          class="wb-atlas-viewport"
+          :class="{ 'is-fullscreen': isMapFullscreen }"
           :style="{ cursor: isDragging ? 'grabbing' : zoom > 1 ? 'grab' : 'default' }"
           @wheel.prevent="onWheel"
           @pointerdown="onPointerDown"
           @pointermove="onPointerMove"
           @pointerup="onPointerUp"
-          @pointerleave="onPointerUp"
+          @pointercancel="onPointerUp"
         >
-          <!-- 左上角地区速跳条（不挡地图正中，移动端自动避让右侧缩放条） -->
+          <!-- 左上角地区速跳条（手机端隐藏滚动条并带右缘淡出，绝不与缩放条重叠） -->
           <div
             v-if="mapLayer === 'world'"
             class="wb-region-bar"
+            data-map-ui
           >
             <button
               v-for="reg in WORLD_REGIONS"
@@ -835,24 +1082,45 @@ const nearestFastTravelForSelected = computed(() => {
             </button>
           </div>
 
-          <!-- 右上角缩放控制器（防翻译隔离） -->
+          <!-- 缩放与全屏控制器（桌面端右上角；手机端右下角拇指区，选中标点时自动上移避让） -->
           <div
-            class="notranslate"
+            class="wb-map-zoombar notranslate"
+            :class="{ 'is-lifted': Boolean(selectedMarker || selectedBaseCamp) }"
             translate="no"
-            style="position: absolute; top: 10px; right: 10px; z-index: 10; display: inline-flex; align-items: center; gap: 2px; padding: 3px 6px; border-radius: 999px; background: rgba(8,15,17,0.88); backdrop-filter: blur(10px); border: 1px solid var(--wb-border); white-space: nowrap;"
+            data-map-ui
           >
-            <n-button size="tiny" quaternary @click.stop="setZoom(zoom / 1.5)">
-              <template #icon><Minus :size="13" /></template>
+            <n-button size="tiny" quaternary aria-label="缩小地图" @click.stop="setZoom(zoom / 1.5)">
+              <template #icon><Minus :size="14" /></template>
             </n-button>
-            <span class="tabular-nums" style="font-size: 12px; min-width: 46px; text-align: center; color: #e2e8f0;">
+            <span class="tabular-nums" style="font-size: 12px; min-width: 42px; text-align: center; color: #e2e8f0;">
               {{ Math.round(zoom * 100) }}%
             </span>
-            <n-button size="tiny" quaternary @click.stop="setZoom(zoom * 1.5)">
-              <template #icon><Plus :size="13" /></template>
+            <n-button size="tiny" quaternary aria-label="放大地图" @click.stop="setZoom(zoom * 1.5)">
+              <template #icon><Plus :size="14" /></template>
             </n-button>
-            <n-button v-if="zoom > 1.05" size="tiny" quaternary title="重置视角" @click.stop="resetViewport">
-              <template #icon><RotateCcw :size="12" /></template>
+            <n-button v-if="zoom > 1.05" size="tiny" quaternary title="重置视角" aria-label="重置视角" @click.stop="resetViewport">
+              <template #icon><RotateCcw :size="13" /></template>
             </n-button>
+            <n-button
+              size="tiny"
+              quaternary
+              :title="isMapFullscreen ? '退出全屏' : '全屏看图'"
+              :aria-label="isMapFullscreen ? '退出全屏' : '全屏看图'"
+              @click.stop="toggleMapFullscreen()"
+            >
+              <template #icon>
+                <component :is="isMapFullscreen ? Minimize2 : Maximize2" :size="13" />
+              </template>
+            </n-button>
+          </div>
+
+          <!-- 手机端首次低倍聚合操作微提示（点击数字簇或双指捏合即展开） -->
+          <div
+            v-if="mapLoadState === 'ready' && shouldClusterMarkers && !selectedMarker && !selectedBaseCamp"
+            class="wb-map-gesture-hint"
+            data-map-ui
+          >
+            双指捏合缩放 · 点数字簇放大展开
           </div>
 
           <!-- 初次加载 / 切换大底图进度遮罩（完整下载并解码后再展示，不让标点漂在黑屏上） -->
@@ -882,7 +1150,8 @@ const nearestFastTravelForSelected = computed(() => {
           <!-- 放大后按需加载 8K 局部高清瓦片时的轻提示 -->
           <div
             v-if="mapLoadState === 'ready' && hdTilesPending > 0 && zoom >= 1.8"
-            style="position: absolute; bottom: 12px; right: 12px; z-index: 11; padding: 4px 10px; border-radius: 999px; font-size: 11.5px; color: #99f6e4; background: rgba(8, 15, 17, 0.86); border: 1px solid rgba(45, 212, 191, 0.32); pointer-events: none;"
+            class="wb-map-hd-toast"
+            data-map-ui
           >
             正在细化高清区块（余 {{ hdTilesPending }} 块）…
           </div>
@@ -951,7 +1220,7 @@ const nearestFastTravelForSelected = computed(() => {
 
             <!-- 1. 传送点与原版游戏内图标标点（翠叶鼠 / 果实树 / 宝箱油田 / 探索手记） -->
             <g
-              v-for="(m, idx) in visibleMarkers.filter((x) => x.type !== 'field_boss')"
+              v-for="(m, idx) in renderedRegularMarkers"
               :key="`pin-${m.guid ?? idx}`"
               :transform="`translate(${m.pixelX}, ${m.pixelY}) scale(${m.type === 'fast_travel' ? fastTravelPinScale() : iconPinScale()})`"
               style="cursor: pointer;"
@@ -994,9 +1263,9 @@ const nearestFastTravelForSelected = computed(() => {
               <title>{{ m.nameZh }} ({{ m.gameX }}, {{ m.gameY }})</title>
             </g>
 
-            <!-- 2. 野外头目：实机帕鲁圆形头像 Pin（放大后稳定达到 36px 清晰可辨） -->
+            <!-- 2. 野外头目：实机帕鲁圆形头像 Pin -->
             <g
-              v-for="(m, idx) in visibleMarkers.filter((x) => x.type === 'field_boss')"
+              v-for="(m, idx) in renderedBossMarkers"
               :key="`boss-${m.guid ?? idx}`"
               :transform="`translate(${m.pixelX}, ${m.pixelY}) scale(${bossPinScale()})`"
               :opacity="isCollected(m) ? 0.45 : 1"
@@ -1022,9 +1291,45 @@ const nearestFastTravelForSelected = computed(() => {
               <title>{{ m.nameZh }} ({{ m.gameX }}, {{ m.gameY }})</title>
             </g>
 
+            <!-- 2.5 手机低倍空间聚合数字簇（点击直接放大展开） -->
+            <g
+              v-for="cluster in clusteredRenderData.clusters"
+              :key="`cluster-${cluster.key}`"
+              style="cursor: pointer;"
+              @click.stop="onClusterClick(cluster)"
+            >
+              <circle
+                :cx="cluster.x"
+                :cy="cluster.y"
+                :r="clusterRadius(cluster.count) * 1.24"
+                :fill="cluster.color"
+                opacity="0.22"
+              />
+              <circle
+                :cx="cluster.x"
+                :cy="cluster.y"
+                :r="clusterRadius(cluster.count)"
+                fill="rgba(9, 17, 20, 0.92)"
+                :stroke="cluster.color"
+                :stroke-width="2 * svgUnitsPerCssPx"
+              />
+              <text
+                :x="cluster.x"
+                :y="cluster.y"
+                text-anchor="middle"
+                dominant-baseline="central"
+                fill="#f4faf8"
+                :font-size="11.5 * svgUnitsPerCssPx"
+                font-weight="700"
+                style="pointer-events: none; font-variant-numeric: tabular-nums;"
+              >
+                {{ cluster.count }}
+              </text>
+            </g>
+
             <!-- 3. 选中态定位脉冲外环 -->
             <circle
-              v-if="selectedMarker && visibleMarkers.includes(selectedMarker)"
+              v-if="selectedMarker && clusteredRenderData.singles.includes(selectedMarker)"
               :cx="selectionRingProps(selectedMarker).cx"
               :cy="selectionRingProps(selectedMarker).cy"
               :r="selectionRingProps(selectedMarker).r"
@@ -1040,7 +1345,9 @@ const nearestFastTravelForSelected = computed(() => {
           <!-- 左下角悬浮据点详情卡 -->
           <div
             v-if="selectedBaseCamp"
-            style="position: absolute; left: 12px; bottom: 12px; z-index: 12; width: min(340px, calc(100% - 24px)); padding: 12px 14px; border-radius: 12px; background: rgba(9, 17, 19, 0.94); backdrop-filter: blur(12px); border: 1px solid rgba(45, 212, 191, 0.45); box-shadow: 0 12px 32px rgba(2, 8, 9, 0.68);"
+            class="wb-map-detail-card"
+            data-map-ui
+            style="border-color: rgba(45, 212, 191, 0.45);"
           >
             <div style="display: flex; align-items: flex-start; gap: 10px;">
               <img
@@ -1078,7 +1385,8 @@ const nearestFastTravelForSelected = computed(() => {
           <!-- 左下角悬浮标点详情卡（点击标点即刻弹出，不占侧栏） -->
           <div
             v-else-if="selectedMarker"
-            style="position: absolute; left: 12px; bottom: 12px; z-index: 12; width: min(340px, calc(100% - 24px)); padding: 12px 14px; border-radius: 12px; background: rgba(9, 17, 19, 0.94); backdrop-filter: blur(12px); border: 1px solid rgba(45, 212, 191, 0.34); box-shadow: 0 12px 32px rgba(2, 8, 9, 0.68);"
+            class="wb-map-detail-card"
+            data-map-ui
           >
             <div style="display: flex; align-items: flex-start; gap: 10px;">
               <img
@@ -1148,8 +1456,7 @@ const nearestFastTravelForSelected = computed(() => {
       <!-- 右侧按传送点分组补漏抽屉 -->
       <div
         v-if="showRoutePanel"
-        class="wb-card"
-        style="display: flex; flex-direction: column; gap: 10px; padding: 14px; height: clamp(540px, calc(100vh - 245px), 780px);"
+        class="wb-card wb-atlas-route-card"
       >
         <div style="display: flex; justify-content: space-between; align-items: center;">
           <strong style="font-size: 14px;">按最近传送点补漏</strong>

@@ -100,7 +100,7 @@ function topWorks(sp: PalSpecies): Array<{ type: WorkSuitabilityType; level: num
           v-model:value="keyword"
           clearable
           placeholder="搜索中文名 / 英文名 / 图鉴号（如 阿努比斯、100、JetDragon）"
-          style="flex: 1; min-width: 240px;"
+          style="flex: 1; min-width: min(220px, 100%);"
         >
           <template #prefix><Search :size="14" style="color: var(--wb-muted);" /></template>
         </n-input>
@@ -117,9 +117,9 @@ function topWorks(sp: PalSpecies): Array<{ type: WorkSuitabilityType; level: num
       </div>
 
       <!-- 属性筛选栏 -->
-      <div style="display: flex; align-items: flex-start; gap: 8px;">
-        <span class="wb-muted" style="font-size: 12px; min-width: 38px; padding-top: 5px; flex-shrink: 0;">属性：</span>
-        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 1;">
+      <div style="display: flex; align-items: center; gap: 8px;">
+        <span class="wb-muted" style="font-size: 12px; min-width: 38px; flex-shrink: 0;">属性：</span>
+        <div class="wb-chip-strip" style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 1; min-width: 0;">
           <button
             type="button"
             class="wb-layer-chip"
@@ -143,9 +143,9 @@ function topWorks(sp: PalSpecies): Array<{ type: WorkSuitabilityType; level: num
       </div>
 
       <!-- 工种筛选栏 -->
-      <div style="display: flex; align-items: flex-start; gap: 8px;">
-        <span class="wb-muted" style="font-size: 12px; min-width: 38px; padding-top: 5px; flex-shrink: 0;">工种：</span>
-        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 1;">
+      <div style="display: flex; align-items: center; gap: 8px;">
+        <span class="wb-muted" style="font-size: 12px; min-width: 38px; flex-shrink: 0;">工种：</span>
+        <div class="wb-chip-strip" style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 1; min-width: 0;">
           <button
             type="button"
             class="wb-layer-chip"
@@ -189,7 +189,7 @@ function topWorks(sp: PalSpecies): Array<{ type: WorkSuitabilityType; level: num
 
       <div
         v-else
-        style="display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; max-height: 52vh; overflow-y: auto; padding-right: 4px;"
+        style="display: grid; grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); gap: 10px; max-height: 52vh; overflow-y: auto; padding-right: 4px;"
       >
         <button
           v-for="sp in pagedSpecies"

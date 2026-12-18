@@ -172,7 +172,7 @@ function tierMeta(tier: PassiveRankTier): { label: string; type: 'info' | 'warni
           v-model:value="keyword"
           clearable
           placeholder="搜索词条名称或属性效果（如 工匠、传说、移速、夜行）"
-          style="flex: 1; min-width: 240px;"
+          style="flex: 1; min-width: min(220px, 100%);"
         >
           <template #prefix><Search :size="14" style="color: var(--wb-muted);" /></template>
         </n-input>
@@ -185,7 +185,7 @@ function tierMeta(tier: PassiveRankTier): { label: string; type: 'info' | 'warni
 
       <!-- 品质 + 用途快捷标签 -->
       <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;">
-        <div style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center;">
+        <div class="wb-chip-strip" style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center; max-width: 100%;">
           <span class="wb-muted" style="font-size: 12px;">品质：</span>
           <button
             v-for="item in [
@@ -205,7 +205,7 @@ function tierMeta(tier: PassiveRankTier): { label: string; type: 'info' | 'warni
           </button>
         </div>
 
-        <div style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center;">
+        <div class="wb-chip-strip" style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center; max-width: 100%;">
           <span class="wb-muted" style="font-size: 12px;">用途：</span>
           <button
             v-for="item in [
@@ -244,7 +244,7 @@ function tierMeta(tier: PassiveRankTier): { label: string; type: 'info' | 'warni
 
       <!-- 词条卡片网格 -->
       <div
-        style="display: grid; grid-template-columns: repeat(auto-fill, minmax(265px, 1fr)); gap: 9px; max-height: 46vh; overflow-y: auto; padding-right: 4px;"
+        style="display: grid; grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr)); gap: 9px; max-height: 46vh; overflow-y: auto; padding-right: 4px;"
       >
         <button
           v-for="p in pagedPassives"
