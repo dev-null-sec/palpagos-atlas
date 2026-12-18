@@ -1,14 +1,22 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { NAlert, NButton, NCard, NProgress, NRadioButton, NRadioGroup, NSwitch, NTabs, NTabPane, NTag, NSpace } from 'naive-ui';
-import { ArrowRight, CheckCircle2, ChevronDown, GitFork, Plus, ShieldAlert, SlidersHorizontal, X } from 'lucide-vue-next';
-import type { GameDataBundle, PalSpecies } from '@/contracts/game-data';
+import { NAlert, NButton, NCard, NEmpty, NInput, NPagination, NProgress, NRadioButton, NRadioGroup, NSelect, NSwitch, NTabs, NTabPane, NTag, NSpace } from 'naive-ui';
+import { ArrowLeftRight, ArrowRight, ArrowUpDown, CheckCircle2, ChevronDown, Filter, GitFork, Plus, Search, ShieldAlert, SlidersHorizontal, Sparkles, X } from 'lucide-vue-next';
+import type { GameDataBundle, PalSpecies, WorkSuitabilityType } from '@/contracts/game-data';
 import type { ParsedPalInstance, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
 import type { BreedingSolveResult, BreedingStepNode } from '@/contracts/workers';
 import { auditSupremeBossReadiness, solveBreedingPath } from '@/services/workbench-engine';
 import { buildSpeciesLookup } from '@/workers/base-audit.core';
+import {
+  createBreedingIndex,
+  findAllOffspringForParent,
+  findAllParentPairsForTarget,
+  findShortestBreedingChains,
+  parseZukanSortKey,
+  predictBreedingChild,
+} from '@/utils/breeding-lookup';
 import { formatSpeciesDisplayName } from '@/utils/display-names';
-import { getElementIcon, getElementLabel } from '@/utils/work-icons';
+import { WORK_META, getElementIcon, getElementLabel } from '@/utils/work-icons';
 import PassiveBadge from '@/components/PassiveBadge.vue';
 import PalAvatar from '@/components/PalAvatar.vue';
 import PalPickerModal from '@/components/PalPickerModal.vue';
@@ -20,6 +28,10 @@ const props = defineProps<{
   gameData: GameDataBundle;
   techFilterEnabled: boolean;
   initialTargetSpeciesId?: string;
+  initialSubTab?: 'breeding' | 'lookup' | 'supreme';
+  initialLookupMode?: 'reverse' | 'forward' | 'chain';
+  initialLookupSpeciesId?: string;
+  navigationTick?: number;
   lang: 'zh' | 'en';
 }>();
 
@@ -27,17 +39,8 @@ const emit = defineEmits<{
   (e: 'locate-pal', pal: ParsedPalInstance): void;
 }>();
 
-const activeSubTab = ref<'breeding' | 'lookup' | 'supreme'>('breeding');
+const activeSubTab = ref<'breeding' | 'lookup' | 'supreme'>(props.initialSubTab || 'breeding');
 const targetSpeciesId = ref(props.initialTargetSpeciesId || 'Anubis');
-watch(
-  () => props.initialTargetSpeciesId,
-  (id) => {
-    if (id) {
-      targetSpeciesId.value = id;
-      activeSubTab.value = 'breeding';
-    }
-  }
-);
 const requiredPassiveIds = ref<string[]>(['CraftSpeed_up2', 'CraftSpeed_up3']);
 const inventoryOnly = ref(true);
 const prioritizeHighIv = ref(false);
@@ -47,11 +50,60 @@ const showPassivePicker = ref(false);
 const solving = ref(false);
 const result = ref<BreedingSolveResult | null>(null);
 
-// 配种公式正反查（从百科合并至此）
+// 三模式专业配种计算器状态（反向查双亲 / 正向试配+单亲推演 / A->B 最短跨代桥接）
+const lookupMode = ref<'reverse' | 'forward' | 'chain'>(props.initialLookupMode || 'reverse');
 const comboParentA = ref('LazyDragon');
 const comboParentB = ref('ElecCat');
 const comboTarget = ref('Anubis');
-const lookupPickerField = ref<'A' | 'B' | 'T' | null>(null);
+const reverseRequiredParentId = ref<string>('');
+const reverseOwnedFilter = ref<'all' | 'both' | 'one' | 'unique'>('all');
+const reverseExcludeEndgame = ref(false);
+const reverseKeyword = ref('');
+const reverseSortBy = ref<'owned' | 'rarity' | 'unique' | 'rank_asc'>('owned');
+const reversePage = ref(1);
+const REVERSE_PAGE_SIZE = 36;
+
+const singleParentKeyword = ref('');
+const singleParentOwnedOnly = ref(false);
+const singleParentExcludeEndgame = ref(false);
+const singleParentSortBy = ref<'owned' | 'dex_asc' | 'rank_asc' | 'unique'>('owned');
+const singleParentPage = ref(1);
+const SINGLE_PARENT_PAGE_SIZE = 36;
+
+const chainSourceId = ref('JetDragon');
+const chainTargetId = ref('Anubis');
+const chainPreferOwned = ref(true);
+const chainExcludeEndgame = ref(false);
+const chainMaxDepth = ref<2 | 3 | 4>(3);
+
+type LookupPickerField = 'A' | 'B' | 'T' | 'REQ' | 'CHAIN_SRC' | 'CHAIN_TGT' | null;
+const lookupPickerField = ref<LookupPickerField>(null);
+
+watch(
+  () => [props.initialTargetSpeciesId, props.initialSubTab, props.initialLookupMode, props.initialLookupSpeciesId, props.navigationTick],
+  () => {
+    if (props.initialSubTab) {
+      activeSubTab.value = props.initialSubTab;
+    }
+    if (props.initialTargetSpeciesId && (!props.initialSubTab || props.initialSubTab === 'breeding')) {
+      targetSpeciesId.value = props.initialTargetSpeciesId;
+      if (!props.initialSubTab) activeSubTab.value = 'breeding';
+    }
+    if (props.initialLookupMode) {
+      lookupMode.value = props.initialLookupMode;
+    }
+    if (props.initialLookupSpeciesId) {
+      if (props.initialLookupMode === 'forward') {
+        comboParentA.value = props.initialLookupSpeciesId;
+      } else if (props.initialLookupMode === 'chain') {
+        chainSourceId.value = props.initialLookupSpeciesId;
+      } else {
+        comboTarget.value = props.initialLookupSpeciesId;
+      }
+    }
+  },
+  { immediate: true }
+);
 
 const selectedBossId = ref(props.gameData.supremeBosses[0]?.id ?? '');
 
@@ -114,98 +166,213 @@ function formatActiveSkillName(rawId: string): string {
   return props.lang === 'zh' ? hit.nameZh : hit.nameEn;
 }
 
-// 正反配种公式查表计算
-const uniqueComboPairMap = computed(() => {
-  const map = new Map<string, string>();
-  for (const u of props.gameData.uniqueCombos) {
-    map.set(`${u.parentA.toLowerCase()}|${u.parentB.toLowerCase()}`, u.child);
-    map.set(`${u.parentB.toLowerCase()}|${u.parentA.toLowerCase()}`, u.child);
-  }
-  return map;
-});
-
-const regularChildrenPool = computed(() =>
-  props.gameData.species
-    .filter((s) => s.allowRegularBreeding && s.combiRank < 9000)
-    .sort((a, b) => a.combiRank - b.combiRank || a.indexOrder - b.indexOrder)
+// 三模式配种索引与计算（复用纯函数模块，无 40 条截断）
+const breedingIndex = computed(() =>
+  createBreedingIndex(props.gameData.species, props.gameData.uniqueCombos)
 );
 
-function predictBreedingChild(idA: string, idB: string): { child: PalSpecies | null; isUnique: boolean } {
-  const a = speciesMap.value.get(idA);
-  const b = speciesMap.value.get(idB);
-  if (!a || !b) return { child: null, isUnique: false };
-  const uniqId = uniqueComboPairMap.value.get(`${a.id.toLowerCase()}|${b.id.toLowerCase()}`);
-  if (uniqId) return { child: speciesMap.value.get(uniqId) ?? null, isUnique: true };
-  if (a.id === b.id) return { child: a, isUnique: false };
-  const avgRank = Math.floor((a.combiRank + b.combiRank + 1) / 2);
-  let best: PalSpecies | null = null;
-  let bestDist = Infinity;
-  for (const cand of regularChildrenPool.value) {
-    const d = Math.abs(cand.combiRank - avgRank);
-    if (d < bestDist) {
-      bestDist = d;
-      best = cand;
+const comboParentAObj = computed(() => speciesMap.value.get(comboParentA.value));
+const comboParentBObj = computed(() => speciesMap.value.get(comboParentB.value));
+const comboTargetObj = computed(() => speciesMap.value.get(comboTarget.value));
+const reverseRequiredParentObj = computed(() =>
+  reverseRequiredParentId.value ? speciesMap.value.get(reverseRequiredParentId.value) : undefined
+);
+const chainSourceObj = computed(() => speciesMap.value.get(chainSourceId.value));
+const chainTargetObj = computed(() => speciesMap.value.get(chainTargetId.value));
+
+const forwardBreedingResult = computed(() =>
+  predictBreedingChild(comboParentA.value, comboParentB.value, breedingIndex.value)
+);
+
+const allReverseRecipes = computed(() =>
+  findAllParentPairsForTarget(comboTarget.value, breedingIndex.value, ownedSpeciesCounts.value)
+);
+
+const reverseOwnedBothCount = computed(
+  () => allReverseRecipes.value.filter((r) => r.ownedPairScore === 2).length
+);
+
+const filteredReverseRecipes = computed(() => {
+  const kw = reverseKeyword.value.trim().toLowerCase();
+  const reqId = reverseRequiredParentId.value;
+  const rows = allReverseRecipes.value.filter((row) => {
+    if (reqId && row.a.id !== reqId && row.b.id !== reqId) return false;
+    if (reverseOwnedFilter.value === 'both' && row.ownedPairScore < 2) return false;
+    if (reverseOwnedFilter.value === 'one' && row.ownedPairScore < 1) return false;
+    if (reverseOwnedFilter.value === 'unique' && !row.isUnique) return false;
+    if (reverseExcludeEndgame.value && row.hasEndgameParent && row.ownedPairScore < 2) return false;
+    if (!kw) return true;
+    const hay = `${row.a.nameZh} ${row.a.nameEn} #${row.a.zukanIndex} ${row.b.nameZh} ${row.b.nameEn} #${row.b.zukanIndex}`.toLowerCase();
+    return hay.includes(kw);
+  });
+
+  return [...rows].sort((x, y) => {
+    if (reverseSortBy.value === 'rarity') {
+      return x.combinedRarity - y.combinedRarity || y.ownedPairScore - x.ownedPairScore;
     }
-  }
-  return { child: best, isUnique: false };
+    if (reverseSortBy.value === 'unique') {
+      return Number(y.isUnique) - Number(x.isUnique) || y.ownedPairScore - x.ownedPairScore || x.combinedRarity - y.combinedRarity;
+    }
+    if (reverseSortBy.value === 'rank_asc') {
+      return x.avgRank - y.avgRank || y.ownedPairScore - x.ownedPairScore;
+    }
+    return (
+      y.ownedPairScore - x.ownedPairScore ||
+      Number(y.isUnique) - Number(x.isUnique) ||
+      x.combinedRarity - y.combinedRarity
+    );
+  });
+});
+
+const pagedReverseRecipes = computed(() => {
+  const maxPage = Math.max(1, Math.ceil(filteredReverseRecipes.value.length / REVERSE_PAGE_SIZE));
+  const cur = Math.min(reversePage.value, maxPage);
+  const start = (cur - 1) * REVERSE_PAGE_SIZE;
+  return filteredReverseRecipes.value.slice(start, start + REVERSE_PAGE_SIZE);
+});
+
+watch([comboTarget, reverseRequiredParentId, reverseOwnedFilter, reverseExcludeEndgame, reverseKeyword, reverseSortBy], () => {
+  reversePage.value = 1;
+});
+
+const allSingleParentOffspring = computed(() =>
+  findAllOffspringForParent(comboParentA.value, breedingIndex.value, ownedSpeciesCounts.value)
+);
+
+const filteredSingleParentOffspring = computed(() => {
+  const kw = singleParentKeyword.value.trim().toLowerCase();
+  const rows = allSingleParentOffspring.value.filter((row) => {
+    if (singleParentOwnedOnly.value && row.partnerOwnedCount <= 0) return false;
+    if (singleParentExcludeEndgame.value && row.hasEndgamePartner && row.partnerOwnedCount <= 0) return false;
+    if (!kw) return true;
+    const hay = `${row.partner.nameZh} ${row.partner.nameEn} #${row.partner.zukanIndex} ${row.child.nameZh} ${row.child.nameEn} #${row.child.zukanIndex}`.toLowerCase();
+    return hay.includes(kw);
+  });
+
+  return [...rows].sort((x, y) => {
+    if (singleParentSortBy.value === 'dex_asc') {
+      return parseZukanSortKey(x.child.zukanIndex, x.child.indexOrder) - parseZukanSortKey(y.child.zukanIndex, y.child.indexOrder);
+    }
+    if (singleParentSortBy.value === 'rank_asc') {
+      return x.child.combiRank - y.child.combiRank || y.partnerOwnedCount - x.partnerOwnedCount;
+    }
+    if (singleParentSortBy.value === 'unique') {
+      return Number(y.isUnique) - Number(x.isUnique) || y.partnerOwnedCount - x.partnerOwnedCount || x.child.combiRank - y.child.combiRank;
+    }
+    return (
+      Number(y.partnerOwnedCount > 0) - Number(x.partnerOwnedCount > 0) ||
+      Number(y.isUnique) - Number(x.isUnique) ||
+      x.child.combiRank - y.child.combiRank
+    );
+  });
+});
+
+const pagedSingleParentOffspring = computed(() => {
+  const maxPage = Math.max(1, Math.ceil(filteredSingleParentOffspring.value.length / SINGLE_PARENT_PAGE_SIZE));
+  const cur = Math.min(singleParentPage.value, maxPage);
+  const start = (cur - 1) * SINGLE_PARENT_PAGE_SIZE;
+  return filteredSingleParentOffspring.value.slice(start, start + SINGLE_PARENT_PAGE_SIZE);
+});
+
+watch([comboParentA, singleParentKeyword, singleParentOwnedOnly, singleParentExcludeEndgame, singleParentSortBy], () => {
+  singleParentPage.value = 1;
+});
+
+const shortestChains = computed(() =>
+  findShortestBreedingChains(chainSourceId.value, chainTargetId.value, breedingIndex.value, ownedSpeciesCounts.value, {
+    maxDepth: chainMaxDepth.value,
+    maxResults: 6,
+    preferOwnedPartners: chainPreferOwned.value,
+    excludeEndgamePartners: chainExcludeEndgame.value,
+  })
+);
+
+function swapForwardParents() {
+  const tmp = comboParentA.value;
+  comboParentA.value = comboParentB.value;
+  comboParentB.value = tmp;
 }
 
-const forwardBreedingResult = computed(() => predictBreedingChild(comboParentA.value, comboParentB.value));
+function swapChainEndpoints() {
+  const tmp = chainSourceId.value;
+  chainSourceId.value = chainTargetId.value;
+  chainTargetId.value = tmp;
+}
 
-const reverseRecipesForTarget = computed(() => {
-  const target = speciesMap.value.get(comboTarget.value);
-  if (!target) return [];
-  const rows: Array<{ a: PalSpecies; b: PalSpecies; isUnique: boolean; ownedPairScore: number }> = [];
-  const seen = new Set<string>();
-  for (const u of props.gameData.uniqueCombos) {
-    if (u.child.toLowerCase() === target.id.toLowerCase()) {
-      const a = speciesMap.value.get(u.parentA);
-      const b = speciesMap.value.get(u.parentB);
-      if (a && b) {
-        const key = [a.id, b.id].sort().join('|');
-        if (!seen.has(key)) {
-          seen.add(key);
-          const oa = (ownedSpeciesCounts.value[a.id] ?? 0) > 0 ? 1 : 0;
-          const ob = (ownedSpeciesCounts.value[b.id] ?? 0) > 0 ? 1 : 0;
-          rows.push({ a, b, isUnique: true, ownedPairScore: oa + ob });
-        }
-      }
-    }
+function loadPairIntoForward(aId: string, bId: string) {
+  comboParentA.value = aId;
+  comboParentB.value = bId;
+  lookupMode.value = 'forward';
+}
+
+function topSpeciesWorks(sp?: PalSpecies): Array<{ type: WorkSuitabilityType; level: number; icon: string; label: string }> {
+  if (!sp) return [];
+  return (Object.entries(sp.workSuitability) as Array<[WorkSuitabilityType, number]>)
+    .filter(([, lv]) => lv > 0)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 3)
+    .map(([type, level]) => ({
+      type,
+      level,
+      icon: WORK_META[type].icon,
+      label: props.lang === 'zh' ? WORK_META[type].labelZh : WORK_META[type].labelEn,
+    }));
+}
+
+const lookupPickerTitle = computed(() => {
+  switch (lookupPickerField.value) {
+    case 'A':
+      return '选择亲代 A（母本 / 起点）';
+    case 'B':
+      return '选择亲代 B（搭档）';
+    case 'T':
+      return '选择目标子代帕鲁（查全部可行双亲）';
+    case 'REQ':
+      return '限定必须包含的一侧亲代（可选）';
+    case 'CHAIN_SRC':
+      return '选择起始帕鲁（词条来源起点）';
+    case 'CHAIN_TGT':
+      return '选择最终目标帕鲁';
+    default:
+      return '选择帕鲁';
   }
-  if (target.allowRegularBreeding && target.combiRank < 9000) {
-    const pool = regularChildrenPool.value;
-    const tRank = target.combiRank;
-    for (let i = 0; i < pool.length; i++) {
-      const a = pool[i];
-      for (let j = i; j < pool.length; j++) {
-        const b = pool[j];
-        if (Math.abs((a.combiRank + b.combiRank + 1) / 2 - tRank) > 120) continue;
-        const pred = predictBreedingChild(a.id, b.id);
-        if (pred.child?.id === target.id) {
-          const key = [a.id, b.id].sort().join('|');
-          if (!seen.has(key)) {
-            seen.add(key);
-            const oa = (ownedSpeciesCounts.value[a.id] ?? 0) > 0 ? 1 : 0;
-            const ob = (ownedSpeciesCounts.value[b.id] ?? 0) > 0 ? 1 : 0;
-            rows.push({ a, b, isUnique: false, ownedPairScore: oa + ob });
-          }
-        }
-      }
-    }
+});
+
+const lookupPickerSelectedId = computed(() => {
+  switch (lookupPickerField.value) {
+    case 'A':
+      return comboParentA.value;
+    case 'B':
+      return comboParentB.value;
+    case 'T':
+      return comboTarget.value;
+    case 'REQ':
+      return reverseRequiredParentId.value;
+    case 'CHAIN_SRC':
+      return chainSourceId.value;
+    case 'CHAIN_TGT':
+      return chainTargetId.value;
+    default:
+      return '';
   }
-  rows.sort(
-    (x, y) =>
-      Number(y.isUnique) - Number(x.isUnique) ||
-      y.ownedPairScore - x.ownedPairScore ||
-      (x.a.rarity ?? 5) + (x.b.rarity ?? 5) - ((y.a.rarity ?? 5) + (y.b.rarity ?? 5))
-  );
-  return rows.slice(0, 40);
 });
 
 function onLookupPickerSelect(speciesId: string) {
   if (lookupPickerField.value === 'A') comboParentA.value = speciesId;
   else if (lookupPickerField.value === 'B') comboParentB.value = speciesId;
-  else if (lookupPickerField.value === 'T') comboTarget.value = speciesId;
+  else if (lookupPickerField.value === 'T') {
+    comboTarget.value = speciesId;
+    reverseRequiredParentId.value = '';
+  } else if (lookupPickerField.value === 'REQ') reverseRequiredParentId.value = speciesId;
+  else if (lookupPickerField.value === 'CHAIN_SRC') chainSourceId.value = speciesId;
+  else if (lookupPickerField.value === 'CHAIN_TGT') chainTargetId.value = speciesId;
+  lookupPickerField.value = null;
+}
+
+function onLookupPickerClear() {
+  if (lookupPickerField.value === 'REQ') {
+    reverseRequiredParentId.value = '';
+  }
   lookupPickerField.value = null;
 }
 
@@ -317,7 +484,7 @@ function formatLocation(pal: ParsedPalInstance): string {
     </div>
 
     <n-tabs v-model:value="activeSubTab" type="line" animated>
-    <n-tab-pane name="breeding" tab="按仓库算配种路线">
+    <n-tab-pane name="breeding" tab="仓库词条路线">
       <div style="display: flex; flex-direction: column; gap: 16px;">
         <n-card size="small" class="wb-card" :bordered="false">
           <!-- 快捷预设栏（带实机头像） -->
@@ -435,8 +602,8 @@ function formatLocation(pal: ParsedPalInstance): string {
           <!-- 求解控制条 -->
           <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--wb-border);">
             <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 14px;">
-              <div style="display: inline-flex; align-items: center; gap: 8px;">
-                <span class="wb-muted">搜索深度：</span>
+              <div style="display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                <span class="wb-muted" style="white-space: nowrap;">搜索深度：</span>
                 <n-radio-group v-model:value="maxGenerations" size="small">
                   <n-radio-button :value="2">2 代</n-radio-button>
                   <n-radio-button :value="3">3 代（推荐）</n-radio-button>
@@ -466,6 +633,7 @@ function formatLocation(pal: ParsedPalInstance): string {
           :species-list="filteredSpeciesList"
           :selected-id="targetSpeciesId"
           :owned-counts="ownedSpeciesCounts"
+          title="选择目标子代帕鲁"
           :lang="lang"
           @select="(id) => (targetSpeciesId = id)"
         />
@@ -580,94 +748,638 @@ function formatLocation(pal: ParsedPalInstance): string {
       </div>
     </n-tab-pane>
 
-    <!-- 从百科合并进来的离线正反配种公式查表 -->
+    <!-- 三模式专业配种公式计算器（对标 Paldb / Palworld.gg / Palpedia + 实档库存联动） -->
     <n-tab-pane name="lookup" tab="配种公式正反查">
-      <div class="wb-card-grid-2" style="align-items: start;">
-        <n-card title="正向试配：已知双亲查子代" size="small" class="wb-card" :bordered="false">
-          <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
-            <n-button secondary @click="lookupPickerField = 'A'">
-              {{ formatSpeciesDisplayName(comboParentA, speciesMap, lang) }}
-            </n-button>
-            <span class="wb-muted">×</span>
-            <n-button secondary @click="lookupPickerField = 'B'">
-              {{ formatSpeciesDisplayName(comboParentB, speciesMap, lang) }}
-            </n-button>
-            <ArrowRight :size="16" class="wb-muted" />
-            <div
-              v-if="forwardBreedingResult.child"
-              style="display: inline-flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 10px; background: var(--wb-surface-2); border: 1px solid var(--wb-border);"
+      <div style="display: flex; flex-direction: column; gap: 14px;">
+        <!-- 三模式切换条（桌面紧凑分段，手机等宽三键不裁切） -->
+        <div class="wb-card" style="padding: 10px 14px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;">
+          <div class="wb-mode-switcher" role="tablist" aria-label="配种计算模式">
+            <button
+              type="button"
+              role="tab"
+              class="wb-mode-btn"
+              :class="{ 'is-active': lookupMode === 'reverse' }"
+              :aria-selected="lookupMode === 'reverse'"
+              @click="lookupMode = 'reverse'"
             >
-              <PalAvatar :species="forwardBreedingResult.child" :species-id="forwardBreedingResult.child.id" :size="34" />
-              <div>
-                <strong style="font-size: 13.5px;">{{ forwardBreedingResult.child.nameZh }}</strong>
-                <div>
-                  <n-tag size="tiny" :bordered="false" :type="forwardBreedingResult.isUnique ? 'warning' : 'info'">
-                    {{ forwardBreedingResult.isUnique ? '特殊固定配方' : `Rank ${forwardBreedingResult.child.combiRank}` }}
+              反向查双亲
+            </button>
+            <button
+              type="button"
+              role="tab"
+              class="wb-mode-btn"
+              :class="{ 'is-active': lookupMode === 'forward' }"
+              :aria-selected="lookupMode === 'forward'"
+              @click="lookupMode = 'forward'"
+            >
+              正向试配与推演
+            </button>
+            <button
+              type="button"
+              role="tab"
+              class="wb-mode-btn"
+              :class="{ 'is-active': lookupMode === 'chain' }"
+              :aria-selected="lookupMode === 'chain'"
+              @click="lookupMode = 'chain'"
+            >
+              A → B 跨代传词条
+            </button>
+          </div>
+          <span class="wb-muted" style="font-size: 12px;">
+            内置 {{ gameData.species.length }} 种帕鲁配种值与 {{ gameData.uniqueCombos.length }} 条特殊配方，实时对照你的仓库库存
+          </span>
+        </div>
+
+        <!-- ==================== 模式 1：反向查双亲（全量无截断 + 必含亲代过滤 + 多维排序） ==================== -->
+        <template v-if="lookupMode === 'reverse'">
+          <div class="wb-card" style="display: flex; flex-direction: column; gap: 12px;">
+            <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;">
+              <!-- 大图鉴目标卡（点击更换目标） -->
+              <button
+                type="button"
+                class="wb-card-interactive"
+                style="display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 12px; background: rgba(14, 24, 27, 0.86); border: 1px solid rgba(45, 212, 191, 0.4); cursor: pointer; text-align: left; min-width: min(320px, 100%);"
+                @click="lookupPickerField = 'T'"
+              >
+                <PalAvatar :species="comboTargetObj" :species-id="comboTarget" :size="50" :show-element="false" />
+                <div style="flex: 1; min-width: 0;">
+                  <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                    <strong style="font-size: 15.5px; color: #f8fafc;">
+                      {{ formatSpeciesDisplayName(comboTarget, speciesMap, lang) }}
+                    </strong>
+                    <span v-if="comboTargetObj" class="wb-muted tabular-nums" style="font-size: 12px;">#{{ comboTargetObj.zukanIndex }}</span>
+                    <img
+                      v-for="el in comboTargetObj?.elements ?? []"
+                      :key="el"
+                      :src="getElementIcon(el)"
+                      :title="getElementLabel(el, lang)"
+                      alt=""
+                      style="width: 15px; height: 15px;"
+                    />
+                  </div>
+                  <div class="wb-muted" style="font-size: 12px; margin-top: 3px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                    <span>配种值 <b class="tabular-nums">{{ comboTargetObj?.combiRank ?? '--' }}</b></span>
+                    <span>{{ comboTargetObj?.allowRegularBreeding ? '常规可合成' : '仅限固定/同种' }}</span>
+                    <span
+                      v-for="wk in topSpeciesWorks(comboTargetObj)"
+                      :key="wk.type"
+                      style="display: inline-flex; align-items: center; gap: 2px; color: #cbd5e1;"
+                    >
+                      <img :src="wk.icon" alt="" style="width: 12px; height: 12px;" />{{ wk.level }}
+                    </span>
+                  </div>
+                </div>
+                <span style="display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--wb-accent); white-space: nowrap; flex-shrink: 0;">
+                  更换目标 <ChevronDown :size="14" />
+                </span>
+              </button>
+
+              <!-- 目标统计与一键直达词条路线 -->
+              <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px;">
+                <span class="wb-pill-stat">全量可行双亲 <b class="tabular-nums">{{ allReverseRecipes.length }}</b> 组</span>
+                <span class="wb-pill-stat" style="border-color: rgba(52, 211, 153, 0.32); color: #6ee7b7;">
+                  双亲仓库都有 <b class="tabular-nums">{{ reverseOwnedBothCount }}</b> 组
+                </span>
+                <n-button
+                  size="small"
+                  type="info"
+                  secondary
+                  @click="targetSpeciesId = comboTarget; activeSubTab = 'breeding';"
+                >
+                  <template #icon><GitFork :size="13" /></template>
+                  用实档词条算多代路线
+                </n-button>
+              </div>
+            </div>
+
+            <!-- 筛选 + 必含亲代锁定 + 排序栏 -->
+            <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 10px; border-top: 1px solid var(--wb-border);">
+              <button
+                type="button"
+                class="wb-layer-chip"
+                :class="{ 'is-active': Boolean(reverseRequiredParentObj) }"
+                style="padding: 4px 10px;"
+                @click="lookupPickerField = 'REQ'"
+              >
+                <Filter v-if="!reverseRequiredParentObj" :size="13" />
+                <PalAvatar v-else :species="reverseRequiredParentObj" :species-id="reverseRequiredParentObj.id" :size="18" :show-element="false" />
+                <span>
+                  {{
+                    reverseRequiredParentObj
+                      ? `必含亲代：${reverseRequiredParentObj.nameZh}`
+                      : '限定必含某只亲代（可选）'
+                  }}
+                </span>
+                <X
+                  v-if="reverseRequiredParentObj"
+                  :size="13"
+                  style="margin-left: 2px; opacity: 0.8;"
+                  @click.stop="reverseRequiredParentId = ''"
+                />
+              </button>
+
+              <n-input
+                v-model:value="reverseKeyword"
+                size="small"
+                clearable
+                style="width: 185px;"
+                placeholder="搜亲代名称 / 编号…"
+              >
+                <template #prefix><Search :size="13" /></template>
+              </n-input>
+
+              <n-radio-group v-model:value="reverseOwnedFilter" size="small">
+                <n-radio-button value="all">全部</n-radio-button>
+                <n-radio-button value="both">双亲都有</n-radio-button>
+                <n-radio-button value="one">已有≥1亲</n-radio-button>
+                <n-radio-button value="unique">仅固定</n-radio-button>
+              </n-radio-group>
+
+              <div style="display: inline-flex; align-items: center; gap: 5px;">
+                <ArrowUpDown :size="13" style="color: var(--wb-muted);" />
+                <n-select
+                  v-model:value="reverseSortBy"
+                  size="small"
+                  style="width: 158px;"
+                  :options="[
+                    { label: '按仓库最省事排序', value: 'owned' },
+                    { label: '按亲代易获取排序', value: 'rarity' },
+                    { label: '按固定配方优先', value: 'unique' },
+                    { label: '按配种值升序', value: 'rank_asc' },
+                  ]"
+                />
+              </div>
+
+              <label style="display: inline-flex; align-items: center; gap: 5px; cursor: pointer; user-select: none;">
+                <n-switch v-model:value="reverseExcludeEndgame" size="small" />
+                <span class="wb-muted" style="font-size: 12px;">排除未持有传说/终局</span>
+              </label>
+            </div>
+          </div>
+
+          <!-- 顶部计数与分页 -->
+          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+            <span class="wb-muted" style="font-size: 12px;">
+              当前匹配 <b class="tabular-nums" style="color: var(--wb-text);">{{ filteredReverseRecipes.length }}</b> 组双亲（点击任一亲代可继续反查，点击「试配」可带入正向推演）
+            </span>
+            <n-pagination
+              v-if="filteredReverseRecipes.length > REVERSE_PAGE_SIZE"
+              v-model:page="reversePage"
+              :page-size="REVERSE_PAGE_SIZE"
+              :item-count="filteredReverseRecipes.length"
+              size="small"
+            />
+          </div>
+
+          <n-empty
+            v-if="pagedReverseRecipes.length === 0"
+            description="当前筛选条件下暂无可用双亲组合，可放宽库存筛选或清除「必含亲代」限制"
+            style="padding: 36px 0;"
+          />
+
+          <div v-else class="wb-card-grid-3">
+            <div
+              v-for="row in pagedReverseRecipes"
+              :key="`${row.a.id}|${row.b.id}`"
+              class="wb-card"
+              style="padding: 10px 12px; display: flex; flex-direction: column; gap: 8px;"
+              :style="
+                row.ownedPairScore === 2
+                  ? 'border-color: rgba(52, 211, 153, 0.34);'
+                  : row.isUnique
+                    ? 'border-color: rgba(234, 182, 77, 0.38);'
+                    : ''
+              "
+            >
+              <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px;">
+                <div style="display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1;">
+                  <button
+                    type="button"
+                    class="wb-inline-pal-btn"
+                    :title="`查看 ${row.a.nameZh} 的双亲配方`"
+                    @click="comboTarget = row.a.id; reverseRequiredParentId = ''"
+                  >
+                    <PalAvatar :species="row.a" :species-id="row.a.id" :size="28" :show-element="false" />
+                    <span class="wb-inline-pal-name">{{ row.a.nameZh }}</span>
+                    <span v-if="row.ownedA > 0" class="wb-owned-dot" :title="`仓库已有 ${row.ownedA} 只`" />
+                  </button>
+                  <span class="wb-muted" style="flex-shrink: 0;">×</span>
+                  <button
+                    type="button"
+                    class="wb-inline-pal-btn"
+                    :title="`查看 ${row.b.nameZh} 的双亲配方`"
+                    @click="comboTarget = row.b.id; reverseRequiredParentId = ''"
+                  >
+                    <PalAvatar :species="row.b" :species-id="row.b.id" :size="28" :show-element="false" />
+                    <span class="wb-inline-pal-name">{{ row.b.nameZh }}</span>
+                    <span v-if="row.ownedB > 0" class="wb-owned-dot" :title="`仓库已有 ${row.ownedB} 只`" />
+                  </button>
+                </div>
+              </div>
+
+              <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px; padding-top: 6px; border-top: 1px solid rgba(148,179,174,0.1);">
+                <div style="display: flex; align-items: center; gap: 5px; flex-wrap: wrap;">
+                  <n-tag v-if="row.isUnique" size="tiny" type="warning" :bordered="false">固定配方</n-tag>
+                  <n-tag v-if="row.ownedPairScore === 2" size="tiny" type="success" :bordered="false">双亲已有</n-tag>
+                  <n-tag v-else-if="row.ownedPairScore === 1" size="tiny" type="info" :bordered="false">已有1亲</n-tag>
+                  <span class="wb-muted tabular-nums" style="font-size: 11px;">
+                    Rank {{ row.a.combiRank }} / {{ row.b.combiRank }}
+                  </span>
+                </div>
+                <n-button size="tiny" quaternary type="info" @click="loadPairIntoForward(row.a.id, row.b.id)">
+                  试配 ↗
+                </n-button>
+              </div>
+            </div>
+          </div>
+
+          <div v-if="filteredReverseRecipes.length > REVERSE_PAGE_SIZE" style="display: flex; justify-content: center;">
+            <n-pagination
+              v-model:page="reversePage"
+              :page-size="REVERSE_PAGE_SIZE"
+              :item-count="filteredReverseRecipes.length"
+              size="small"
+            />
+          </div>
+        </template>
+
+        <!-- ==================== 模式 2：正向试配 + 单亲全推演 ==================== -->
+        <template v-else-if="lookupMode === 'forward'">
+          <div class="wb-card" style="display: flex; flex-direction: column; gap: 14px;">
+            <div class="wb-breeding-eq-grid">
+              <!-- 亲代 A 槽位卡 -->
+              <button
+                type="button"
+                class="wb-card-interactive wb-eq-slot"
+                @click="lookupPickerField = 'A'"
+              >
+                <div class="wb-muted" style="font-size: 11px; margin-bottom: 6px; display: flex; justify-content: space-between;">
+                  <span>亲代 A（点击更换）</span>
+                  <span v-if="comboParentAObj" class="tabular-nums">#{{ comboParentAObj.zukanIndex }}</span>
+                </div>
+                <div style="display: flex; align-items: center; gap: 10px;">
+                  <PalAvatar :species="comboParentAObj" :species-id="comboParentA" :size="46" :show-element="false" />
+                  <div style="flex: 1; min-width: 0; text-align: left;">
+                    <div style="display: flex; align-items: center; gap: 5px;">
+                      <strong style="font-size: 14.5px; color: #f8fafc; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                        {{ formatSpeciesDisplayName(comboParentA, speciesMap, lang) }}
+                      </strong>
+                      <img v-for="el in comboParentAObj?.elements ?? []" :key="el" :src="getElementIcon(el)" alt="" style="width: 14px; height: 14px;" />
+                    </div>
+                    <div class="wb-muted tabular-nums" style="font-size: 11.5px; margin-top: 2px;">
+                      配种值 {{ comboParentAObj?.combiRank ?? '--' }} · 库存 {{ ownedSpeciesCounts[comboParentAObj?.id ?? comboParentA] ?? 0 }} 只
+                    </div>
+                  </div>
+                </div>
+              </button>
+
+              <!-- 中间互换操作 -->
+              <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;">
+                <span style="font-size: 16px; font-weight: 700; color: var(--wb-muted);">×</span>
+                <n-button size="tiny" quaternary title="互换亲代 A / B" @click="swapForwardParents">
+                  <template #icon><ArrowLeftRight :size="13" /></template>
+                  互换
+                </n-button>
+              </div>
+
+              <!-- 亲代 B 槽位卡 -->
+              <button
+                type="button"
+                class="wb-card-interactive wb-eq-slot"
+                @click="lookupPickerField = 'B'"
+              >
+                <div class="wb-muted" style="font-size: 11px; margin-bottom: 6px; display: flex; justify-content: space-between;">
+                  <span>亲代 B（点击更换）</span>
+                  <span v-if="comboParentBObj" class="tabular-nums">#{{ comboParentBObj.zukanIndex }}</span>
+                </div>
+                <div style="display: flex; align-items: center; gap: 10px;">
+                  <PalAvatar :species="comboParentBObj" :species-id="comboParentB" :size="46" :show-element="false" />
+                  <div style="flex: 1; min-width: 0; text-align: left;">
+                    <div style="display: flex; align-items: center; gap: 5px;">
+                      <strong style="font-size: 14.5px; color: #f8fafc; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                        {{ formatSpeciesDisplayName(comboParentB, speciesMap, lang) }}
+                      </strong>
+                      <img v-for="el in comboParentBObj?.elements ?? []" :key="el" :src="getElementIcon(el)" alt="" style="width: 14px; height: 14px;" />
+                    </div>
+                    <div class="wb-muted tabular-nums" style="font-size: 11.5px; margin-top: 2px;">
+                      配种值 {{ comboParentBObj?.combiRank ?? '--' }} · 库存 {{ ownedSpeciesCounts[comboParentBObj?.id ?? comboParentB] ?? 0 }} 只
+                    </div>
+                  </div>
+                </div>
+              </button>
+
+              <div style="display: flex; align-items: center; justify-content: center;">
+                <ArrowRight :size="18" style="color: var(--wb-accent);" />
+              </div>
+
+              <!-- 子代结果卡 -->
+              <div
+                v-if="forwardBreedingResult.child"
+                class="wb-eq-result"
+              >
+                <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 6px;">
+                  <n-tag size="tiny" :bordered="false" :type="forwardBreedingResult.isUnique ? 'warning' : 'success'">
+                    {{
+                      forwardBreedingResult.isUnique
+                        ? '特殊固定配方'
+                        : forwardBreedingResult.isSameSpecies
+                          ? '同种自交'
+                          : `均值 ${forwardBreedingResult.avgRank} → 最近 Rank ${forwardBreedingResult.child.combiRank}`
+                    }}
                   </n-tag>
+                  <span class="wb-muted tabular-nums" style="font-size: 11px;">#{{ forwardBreedingResult.child.zukanIndex }}</span>
+                </div>
+                <div style="display: flex; align-items: center; gap: 11px;">
+                  <PalAvatar :species="forwardBreedingResult.child" :species-id="forwardBreedingResult.child.id" :size="52" :show-element="false" />
+                  <div style="flex: 1; min-width: 0;">
+                    <div style="display: flex; align-items: center; gap: 5px;">
+                      <strong style="font-size: 15.5px; color: #f8fafc;">{{ forwardBreedingResult.child.nameZh }}</strong>
+                      <img v-for="el in forwardBreedingResult.child.elements" :key="el" :src="getElementIcon(el)" alt="" style="width: 14px; height: 14px;" />
+                    </div>
+                    <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 4px;">
+                      <span
+                        v-for="wk in topSpeciesWorks(forwardBreedingResult.child)"
+                        :key="wk.type"
+                        style="display: inline-flex; align-items: center; gap: 2px; font-size: 11px; color: #cbd5e1;"
+                      >
+                        <img :src="wk.icon" alt="" style="width: 12px; height: 12px;" />{{ wk.level }}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+                <div style="display: flex; gap: 6px; margin-top: 10px; justify-content: flex-end; flex-wrap: wrap;">
+                  <n-button
+                    size="tiny"
+                    quaternary
+                    type="info"
+                    @click="comboTarget = forwardBreedingResult.child.id; reverseRequiredParentId = ''; lookupMode = 'reverse';"
+                  >
+                    反查全部双亲
+                  </n-button>
+                  <n-button
+                    size="tiny"
+                    type="primary"
+                    secondary
+                    @click="targetSpeciesId = forwardBreedingResult.child.id; activeSubTab = 'breeding';"
+                  >
+                    <template #icon><GitFork :size="12" /></template>
+                    算多代词条路线
+                  </n-button>
                 </div>
               </div>
             </div>
           </div>
-          <div style="margin-top: 14px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
-            <span class="wb-muted" style="font-size: 12px;">
-              依据 Palworld 配种力均值公式与 {{ gameData.uniqueCombos.length }} 条特殊配方实时计算
-            </span>
-            <n-button
-              v-if="forwardBreedingResult.child"
-              size="small"
-              type="info"
-              secondary
-              @click="targetSpeciesId = forwardBreedingResult.child.id; activeSubTab = 'breeding';"
-            >
-              <template #icon><GitFork :size="13" /></template>
-              用实档词条算多代路线
-            </n-button>
-          </div>
-        </n-card>
 
-        <n-card title="反向查表：可用双亲" size="small" class="wb-card" :bordered="false">
-          <template #header-extra>
-            <n-button size="small" type="primary" secondary @click="lookupPickerField = 'T'">
-              切换目标：{{ formatSpeciesDisplayName(comboTarget, speciesMap, lang) }}
-            </n-button>
-          </template>
-          <div v-if="reverseRecipesForTarget.length === 0" class="wb-muted">
-            该物种仅支持同种配对或野外捕捉。
-          </div>
-          <div v-else style="display: flex; flex-direction: column; gap: 7px; max-height: 440px; overflow-y: auto;">
-            <div
-              v-for="(row, rIdx) in reverseRecipesForTarget"
-              :key="rIdx"
-              style="display: flex; align-items: center; justify-content: space-between; padding: 7px 10px; border-radius: 8px; background: var(--wb-surface-2); border: 1px solid var(--wb-border); font-size: 12.5px;"
-            >
-              <div style="display: flex; align-items: center; gap: 6px; min-width: 0;">
-                <PalAvatar :species="row.a" :species-id="row.a.id" :size="24" />
-                <span>{{ row.a.nameZh }}</span>
-                <span class="wb-muted">×</span>
-                <PalAvatar :species="row.b" :species-id="row.b.id" :size="24" />
-                <span>{{ row.b.nameZh }}</span>
+          <!-- 单亲全推演：以亲代 A 搭配不同帕鲁可生出的全部子代 -->
+          <div class="wb-card" style="display: flex; flex-direction: column; gap: 12px;">
+            <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;">
+              <div style="display: flex; align-items: center; gap: 8px;">
+                <Sparkles :size="15" style="color: var(--wb-gold);" />
+                <strong style="font-size: 14px;">
+                  单亲全推演：用「{{ formatSpeciesDisplayName(comboParentA, speciesMap, lang) }}」配其他帕鲁能生出什么？
+                </strong>
+                <span class="wb-muted tabular-nums" style="font-size: 12px;">({{ filteredSingleParentOffspring.length }} 组)</span>
               </div>
-              <div style="display: flex; gap: 5px; flex-shrink: 0;">
-                <n-tag v-if="row.isUnique" size="tiny" type="warning" :bordered="false">固定配方</n-tag>
-                <n-tag v-if="row.ownedPairScore === 2" size="tiny" type="success" :bordered="false">双亲已有</n-tag>
-                <n-tag v-else-if="row.ownedPairScore === 1" size="tiny" type="info" :bordered="false">已有1亲</n-tag>
+              <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px;">
+                <n-input
+                  v-model:value="singleParentKeyword"
+                  size="small"
+                  clearable
+                  style="width: 180px;"
+                  placeholder="搜搭档或子代名称…"
+                >
+                  <template #prefix><Search :size="13" /></template>
+                </n-input>
+                <n-select
+                  v-model:value="singleParentSortBy"
+                  size="small"
+                  style="width: 192px;"
+                  :options="[
+                    { label: '搭档仓库已有优先', value: 'owned' },
+                    { label: '子代配种值高阶在前', value: 'rank_asc' },
+                    { label: '子代图鉴号升序', value: 'dex_asc' },
+                    { label: '固定特殊配方优先', value: 'unique' },
+                  ]"
+                />
+                <label style="display: inline-flex; align-items: center; gap: 5px; cursor: pointer; user-select: none;">
+                  <n-switch v-model:value="singleParentOwnedOnly" size="small" />
+                  <span class="wb-muted" style="font-size: 12px;">仅已有搭档</span>
+                </label>
+                <label style="display: inline-flex; align-items: center; gap: 5px; cursor: pointer; user-select: none;">
+                  <n-switch v-model:value="singleParentExcludeEndgame" size="small" />
+                  <span class="wb-muted" style="font-size: 12px;">排除未持有传说</span>
+                </label>
+              </div>
+            </div>
+
+            <div v-if="filteredSingleParentOffspring.length > SINGLE_PARENT_PAGE_SIZE" style="display: flex; justify-content: flex-end;">
+              <n-pagination
+                v-model:page="singleParentPage"
+                :page-size="SINGLE_PARENT_PAGE_SIZE"
+                :item-count="filteredSingleParentOffspring.length"
+                size="small"
+              />
+            </div>
+
+            <div class="wb-card-grid-3">
+              <button
+                v-for="row in pagedSingleParentOffspring"
+                :key="row.partner.id"
+                type="button"
+                class="wb-card wb-card-interactive"
+                style="padding: 9px 11px; text-align: left; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 8px;"
+                :style="comboParentB === row.partner.id ? 'border-color: rgba(45,212,191,0.75); background: rgba(45,212,191,0.1);' : ''"
+                @click="comboParentB = row.partner.id"
+              >
+                <div style="display: flex; align-items: center; gap: 6px; min-width: 0;">
+                  <span class="wb-muted" style="font-size: 11px;">+</span>
+                  <PalAvatar :species="row.partner" :species-id="row.partner.id" :size="26" :show-element="false" />
+                  <span style="font-size: 12.5px; color: #e2edea; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                    {{ row.partner.nameZh }}
+                  </span>
+                  <span v-if="row.partnerOwnedCount > 0" class="wb-owned-dot" :title="`仓库已有 ${row.partnerOwnedCount} 只`" />
+                </div>
+                <div style="display: flex; align-items: center; gap: 6px; flex-shrink: 0;">
+                  <ArrowRight :size="12" class="wb-muted" />
+                  <PalAvatar :species="row.child" :species-id="row.child.id" :size="28" :show-element="false" />
+                  <div style="text-align: right;">
+                    <div style="font-size: 12.5px; font-weight: 600; color: #f8fafc;">{{ row.child.nameZh }}</div>
+                    <div v-if="row.isUnique" style="font-size: 10px; color: var(--wb-gold);">固定配方</div>
+                    <div v-else class="wb-muted tabular-nums" style="font-size: 10px;">#{{ row.child.zukanIndex }}</div>
+                  </div>
+                </div>
+              </button>
+            </div>
+
+            <div v-if="filteredSingleParentOffspring.length > SINGLE_PARENT_PAGE_SIZE" style="display: flex; justify-content: center;">
+              <n-pagination
+                v-model:page="singleParentPage"
+                :page-size="SINGLE_PARENT_PAGE_SIZE"
+                :item-count="filteredSingleParentOffspring.length"
+                size="small"
+              />
+            </div>
+          </div>
+        </template>
+
+        <!-- ==================== 模式 3：A → B 最短跨代桥接（BFS） ==================== -->
+        <template v-else>
+          <div class="wb-card" style="display: flex; flex-direction: column; gap: 12px;">
+            <div class="wb-chain-eq-grid">
+              <button
+                type="button"
+                class="wb-card-interactive wb-eq-slot"
+                @click="lookupPickerField = 'CHAIN_SRC'"
+              >
+                <div class="wb-muted" style="font-size: 11px; margin-bottom: 4px;">起始帕鲁（如携带传说 / 稀有词条的来源）</div>
+                <div style="display: flex; align-items: center; gap: 10px;">
+                  <PalAvatar :species="chainSourceObj" :species-id="chainSourceId" :size="42" :show-element="false" />
+                  <div style="text-align: left;">
+                    <strong style="font-size: 14.5px; color: #f8fafc;">{{ formatSpeciesDisplayName(chainSourceId, speciesMap, lang) }}</strong>
+                    <div class="wb-muted tabular-nums" style="font-size: 11.5px;">
+                      配种值 {{ chainSourceObj?.combiRank ?? '--' }} · 库存 {{ ownedSpeciesCounts[chainSourceObj?.id ?? chainSourceId] ?? 0 }} 只
+                    </div>
+                  </div>
+                </div>
+              </button>
+
+              <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;">
+                <ArrowRight :size="18" style="color: var(--wb-accent);" />
+                <n-button size="tiny" quaternary @click="swapChainEndpoints">
+                  <template #icon><ArrowLeftRight :size="12" /></template>
+                  互换
+                </n-button>
+              </div>
+
+              <button
+                type="button"
+                class="wb-card-interactive wb-eq-slot"
+                @click="lookupPickerField = 'CHAIN_TGT'"
+              >
+                <div class="wb-muted" style="font-size: 11px; margin-bottom: 4px;">目标子代帕鲁（想把词条传给谁？）</div>
+                <div style="display: flex; align-items: center; gap: 10px;">
+                  <PalAvatar :species="chainTargetObj" :species-id="chainTargetId" :size="42" :show-element="false" />
+                  <div style="text-align: left;">
+                    <strong style="font-size: 14.5px; color: #f8fafc;">{{ formatSpeciesDisplayName(chainTargetId, speciesMap, lang) }}</strong>
+                    <div class="wb-muted tabular-nums" style="font-size: 11.5px;">
+                      配种值 {{ chainTargetObj?.combiRank ?? '--' }} · 库存 {{ ownedSpeciesCounts[chainTargetObj?.id ?? chainTargetId] ?? 0 }} 只
+                    </div>
+                  </div>
+                </div>
+              </button>
+            </div>
+
+            <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding-top: 10px; border-top: 1px solid var(--wb-border);">
+              <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px;">
+                <div style="display: inline-flex; align-items: center; gap: 6px;">
+                  <span class="wb-muted" style="font-size: 12px;">最大步数：</span>
+                  <n-radio-group v-model:value="chainMaxDepth" size="small">
+                    <n-radio-button :value="2">2 步</n-radio-button>
+                    <n-radio-button :value="3">3 步</n-radio-button>
+                    <n-radio-button :value="4">4 步</n-radio-button>
+                  </n-radio-group>
+                </div>
+                <label style="display: inline-flex; align-items: center; gap: 5px; cursor: pointer; user-select: none;">
+                  <n-switch v-model:value="chainPreferOwned" size="small" />
+                  <span class="wb-muted" style="font-size: 12px;">优先选我仓库已有的搭档</span>
+                </label>
+                <label style="display: inline-flex; align-items: center; gap: 5px; cursor: pointer; user-select: none;">
+                  <n-switch v-model:value="chainExcludeEndgame" size="small" />
+                  <span class="wb-muted" style="font-size: 12px;">排除未持有传说搭档</span>
+                </label>
+              </div>
+              <n-button
+                size="small"
+                type="primary"
+                secondary
+                @click="targetSpeciesId = chainTargetId; activeSubTab = 'breeding';"
+              >
+                <template #icon><GitFork :size="13" /></template>
+                用实档词条精算目标路线
+              </n-button>
+            </div>
+          </div>
+
+          <n-empty
+            v-if="shortestChains.length === 0"
+            :description="`在 ${chainMaxDepth} 步内无法从「${formatSpeciesDisplayName(chainSourceId, speciesMap, lang)}」配出「${formatSpeciesDisplayName(chainTargetId, speciesMap, lang)}」（目标可能仅限同种自交或特定固定配方）`"
+            style="padding: 36px 0;"
+          />
+
+          <div v-else style="display: flex; flex-direction: column; gap: 10px;">
+            <div v-for="(chain, idx) in shortestChains" :key="chain.id" class="wb-card" style="padding: 13px 15px;">
+              <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 10px;">
+                <div style="display: flex; align-items: center; gap: 8px;">
+                  <n-tag size="small" type="info" :bordered="false">方案 {{ idx + 1 }} · 最短 {{ chain.totalSteps }} 步</n-tag>
+                  <n-tag
+                    size="small"
+                    :type="chain.ownedPartnerSteps === chain.totalSteps ? 'success' : 'default'"
+                    :bordered="false"
+                  >
+                    搭档仓库已有 {{ chain.ownedPartnerSteps }}/{{ chain.totalSteps }} 步
+                  </n-tag>
+                </div>
+              </div>
+
+              <div class="wb-breeding-tree" style="display: flex; align-items: center; gap: 8px; overflow-x: auto; padding-bottom: 2px;">
+                <template v-for="(step, sIdx) in chain.steps" :key="`${chain.id}-${sIdx}`">
+                  <div
+                    class="wb-breeding-tree-col"
+                    style="padding: 9px 11px; border-radius: 10px; background: var(--wb-surface-2); border: 1px solid var(--wb-border); display: flex; flex-direction: column; gap: 6px; min-width: 240px;"
+                  >
+                    <div class="wb-muted" style="font-size: 11px; display: flex; justify-content: space-between;">
+                      <span>第 {{ sIdx + 1 }} 步</span>
+                      <span v-if="step.isUnique" style="color: var(--wb-gold);">固定配方</span>
+                    </div>
+                    <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                      <span style="display: inline-flex; align-items: center; gap: 5px;">
+                        <PalAvatar :species="step.parentA" :species-id="step.parentA.id" :size="26" :show-element="false" />
+                        <strong style="font-size: 12.5px;">{{ step.parentA.nameZh }}</strong>
+                      </span>
+                      <span class="wb-muted">×</span>
+                      <span style="display: inline-flex; align-items: center; gap: 5px;">
+                        <PalAvatar :species="step.parentB" :species-id="step.parentB.id" :size="26" :show-element="false" />
+                        <strong style="font-size: 12.5px;">{{ step.parentB.nameZh }}</strong>
+                        <n-tag v-if="step.partnerOwnedCount > 0" size="tiny" type="success" :bordered="false">
+                          有{{ step.partnerOwnedCount }}只
+                        </n-tag>
+                      </span>
+                      <ArrowRight :size="13" style="color: var(--wb-accent);" />
+                      <span style="display: inline-flex; align-items: center; gap: 5px;">
+                        <PalAvatar :species="step.child" :species-id="step.child.id" :size="28" :show-element="false" />
+                        <strong style="font-size: 13px; color: #5eead4;">{{ step.child.nameZh }}</strong>
+                      </span>
+                    </div>
+                  </div>
+                  <ArrowRight
+                    v-if="sIdx < chain.steps.length - 1"
+                    :size="16"
+                    class="wb-breeding-tree-arrow"
+                    style="color: var(--wb-accent); flex-shrink: 0;"
+                  />
+                </template>
               </div>
             </div>
           </div>
-        </n-card>
+        </template>
       </div>
+
       <PalPickerModal
         :show="lookupPickerField !== null"
         :species-list="gameData.species"
         :owned-counts="ownedSpeciesCounts"
         :lang="lang"
-        :selected-id="lookupPickerField === 'A' ? comboParentA : lookupPickerField === 'B' ? comboParentB : comboTarget"
+        :title="lookupPickerTitle"
+        :allow-clear="lookupPickerField === 'REQ'"
+        :default-sort="lookupPickerField === 'REQ' || lookupPickerField === 'A' || lookupPickerField === 'CHAIN_SRC' ? 'owned_desc' : 'dex_asc'"
+        :selected-id="lookupPickerSelectedId"
         @update:show="(v) => { if (!v) lookupPickerField = null; }"
         @select="onLookupPickerSelect"
+        @clear="onLookupPickerClear"
       />
     </n-tab-pane>
 
-    <n-tab-pane name="supreme" tab="1.1「霸」与团本战力检查">
+    <n-tab-pane name="supreme" tab="「霸」与团本备战">
       <div v-if="supremeAudit" style="display: flex; flex-direction: column; gap: 14px;">
         <div class="wb-hero-strip">
           <div style="display: flex; flex-direction: column; gap: 12px; flex: 1; min-width: min(280px, 100%);">

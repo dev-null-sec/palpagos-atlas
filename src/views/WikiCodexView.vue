@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { NButton, NCard, NEmpty, NInput, NModal, NPagination, NRadioButton, NRadioGroup, NSwitch, NTabs, NTabPane, NTag } from 'naive-ui';
+import { NButton, NCard, NEmpty, NInput, NModal, NPagination, NRadioButton, NRadioGroup, NSelect, NSwitch, NTabs, NTabPane, NTag } from 'naive-ui';
 import {
+  ArrowUpDown,
   Compass,
   GitFork,
   LocateFixed,
+  RotateCcw,
   Search,
   Sparkles,
   Swords,
@@ -12,6 +14,11 @@ import {
 import type { ActiveSkillDef, GameDataBundle, PalElementType, PalSpecies, PassiveRankTier, WorkSuitabilityType } from '@/contracts/game-data';
 import type { ParsedPalInstance, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
 import { buildSpeciesLookup } from '@/workers/base-audit.core';
+import {
+  createBreedingIndex,
+  findAllParentPairsForTarget,
+  parseZukanSortKey,
+} from '@/utils/breeding-lookup';
 import { formatPalContainerLabel, formatSpeciesDisplayName, stripUeRichText } from '@/utils/display-names';
 import { ELEMENT_META, WORK_META, getElementIcon, getElementLabel, getWorkIcon, getWorkLabel } from '@/utils/work-icons';
 import PalAvatar from '@/components/PalAvatar.vue';
@@ -21,11 +28,14 @@ const props = defineProps<{
   save: ParsedSaveContract;
   player: PlayerProgressSummary;
   gameData: GameDataBundle;
+  initialSpeciesId?: string;
+  navigationTick?: number;
   lang: 'zh' | 'en';
 }>();
 
 const emit = defineEmits<{
   (e: 'breed-target', speciesId: string): void;
+  (e: 'lookup-species', speciesId: string): void;
   (e: 'locate-boss', speciesId: string): void;
   (e: 'locate-pal', pal: ParsedPalInstance): void;
 }>();
@@ -71,8 +81,31 @@ const palSearch = ref('');
 const palElementFilter = ref<PalElementType | 'all'>('all');
 const palWorkFilter = ref<WorkSuitabilityType | 'all'>('all');
 const palIncompleteTwelveOnly = ref(false);
+const palSortBy = ref<'dex_asc' | 'dex_desc' | 'rank_asc' | 'work_desc' | 'owned_desc' | 'capture_near' | 'atk_desc' | 'hp_desc'>('dex_asc');
 const selectedSpecies = ref<PalSpecies | null>(props.gameData.species[0] ?? null);
 const showPalDetailModal = ref(false);
+
+watch(
+  () => [props.initialSpeciesId, props.navigationTick],
+  ([id]) => {
+    if (!id || typeof id !== 'string') return;
+    const hit = speciesMap.value.get(id);
+    if (hit) {
+      subTab.value = 'paldex';
+      selectedSpecies.value = hit;
+      showPalDetailModal.value = true;
+    }
+  },
+  { immediate: true }
+);
+
+watch(palWorkFilter, (next) => {
+  if (next !== 'all') {
+    palSortBy.value = 'work_desc';
+  } else if (palSortBy.value === 'work_desc') {
+    palSortBy.value = 'dex_asc';
+  }
+});
 
 const paldexPage = ref(1);
 const PALDEX_PAGE_SIZE = 36;
@@ -80,17 +113,103 @@ const PALDEX_PAGE_SIZE = 36;
 const ELEMENT_KEYS = Object.keys(ELEMENT_META) as PalElementType[];
 const WORK_KEYS = (Object.keys(WORK_META) as WorkSuitabilityType[]).filter((w) => w !== 'OilExtraction');
 
+const palSortOptions = computed(() => [
+  { label: '图鉴编号（升序）', value: 'dex_asc' },
+  { label: '图鉴编号（降序）', value: 'dex_desc' },
+  { label: '配种力高阶在前', value: 'rank_asc' },
+  {
+    label: palWorkFilter.value !== 'all' ? `按「${getWorkLabel(palWorkFilter.value, props.lang)}」等级最高` : '最高单项工种等级',
+    value: 'work_desc',
+  },
+  { label: '仓库持有最多', value: 'owned_desc' },
+  { label: '12 捕临门一脚优先', value: 'capture_near' },
+  { label: '基础攻击从高到低', value: 'atk_desc' },
+  { label: '基础血量从高到低', value: 'hp_desc' },
+]);
+
+function getPalWorkScore(sp: PalSpecies): number {
+  if (palWorkFilter.value !== 'all') return sp.workSuitability[palWorkFilter.value] ?? 0;
+  let best = 0;
+  for (const lv of Object.values(sp.workSuitability)) {
+    if ((lv ?? 0) > best) best = lv ?? 0;
+  }
+  return best;
+}
+
 const filteredSpecies = computed(() => {
-  const kw = palSearch.value.trim().toLowerCase();
-  return props.gameData.species.filter((sp) => {
+  const tokens = palSearch.value
+    .trim()
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean);
+  const rows = props.gameData.species.filter((sp) => {
     if (palElementFilter.value !== 'all' && !sp.elements.includes(palElementFilter.value)) return false;
     if (palWorkFilter.value !== 'all' && !(sp.workSuitability[palWorkFilter.value] ?? 0)) return false;
     if (palIncompleteTwelveOnly.value && getCaptureCount(sp.id) >= 12) return false;
-    if (!kw) return true;
-    return `${sp.zukanIndex} ${sp.id} ${sp.nameZh} ${sp.nameEn} ${sp.partnerSkillNameZh ?? ''}`
-      .toLowerCase()
-      .includes(kw);
+    if (tokens.length === 0) return true;
+    const hay = `${sp.zukanIndex} #${sp.zukanIndex} ${sp.id} ${sp.nameZh} ${sp.nameEn} ${sp.partnerSkillNameZh ?? ''}`.toLowerCase();
+    return tokens.every((t) => hay.includes(t));
   });
+
+  return [...rows].sort((a, b) => {
+    if (palSortBy.value === 'dex_desc') {
+      return parseZukanSortKey(b.zukanIndex, b.indexOrder) - parseZukanSortKey(a.zukanIndex, a.indexOrder);
+    }
+    if (palSortBy.value === 'rank_asc') {
+      return a.combiRank - b.combiRank || a.indexOrder - b.indexOrder;
+    }
+    if (palSortBy.value === 'work_desc') {
+      const diff = getPalWorkScore(b) - getPalWorkScore(a);
+      if (diff !== 0) return diff;
+      return a.combiRank - b.combiRank;
+    }
+    if (palSortBy.value === 'owned_desc') {
+      const diff = (ownedBySpecies.value.get(b.id)?.length ?? 0) - (ownedBySpecies.value.get(a.id)?.length ?? 0);
+      if (diff !== 0) return diff;
+      return parseZukanSortKey(a.zukanIndex, a.indexOrder) - parseZukanSortKey(b.zukanIndex, b.indexOrder);
+    }
+    if (palSortBy.value === 'capture_near') {
+      const ca = Math.min(12, getCaptureCount(a.id));
+      const cb = Math.min(12, getCaptureCount(b.id));
+      const rank = (c: number) => (c > 0 && c < 12 ? 100 + c : c === 0 ? 50 : 0);
+      const diff = rank(cb) - rank(ca);
+      if (diff !== 0) return diff;
+      return parseZukanSortKey(a.zukanIndex, a.indexOrder) - parseZukanSortKey(b.zukanIndex, b.indexOrder);
+    }
+    if (palSortBy.value === 'atk_desc') {
+      return (b.baseAttack ?? 0) - (a.baseAttack ?? 0) || a.combiRank - b.combiRank;
+    }
+    if (palSortBy.value === 'hp_desc') {
+      return (b.baseHp ?? 0) - (a.baseHp ?? 0) || a.combiRank - b.combiRank;
+    }
+    return parseZukanSortKey(a.zukanIndex, a.indexOrder) - parseZukanSortKey(b.zukanIndex, b.indexOrder);
+  });
+});
+
+watch([palSearch, palElementFilter, palWorkFilter, palIncompleteTwelveOnly, palSortBy], () => {
+  paldexPage.value = 1;
+});
+
+const breedingIndex = computed(() =>
+  createBreedingIndex(props.gameData.species, props.gameData.uniqueCombos)
+);
+
+const ownedSpeciesCounts = computed(() => {
+  const out: Record<string, number> = {};
+  for (const [k, list] of ownedBySpecies.value.entries()) out[k] = list.length;
+  return out;
+});
+
+const selectedSpeciesBreedingPreview = computed(() => {
+  if (!selectedSpecies.value) return { total: 0, topPairs: [] as ReturnType<typeof findAllParentPairsForTarget> };
+  const all = findAllParentPairsForTarget(selectedSpecies.value.id, breedingIndex.value, ownedSpeciesCounts.value);
+  all.sort(
+    (x, y) =>
+      Number(y.isUnique) - Number(x.isUnique) ||
+      y.ownedPairScore - x.ownedPairScore ||
+      x.combinedRarity - y.combinedRarity
+  );
+  return { total: all.length, topPairs: all.slice(0, 6) };
 });
 
 const pagedSpecies = computed(() => {
@@ -101,8 +220,35 @@ const pagedSpecies = computed(() => {
 });
 
 function openPalDetail(sp: PalSpecies) {
+  showActiveSkillModal.value = false;
   selectedSpecies.value = sp;
   showPalDetailModal.value = true;
+}
+
+function openActiveSkillModal(sk: ActiveSkillDef, fromPal = false) {
+  skillModalOpenedFromPal.value = fromPal;
+  selectedActiveSkill.value = sk;
+  showActiveSkillModal.value = true;
+}
+
+function openSkillFromDetail(skillId: string) {
+  const sk = activeSkillMap.value.get(skillId);
+  if (!sk) return;
+  showPalDetailModal.value = false;
+  skillModalOpenedFromPal.value = true;
+  selectedActiveSkill.value = sk;
+  window.setTimeout(() => {
+    showActiveSkillModal.value = true;
+  }, 60);
+}
+
+function backToPalDetailFromSkill() {
+  showActiveSkillModal.value = false;
+  if (selectedSpecies.value) {
+    window.setTimeout(() => {
+      showPalDetailModal.value = true;
+    }, 60);
+  }
 }
 
 function getPalBestStats(spId: string) {
@@ -119,39 +265,83 @@ function getPalBestStats(spId: string) {
 const skillSubMode = ref<'passive' | 'active'>('passive');
 const passiveSearch = ref('');
 const passiveTierFilter = ref<'all' | PassiveRankTier>('all');
+const passiveSortBy = ref<'tier' | 'owned_desc' | 'name'>('tier');
 const focusedPassiveId = ref<string>(props.gameData.passives[0]?.id ?? '');
+
+const PASSIVE_TIER_ORDER: Record<PassiveRankTier, number> = {
+  rainbow: 0,
+  gold: 1,
+  white: 2,
+  negative: 3,
+};
+
+const ownedPassiveCountMap = computed(() => {
+  const map = new Map<string, number>();
+  for (const p of props.save.pals) {
+    for (const pid of new Set(p.passiveIds)) {
+      map.set(pid, (map.get(pid) ?? 0) + 1);
+    }
+  }
+  return map;
+});
 
 const filteredPassives = computed(() => {
   const kw = passiveSearch.value.trim().toLowerCase();
-  return props.gameData.passives.filter((p) => {
+  const rows = props.gameData.passives.filter((p) => {
     if (passiveTierFilter.value !== 'all' && p.tier !== passiveTierFilter.value) return false;
     if (!kw) return true;
     return `${p.nameZh} ${p.nameEn} ${p.descZh} ${p.id}`.toLowerCase().includes(kw);
+  });
+  return [...rows].sort((a, b) => {
+    if (passiveSortBy.value === 'owned_desc') {
+      const diff = (ownedPassiveCountMap.value.get(b.id) ?? 0) - (ownedPassiveCountMap.value.get(a.id) ?? 0);
+      if (diff !== 0) return diff;
+      return (PASSIVE_TIER_ORDER[a.tier] ?? 9) - (PASSIVE_TIER_ORDER[b.tier] ?? 9);
+    }
+    if (passiveSortBy.value === 'name') {
+      return a.nameZh.localeCompare(b.nameZh, 'zh-Hans-CN');
+    }
+    const td = (PASSIVE_TIER_ORDER[a.tier] ?? 9) - (PASSIVE_TIER_ORDER[b.tier] ?? 9);
+    if (td !== 0) return td;
+    return (ownedPassiveCountMap.value.get(b.id) ?? 0) - (ownedPassiveCountMap.value.get(a.id) ?? 0);
   });
 });
 
 const palsWithFocusedPassive = computed(() => {
   if (!focusedPassiveId.value) return [];
-  return props.save.pals.filter((p) => p.passiveIds.includes(focusedPassiveId.value)).slice(0, 40);
+  return props.save.pals.filter((p) => p.passiveIds.includes(focusedPassiveId.value)).slice(0, 60);
 });
 
 const activeSearch = ref('');
 const activeElementFilter = ref<PalElementType | 'all'>('all');
-const activeFruitOnly = ref(false);
+const activeFruitFilter = ref<'all' | 'fruit' | 'no_fruit'>('all');
+const activeSortBy = ref<'power_desc' | 'ct_asc' | 'dps_desc'>('power_desc');
 const activeSkillPage = ref(1);
 const ACTIVE_PAGE_SIZE = 36;
 const selectedActiveSkill = ref<ActiveSkillDef | null>(null);
+const showActiveSkillModal = ref(false);
+const skillModalOpenedFromPal = ref(false);
 
 const filteredActiveSkills = computed<ActiveSkillDef[]>(() => {
   const kw = activeSearch.value.trim().toLowerCase();
-  return (props.gameData.activeSkills ?? [])
-    .filter((s) => {
-      if (activeElementFilter.value !== 'all' && s.element !== activeElementFilter.value) return false;
-      if (activeFruitOnly.value && !s.hasSkillFruit) return false;
-      if (!kw) return true;
-      return `${s.nameZh} ${s.nameEn} ${s.descZh} ${s.id}`.toLowerCase().includes(kw);
-    })
-    .sort((a, b) => b.power - a.power);
+  const rows = (props.gameData.activeSkills ?? []).filter((s) => {
+    if (activeElementFilter.value !== 'all' && s.element !== activeElementFilter.value) return false;
+    if (activeFruitFilter.value === 'fruit' && !s.hasSkillFruit) return false;
+    if (activeFruitFilter.value === 'no_fruit' && s.hasSkillFruit) return false;
+    if (!kw) return true;
+    return `${s.nameZh} ${s.nameEn} ${s.descZh} ${s.id}`.toLowerCase().includes(kw);
+  });
+  return [...rows].sort((a, b) => {
+    if (activeSortBy.value === 'ct_asc') {
+      return (a.cooldown || 999) - (b.cooldown || 999) || b.power - a.power;
+    }
+    if (activeSortBy.value === 'dps_desc') {
+      const da = a.cooldown > 0 ? a.power / a.cooldown : 0;
+      const db = b.cooldown > 0 ? b.power / b.cooldown : 0;
+      return db - da || b.power - a.power;
+    }
+    return b.power - a.power;
+  });
 });
 
 const pagedActiveSkills = computed(() => {
@@ -161,7 +351,7 @@ const pagedActiveSkills = computed(() => {
   return filteredActiveSkills.value.slice(start, start + ACTIVE_PAGE_SIZE);
 });
 
-watch([activeSearch, activeElementFilter, activeFruitOnly], () => {
+watch([activeSearch, activeElementFilter, activeFruitFilter, activeSortBy], () => {
   activeSkillPage.value = 1;
 });
 
@@ -208,7 +398,16 @@ const learnersOfSelectedSkill = computed(() => {
             >
               <template #prefix><Search :size="13" /></template>
             </n-input>
-            <div style="display: flex; align-items: center; gap: 12px;">
+            <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+              <div style="display: inline-flex; align-items: center; gap: 6px;">
+                <ArrowUpDown :size="13" style="color: var(--wb-muted);" />
+                <n-select
+                  v-model:value="palSortBy"
+                  size="small"
+                  style="width: 176px;"
+                  :options="palSortOptions"
+                />
+              </div>
               <label
                 style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer; user-select: none;"
                 @click="palIncompleteTwelveOnly = !palIncompleteTwelveOnly; paldexPage = 1"
@@ -217,13 +416,14 @@ const learnersOfSelectedSkill = computed(() => {
                 <span class="wb-muted" style="font-size: 12px;">仅看未满 12 捕</span>
               </label>
               <n-button
-                v-if="palElementFilter !== 'all' || palWorkFilter !== 'all' || palSearch || palIncompleteTwelveOnly"
+                v-if="palElementFilter !== 'all' || palWorkFilter !== 'all' || palSearch || palIncompleteTwelveOnly || palSortBy !== 'dex_asc'"
                 size="tiny"
                 quaternary
                 type="info"
-                @click="palElementFilter = 'all'; palWorkFilter = 'all'; palSearch = ''; palIncompleteTwelveOnly = false; paldexPage = 1;"
+                @click="palElementFilter = 'all'; palWorkFilter = 'all'; palSearch = ''; palIncompleteTwelveOnly = false; palSortBy = 'dex_asc'; paldexPage = 1;"
               >
-                重置筛选
+                <template #icon><RotateCcw :size="12" /></template>
+                重置
               </n-button>
             </div>
           </div>
@@ -281,6 +481,18 @@ const learnersOfSelectedSkill = computed(() => {
               </button>
             </div>
           </div>
+        </div>
+
+        <div v-if="filteredSpecies.length > PALDEX_PAGE_SIZE" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px;">
+          <span class="wb-muted" style="font-size: 12px;">
+            共匹配 <b class="tabular-nums" style="color: var(--wb-text);">{{ filteredSpecies.length }}</b> 种帕鲁（点击卡片查看配种双亲、工种与实档持有）
+          </span>
+          <n-pagination
+            v-model:page="paldexPage"
+            :page-size="PALDEX_PAGE_SIZE"
+            :item-count="filteredSpecies.length"
+            size="small"
+          />
         </div>
 
         <div class="wb-card-grid-4">
@@ -359,9 +571,19 @@ const learnersOfSelectedSkill = computed(() => {
 
         <!-- 2A. 被动词条 + 仓库反查 -->
         <div v-if="skillSubMode === 'passive'" class="wb-card-grid-2" style="align-items: start;">
-          <n-card title="纯帕鲁词条图鉴（已剔除装备与废案，点击反查持宠）" size="small" class="wb-card" :bordered="false">
+          <n-card title="纯帕鲁词条图鉴（点击反查持宠）" size="small" class="wb-card" :bordered="false">
             <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; align-items: center;">
-              <n-input v-model:value="passiveSearch" size="small" clearable style="flex: 1; min-width: 160px;" placeholder="搜词条名或效果..." />
+              <n-input v-model:value="passiveSearch" size="small" clearable style="flex: 1; min-width: 150px;" placeholder="搜词条名或效果..." />
+              <n-select
+                v-model:value="passiveSortBy"
+                size="small"
+                style="width: 152px;"
+                :options="[
+                  { label: '品质优先排序', value: 'tier' },
+                  { label: '仓库持有最多', value: 'owned_desc' },
+                  { label: '按名称排序', value: 'name' },
+                ]"
+              />
               <n-radio-group v-model:value="passiveTierFilter" size="small">
                 <n-radio-button value="all">全部</n-radio-button>
                 <n-radio-button value="rainbow">虹色</n-radio-button>
@@ -370,7 +592,7 @@ const learnersOfSelectedSkill = computed(() => {
                 <n-radio-button value="negative">负面</n-radio-button>
               </n-radio-group>
             </div>
-            <div style="max-height: 500px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px;">
+            <div style="max-height: 520px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px;">
               <div
                 v-for="p in filteredPassives"
                 :key="p.id"
@@ -378,9 +600,17 @@ const learnersOfSelectedSkill = computed(() => {
                 :style="focusedPassiveId === p.id ? { borderColor: 'rgba(45, 212, 191, 0.72)', background: 'rgba(45, 212, 191, 0.14)', boxShadow: '0 0 0 1px rgba(45, 212, 191, 0.25) inset' } : {}"
                 @click="focusedPassiveId = p.id"
               >
-                <div style="display: flex; justify-content: space-between; align-items: center;">
+                <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
                   <PassiveBadge :skill-id="p.id" :skill-map="passiveMap" :lang="lang" />
-                  <span class="wb-muted" style="font-size: 11px;">{{ p.id }}</span>
+                  <n-tag
+                    v-if="(ownedPassiveCountMap.get(p.id) ?? 0) > 0"
+                    size="tiny"
+                    type="success"
+                    :bordered="false"
+                  >
+                    仓库 {{ ownedPassiveCountMap.get(p.id) }} 只
+                  </n-tag>
+                  <span v-else class="wb-muted" style="font-size: 11px;">仓库暂无</span>
                 </div>
                 <div class="wb-muted" style="font-size: 11.5px; margin-top: 4px;">
                   {{ stripUeRichText(p.descZh) }}
@@ -419,16 +649,29 @@ const learnersOfSelectedSkill = computed(() => {
         <div v-else>
           <div class="wb-card" style="padding: 12px 14px; margin-bottom: 12px; display: flex; flex-direction: column; gap: 10px;">
             <div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between;">
-              <n-input v-model:value="activeSearch" size="small" clearable style="width: 260px;" placeholder="搜技能名或说明..." />
-              <label
-                style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer; user-select: none;"
-                @click="activeFruitOnly = !activeFruitOnly"
-              >
-                <n-switch :value="activeFruitOnly" size="small" @update:value="(v) => (activeFruitOnly = v)" @click.stop />
-                <span class="wb-muted" style="font-size: 12px;">仅看技能果实可学</span>
-              </label>
+              <n-input v-model:value="activeSearch" size="small" clearable style="width: 240px;" placeholder="搜技能名或说明..." />
+              <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px;">
+                <span class="wb-muted tabular-nums" style="font-size: 12px;">
+                  匹配 <b>{{ filteredActiveSkills.length }}</b> 个技能
+                </span>
+                <n-radio-group v-model:value="activeFruitFilter" size="small">
+                  <n-radio-button value="all">全部技能</n-radio-button>
+                  <n-radio-button value="fruit">果实可学</n-radio-button>
+                  <n-radio-button value="no_fruit">无果实·仅遗传/专属</n-radio-button>
+                </n-radio-group>
+                <n-select
+                  v-model:value="activeSortBy"
+                  size="small"
+                  style="width: 172px;"
+                  :options="[
+                    { label: '威力从高到低', value: 'power_desc' },
+                    { label: '冷却 CT 从短到长', value: 'ct_asc' },
+                    { label: '秒均威力 (威力/CT)', value: 'dps_desc' },
+                  ]"
+                />
+              </div>
             </div>
-            <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px;">
+            <div class="wb-chip-strip" style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px;">
               <button
                 type="button"
                 class="wb-layer-chip"
@@ -459,7 +702,7 @@ const learnersOfSelectedSkill = computed(() => {
               :key="sk.id"
               size="small"
               style="cursor: pointer;"
-              @click="selectedActiveSkill = sk"
+              @click="openActiveSkillModal(sk, false)"
             >
               <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
                 <span style="display: inline-flex; align-items: center; gap: 6px;">
@@ -492,40 +735,6 @@ const learnersOfSelectedSkill = computed(() => {
       </n-tab-pane>
     </n-tabs>
 
-    <!-- 主动技能可学帕鲁反查弹窗 -->
-    <n-modal
-      :show="selectedActiveSkill !== null"
-      preset="card"
-      style="width: min(620px, 94vw);"
-      :title="selectedActiveSkill ? `${selectedActiveSkill.nameZh} · 升级习得物种` : ''"
-      @update:show="(v) => { if (!v) selectedActiveSkill = null; }"
-    >
-      <div v-if="selectedActiveSkill" style="display: flex; flex-direction: column; gap: 12px;">
-        <div class="wb-muted" style="font-size: 12.5px; line-height: 1.5;">
-          威力 {{ selectedActiveSkill.power }} · 冷却 {{ selectedActiveSkill.cooldown }}s ·
-          {{ selectedActiveSkill.hasSkillFruit ? '可通过技能果实直接学习' : '无对应技能果实，需靠物种自带或配种遗传' }}
-        </div>
-        <div class="wb-muted" style="font-size: 12.5px;">{{ stripUeRichText(selectedActiveSkill.descZh) }}</div>
-        <div v-if="learnersOfSelectedSkill.length === 0" class="wb-muted">暂无常规图鉴物种通过升级习得该技能。</div>
-        <div v-else style="display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 8px; max-height: 360px; overflow-y: auto;">
-          <div
-            v-for="row in learnersOfSelectedSkill"
-            :key="row.sp.id"
-            style="display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px; background: var(--wb-surface-2); border: 1px solid var(--wb-border); cursor: pointer;"
-            @click="selectedActiveSkill = null; openPalDetail(row.sp)"
-          >
-            <PalAvatar :species="row.sp" :species-id="row.sp.id" :size="30" :show-element="false" />
-            <div style="min-width: 0;">
-              <div style="font-size: 12.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
-                {{ row.sp.nameZh }}
-              </div>
-              <div class="wb-muted tabular-nums" style="font-size: 11px;">Lv.{{ row.level }} 习得</div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </n-modal>
-
     <!-- 帕鲁全图鉴详情弹窗 -->
     <n-modal
       v-model:show="showPalDetailModal"
@@ -550,11 +759,28 @@ const learnersOfSelectedSkill = computed(() => {
             <div class="wb-muted tabular-nums" style="font-size: 12px; margin-top: 8px;">
               血量 {{ selectedSpecies.baseHp ?? '--' }} · 攻击 {{ selectedSpecies.baseAttack ?? '--' }} · 防御 {{ selectedSpecies.baseDefense ?? '--' }} · 食量 {{ selectedSpecies.foodAmount }}
             </div>
+            <div
+              v-if="Object.keys(selectedSpecies.workSuitability).length > 0"
+              style="display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px;"
+            >
+              <span
+                v-for="(lv, wk) in selectedSpecies.workSuitability"
+                :key="wk"
+                style="display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; color: #e2edea; background: rgba(148,179,174,0.12); padding: 2px 8px; border-radius: 6px; border: 1px solid rgba(148,179,174,0.16);"
+              >
+                <img :src="getWorkIcon(String(wk))" style="width: 13px; height: 13px;" />
+                <span>{{ getWorkLabel(String(wk) as WorkSuitabilityType, lang) }}</span>
+                <b class="tabular-nums" style="color: #5eead4;">Lv.{{ lv }}</b>
+              </span>
+            </div>
           </div>
           <div style="display: flex; gap: 6px; flex-wrap: wrap;">
             <n-button size="small" type="primary" secondary @click="showPalDetailModal = false; emit('breed-target', selectedSpecies.id)">
               <template #icon><GitFork :size="13" /></template>
-              算配种路线
+              算词条路线
+            </n-button>
+            <n-button size="small" secondary @click="showPalDetailModal = false; emit('lookup-species', selectedSpecies.id)">
+              查双亲公式
             </n-button>
             <n-button
               v-if="bossSpeciesSet.has(selectedSpecies.id.toLowerCase())"
@@ -566,6 +792,39 @@ const learnersOfSelectedSkill = computed(() => {
               <template #icon><Compass :size="13" /></template>
               在地图看头目
             </n-button>
+          </div>
+        </div>
+
+        <!-- 快捷配种双亲预览（点击直达全部公式） -->
+        <div
+          v-if="selectedSpeciesBreedingPreview.total > 0"
+          style="padding: 10px 12px; border-radius: 10px; background: var(--wb-surface-2); border: 1px solid var(--wb-border);"
+        >
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+            <strong style="font-size: 12.5px; display: inline-flex; align-items: center; gap: 6px;">
+              <GitFork :size="13" style="color: var(--wb-accent);" />
+              常用配种双亲（共 {{ selectedSpeciesBreedingPreview.total }} 组）
+            </strong>
+            <n-button size="tiny" quaternary type="info" @click="showPalDetailModal = false; emit('lookup-species', selectedSpecies.id)">
+              查看全部配方 ↗
+            </n-button>
+          </div>
+          <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 6px;">
+            <div
+              v-for="pair in selectedSpeciesBreedingPreview.topPairs"
+              :key="`${pair.a.id}|${pair.b.id}`"
+              style="display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 5px 8px; border-radius: 7px; background: rgba(11,19,21,0.72); border: 1px solid rgba(148,179,174,0.14); font-size: 12px;"
+            >
+              <span style="display: inline-flex; align-items: center; gap: 4px; min-width: 0;">
+                <PalAvatar :species="pair.a" :species-id="pair.a.id" :size="20" :show-element="false" />
+                <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{{ pair.a.nameZh }}</span>
+                <span class="wb-muted">×</span>
+                <PalAvatar :species="pair.b" :species-id="pair.b.id" :size="20" :show-element="false" />
+                <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{{ pair.b.nameZh }}</span>
+              </span>
+              <n-tag v-if="pair.isUnique" size="tiny" type="warning" :bordered="false">固定</n-tag>
+              <n-tag v-else-if="pair.ownedPairScore === 2" size="tiny" type="success" :bordered="false">已有</n-tag>
+            </div>
           </div>
         </div>
 
@@ -588,7 +847,9 @@ const learnersOfSelectedSkill = computed(() => {
             <div
               v-for="ls in selectedSpecies.learnset"
               :key="ls.skillId"
-              style="padding: 6px 8px; border-radius: 8px; background: var(--wb-surface-2); border: 1px solid var(--wb-border); font-size: 12px;"
+              style="padding: 6px 8px; border-radius: 8px; background: var(--wb-surface-2); border: 1px solid var(--wb-border); font-size: 12px; cursor: pointer;"
+              title="点击反查该技能的全部可学帕鲁"
+              @click="openSkillFromDetail(ls.skillId)"
             >
               <div style="display: flex; justify-content: space-between; align-items: center;">
                 <span style="display: inline-flex; align-items: center; gap: 4px;">
@@ -626,6 +887,51 @@ const learnersOfSelectedSkill = computed(() => {
                 <template #icon><LocateFixed :size="12" /></template>
                 高亮定位
               </n-button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </n-modal>
+
+    <!-- 主动技能可学帕鲁反查弹窗（置于图鉴弹窗之后并独立状态，支持双向平滑切换） -->
+    <n-modal
+      v-model:show="showActiveSkillModal"
+      preset="card"
+      :z-index="2200"
+      style="width: min(640px, 94vw);"
+      :title="selectedActiveSkill ? `${selectedActiveSkill.nameZh} · 升级习得物种` : ''"
+    >
+      <div v-if="selectedActiveSkill" style="display: flex; flex-direction: column; gap: 12px;">
+        <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
+          <div class="wb-muted" style="font-size: 12.5px; line-height: 1.5;">
+            威力 <b style="color: #f8fafc;">{{ selectedActiveSkill.power }}</b> · 冷却 <b style="color: #f8fafc;">{{ selectedActiveSkill.cooldown }}s</b> ·
+            {{ selectedActiveSkill.hasSkillFruit ? '可通过技能果实直接学习' : '无对应技能果实，需靠物种自带或配种遗传' }}
+          </div>
+          <n-button
+            v-if="skillModalOpenedFromPal && selectedSpecies"
+            size="tiny"
+            secondary
+            @click="backToPalDetailFromSkill"
+          >
+            ← 返回 {{ selectedSpecies.nameZh }}
+          </n-button>
+        </div>
+        <div class="wb-muted" style="font-size: 12.5px; line-height: 1.55;">{{ stripUeRichText(selectedActiveSkill.descZh) }}</div>
+        <div v-if="learnersOfSelectedSkill.length === 0" class="wb-muted">暂无常规图鉴物种通过升级习得该技能。</div>
+        <div v-else style="display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 8px; max-height: 360px; overflow-y: auto;">
+          <div
+            v-for="row in learnersOfSelectedSkill"
+            :key="row.sp.id"
+            class="wb-card-interactive"
+            style="display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px; background: var(--wb-surface-2); border: 1px solid var(--wb-border); cursor: pointer;"
+            @click="openPalDetail(row.sp)"
+          >
+            <PalAvatar :species="row.sp" :species-id="row.sp.id" :size="30" :show-element="false" />
+            <div style="min-width: 0;">
+              <div style="font-size: 12.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                {{ row.sp.nameZh }}
+              </div>
+              <div class="wb-muted tabular-nums" style="font-size: 11px;">Lv.{{ row.level }} 习得</div>
             </div>
           </div>
         </div>

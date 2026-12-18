@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { NAlert, NButton, NCard, NProgress, NRadioButton, NRadioGroup, NTag, NSpace } from 'naive-ui';
+import { NAlert, NButton, NCard, NProgress, NRadioButton, NRadioGroup, NSelect, NTag, NSpace } from 'naive-ui';
 import { Activity, AlertTriangle, BedDouble, Compass, Gauge, Hammer, MapPin, Moon, ShieldCheck, Sun, Users, Zap } from 'lucide-vue-next';
 import type { GameDataBundle, WorkSuitabilityType } from '@/contracts/game-data';
 import type { BaseCampSummary, GuildSummary, ParsedPalInstance, ParsedSaveContract } from '@/contracts/save-schema';
@@ -219,6 +219,10 @@ const selectedCampEntry = computed(
 );
 const selectedCamp = computed(() => selectedCampEntry.value?.camp);
 
+const workerShiftFilter = ref<'all' | 'nocturnal' | 'daytime'>('all');
+const workerWorkFilter = ref<'all' | WorkSuitabilityType>('all');
+const workerSortBy = ref<'work_desc' | 'issue_first' | 'level_desc'>('work_desc');
+
 const currentCampWorkers = computed(() => {
   const camp = selectedCamp.value;
   if (!camp) return [];
@@ -243,8 +247,49 @@ const currentCampWorkers = computed(() => {
         (pid) => /Nocturnal|NonSleep|Vampire/i.test(pid)
       );
       const isNocturnal = Boolean(sp?.isNocturnal || hasVampireOrNocturnal);
-      return { pal, sp, works: works.slice(0, 4), isNocturnal };
+      const hasNegativePassive = pal.passiveIds.some(
+        (pid) => passiveMap.value.get(pid)?.tier === 'negative'
+      );
+      const topWorkLevel = works[0]?.level ?? 0;
+      return { pal, sp, works: works.slice(0, 4), isNocturnal, hasNegativePassive, topWorkLevel };
     });
+});
+
+const campWorkerWorkOptions = computed(() => {
+  const set = new Set<WorkSuitabilityType>();
+  for (const w of currentCampWorkers.value) {
+    for (const wk of w.works) set.add(wk.work);
+  }
+  return [
+    { label: '全部工种', value: 'all' },
+    ...Array.from(set).map((wk) => ({ label: getWorkLabel(wk, props.lang), value: wk })),
+  ];
+});
+
+const displayedCampWorkers = computed(() => {
+  const filtered = currentCampWorkers.value.filter((w) => {
+    if (workerShiftFilter.value === 'nocturnal' && !w.isNocturnal) return false;
+    if (workerShiftFilter.value === 'daytime' && w.isNocturnal) return false;
+    if (workerWorkFilter.value !== 'all' && !w.works.some((wk) => wk.work === workerWorkFilter.value)) return false;
+    return true;
+  });
+  return [...filtered].sort((a, b) => {
+    if (workerSortBy.value === 'issue_first') {
+      const scoreA = (a.hasNegativePassive ? 2 : 0) + (a.isNocturnal ? 0 : 1);
+      const scoreB = (b.hasNegativePassive ? 2 : 0) + (b.isNocturnal ? 0 : 1);
+      if (scoreB !== scoreA) return scoreB - scoreA;
+      return a.topWorkLevel - b.topWorkLevel;
+    }
+    if (workerSortBy.value === 'level_desc') {
+      return b.pal.level - a.pal.level || b.topWorkLevel - a.topWorkLevel;
+    }
+    if (workerWorkFilter.value !== 'all') {
+      const la = a.works.find((x) => x.work === workerWorkFilter.value)?.level ?? 0;
+      const lb = b.works.find((x) => x.work === workerWorkFilter.value)?.level ?? 0;
+      if (lb !== la) return lb - la;
+    }
+    return b.topWorkLevel - a.topWorkLevel || b.pal.level - a.pal.level;
+  });
 });
 
 function findDaytimeWorkerToReplace(workType: WorkSuitabilityType): string | null {
@@ -380,17 +425,19 @@ watch(
 
       <div class="wb-kpi-grid">
         <div class="wb-stat-card" :class="result.healthScore >= 80 ? '' : result.healthScore >= 55 ? 'is-gold' : 'is-danger'">
-          <div class="wb-stat-watermark" aria-hidden="true">
-            <Activity :size="58" :stroke-width="1.35" />
-          </div>
           <div class="wb-stat-head">
             <span class="wb-stat-label">{{ isZh ? '据点运营评分' : 'Base Score' }}</span>
             <span class="wb-stat-pct">{{ result.healthScore >= 80 ? '稳健' : result.healthScore >= 55 ? '偏紧' : '隐患' }}</span>
           </div>
           <div class="wb-stat-body">
-            <div class="wb-stat-value">
-              <span class="wb-stat-num">{{ result.healthScore }}</span>
-              <span class="wb-stat-denom">/ 100</span>
+            <div class="wb-stat-body-row">
+              <div class="wb-stat-value">
+                <span class="wb-stat-num">{{ result.healthScore }}</span>
+                <span class="wb-stat-denom">/ 100</span>
+              </div>
+              <div class="wb-stat-emblem" aria-hidden="true">
+                <Activity :size="22" style="color: var(--stat-accent);" />
+              </div>
             </div>
             <div class="wb-stat-track">
               <div class="wb-stat-fill" :style="{ width: `${result.healthScore}%` }" />
@@ -402,9 +449,6 @@ watch(
         </div>
 
         <div class="wb-stat-card">
-          <div class="wb-stat-watermark" aria-hidden="true">
-            <Users :size="58" :stroke-width="1.35" />
-          </div>
           <div class="wb-stat-head">
             <span class="wb-stat-label">{{ isZh ? '在岗帕鲁 / 世界上限' : 'Workers / World Cap' }}</span>
             <span class="wb-stat-pct">
@@ -412,9 +456,14 @@ watch(
             </span>
           </div>
           <div class="wb-stat-body">
-            <div class="wb-stat-value">
-              <span class="wb-stat-num">{{ selectedCamp.workerPalIds.length }}</span>
-              <span class="wb-stat-denom">/ {{ save.worldMeta.baseCampWorkerMaxNum ?? 15 }} 只</span>
+            <div class="wb-stat-body-row">
+              <div class="wb-stat-value">
+                <span class="wb-stat-num">{{ selectedCamp.workerPalIds.length }}</span>
+                <span class="wb-stat-denom">/ {{ save.worldMeta.baseCampWorkerMaxNum ?? 15 }} 只</span>
+              </div>
+              <div class="wb-stat-emblem" aria-hidden="true">
+                <Users :size="22" style="color: var(--stat-accent);" />
+              </div>
             </div>
             <div class="wb-stat-track">
               <div
@@ -429,9 +478,6 @@ watch(
         </div>
 
         <div class="wb-stat-card" :class="selectedCamp.palBedCount >= selectedCamp.workerPalIds.length ? '' : 'is-danger'">
-          <div class="wb-stat-watermark" aria-hidden="true">
-            <BedDouble :size="58" :stroke-width="1.35" />
-          </div>
           <div class="wb-stat-head">
             <span class="wb-stat-label">{{ isZh ? '帕鲁床位覆盖' : 'Pal Bed Coverage' }}</span>
             <span class="wb-stat-pct">
@@ -439,9 +485,14 @@ watch(
             </span>
           </div>
           <div class="wb-stat-body">
-            <div class="wb-stat-value">
-              <span class="wb-stat-num">{{ selectedCamp.palBedCount }}</span>
-              <span class="wb-stat-denom">张床</span>
+            <div class="wb-stat-body-row">
+              <div class="wb-stat-value">
+                <span class="wb-stat-num">{{ selectedCamp.palBedCount }}</span>
+                <span class="wb-stat-denom">张床</span>
+              </div>
+              <div class="wb-stat-emblem" aria-hidden="true">
+                <BedDouble :size="22" style="color: var(--stat-accent);" />
+              </div>
             </div>
             <div class="wb-stat-track">
               <div
@@ -464,17 +515,19 @@ watch(
         </div>
 
         <div class="wb-stat-card" :class="issueCount === 0 ? '' : 'is-danger'">
-          <div class="wb-stat-watermark" aria-hidden="true">
-            <AlertTriangle :size="58" :stroke-width="1.35" />
-          </div>
           <div class="wb-stat-head">
             <span class="wb-stat-label">{{ isZh ? '工种缺口与告警' : 'Work Warnings' }}</span>
             <span class="wb-stat-pct">{{ issueCount === 0 ? '全部正常' : `待处理 ${issueCount} 项` }}</span>
           </div>
           <div class="wb-stat-body">
-            <div class="wb-stat-value">
-              <span class="wb-stat-num" :style="issueCount > 0 ? 'color: #fca5a5;' : ''">{{ issueCount }}</span>
-              <span class="wb-stat-denom">/ {{ result.workBreakdown.length }} 项工种</span>
+            <div class="wb-stat-body-row">
+              <div class="wb-stat-value">
+                <span class="wb-stat-num" :style="issueCount > 0 ? 'color: #fca5a5;' : ''">{{ issueCount }}</span>
+                <span class="wb-stat-denom">/ {{ result.workBreakdown.length }} 项工种</span>
+              </div>
+              <div class="wb-stat-emblem" aria-hidden="true">
+                <AlertTriangle :size="22" style="color: var(--stat-accent);" />
+              </div>
             </div>
             <div class="wb-stat-track">
               <div
@@ -604,16 +657,48 @@ watch(
         </div>
       </div>
 
-      <!-- 当前在岗打工帕鲁名单（先让玩家看清基地里站着谁） -->
-      <n-card :title="isZh ? `当前驻扎在岗帕鲁 (${currentCampWorkers.length} 只)` : `On-Duty Base Pals (${currentCampWorkers.length})`" size="small" class="wb-card" :bordered="false">
+      <!-- 当前在岗打工帕鲁名单（支持夜班/白班筛选、工种筛选与摸鱼排查排序） -->
+      <div class="wb-card" style="display: flex; flex-direction: column; gap: 12px;">
+        <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;">
+          <strong style="font-size: 14.5px; color: #f8fafc; white-space: nowrap;">
+            {{ isZh ? `当前驻扎在岗帕鲁 (${displayedCampWorkers.length}/${currentCampWorkers.length} 只)` : `On-Duty Base Pals (${displayedCampWorkers.length}/${currentCampWorkers.length})` }}
+          </strong>
+          <div v-if="currentCampWorkers.length > 0" style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <n-radio-group v-model:value="workerShiftFilter" size="small">
+              <n-radio-button value="all">全部</n-radio-button>
+              <n-radio-button value="nocturnal">夜行</n-radio-button>
+              <n-radio-button value="daytime">白班</n-radio-button>
+            </n-radio-group>
+            <n-select
+              v-model:value="workerWorkFilter"
+              size="small"
+              style="width: 112px;"
+              :options="campWorkerWorkOptions"
+            />
+            <n-select
+              v-model:value="workerSortBy"
+              size="small"
+              style="width: 148px;"
+              :options="[
+                { label: '按工种等级降序', value: 'work_desc' },
+                { label: '排查白班/负面词条', value: 'issue_first' },
+                { label: '按等级降序', value: 'level_desc' },
+              ]"
+            />
+          </div>
+        </div>
         <div v-if="currentCampWorkers.length === 0" class="wb-muted">
           {{ isZh ? '当前据点尚未部署任何在岗帕鲁。' : 'No Pals currently assigned to this base.' }}
         </div>
+        <div v-else-if="displayedCampWorkers.length === 0" class="wb-muted">
+          当前筛选下无匹配在岗帕鲁，可切换为「全部」查看。
+        </div>
         <div v-else class="wb-card-grid-4">
           <div
-            v-for="w in currentCampWorkers"
+            v-for="w in displayedCampWorkers"
             :key="w.pal.instanceId"
             style="padding: 9px 10px; border-radius: 9px; background: var(--wb-surface-2); border: 1px solid var(--wb-border); display: flex; flex-direction: column; gap: 6px; cursor: pointer;"
+            :style="w.hasNegativePassive ? 'border-color: rgba(248, 113, 113, 0.38);' : ''"
             @click="emit('locate-pal', w.pal)"
           >
             <div style="display: flex; align-items: center; gap: 9px;">
@@ -645,7 +730,7 @@ watch(
             </div>
           </div>
         </div>
-      </n-card>
+      </div>
 
       <n-alert
         v-for="(al, idx) in result.alerts"

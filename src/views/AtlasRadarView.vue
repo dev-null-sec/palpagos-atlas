@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { NButton, NInput, NProgress, NRadioButton, NRadioGroup, NSwitch, NTag } from 'naive-ui';
 import {
   Check,
+  CheckCircle2,
   Copy,
   LocateFixed,
   Maximize2,
@@ -13,6 +14,7 @@ import {
   PanelRightOpen,
   Plus,
   RotateCcw,
+  Search,
   X,
 } from 'lucide-vue-next';
 import type { GameDataBundle, MapMarker, MapMarkerType } from '@/contracts/game-data';
@@ -105,8 +107,50 @@ const mapLayer = ref<'world' | 'tree'>('world');
 const showRoutePanel = ref(typeof window !== 'undefined' ? window.innerWidth > 900 : true);
 const isMapFullscreen = ref(false);
 const routeSearch = ref('');
+const quickSearch = ref('');
+const quickSearchOpen = ref(false);
 const selectedMarker = ref<MapMarker | null>(null);
 const copiedKey = ref<string | null>(null);
+let suppressNextLayerReset = false;
+
+const MANUAL_COLLECTED_KEY = 'palpagos_manual_collected_guids';
+function loadManualCollected(): string[] {
+  try {
+    const raw = localStorage.getItem(MANUAL_COLLECTED_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) return parsed.filter((x): x is string => typeof x === 'string');
+  } catch {
+    // ignore
+  }
+  return [];
+}
+const manualCollectedList = ref<string[]>(loadManualCollected());
+const manualCollectedSet = computed(() => new Set(manualCollectedList.value));
+watch(manualCollectedList, (v) => {
+  try {
+    localStorage.setItem(MANUAL_COLLECTED_KEY, JSON.stringify(v));
+  } catch {
+    // ignore
+  }
+});
+
+function markerManualKey(m: MapMarker): string {
+  return m.guid ? m.guid.toUpperCase() : `${m.type}:${Math.round(m.pixelX)}:${Math.round(m.pixelY)}`;
+}
+
+function toggleManualCollected(m: MapMarker) {
+  const key = markerManualKey(m);
+  if (manualCollectedSet.value.has(key)) {
+    manualCollectedList.value = manualCollectedList.value.filter((k) => k !== key);
+  } else {
+    manualCollectedList.value = [...manualCollectedList.value, key];
+  }
+}
+
+function clearManualCollected() {
+  manualCollectedList.value = [];
+}
 
 // 流畅平移、滚轮缩放与移动端双指捏合缩放状态（基于 2048px 逻辑坐标系 + 8192px 4×4 按需高清瓦片）
 const MAX_ZOOM = 24;
@@ -597,8 +641,25 @@ function toggleType(t: MapMarkerType) {
   }
 }
 
+function soloType(t: MapMarkerType) {
+  selectedTypes.value = [t];
+}
+
+function selectAllTypes() {
+  selectedTypes.value = LAYER_CONFIG.map((c) => c.type);
+}
+
+function clearAllTypes() {
+  selectedTypes.value = [];
+}
+
 watch(mapLayer, () => {
+  if (suppressNextLayerReset) {
+    suppressNextLayerReset = false;
+    return;
+  }
   selectedMarker.value = null;
+  selectedBaseCamp.value = null;
   resetViewport();
 });
 
@@ -628,7 +689,7 @@ const defeatedBossSet = computed(
   () => new Set(props.player.defeatedBossIds.map((g) => g.toUpperCase()))
 );
 
-function isCollected(m: MapMarker): boolean {
+function isSaveCollected(m: MapMarker): boolean {
   if (!m.guid) return false;
   const g = m.guid.toUpperCase();
   if (m.type === 'lifmunk_effigy') return obtainedRelicSet.value.has(g);
@@ -636,6 +697,53 @@ function isCollected(m: MapMarker): boolean {
   if (m.type === 'note') return obtainedNoteSet.value.has(g);
   if (m.type === 'field_boss') return defeatedBossSet.value.has(g);
   return false;
+}
+
+function isManuallyCollected(m: MapMarker): boolean {
+  return manualCollectedSet.value.has(markerManualKey(m));
+}
+
+function isCollected(m: MapMarker): boolean {
+  return isSaveCollected(m) || isManuallyCollected(m);
+}
+
+const quickSearchMatches = computed(() => {
+  const kw = quickSearch.value.trim().toLowerCase();
+  if (!kw) return [];
+  const tokens = kw.split(/\s+/).filter(Boolean);
+  return props.gameData.markers
+    .filter((m) => {
+      const hay = `${m.nameZh} ${m.nameEn ?? ''} ${m.regionZh} ${m.regionEn ?? ''} ${markerTypeLabel(m.type)} ${m.gameX},${m.gameY}`.toLowerCase();
+      return tokens.every((t) => hay.includes(t));
+    })
+    .sort((a, b) => {
+      const aExact = a.nameZh.toLowerCase().startsWith(kw) ? 0 : 1;
+      const bExact = b.nameZh.toLowerCase().startsWith(kw) ? 0 : 1;
+      if (aExact !== bExact) return aExact - bExact;
+      const aSameLayer = (mapLayer.value === 'tree') === (a.regionEn === 'World Tree') ? 0 : 1;
+      const bSameLayer = (mapLayer.value === 'tree') === (b.regionEn === 'World Tree') ? 0 : 1;
+      return aSameLayer - bSameLayer;
+    })
+    .slice(0, 8);
+});
+
+async function jumpToQuickMatch(m: MapMarker) {
+  quickSearchOpen.value = false;
+  quickSearch.value = '';
+  selectedBaseCamp.value = null;
+  const targetLayer = m.regionEn === 'World Tree' ? 'tree' : 'world';
+  if (mapLayer.value !== targetLayer) {
+    suppressNextLayerReset = true;
+    mapLayer.value = targetLayer;
+  }
+  if (!selectedTypes.value.includes(m.type)) {
+    selectedTypes.value = [...selectedTypes.value, m.type];
+  }
+  if (uncollectedOnly.value && isCollected(m)) {
+    uncollectedOnly.value = false;
+  }
+  await nextTick();
+  focusMarker(m);
 }
 
 const layerScopedMarkers = computed(() =>
@@ -677,7 +785,11 @@ watch(
     const target = props.gameData.markers.find((m) => m.guid?.toUpperCase() === guid.toUpperCase());
     if (!target) return;
     selectedBaseCamp.value = null;
-    mapLayer.value = target.regionEn === 'World Tree' ? 'tree' : 'world';
+    const targetLayer = target.regionEn === 'World Tree' ? 'tree' : 'world';
+    if (mapLayer.value !== targetLayer) {
+      suppressNextLayerReset = true;
+      mapLayer.value = targetLayer;
+    }
     if (!selectedTypes.value.includes(target.type)) {
       selectedTypes.value = [...selectedTypes.value, target.type];
     }
@@ -891,18 +1003,21 @@ function markerTypeLabel(t: MapMarkerType): string {
 }
 
 function markerStatusInfo(m: MapMarker): { text: string; color: string; hint?: string } {
+  if (!isSaveCollected(m) && isManuallyCollected(m)) {
+    return { text: '已手动打勾', color: '#34d399' };
+  }
   if (m.type === 'fast_travel') {
-    return isCollected(m)
+    return isSaveCollected(m)
       ? { text: '已解锁', color: 'var(--wb-muted)' }
       : { text: '未解锁', color: '#fbbf24' };
   }
   if (m.type === 'lifmunk_effigy' || m.type === 'note') {
-    return isCollected(m)
+    return isSaveCollected(m)
       ? { text: '已收集', color: 'var(--wb-muted)' }
       : { text: '待收集', color: 'var(--wb-emerald)' };
   }
   if (m.type === 'field_boss') {
-    if (isCollected(m)) {
+    if (isSaveCollected(m)) {
       return { text: '已击败（可重复挑战）', color: '#5eead4' };
     }
     const captured = m.speciesId ? (props.player.palCaptureCounts[m.speciesId] ?? 0) : 0;
@@ -1000,6 +1115,7 @@ const nearestFastTravelForSelected = computed(() => {
           type="button"
           class="wb-layer-chip"
           :class="{ 'is-active': selectedTypes.includes(cfg.type) }"
+          :title="isZh ? '单击开关图层 · 双击仅看此类' : 'Click to toggle · Double-click to solo'"
           :style="
             selectedTypes.includes(cfg.type)
               ? {
@@ -1010,6 +1126,7 @@ const nearestFastTravelForSelected = computed(() => {
               : {}
           "
           @click="toggleType(cfg.type)"
+          @dblclick.prevent="soloType(cfg.type)"
         >
           <img
             :src="cfg.icon"
@@ -1020,9 +1137,70 @@ const nearestFastTravelForSelected = computed(() => {
           <span>{{ isZh ? cfg.label : cfg.labelEn }}</span>
           <span class="tabular-nums" style="font-size: 11px; opacity: 0.72;">{{ typeCounts[cfg.type] ?? 0 }}</span>
         </button>
+
+        <button
+          type="button"
+          class="wb-layer-util-btn"
+          :disabled="selectedTypes.length === LAYER_CONFIG.length"
+          @click="selectAllTypes"
+        >
+          全选
+        </button>
+        <button
+          type="button"
+          class="wb-layer-util-btn"
+          :disabled="selectedTypes.length === 0"
+          @click="clearAllTypes"
+        >
+          清空
+        </button>
       </div>
 
       <div class="wb-atlas-mode-row">
+        <div class="wb-map-quick-search-wrap">
+          <n-input
+            v-model:value="quickSearch"
+            size="small"
+            clearable
+            placeholder="快搜头目 / 传送点 / 坐标…"
+            @focus="quickSearchOpen = true"
+            @input="quickSearchOpen = true"
+            @blur="quickSearchOpen = false"
+            @keydown.escape="quickSearchOpen = false"
+          >
+            <template #prefix>
+              <Search :size="13" style="color: var(--wb-muted);" />
+            </template>
+          </n-input>
+          <div v-if="quickSearchOpen && quickSearch.trim()" class="wb-map-quick-dropdown">
+            <div v-if="quickSearchMatches.length === 0" class="wb-muted" style="padding: 10px 12px; font-size: 12px;">
+              未找到匹配标点
+            </div>
+            <button
+              v-for="(m, idx) in quickSearchMatches"
+              :key="`q-${m.guid ?? idx}`"
+              type="button"
+              class="wb-map-quick-item"
+              @mousedown.prevent="jumpToQuickMatch(m)"
+            >
+              <img
+                :src="markerIconSrc(m)"
+                alt=""
+                style="width: 20px; height: 20px; border-radius: 50%; object-fit: contain; flex-shrink: 0;"
+              />
+              <div style="flex: 1; min-width: 0; text-align: left;">
+                <div style="font-size: 12.5px; font-weight: 600; color: #f1f5f9; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                  {{ m.nameZh }}
+                </div>
+                <div class="wb-muted tabular-nums" style="font-size: 11px;">
+                  {{ markerTypeLabel(m.type) }} · {{ m.regionZh }} · ({{ m.gameX }}, {{ m.gameY }})
+                </div>
+              </div>
+              <n-tag v-if="m.regionEn === 'World Tree'" size="tiny" :bordered="false" type="info">世界树</n-tag>
+            </button>
+          </div>
+        </div>
+
         <n-radio-group v-model:value="mapLayer" size="small">
           <n-radio-button value="world">{{ isZh ? '帕洛斯主岛' : 'Palpagos' }}</n-radio-button>
           <n-radio-button value="tree">{{ isZh ? '世界树区域' : 'World Tree' }}</n-radio-button>
@@ -1034,6 +1212,15 @@ const nearestFastTravelForSelected = computed(() => {
           <n-switch :value="uncollectedOnly" size="small" @update:value="(v) => (uncollectedOnly = v)" @click.stop />
           <span class="wb-muted">{{ isZh ? '隐藏已收集' : 'Hide Collected' }}</span>
         </label>
+        <button
+          v-if="manualCollectedList.length > 0"
+          type="button"
+          class="wb-layer-util-btn"
+          title="清除手动打勾的标点记录（不影响存档自带进度）"
+          @click="clearManualCollected"
+        >
+          手标 {{ manualCollectedList.length }} · 清空
+        </button>
       </div>
       <div
         v-if="legacyEffigyExtra > 0"
@@ -1424,7 +1611,7 @@ const nearestFastTravelForSelected = computed(() => {
               </div>
             </div>
 
-            <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px;">
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; margin-top: 10px;">
               <button type="button" class="wb-coord-btn" @click.stop="copyCoords(selectedMarker)">
                 <span class="tabular-nums">({{ selectedMarker.gameX }}, {{ selectedMarker.gameY }})</span>
                 <component :is="copiedKey === (selectedMarker.guid ?? selectedMarker.nameZh) ? Check : Copy" :size="12" />
@@ -1432,10 +1619,28 @@ const nearestFastTravelForSelected = computed(() => {
                   {{ copiedKey === (selectedMarker.guid ?? selectedMarker.nameZh) ? '已复制' : '复制' }}
                 </span>
               </button>
-              <n-button size="tiny" secondary type="info" @click.stop="focusMarker(selectedMarker)">
-                <template #icon><LocateFixed :size="12" /></template>
-                放大定位
-              </n-button>
+              <div style="display: flex; align-items: center; gap: 6px;">
+                <n-button
+                  v-if="!isSaveCollected(selectedMarker)"
+                  size="tiny"
+                  :type="isManuallyCollected(selectedMarker) ? 'success' : 'default'"
+                  secondary
+                  @click.stop="toggleManualCollected(selectedMarker)"
+                >
+                  <template #icon><CheckCircle2 :size="12" /></template>
+                  {{
+                    isManuallyCollected(selectedMarker)
+                      ? '已打勾'
+                      : selectedMarker.type === 'field_boss' || selectedMarker.type === 'schematic_drop' || selectedMarker.type === 'skill_fruit_tree'
+                        ? '标记已刷'
+                        : '标记已拿'
+                  }}
+                </n-button>
+                <n-button size="tiny" secondary type="info" @click.stop="focusMarker(selectedMarker)">
+                  <template #icon><LocateFixed :size="12" /></template>
+                  放大定位
+                </n-button>
+              </div>
             </div>
 
             <div

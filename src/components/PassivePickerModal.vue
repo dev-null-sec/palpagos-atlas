@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { NButton, NInput, NModal, NPagination, NSwitch, NTag } from 'naive-ui';
-import { Check, Lock, Search, Trash2, X } from 'lucide-vue-next';
+import { NButton, NInput, NModal, NPagination, NSelect, NSwitch, NTag } from 'naive-ui';
+import { ArrowUpDown, Check, Lock, RotateCcw, Search, Trash2, X } from 'lucide-vue-next';
 import type { PassiveRankTier, PassiveSkill } from '@/contracts/game-data';
 import { stripUeRichText } from '@/utils/display-names';
 import PassiveBadge from '@/components/PassiveBadge.vue';
@@ -29,8 +29,33 @@ const keyword = ref('');
 const tierFilter = ref<'all' | PassiveRankTier>('all');
 const tagFilter = ref<'all' | 'work_speed' | 'move_speed' | 'attack' | 'defense' | 'nocturnal'>('all');
 const ownedOnly = ref(false);
+const sortBy = ref<'tier' | 'owned_desc' | 'name'>('tier');
 const page = ref(1);
 const pageSize = 30;
+
+const sortOptions = [
+  { label: '品质优先（虹 → 金 → 白）', value: 'tier' },
+  { label: '仓库持有最多优先', value: 'owned_desc' },
+  { label: '按中文名称排序', value: 'name' },
+];
+
+const hasActiveFilters = computed(
+  () =>
+    keyword.value.trim().length > 0 ||
+    tierFilter.value !== 'all' ||
+    tagFilter.value !== 'all' ||
+    ownedOnly.value ||
+    sortBy.value !== 'tier'
+);
+
+function resetFilters() {
+  keyword.value = '';
+  tierFilter.value = 'all';
+  tagFilter.value = 'all';
+  ownedOnly.value = false;
+  sortBy.value = 'tier';
+  page.value = 1;
+}
 
 const passiveMap = computed(() => new Map(props.passives.map((p) => [p.id, p])));
 const isFull = computed(() => props.selectedIds.length >= props.maxCount);
@@ -57,6 +82,14 @@ const filteredPassives = computed(() => {
       const aSel = props.selectedIds.includes(a.id) ? 0 : 1;
       const bSel = props.selectedIds.includes(b.id) ? 0 : 1;
       if (aSel !== bSel) return aSel - bSel;
+      if (sortBy.value === 'owned_desc') {
+        const diff = (props.ownedPassiveCounts[b.id] ?? 0) - (props.ownedPassiveCounts[a.id] ?? 0);
+        if (diff !== 0) return diff;
+        return (TIER_ORDER[a.tier] ?? 9) - (TIER_ORDER[b.tier] ?? 9);
+      }
+      if (sortBy.value === 'name') {
+        return a.nameZh.localeCompare(b.nameZh, 'zh-Hans-CN');
+      }
       const tierDiff = (TIER_ORDER[a.tier] ?? 9) - (TIER_ORDER[b.tier] ?? 9);
       if (tierDiff !== 0) return tierDiff;
       return (props.ownedPassiveCounts[b.id] ?? 0) - (props.ownedPassiveCounts[a.id] ?? 0);
@@ -68,7 +101,7 @@ const pagedPassives = computed(() => {
   return filteredPassives.value.slice(start, start + pageSize);
 });
 
-watch([keyword, tierFilter, tagFilter, ownedOnly], () => {
+watch([keyword, tierFilter, tagFilter, ownedOnly, sortBy], () => {
   page.value = 1;
 });
 
@@ -171,16 +204,27 @@ function tierMeta(tier: PassiveRankTier): { label: string; type: 'info' | 'warni
         <n-input
           v-model:value="keyword"
           clearable
+          size="small"
           placeholder="搜索词条名称或属性效果（如 工匠、传说、移速、夜行）"
           style="flex: 1; min-width: min(220px, 100%);"
         >
           <template #prefix><Search :size="14" style="color: var(--wb-muted);" /></template>
         </n-input>
 
+        <div style="display: inline-flex; align-items: center; gap: 6px;">
+          <ArrowUpDown :size="13" style="color: var(--wb-muted);" />
+          <n-select v-model:value="sortBy" size="small" style="width: 178px;" :options="sortOptions" />
+        </div>
+
         <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer; user-select: none;">
           <n-switch v-model:value="ownedOnly" size="small" />
-          <span class="wb-muted">仅看我仓库持有的词条</span>
+          <span class="wb-muted">仅仓库持有</span>
         </label>
+
+        <n-button v-if="hasActiveFilters" size="tiny" quaternary type="info" @click="resetFilters">
+          <template #icon><RotateCcw :size="12" /></template>
+          重置
+        </n-button>
       </div>
 
       <!-- 品质 + 用途快捷标签 -->

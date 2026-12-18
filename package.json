@@ -9,7 +9,7 @@
     "build:wasm": "node scripts/build-wasm.mjs",
     "preview": "vite preview",
     "typecheck": "vue-tsc --noEmit",
-    "test": "node scripts/check-bundle-integrity.mjs && node --test scripts/test/workers.test.mjs scripts/test/wasm-e2e.test.mjs scripts/test/local-bridge.test.mjs"
+    "test": "node scripts/check-bundle-integrity.mjs && node --test scripts/test/workers.test.mjs scripts/test/wasm-e2e.test.mjs scripts/test/local-bridge.test.mjs scripts/test/breeding-lookup.test.mjs"
   },
   "dependencies": {
     "lucide-vue-next": "^0.469.0",

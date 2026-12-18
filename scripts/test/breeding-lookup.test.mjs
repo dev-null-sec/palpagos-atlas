@@ -1,0 +1,71 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import {
+  createBreedingIndex,
+  findAllOffspringForParent,
+  findAllParentPairsForTarget,
+  findShortestBreedingChains,
+  parseZukanSortKey,
+  predictBreedingChild,
+} from '../../src/utils/breeding-lookup.ts';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.resolve(__dirname, '../..');
+const gameData = JSON.parse(
+  fs.readFileSync(path.join(repoRoot, 'public/data/game/game_data.json'), 'utf-8')
+);
+const index = createBreedingIndex(gameData.species, gameData.uniqueCombos);
+
+test('parseZukanSortKey: 正确排序带 B 亚种后缀的图鉴编号', () => {
+  assert.ok(parseZukanSortKey('1') < parseZukanSortKey('5'));
+  assert.ok(parseZukanSortKey('5') < parseZukanSortKey('5B'));
+  assert.ok(parseZukanSortKey('5B') < parseZukanSortKey('6'));
+  assert.ok(parseZukanSortKey('100') < parseZukanSortKey('101'));
+});
+
+test('predictBreedingChild & findAllParentPairsForTarget: 特殊固定配方与全量双亲不截断', () => {
+  // 佩克龙 + 伏特喵 -> 波鲁杰克斯（固定配方）
+  const uniq = predictBreedingChild('LazyDragon', 'ElecCat', index);
+  assert.ok(uniq.child);
+  assert.equal(uniq.isUnique, true);
+
+  // 阿努比斯（常规强宠）应有远超 40 组可行双亲（不再静默截断前 40 条）
+  const anubisPairs = findAllParentPairsForTarget('Anubis', index, {
+    Penking: 2,
+    Bushi: 1,
+  });
+  assert.ok(anubisPairs.length > 60, `阿努比斯全量可行双亲应 > 60，实际=${anubisPairs.length}`);
+
+  // 空涡龙（传说同种限定）应仅允许同种自交（或极少固定配方）
+  const jetPairs = findAllParentPairsForTarget('JetDragon', index, { JetDragon: 2 });
+  assert.ok(jetPairs.length >= 1);
+  assert.ok(jetPairs.some((p) => p.a.id === 'JetDragon' && p.b.id === 'JetDragon'));
+});
+
+test('findAllOffspringForParent: 单亲推演覆盖多物种与库存标注', () => {
+  const rows = findAllOffspringForParent('Anubis', index, { SheepBall: 3 });
+  assert.ok(rows.length > 200, `单亲推演应覆盖全部可配搭档，实际=${rows.length}`);
+  const sheepRow = rows.find((r) => r.partner.id === 'SheepBall');
+  assert.ok(sheepRow);
+  assert.equal(sheepRow.partnerOwnedCount, 3);
+  assert.ok(sheepRow.child);
+});
+
+test('findShortestBreedingChains: BFS 1~3 步快速找到 A -> B 最短跨代传词条路径', () => {
+  const t0 = Date.now();
+  const chains = findShortestBreedingChains('JetDragon', 'Anubis', index, {
+    SheepBall: 4,
+    Penking: 2,
+    Bushi: 1,
+  });
+  const elapsed = Date.now() - t0;
+  assert.ok(chains.length > 0, '空涡龙应可在 1~3 步内桥接到阿努比斯');
+  assert.ok(chains[0].totalSteps <= 2, `空涡龙 -> 阿努比斯最短步数应 <= 2，实际=${chains[0].totalSteps}`);
+  assert.equal(chains[0].steps[0].parentA.id, 'JetDragon');
+  assert.equal(chains[0].steps[chains[0].steps.length - 1].child.id, 'Anubis');
+  assert.ok(elapsed < 500, `BFS 耗时应 < 500ms，实际=${elapsed}ms`);
+});

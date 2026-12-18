@@ -37,6 +37,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'navigate', tab: WorkbenchTab): void;
   (e: 'export-poster'): void;
+  (e: 'open-codex', speciesId: string): void;
 }>();
 
 const isZh = computed(() => props.lang === 'zh');
@@ -524,13 +525,18 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
         <div
           v-for="item in nearTwelveSpecies.slice(0, 12)"
           :key="item.species.id"
-          style="padding: 10px 12px; border-radius: 10px; background: var(--wb-surface-2); border: 1px solid var(--wb-border); display: flex; align-items: center; gap: 10px;"
+          class="wb-card-interactive"
+          role="button"
+          tabindex="0"
+          style="padding: 10px 12px; border-radius: 10px; background: var(--wb-surface-2); border: 1px solid var(--wb-border); display: flex; align-items: center; gap: 10px; cursor: pointer;"
+          @click="emit('open-codex', item.species.id)"
+          @keydown.enter.prevent="emit('open-codex', item.species.id)"
         >
           <PalAvatar :species="item.species" :species-id="item.species.id" :size="40" />
           <div style="flex: 1; min-width: 0;">
             <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
-              <strong style="font-size: 13.5px;">{{ lang === 'zh' ? item.species.nameZh : item.species.nameEn }}</strong>
-              <span class="tabular-nums" style="font-size: 12px; font-weight: 600; color: var(--wb-gold);">
+              <strong style="font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{{ lang === 'zh' ? item.species.nameZh : item.species.nameEn }}</strong>
+              <span class="tabular-nums" style="font-size: 12px; font-weight: 600; color: var(--wb-gold); flex-shrink: 0;">
                 {{ item.count }}/12
               </span>
             </div>
@@ -543,7 +549,10 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
                 }"
               />
             </div>
-            <div class="wb-muted" style="margin-top: 4px; font-size: 11.5px;">还差 {{ 12 - item.count }} 只满额经验</div>
+            <div style="margin-top: 4px; display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 11.5px;">
+              <span class="wb-muted" style="font-size: 11.5px;">还差 {{ 12 - item.count }} 只满额经验</span>
+              <span style="color: #5eead4; font-size: 11px; flex-shrink: 0;">图鉴 ↗</span>
+            </div>
           </div>
         </div>
       </div>

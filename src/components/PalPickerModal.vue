@@ -1,22 +1,43 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { NInput, NModal, NPagination, NSwitch, NTag } from 'naive-ui';
-import { Search } from 'lucide-vue-next';
+import { NButton, NInput, NModal, NPagination, NSelect, NSwitch, NTag } from 'naive-ui';
+import { ArrowUpDown, RotateCcw, Search, X } from 'lucide-vue-next';
 import type { PalElementType, PalSpecies, WorkSuitabilityType } from '@/contracts/game-data';
 import { ELEMENT_META, WORK_META } from '@/utils/work-icons';
+import { parseZukanSortKey } from '@/utils/breeding-lookup';
 import PalAvatar from '@/components/PalAvatar.vue';
 
-const props = defineProps<{
-  show: boolean;
-  speciesList: PalSpecies[];
-  selectedId: string;
-  ownedCounts: Record<string, number>;
-  lang: 'zh' | 'en';
-}>();
+export type PalPickerSortKey =
+  | 'dex_asc'
+  | 'dex_desc'
+  | 'owned_desc'
+  | 'rank_asc'
+  | 'rank_desc'
+  | 'work_desc'
+  | 'rarity_desc';
+
+const props = withDefaults(
+  defineProps<{
+    show: boolean;
+    speciesList: PalSpecies[];
+    selectedId: string;
+    ownedCounts: Record<string, number>;
+    lang: 'zh' | 'en';
+    title?: string;
+    allowClear?: boolean;
+    defaultSort?: PalPickerSortKey;
+  }>(),
+  {
+    title: '选择帕鲁',
+    allowClear: false,
+    defaultSort: 'dex_asc',
+  }
+);
 
 const emit = defineEmits<{
   (e: 'update:show', v: boolean): void;
   (e: 'select', speciesId: string): void;
+  (e: 'clear'): void;
 }>();
 
 const keyword = ref('');
@@ -24,26 +45,110 @@ const elementFilter = ref<'all' | PalElementType>('all');
 const workFilter = ref<'all' | WorkSuitabilityType>('all');
 const ownedOnly = ref(false);
 const regularOnly = ref(false);
+const sortBy = ref<PalPickerSortKey>(props.defaultSort);
 const page = ref(1);
-const pageSize = 24;
+const pageSize = 32;
 
 const elementEntries = Object.entries(ELEMENT_META) as Array<
   [PalElementType, (typeof ELEMENT_META)[PalElementType]]
 >;
-const workEntries = Object.entries(WORK_META) as Array<
-  [WorkSuitabilityType, (typeof WORK_META)[WorkSuitabilityType]]
->;
+const workEntries = (
+  Object.entries(WORK_META) as Array<[WorkSuitabilityType, (typeof WORK_META)[WorkSuitabilityType]]>
+).filter(([k]) => k !== 'OilExtraction');
+
+const sortOptions = computed(() => [
+  { label: '图鉴编号（升序）', value: 'dex_asc' },
+  { label: '图鉴编号（降序）', value: 'dex_desc' },
+  { label: '仓库已有最多优先', value: 'owned_desc' },
+  { label: '配种值升序（高阶强宠在前）', value: 'rank_asc' },
+  { label: '配种值降序（低阶常见在前）', value: 'rank_desc' },
+  {
+    label:
+      workFilter.value !== 'all'
+        ? `按「${WORK_META[workFilter.value].labelZh}」等级最高`
+        : '最高单项工种等级',
+    value: 'work_desc',
+  },
+  { label: '稀有度从高到低', value: 'rarity_desc' },
+]);
+
+const hasActiveFilters = computed(
+  () =>
+    keyword.value.trim().length > 0 ||
+    elementFilter.value !== 'all' ||
+    workFilter.value !== 'all' ||
+    ownedOnly.value ||
+    regularOnly.value ||
+    sortBy.value !== props.defaultSort
+);
+
+function resetFilters() {
+  keyword.value = '';
+  elementFilter.value = 'all';
+  workFilter.value = 'all';
+  ownedOnly.value = false;
+  regularOnly.value = false;
+  sortBy.value = props.defaultSort;
+  page.value = 1;
+}
+
+function getWorkScore(sp: PalSpecies): number {
+  if (workFilter.value !== 'all') {
+    return sp.workSuitability[workFilter.value] ?? 0;
+  }
+  let best = 0;
+  for (const lv of Object.values(sp.workSuitability)) {
+    if ((lv ?? 0) > best) best = lv ?? 0;
+  }
+  return best;
+}
 
 const filteredSpecies = computed(() => {
-  const kw = keyword.value.trim().toLowerCase();
-  return props.speciesList.filter((sp) => {
+  const tokens = keyword.value
+    .trim()
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean);
+
+  const list = props.speciesList.filter((sp) => {
     if (elementFilter.value !== 'all' && !sp.elements.includes(elementFilter.value)) return false;
     if (workFilter.value !== 'all' && (sp.workSuitability[workFilter.value] ?? 0) <= 0) return false;
     if (ownedOnly.value && (props.ownedCounts[sp.id] ?? 0) <= 0) return false;
     if (regularOnly.value && !sp.allowRegularBreeding) return false;
-    if (!kw) return true;
-    const hay = `${sp.zukanIndex} #${sp.zukanIndex} ${sp.nameZh} ${sp.nameEn} ${sp.id}`.toLowerCase();
-    return hay.includes(kw);
+    if (tokens.length === 0) return true;
+    const hay = `${sp.zukanIndex} #${sp.zukanIndex} ${sp.nameZh} ${sp.nameEn} ${sp.id} ${sp.partnerSkillNameZh ?? ''}`.toLowerCase();
+    return tokens.every((t) => hay.includes(t));
+  });
+
+  return [...list].sort((a, b) => {
+    if (sortBy.value === 'owned_desc') {
+      const oa = props.ownedCounts[a.id] ?? 0;
+      const ob = props.ownedCounts[b.id] ?? 0;
+      if (ob !== oa) return ob - oa;
+      return parseZukanSortKey(a.zukanIndex, a.indexOrder) - parseZukanSortKey(b.zukanIndex, b.indexOrder);
+    }
+    if (sortBy.value === 'dex_desc') {
+      return parseZukanSortKey(b.zukanIndex, b.indexOrder) - parseZukanSortKey(a.zukanIndex, a.indexOrder);
+    }
+    if (sortBy.value === 'rank_asc') {
+      return a.combiRank - b.combiRank || a.indexOrder - b.indexOrder;
+    }
+    if (sortBy.value === 'rank_desc') {
+      const ra = a.combiRank >= 9000 ? -1 : a.combiRank;
+      const rb = b.combiRank >= 9000 ? -1 : b.combiRank;
+      return rb - ra || a.indexOrder - b.indexOrder;
+    }
+    if (sortBy.value === 'work_desc') {
+      const diff = getWorkScore(b) - getWorkScore(a);
+      if (diff !== 0) return diff;
+      return a.combiRank - b.combiRank;
+    }
+    if (sortBy.value === 'rarity_desc') {
+      const diff = (b.rarity ?? 0) - (a.rarity ?? 0);
+      if (diff !== 0) return diff;
+      return a.combiRank - b.combiRank;
+    }
+    return parseZukanSortKey(a.zukanIndex, a.indexOrder) - parseZukanSortKey(b.zukanIndex, b.indexOrder);
   });
 });
 
@@ -52,7 +157,15 @@ const pagedSpecies = computed(() => {
   return filteredSpecies.value.slice(start, start + pageSize);
 });
 
-watch([keyword, elementFilter, workFilter, ownedOnly, regularOnly], () => {
+watch(workFilter, (next) => {
+  if (next !== 'all') {
+    sortBy.value = 'work_desc';
+  } else if (sortBy.value === 'work_desc') {
+    sortBy.value = props.defaultSort;
+  }
+});
+
+watch([keyword, elementFilter, workFilter, ownedOnly, regularOnly, sortBy], () => {
   page.value = 1;
 });
 
@@ -70,10 +183,21 @@ function pickSpecies(id: string) {
   emit('update:show', false);
 }
 
+function clearSelection() {
+  emit('clear');
+  emit('update:show', false);
+}
+
 function topWorks(sp: PalSpecies): Array<{ type: WorkSuitabilityType; level: number; icon: string; label: string }> {
   return (Object.entries(sp.workSuitability) as Array<[WorkSuitabilityType, number]>)
     .filter(([, lv]) => lv > 0)
-    .sort((a, b) => b[1] - a[1])
+    .sort((a, b) => {
+      if (workFilter.value !== 'all') {
+        if (a[0] === workFilter.value) return -1;
+        if (b[0] === workFilter.value) return 1;
+      }
+      return b[1] - a[1];
+    })
     .slice(0, 3)
     .map(([type, level]) => ({
       type,
@@ -89,31 +213,51 @@ function topWorks(sp: PalSpecies): Array<{ type: WorkSuitabilityType; level: num
     :show="show"
     preset="card"
     :bordered="false"
-    style="width: min(1020px, 94vw); background: #0e1619; border: 1px solid rgba(148, 179, 174, 0.22);"
-    title="选择目标子代帕鲁"
+    style="width: min(1060px, 95vw); background: #0e1619; border: 1px solid rgba(148, 179, 174, 0.22);"
+    :title="title"
     @update:show="(v) => emit('update:show', v)"
   >
-    <div style="display: flex; flex-direction: column; gap: 12px;">
-      <!-- 顶部搜索 + 快捷开关 -->
-      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px;">
+    <div style="display: flex; flex-direction: column; gap: 11px;">
+      <!-- 顶部搜索 + 排序 + 快捷开关 -->
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px;">
         <n-input
           v-model:value="keyword"
           clearable
-          placeholder="搜索中文名 / 英文名 / 图鉴号（如 阿努比斯、100、JetDragon）"
+          size="small"
+          placeholder="搜名称 / 编号 / 英文名（支持空格多词，如 阿努比斯、100）"
           style="flex: 1; min-width: min(220px, 100%);"
         >
           <template #prefix><Search :size="14" style="color: var(--wb-muted);" /></template>
         </n-input>
 
-        <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer; user-select: none;">
+        <div style="display: inline-flex; align-items: center; gap: 6px;">
+          <ArrowUpDown :size="13" style="color: var(--wb-muted); flex-shrink: 0;" />
+          <n-select
+            v-model:value="sortBy"
+            size="small"
+            style="width: 196px;"
+            :options="sortOptions"
+          />
+        </div>
+
+        <label style="display: inline-flex; align-items: center; gap: 5px; cursor: pointer; user-select: none;">
           <n-switch v-model:value="ownedOnly" size="small" />
-          <span class="wb-muted">仅看仓库已有物种</span>
+          <span class="wb-muted">仅仓库已有</span>
         </label>
 
-        <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer; user-select: none;">
+        <label style="display: inline-flex; align-items: center; gap: 5px; cursor: pointer; user-select: none;">
           <n-switch v-model:value="regularOnly" size="small" />
-          <span class="wb-muted">仅常规公式可出</span>
+          <span class="wb-muted">仅常规可出</span>
         </label>
+
+        <n-button v-if="hasActiveFilters" size="tiny" quaternary type="info" @click="resetFilters">
+          <template #icon><RotateCcw :size="12" /></template>
+          重置
+        </n-button>
+        <n-button v-if="allowClear && selectedId" size="tiny" secondary type="warning" @click="clearSelection">
+          <template #icon><X :size="12" /></template>
+          不限/清除
+        </n-button>
       </div>
 
       <!-- 属性筛选栏 -->
@@ -178,13 +322,14 @@ function topWorks(sp: PalSpecies): Array<{ type: WorkSuitabilityType; level: num
           v-model:page="page"
           :page-size="pageSize"
           :item-count="filteredSpecies.length"
+          :page-slot="5"
           size="small"
         />
       </div>
 
-      <!-- 4 列带头像帕鲁卡片网格 -->
+      <!-- 4 列带头像与属性/工种帕鲁卡片网格 -->
       <div v-if="pagedSpecies.length === 0" class="wb-muted" style="padding: 36px 0; text-align: center;">
-        当前筛选条件下没有匹配的帕鲁，可尝试清空搜索或放宽属性/工种限制。
+        当前筛选条件下没有匹配的帕鲁，可点击上方「重置」放宽条件。
       </div>
 
       <div
@@ -196,7 +341,7 @@ function topWorks(sp: PalSpecies): Array<{ type: WorkSuitabilityType; level: num
           :key="sp.id"
           type="button"
           class="wb-card wb-card-interactive"
-          style="text-align: left; cursor: pointer; display: flex; flex-direction: column; gap: 8px; padding: 11px 12px;"
+          style="text-align: left; cursor: pointer; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px;"
           :style="
             selectedId === sp.id
               ? 'border-color: rgba(45,212,191,0.85); background: rgba(45,212,191,0.13); box-shadow: 0 0 0 1px rgba(45,212,191,0.35) inset;'
@@ -205,16 +350,26 @@ function topWorks(sp: PalSpecies): Array<{ type: WorkSuitabilityType; level: num
           @click="pickSpecies(sp.id)"
         >
           <div style="display: flex; align-items: center; gap: 10px;">
-            <PalAvatar :species="sp" :species-id="sp.id" :size="44" />
+            <PalAvatar :species="sp" :species-id="sp.id" :size="44" :show-element="false" />
             <div style="flex: 1; min-width: 0;">
-              <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px;">
+              <div style="display: flex; align-items: center; justify-content: space-between; gap: 4px;">
                 <strong style="font-size: 13.5px; color: #f8fafc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
                   {{ lang === 'zh' ? sp.nameZh : sp.nameEn }}
                 </strong>
-                <span class="wb-muted tabular-nums" style="font-size: 11px; flex-shrink: 0;">#{{ sp.zukanIndex }}</span>
+                <div style="display: inline-flex; align-items: center; gap: 3px; flex-shrink: 0;">
+                  <img
+                    v-for="el in sp.elements"
+                    :key="el"
+                    :src="ELEMENT_META[el]?.icon"
+                    :title="ELEMENT_META[el]?.labelZh"
+                    alt=""
+                    style="width: 14px; height: 14px; object-fit: contain;"
+                  />
+                  <span class="wb-muted tabular-nums" style="font-size: 11px;">#{{ sp.zukanIndex }}</span>
+                </div>
               </div>
               <div class="wb-muted" style="font-size: 11.5px; margin-top: 2px;">
-                配种值 <b class="tabular-nums">{{ sp.combiRank }}</b>
+                配种值 <b class="tabular-nums">{{ sp.combiRank < 9000 ? sp.combiRank : '--' }}</b>
                 <template v-if="(ownedCounts[sp.id] ?? 0) > 0">
                   · <span style="color: var(--wb-emerald);">库存 {{ ownedCounts[sp.id] }} 只</span>
                 </template>
@@ -229,6 +384,7 @@ function topWorks(sp: PalSpecies): Array<{ type: WorkSuitabilityType; level: num
                 :key="wk.type"
                 :title="`${wk.label} Lv.${wk.level}`"
                 style="display: inline-flex; align-items: center; gap: 2px; font-size: 11px; color: #cbd5e1;"
+                :style="workFilter === wk.type ? 'color: #5eead4; font-weight: 700;' : ''"
               >
                 <img :src="wk.icon" alt="" style="width: 13px; height: 13px; object-fit: contain;" />
                 <span class="tabular-nums">{{ wk.level }}</span>

@@ -137,6 +137,11 @@ const activeTab = ref<WorkbenchTab>('overview');
 const backTabStack = ref<WorkbenchTab[]>([]);
 const highlightedPalId = ref<string | undefined>(undefined);
 const breedingPresetSpeciesId = ref<string | undefined>(undefined);
+const breedingSubTab = ref<'breeding' | 'lookup' | 'supreme' | undefined>(undefined);
+const breedingLookupMode = ref<'reverse' | 'forward' | 'chain' | undefined>(undefined);
+const breedingLookupSpeciesId = ref<string | undefined>(undefined);
+const codexInitialSpeciesId = ref<string | undefined>(undefined);
+const crossNavTick = ref(0);
 const atlasFocusMarkerGuid = ref<string | undefined>(undefined);
 const showPosterModal = ref(false);
 const showChangelogModal = ref(false);
@@ -737,6 +742,10 @@ function switchTab(next: WorkbenchTab, pushBack = false) {
     backTabStack.value = [];
     highlightedPalId.value = undefined;
     atlasFocusMarkerGuid.value = undefined;
+    codexInitialSpeciesId.value = undefined;
+    breedingSubTab.value = undefined;
+    breedingLookupMode.value = undefined;
+    breedingLookupSpeciesId.value = undefined;
   }
   activeTab.value = next;
   if (typeof window !== 'undefined' && window.innerWidth <= 900) {
@@ -756,6 +765,7 @@ function goBack() {
   backTabStack.value = backTabStack.value.slice(0, -1);
   highlightedPalId.value = undefined;
   atlasFocusMarkerGuid.value = undefined;
+  codexInitialSpeciesId.value = undefined;
   activeTab.value = prev;
 }
 
@@ -764,8 +774,26 @@ function handleLocatePal(pal: ParsedPalInstance) {
   switchTab('palbox', true);
 }
 
+function handleOpenCodexSpecies(speciesId: string) {
+  codexInitialSpeciesId.value = speciesId;
+  crossNavTick.value++;
+  switchTab('codex', true);
+}
+
 function handleCodexBreedTarget(speciesId: string) {
+  breedingSubTab.value = 'breeding';
   breedingPresetSpeciesId.value = speciesId;
+  breedingLookupMode.value = undefined;
+  breedingLookupSpeciesId.value = undefined;
+  crossNavTick.value++;
+  switchTab('breeding', true);
+}
+
+function handleOpenBreedingLookup(speciesId: string, mode: 'reverse' | 'forward' | 'chain' = 'reverse') {
+  breedingSubTab.value = 'lookup';
+  breedingLookupMode.value = mode;
+  breedingLookupSpeciesId.value = speciesId;
+  crossNavTick.value++;
   switchTab('breeding', true);
 }
 
@@ -1436,6 +1464,7 @@ onBeforeUnmount(() => {
             :lang="lang"
             @navigate="(tab) => switchTab(tab)"
             @export-poster="showPosterModal = true"
+            @open-codex="handleOpenCodexSpecies"
           />
           <BreedingLabView
             v-else-if="activeTab === 'breeding'"
@@ -1444,6 +1473,10 @@ onBeforeUnmount(() => {
             :game-data="gameData"
             :tech-filter-enabled="techFilterEnabled"
             :initial-target-species-id="breedingPresetSpeciesId"
+            :initial-sub-tab="breedingSubTab"
+            :initial-lookup-mode="breedingLookupMode"
+            :initial-lookup-species-id="breedingLookupSpeciesId"
+            :navigation-tick="crossNavTick"
             :lang="lang"
             @locate-pal="handleLocatePal"
           />
@@ -1477,14 +1510,20 @@ onBeforeUnmount(() => {
             :highlighted-pal-id="highlightedPalId"
             :tech-filter-enabled="techFilterEnabled"
             :lang="lang"
+            @open-codex="handleOpenCodexSpecies"
+            @breed-target="handleCodexBreedTarget"
+            @breed-as-parent="(id) => handleOpenBreedingLookup(id, 'forward')"
           />
           <WikiCodexView
             v-else-if="activeTab === 'codex'"
             :save="scopedSave"
             :player="activePlayer"
             :game-data="gameData"
+            :initial-species-id="codexInitialSpeciesId"
+            :navigation-tick="crossNavTick"
             :lang="lang"
             @breed-target="handleCodexBreedTarget"
+            @lookup-species="(id) => handleOpenBreedingLookup(id, 'reverse')"
             @locate-boss="handleCodexLocateBoss"
             @locate-pal="handleLocatePal"
           />
