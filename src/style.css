@@ -2987,6 +2987,209 @@ body,
   gap: 4px;
 }
 
+/* 全据点增益清查墙（15 座增益建筑全量平铺 + 24 项光环帕鲁与词条） */
+.wb-score-ledger-summary-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.wb-score-mini-pill {
+  font-size: 11px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(248, 113, 113, 0.12);
+  border: 1px solid rgba(248, 113, 113, 0.28);
+  color: #fca5a5;
+  font-variant-numeric: tabular-nums;
+}
+
+.wb-score-mini-pill.is-minor {
+  background: rgba(234, 182, 77, 0.12);
+  border-color: rgba(234, 182, 77, 0.3);
+  color: #fcd34d;
+}
+
+.wb-buff-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.wb-buff-tile {
+  padding: 8px 9px;
+  border-radius: 10px;
+  background: rgba(12, 22, 25, 0.88);
+  border: 1px dashed rgba(148, 179, 174, 0.18);
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  transition: border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.wb-buff-tile.is-built {
+  border-style: solid;
+  border-color: rgba(45, 212, 191, 0.45);
+  background: linear-gradient(150deg, rgba(16, 40, 42, 0.88), rgba(11, 22, 26, 0.94));
+  box-shadow: inset 0 1px 0 rgba(94, 234, 212, 0.12);
+}
+
+.wb-buff-tile.is-guild-shared {
+  border-style: solid;
+  border-color: rgba(56, 189, 248, 0.36);
+  background: linear-gradient(150deg, rgba(14, 34, 46, 0.82), rgba(11, 21, 26, 0.92));
+}
+
+.wb-buff-tile.is-recommended {
+  border-style: dashed;
+  border-color: rgba(234, 182, 77, 0.5);
+  background: linear-gradient(150deg, rgba(44, 34, 16, 0.44), rgba(13, 21, 24, 0.92));
+}
+
+.wb-buff-tile.is-inactive {
+  opacity: 0.54;
+}
+
+.wb-buff-tile.is-inactive:hover {
+  opacity: 0.88;
+}
+
+.wb-buff-tile-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: rgba(7, 13, 16, 0.92);
+  border: 1px solid rgba(148, 179, 174, 0.18);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.wb-buff-tile.is-built .wb-buff-tile-icon {
+  border-color: rgba(45, 212, 191, 0.42);
+}
+
+.wb-buff-tile-icon img {
+  width: 22px;
+  height: 22px;
+  object-fit: contain;
+  display: block;
+}
+
+.wb-buff-tile.is-inactive .wb-buff-tile-icon img {
+  filter: grayscale(0.75);
+}
+
+.wb-aura-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.wb-aura-card {
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: rgba(12, 21, 24, 0.86);
+  border: 1px dashed rgba(148, 179, 174, 0.18);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.wb-aura-card.is-active {
+  border-style: solid;
+  border-color: rgba(52, 211, 153, 0.48);
+  background: linear-gradient(155deg, rgba(14, 42, 36, 0.82), rgba(11, 21, 24, 0.94));
+}
+
+.wb-aura-card.is-idle-owned {
+  border-style: solid;
+  border-color: rgba(234, 182, 77, 0.42);
+  background: linear-gradient(155deg, rgba(42, 33, 15, 0.46), rgba(12, 21, 24, 0.94));
+}
+
+.wb-aura-card.is-unowned {
+  opacity: 0.62;
+}
+
+.wb-aura-card.is-unowned:hover {
+  opacity: 0.92;
+}
+
+.wb-aura-locate-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid rgba(45, 212, 191, 0.34);
+  background: rgba(15, 36, 39, 0.78);
+  color: #99f6e4;
+  font-size: 11px;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.wb-aura-locate-btn:hover {
+  border-color: rgba(45, 212, 191, 0.72);
+  background: rgba(20, 56, 58, 0.92);
+  color: #f0fdfa;
+}
+
+.wb-pillar-jump-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(248, 113, 113, 0.42);
+  background: rgba(248, 113, 113, 0.12);
+  color: #fecaca;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.wb-pillar-jump-btn:hover {
+  background: rgba(248, 113, 113, 0.24);
+  border-color: rgba(248, 113, 113, 0.7);
+}
+
+.wb-prod-worker-pill.is-clickable {
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.wb-prod-worker-pill.is-clickable:hover {
+  border-color: rgba(45, 212, 191, 0.52);
+  background: rgba(16, 36, 40, 0.94);
+}
+
+@keyframes wb-gap-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(45, 212, 191, 0.65); }
+  70% { box-shadow: 0 0 0 8px rgba(45, 212, 191, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(45, 212, 191, 0); }
+}
+
+.wb-gap-highlight {
+  animation: wb-gap-pulse 1.1s ease-out;
+}
+
+@media (max-width: 1280px) {
+  .wb-buff-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .wb-aura-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 1120px) {
   .wb-pillars-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2997,6 +3200,12 @@ body,
   .wb-prod-grid {
     grid-template-columns: 1fr;
   }
+  .wb-buff-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .wb-aura-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 @media (max-width: 640px) {
@@ -3004,6 +3213,9 @@ body,
     grid-template-columns: 1fr;
   }
   .wb-base-switcher {
+    grid-template-columns: 1fr;
+  }
+  .wb-buff-grid {
     grid-template-columns: 1fr;
   }
   .wb-ledger-row {

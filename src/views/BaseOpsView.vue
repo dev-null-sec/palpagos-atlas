@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import { NButton, NCard, NProgress, NRadioButton, NRadioGroup, NSelect, NTag } from 'naive-ui';
 import {
+  ArrowDownRight,
   ChevronDown,
   ChevronUp,
   Compass,
@@ -16,7 +17,7 @@ import {
 } from 'lucide-vue-next';
 import type { GameDataBundle, WorkSuitabilityType } from '@/contracts/game-data';
 import type { BaseCampSummary, GuildSummary, ParsedPalInstance, ParsedSaveContract } from '@/contracts/save-schema';
-import type { BaseAuditFocus, BaseAuditResult, BaseWorkGear } from '@/contracts/workers';
+import type { BaseAuditFocus, BaseAuditResult, BaseBuffFacility, BaseWorkGear } from '@/contracts/workers';
 import { auditBaseCamp } from '@/services/workbench-engine';
 import { buildSpeciesLookup, dedupeBaseWorkers } from '@/workers/base-audit.core';
 import { formatPalContainerLabel, formatSpeciesDisplayName } from '@/utils/display-names';
@@ -75,10 +76,14 @@ watch(workGear, (v) => {
   }
 });
 
-const showScoreLedger = ref(true);
+// 扣分账单默认折叠成单行紧凑算式条；点击顶部评分卡或算式条双向展开/收起
+const showScoreLedger = ref(false);
 const showFacilityLedger = ref(false);
 const showFormulas = ref(true);
-const scoreLedgerEl = ref<HTMLElement | null>(null);
+const auraFilterMode = ref<'relevant' | 'all'>('relevant');
+const highlightedGapWork = ref<WorkSuitabilityType | null>(null);
+const workAuditSectionEl = ref<HTMLElement | null>(null);
+const rosterSectionEl = ref<HTMLElement | null>(null);
 const result = ref<BaseAuditResult | null>(null);
 
 const speciesMap = computed(() => buildSpeciesLookup(props.gameData.species));
@@ -100,6 +105,7 @@ const FRIENDLY_NAMES: Record<string, string> = {
   EnergyStorage_Electric: '蓄电池',
   MonsterFarm: '家畜牧场',
   BreedFarm: '配种牧场',
+  MultiElectricHatchingPalEggWithBreed: '古代文明配种器',
   BlastFurnace: '原始熔炉',
   BlastFurnace2: '改善后的炉',
   BlastFurnace3: '电气炉',
@@ -138,20 +144,27 @@ const FRIENDLY_NAMES: Record<string, string> = {
   PalFoodBox: '饲料箱',
   Spa: '温泉',
   Spa2: '高阶温泉',
+  Spa3: '和风温泉',
+  Ancient_Spa: '古代文明温泉',
   HatchingPalEgg: '孵蛋器',
   ElectricHatchingPalEgg: '电气孵蛋器',
-  Lab: '帕鲁研究所',
+  Lab: '帕鲁工作研究所',
+  Clinic: '诊疗所',
+  Ancient_Clinic: '古代文明诊疗所',
+  BaseCampWorkHard02: '优质监控台',
+  BaseCampWorkHard03: '古代文明监控台',
   Expedition: '远征站',
   GlobalPalStorage: '跨界终端',
   WorkSpeedIncrease1: 'β波发生器',
   SanityDecrease1: 'α波发生器',
-  MiningTool: '矿镐与头盔',
-  Stump: '树桩与斧',
+  MiningTool: '矿车',
+  Stump: '树桩和斧头',
   Silo: '筒仓',
   Fountain: '喷泉',
   FlowerBed: '花坛',
-  ToolBoxV1: '工具箱',
-  Cauldron: '魔女大锅',
+  ToolBoxV1: '大型工具箱',
+  Cauldron: '魔女之釜',
+  OlympicCauldron: '圣火台',
   TransmissionTower: '输电塔',
   Snowman: '雪人',
   PalBoxV2: '帕鲁终端',
@@ -175,7 +188,6 @@ function summarizeBaseIdentity(camp: BaseCampSummary, idx: number): {
   roleTag: string;
   roleIcon: string;
   region: string;
-  facilityChips: Array<{ id: string; label: string; count: number }>;
   allGroupedFacilities: Array<{ id: string; label: string; count: number }>;
 } {
   const counts = new Map<string, number>();
@@ -183,14 +195,14 @@ function summarizeBaseIdentity(camp: BaseCampSummary, idx: number): {
     counts.set(f.objectId, (counts.get(f.objectId) ?? 0) + 1);
   }
   const oilCount = (counts.get('OilPump') ?? 0) + (counts.get('OilPump02') ?? 0);
-  const breedCount = counts.get('BreedFarm') ?? 0;
+  const breedCount = (counts.get('BreedFarm') ?? 0) + (counts.get('MultiElectricHatchingPalEggWithBreed') ?? 0);
   const ranchCount = counts.get('MonsterFarm') ?? 0;
   let farmCount = 0;
   let mineCount = 0;
   let factoryCount = 0;
   for (const [oid, c] of counts.entries()) {
     if (oid.includes('FarmBlock')) farmCount += c;
-    if (/pit/i.test(oid) && !/tool/i.test(oid)) mineCount += c;
+    if (/^(CopperPit|CoalPit|SulfurPit|QuartzPit|CrystalPit|StonePit|SkyIslandOrePit|ManganesePit)/i.test(oid)) mineCount += c;
     if (oid.includes('Factory') || oid.includes('Furnace')) factoryCount += c;
   }
 
@@ -220,53 +232,18 @@ function summarizeBaseIdentity(camp: BaseCampSummary, idx: number): {
   const isDefaultName = !rawTrim || /^新規生成拠点テンプレート名\d*\(仮\)$/.test(rawTrim);
   const title = isDefaultName ? `${region}据点 #${idx + 1}` : rawTrim;
 
-  const IGNORED_DECOR = new Set(['PalBoxV2', 'MedicalPalBed_03', 'MedicalPalBed_04', 'MedicalPalBed_05', 'PalFoodBox', 'CoolerPalFoodBox']);
-  const BUFF_IDS = /^(WorkSpeedIncrease|SanityDecrease|MiningTool|Stump|Silo|Fountain|FlowerBed|ToolBox|Cauldron|OlympicCauldron|TransmissionTower|Snowman)/i;
-
-  const mergedLabels = new Map<string, number>();
   const allMerged = new Map<string, number>();
-  let modCustomFacilityCount = 0;
-
   for (const [oid, c] of counts.entries()) {
     const niceLabel = oid.startsWith('FarmBlock')
       ? (isZh.value ? '农田种植园' : 'Plantation')
       : (FRIENDLY_NAMES[oid] ?? facilityMap.value.get(oid.toLowerCase()) ?? oid);
     allMerged.set(niceLabel, (allMerged.get(niceLabel) ?? 0) + c);
-
-    if (
-      IGNORED_DECOR.has(oid) ||
-      BUFF_IDS.test(oid) ||
-      oid.startsWith('ItemChest') ||
-      oid.startsWith('Container') ||
-      /^(Wood|Stone|Metal|Glass|Japanese|Wall|Floor|Roof|Foundation|Stair|Door|Window|Fence|Torch|Lamp|Light|Decor|Sign|Carpet|Chair|Table|Shelf|Bed|PalBed|MedicalPalBed|Defense|Trap|Gate|Pillar|Triangle)/i.test(oid)
-    ) {
-      continue;
-    }
-    const prodLabel = oid.startsWith('FarmBlock')
-      ? (isZh.value ? '农田种植园' : 'Plantation')
-      : (FRIENDLY_NAMES[oid] ?? facilityMap.value.get(oid.toLowerCase()) ?? '');
-    if (!prodLabel) {
-      if (/^Mod_|Custom|Reactor|Hyper|Super/i.test(oid)) {
-        modCustomFacilityCount += c;
-      }
-      continue;
-    }
-    mergedLabels.set(prodLabel, (mergedLabels.get(prodLabel) ?? 0) + c);
   }
-  if (modCustomFacilityCount > 0) {
-    mergedLabels.set(isZh.value ? 'Mod 自定义建筑' : 'Mod Facilities', modCustomFacilityCount);
-  }
-
-  const facilityChips = Array.from(mergedLabels.entries())
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 12)
-    .map(([label, count], i) => ({ id: `${i}_${label}`, label, count }));
-
   const allGroupedFacilities = Array.from(allMerged.entries())
     .sort((a, b) => b[1] - a[1])
     .map(([label, count], i) => ({ id: `all_${i}_${label}`, label, count }));
 
-  return { title, roleTag, roleIcon, region, facilityChips, allGroupedFacilities };
+  return { title, roleTag, roleIcon, region, allGroupedFacilities };
 }
 
 const baseOptions = computed(() =>
@@ -301,6 +278,60 @@ const selectedCampEntry = computed(
   () => baseOptions.value.find((o) => o.camp.baseCampId === selectedBaseId.value) ?? baseOptions.value[0]
 );
 const selectedCamp = computed(() => selectedCampEntry.value?.camp);
+
+// 帕鲁工作研究所全公会共享：检查同公会其他据点是否已建造 Lab，避免误报「建议补建」
+const hasLabInOtherGuildBase = computed(() =>
+  guildCamps.value.some(
+    (c) =>
+      c.baseCampId !== selectedCamp.value?.baseCampId &&
+      c.facilities.some((f) => /^Lab$/i.test(f.objectId))
+  )
+);
+
+const globalBuffFacilities = computed(() =>
+  (result.value?.buffFacilityChecklist ?? []).filter((b) => b.group === 'global')
+);
+const workBuffFacilities = computed(() =>
+  (result.value?.buffFacilityChecklist ?? []).filter((b) => b.group === 'work')
+);
+
+function getBuffTileState(b: BaseBuffFacility): 'built' | 'guild_shared' | 'recommended' | 'inactive' {
+  if (b.built) return 'built';
+  if (b.id === 'research_lab' && hasLabInOtherGuildBase.value) return 'guild_shared';
+  if (b.relevant) return 'recommended';
+  return 'inactive';
+}
+
+const buffWallSummary = computed(() => {
+  const all = result.value?.buffFacilityChecklist ?? [];
+  let built = 0;
+  let recommendedMissing = 0;
+  for (const b of all) {
+    const st = getBuffTileState(b);
+    if (st === 'built' || st === 'guild_shared') built++;
+    else if (st === 'recommended') recommendedMissing++;
+  }
+  return { total: all.length, built, recommendedMissing };
+});
+
+const allAuraEntries = computed(() => result.value?.baseAuraChecklist ?? []);
+const relevantAuraEntries = computed(() =>
+  allAuraEntries.value.filter((a) => a.relevant || a.active)
+);
+const displayedAuraEntries = computed(() => {
+  const list = auraFilterMode.value === 'all' ? allAuraEntries.value : relevantAuraEntries.value;
+  return [...list].sort((a, b) => {
+    const score = (x: typeof a) =>
+      (x.active ? 30 : 0) + (x.ownedIdlePals.length > 0 ? 20 : 0) + (x.relevant ? 10 : 0);
+    return score(b) - score(a);
+  });
+});
+
+const auraSummary = computed(() => {
+  const active = allAuraEntries.value.filter((a) => a.active).length;
+  const idleReady = relevantAuraEntries.value.filter((a) => !a.active && a.ownedIdlePals.length > 0).length;
+  return { active, idleReady, relevantCount: relevantAuraEntries.value.length, total: allAuraEntries.value.length };
+});
 
 const workerShiftFilter = ref<'all' | 'nocturnal' | 'daytime'>('all');
 const workerWorkFilter = ref<'all' | WorkSuitabilityType>('all');
@@ -337,9 +368,14 @@ const activeWorkerCount = computed(
 
 const worldWorkerCap = computed(() => Math.max(1, props.save.worldMeta.baseCampWorkerMaxNum ?? 15));
 
-const hasAlphaWave = computed(() =>
-  Boolean(result.value?.activeBuffs?.some((b) => b.id === 'alpha_wave'))
-);
+const activeSanReliefNote = computed(() => {
+  const tags: string[] = [];
+  if (result.value?.activeBuffs?.some((b) => b.id === 'alpha_wave')) tags.push('α波');
+  if (result.value?.activeBuffs?.some((b) => b.id === 'adv_monitor')) tags.push('进阶监控台');
+  if (result.value?.activeBuffs?.some((b) => b.id === 'clinic')) tags.push('诊疗所');
+  if (allAuraEntries.value.some((a) => a.id === 'aura_shroomer_dark' && a.active)) tags.push('菇波');
+  return tags.join(' + ');
+});
 
 const totalScoreDelta = computed(() =>
   (result.value?.scoreBreakdown ?? []).reduce((sum, item) => sum + item.delta, 0)
@@ -408,11 +444,30 @@ function findDaytimeWorkerToReplace(workType: WorkSuitabilityType): string | nul
   return formatSpeciesDisplayName(sleeping.pal.speciesId, speciesMap.value, props.lang);
 }
 
-function jumpToScoreLedger() {
-  showScoreLedger.value = true;
-  requestAnimationFrame(() => {
-    scoreLedgerEl.value?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-  });
+function toggleScoreLedger() {
+  showScoreLedger.value = !showScoreLedger.value;
+}
+
+function jumpToWorkGap(workType: WorkSuitabilityType) {
+  const target = document.getElementById(`wb-gap-${workType}`) ?? workAuditSectionEl.value;
+  if (target) {
+    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    highlightedGapWork.value = workType;
+    window.setTimeout(() => {
+      if (highlightedGapWork.value === workType) highlightedGapWork.value = null;
+    }, 1400);
+  }
+}
+
+function jumpToWorkAudit() {
+  workAuditSectionEl.value?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function filterRosterByWork(workType: WorkSuitabilityType) {
+  workerShiftFilter.value = 'all';
+  workerWorkFilter.value = workType;
+  workerSortBy.value = 'work_desc';
+  rosterSectionEl.value?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 const issueCount = computed(
@@ -449,7 +504,7 @@ watch(
 </script>
 
 <template>
-  <div style="display: flex; flex-direction: column; gap: 16px;">
+  <div style="display: flex; flex-direction: column; gap: 15px;">
     <div class="wb-page-header" style="margin-bottom: 0;">
       <div>
         <div class="wb-title-row">
@@ -459,16 +514,16 @@ watch(
         <p class="wb-page-sub">
           {{
             isZh
-              ? '逐项核对实建设施、11 项增益雕像与在岗帕鲁：公开 100 分扣分账单、4 项挂机底线、每小时产能公式与箱内替补'
-              : 'Audits actual built facilities, 11 base buff statues & workers with transparent 100-pt deductions and hourly output formulas'
+              ? '核对全量 15 座据点增益建筑与 23 项 1.1 光环帕鲁/词条：公开 100 分扣分账单、4 项底线、每小时产能公式与箱内替补'
+              : 'Audits all 15 buff buildings, 23 base-wide Pal/passive auras, transparent 100-pt deductions & hourly output formulas'
           }}
         </p>
       </div>
     </div>
 
-    <!-- 据点指挥台卡：实机图标切换 + 口径与监控台换挡 + 已生效增益雕像 + 实建设施核对 -->
+    <!-- 紧凑双排据点指挥台：切换据点 + 口径/换挡/设施明细抽屉/地图定位 -->
     <n-card size="small" class="wb-card" :bordered="false">
-      <div style="display: flex; flex-direction: column; gap: 11px;">
+      <div style="display: flex; flex-direction: column; gap: 10px;">
         <div class="wb-base-switcher">
           <button
             v-for="opt in baseOptions"
@@ -497,7 +552,7 @@ watch(
           </button>
         </div>
 
-        <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding-top: 9px; border-top: 1px solid var(--wb-border);">
+        <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding-top: 8px; border-top: 1px solid var(--wb-border);">
           <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
             <span class="wb-muted" style="font-size: 12px;">{{ isZh ? '体检口径：' : 'Focus:' }}</span>
             <n-radio-group v-model:value="focus" size="small">
@@ -506,7 +561,7 @@ watch(
               </n-radio-button>
             </n-radio-group>
             <span class="wb-muted" style="font-size: 11px;">
-              {{ focus === 'balanced' ? '仅发电/冷却强要求夜班' : focus === 'nocturnal_24h' ? '全部工种按 24h 夜班严检' : '仅看白昼生产能力' }}
+              {{ focus === 'balanced' ? '仅发电/冷却强要求夜班' : focus === 'nocturnal_24h' ? '全工种按 24h 夜班严检' : '仅看白昼产出' }}
             </span>
           </div>
           <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
@@ -519,6 +574,11 @@ watch(
                 {{ go.label }}
               </n-radio-button>
             </n-radio-group>
+            <n-button v-if="selectedCamp" size="tiny" quaternary @click="showFacilityLedger = !showFacilityLedger">
+              <template #icon><Hammer :size="12" /></template>
+              设施清单 ({{ selectedCamp.facilities.length }})
+              <component :is="showFacilityLedger ? ChevronUp : ChevronDown" :size="12" style="margin-left: 2px;" />
+            </n-button>
             <n-button v-if="selectedCamp" size="tiny" secondary type="info" @click="emit('locate-camp', selectedCamp)">
               <template #icon><Compass :size="12" /></template>
               {{ isZh ? '在地图看据点' : 'Map' }}
@@ -526,71 +586,22 @@ watch(
           </div>
         </div>
 
-        <!-- 实建增益设施条（11 项官方雕像/波发生器） -->
-        <div v-if="result" class="wb-base-buffs-strip">
-          <span class="wb-muted" style="font-size: 11.5px; display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0;">
-            <Sparkles :size="12" style="color: var(--wb-accent);" />
-            {{ isZh ? `实建增益设施 (${result.activeBuffs?.length ?? 0}/11)：` : `Active Buffs (${result.activeBuffs?.length ?? 0}):` }}
-          </span>
-          <template v-if="result.activeBuffs && result.activeBuffs.length > 0">
-            <span v-for="bf in result.activeBuffs" :key="bf.id" class="wb-buff-chip">
-              <img :src="bf.iconPath" alt="" />
-              <span>{{ bf.labelZh }}</span>
-              <span class="wb-buff-chip-eff">{{ bf.effectZh }}</span>
-            </span>
-          </template>
-          <span v-else class="wb-muted" style="font-size: 11.5px;">
-            未检测到 β/α 波发生器或工种雕像（建造后将自动乘入产能与 SAN 公式）
-          </span>
-        </div>
-
-        <!-- 关键生产设施 + 全部实建设施清单抽屉 -->
-        <div
-          v-if="selectedCamp && selectedCampEntry"
-          style="display: flex; flex-direction: column; gap: 8px; padding-top: 9px; border-top: 1px solid var(--wb-border);"
-        >
-          <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;">
-            <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; flex: 1;">
-              <span class="wb-muted" style="font-size: 11.5px; display: inline-flex; align-items: center; gap: 4px;">
-                <Hammer :size="12" /> {{ isZh ? '关键生产设施：' : 'Key Facilities:' }}
-              </span>
-              <span
-                v-for="fc in selectedCampEntry.meta.facilityChips"
-                :key="fc.id"
-                class="wb-pill-stat tabular-nums"
-                style="font-size: 11.5px; padding: 2px 8px;"
-              >
-                {{ fc.label }} ×{{ fc.count }}
-              </span>
-              <span v-if="selectedCampEntry.meta.facilityChips.length === 0" class="wb-muted" style="font-size: 11.5px;">
-                暂无主要生产设施
-              </span>
-            </div>
-            <n-button size="tiny" quaternary @click="showFacilityLedger = !showFacilityLedger">
-              <template #icon>
-                <component :is="showFacilityLedger ? ChevronUp : ChevronDown" :size="13" />
-              </template>
-              核对实建设施清单 ({{ selectedCamp.facilities.length }} 座)
-            </n-button>
-          </div>
-
-          <div v-if="showFacilityLedger" class="wb-facility-ledger">
-            <div v-for="item in selectedCampEntry.meta.allGroupedFacilities" :key="item.id" class="wb-facility-ledger-item">
-              <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{{ item.label }}</span>
-              <strong class="tabular-nums" style="color: var(--wb-accent); flex-shrink: 0;">×{{ item.count }}</strong>
-            </div>
+        <div v-if="showFacilityLedger && selectedCampEntry" class="wb-facility-ledger">
+          <div v-for="item in selectedCampEntry.meta.allGroupedFacilities" :key="item.id" class="wb-facility-ledger-item">
+            <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{{ item.label }}</span>
+            <strong class="tabular-nums" style="color: var(--wb-accent); flex-shrink: 0;">×{{ item.count }}</strong>
           </div>
         </div>
       </div>
     </n-card>
 
     <template v-if="result && selectedCamp && selectedCampEntry">
-      <!-- 4 张官方实机图标 KPI 卡（完全去重对齐） -->
+      <!-- 4 张官方实机图标 KPI 卡（双向联动交互，零死按钮） -->
       <div class="wb-kpi-grid">
         <div
           class="wb-stat-card is-clickable"
           :class="result.healthScore >= 80 ? '' : result.healthScore >= 55 ? 'is-gold' : 'is-danger'"
-          @click="jumpToScoreLedger"
+          @click="toggleScoreLedger"
         >
           <div class="wb-stat-head">
             <span class="wb-stat-label">{{ isZh ? '据点运营评分' : 'Base Score' }}</span>
@@ -614,7 +625,9 @@ watch(
             <span class="wb-stat-meta">
               {{ (result.scoreBreakdown?.length ?? 0) === 0 ? '实测零扣分 · 全部达标' : `共 ${result.scoreBreakdown?.length} 项扣分（总 ${totalScoreDelta} 分）` }}
             </span>
-            <span class="wb-stat-action">明细 ▾</span>
+            <span class="wb-stat-action" style="color: var(--wb-accent);">
+              {{ showScoreLedger ? '收起明细 ▴' : '展开明细 ▾' }}
+            </span>
           </div>
         </div>
 
@@ -644,7 +657,7 @@ watch(
           </div>
           <div class="wb-stat-foot">
             <span class="wb-stat-meta">
-              {{ isZh ? `实建设施 ${selectedCamp.facilities.length} 座 · 增益雕像 ${result.activeBuffs?.length ?? 0} 项` : `${selectedCamp.facilities.length} objects · ${result.activeBuffs?.length ?? 0} buffs` }}
+              增益建筑 {{ buffWallSummary.built }}/{{ buffWallSummary.total }} · 光环宠 {{ auraSummary.active }} 项生效
             </span>
           </div>
         </div>
@@ -679,14 +692,18 @@ watch(
             <span class="wb-stat-meta">
               {{
                 selectedCamp.palBedCount >= activeWorkerCount
-                  ? (hasAlphaWave ? '全员有床 + α波发生器减 SAN 消耗' : '床位覆盖全部在岗帕鲁，不易掉 SAN')
+                  ? (activeSanReliefNote ? `全员有床 · 减SAN已生效：${activeSanReliefNote}` : '床位覆盖全部在岗帕鲁，不易掉 SAN')
                   : `短缺 ${activeWorkerCount - selectedCamp.palBedCount} 张床，易触发抑郁`
               }}
             </span>
           </div>
         </div>
 
-        <div class="wb-stat-card" :class="issueCount === 0 ? '' : 'is-danger'">
+        <div
+          class="wb-stat-card"
+          :class="[issueCount === 0 ? '' : 'is-danger', issueCount > 0 ? 'is-clickable' : '']"
+          @click="issueCount > 0 && jumpToWorkAudit()"
+        >
           <div class="wb-stat-head">
             <span class="wb-stat-label">{{ isZh ? '工种覆盖与告警' : 'Work Coverage' }}</span>
             <span class="wb-stat-pct">{{ issueCount === 0 ? '全部正常' : `待处理 ${issueCount} 项` }}</span>
@@ -711,29 +728,41 @@ watch(
             </div>
           </div>
           <div class="wb-stat-foot">
-            <span class="wb-stat-meta">{{ issueCount === 0 ? '全部设施需求工种均已达标' : '下方已标明触发建筑与箱内替补' }}</span>
+            <span class="wb-stat-meta">{{ issueCount === 0 ? '全部设施需求工种均已达标' : '点击直达下方缺口与箱内替补' }}</span>
+            <span v-if="issueCount > 0" class="wb-stat-action">查看 ↓</span>
           </div>
         </div>
       </div>
 
-      <!-- 100 分起评透明扣分账单（每一分都可核对） -->
-      <div ref="scoreLedgerEl" class="wb-score-ledger">
-        <div class="wb-score-ledger-head" @click="showScoreLedger = !showScoreLedger">
-          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-            <ListChecks :size="15" style="color: var(--wb-accent);" />
-            <strong style="font-size: 13.5px; color: #f1f9f7;">100 分起评 · 体检评分核算账单</strong>
+      <!-- 100 分起评扣分账单：默认紧凑单行摘要，点击上方评分卡或本条随时展开/收起逐分依据 -->
+      <div class="wb-score-ledger" :style="showScoreLedger ? 'border-color: rgba(45, 212, 191, 0.36);' : ''">
+        <div class="wb-score-ledger-head" @click="toggleScoreLedger">
+          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; flex: 1;">
+            <ListChecks :size="15" style="color: var(--wb-accent); flex-shrink: 0;" />
+            <strong style="font-size: 13px; color: #f1f9f7;">100 分起评核算</strong>
             <span class="wb-score-equation">
-              <span style="color: #9fb8b3;">基准 100</span>
+              <span style="color: #9fb8b3;">100</span>
               <span v-if="totalScoreDelta < 0" style="color: #fca5a5; font-weight: 700;">{{ totalScoreDelta }}</span>
               <span v-else style="color: #34d399; font-weight: 700;">-0</span>
               <span style="color: #9fb8b3;">=</span>
               <strong :style="{ color: result.healthScore >= 80 ? '#34d399' : result.healthScore >= 55 ? '#fcd34d' : '#fca5a5' }">
-                实得 {{ result.healthScore }} 分
+                {{ result.healthScore }} 分
               </strong>
             </span>
+            <div v-if="!showScoreLedger && result.scoreBreakdown && result.scoreBreakdown.length > 0" class="wb-score-ledger-summary-pills">
+              <span
+                v-for="(item, idx) in result.scoreBreakdown"
+                :key="idx"
+                class="wb-score-mini-pill"
+                :class="{ 'is-minor': Math.abs(item.delta) <= 6 }"
+              >
+                {{ item.delta }} {{ item.labelZh }}
+              </span>
+            </div>
+            <span v-else-if="!showScoreLedger" style="font-size: 12px; color: #6ee7b7;">✓ 零扣分</span>
           </div>
-          <span class="wb-muted" style="font-size: 11.5px; display: inline-flex; align-items: center; gap: 4px;">
-            {{ showScoreLedger ? '收起明细' : '展开核对每一分' }}
+          <span style="font-size: 11.5px; color: var(--wb-accent); display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0;">
+            {{ showScoreLedger ? '收起扣分依据' : '展开逐分依据' }}
             <component :is="showScoreLedger ? ChevronUp : ChevronDown" :size="14" />
           </span>
         </div>
@@ -762,7 +791,7 @@ watch(
         </div>
       </div>
 
-      <!-- 全宽横向 4 列等高 · 24h 可持续挂机底线体检（彻底消灭左侧拉伸黑洞） -->
+      <!-- 全宽横向 4 列等高 · 24h 可持续挂机底线体检（红灯直跳箱内替补） -->
       <div v-if="result.sustainability" class="wb-card" style="display: flex; flex-direction: column; gap: 12px;">
         <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
           <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
@@ -832,9 +861,228 @@ watch(
 
             <div class="wb-muted" style="font-size: 11.5px; line-height: 1.48;">{{ p.detailZh }}</div>
 
-            <div v-if="p.evidenceTags && p.evidenceTags.length > 0" class="wb-evidence-strip">
-              <span v-for="(tag, ti) in p.evidenceTags" :key="ti" class="wb-evidence-chip">{{ tag }}</span>
+            <div style="display: flex; flex-direction: column; gap: 6px; margin-top: auto;">
+              <div v-if="p.jumpWorkType" style="display: flex;">
+                <button type="button" class="wb-pillar-jump-btn" @click="jumpToWorkGap(p.jumpWorkType)">
+                  去挑箱内{{ getWorkLabel(p.jumpWorkType, lang) }}替补
+                  <ArrowDownRight :size="12" />
+                </button>
+              </div>
+              <div v-if="p.evidenceTags && p.evidenceTags.length > 0" class="wb-evidence-strip" style="margin-top: 0;">
+                <span v-for="(tag, ti) in p.evidenceTags" :key="ti" class="wb-evidence-chip">{{ tag }}</span>
+              </div>
             </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 全据点增益清查墙：15 座增益建筑全量平铺（绝不隐藏缺项）+ 24 项 1.1 全据点光环帕鲁与「育婴师」词条 -->
+      <div class="wb-card" style="display: flex; flex-direction: column; gap: 14px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
+          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <Sparkles :size="16" style="color: var(--wb-accent);" />
+            <strong style="font-size: 14.5px; color: #f4faf8;">全据点增益设施清查（15 座全量 · 缺项一目了然）</strong>
+            <n-tag size="tiny" :bordered="false" type="success">
+              已生效 {{ buffWallSummary.built }}/{{ buffWallSummary.total }}
+            </n-tag>
+            <n-tag v-if="buffWallSummary.recommendedMissing > 0" size="tiny" :bordered="false" type="warning">
+              本据点建议补建 {{ buffWallSummary.recommendedMissing }} 座
+            </n-tag>
+          </div>
+          <span class="wb-muted" style="font-size: 11.5px;">
+            亮色为已建生效 · 琥珀虚线为本据点建议补建 · 灰暗为当前暂不涉及
+          </span>
+        </div>
+
+        <!-- A1: 全局环境 / 工速 / SAN / 卫生（5 座） -->
+        <div style="display: flex; flex-direction: column; gap: 7px;">
+          <div class="wb-muted" style="font-size: 11.5px; font-weight: 600;">
+            全局环境 / 工速 / SAN 与卫生（5 座 · 均不叠加）
+          </div>
+          <div class="wb-buff-grid">
+            <div
+              v-for="b in globalBuffFacilities"
+              :key="b.id"
+              class="wb-buff-tile"
+              :class="{
+                'is-built': getBuffTileState(b) === 'built',
+                'is-guild-shared': getBuffTileState(b) === 'guild_shared',
+                'is-recommended': getBuffTileState(b) === 'recommended',
+                'is-inactive': getBuffTileState(b) === 'inactive',
+              }"
+            >
+              <div class="wb-buff-tile-icon">
+                <img :src="b.iconPath" alt="" />
+              </div>
+              <div style="min-width: 0; flex: 1;">
+                <div style="display: flex; align-items: center; justify-content: space-between; gap: 4px;">
+                  <strong style="font-size: 12px; color: #f1f9f7; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                    {{ b.labelZh }}
+                  </strong>
+                  <span
+                    style="font-size: 10.5px; font-weight: 700; flex-shrink: 0;"
+                    :style="{
+                      color:
+                        getBuffTileState(b) === 'built'
+                          ? '#34d399'
+                          : getBuffTileState(b) === 'guild_shared'
+                            ? '#38bdf8'
+                            : getBuffTileState(b) === 'recommended'
+                              ? '#fbbf24'
+                              : '#64748b',
+                    }"
+                  >
+                    {{
+                      getBuffTileState(b) === 'built'
+                        ? '✓ 已建'
+                        : getBuffTileState(b) === 'guild_shared'
+                          ? '✓ 他基地已建'
+                          : getBuffTileState(b) === 'recommended'
+                            ? '缺 · 建议'
+                            : '未建'
+                    }}
+                  </span>
+                </div>
+                <div class="wb-muted" style="font-size: 11px; margin-top: 2px; line-height: 1.35;">{{ b.effectZh }}</div>
+                <div v-if="b.noteZh" style="font-size: 10px; color: #7a948f; margin-top: 1px;">{{ b.noteZh }}</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- A2: 10 项专属工种雕像（各 +20%，圣火台与魔女之釜已严格拆分） -->
+        <div style="display: flex; flex-direction: column; gap: 7px;">
+          <div class="wb-muted" style="font-size: 11.5px; font-weight: 600;">
+            10 项专属工种效率雕像（每项 +20% 不叠加；注：搬运与牧场无雕像，靠下方光环帕鲁补足）
+          </div>
+          <div class="wb-buff-grid">
+            <div
+              v-for="b in workBuffFacilities"
+              :key="b.id"
+              class="wb-buff-tile"
+              :class="{
+                'is-built': getBuffTileState(b) === 'built',
+                'is-recommended': getBuffTileState(b) === 'recommended',
+                'is-inactive': getBuffTileState(b) === 'inactive',
+              }"
+            >
+              <div class="wb-buff-tile-icon">
+                <img :src="b.iconPath" alt="" />
+              </div>
+              <div style="min-width: 0; flex: 1;">
+                <div style="display: flex; align-items: center; justify-content: space-between; gap: 4px;">
+                  <strong style="font-size: 12px; color: #f1f9f7; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                    {{ b.labelZh }}
+                  </strong>
+                  <span
+                    style="font-size: 10.5px; font-weight: 700; flex-shrink: 0;"
+                    :style="{
+                      color:
+                        getBuffTileState(b) === 'built'
+                          ? '#34d399'
+                          : getBuffTileState(b) === 'recommended'
+                            ? '#fbbf24'
+                            : '#64748b',
+                    }"
+                  >
+                    {{
+                      getBuffTileState(b) === 'built'
+                        ? '✓ 已建'
+                        : getBuffTileState(b) === 'recommended'
+                          ? '缺 · 建议'
+                          : '未建'
+                    }}
+                  </span>
+                </div>
+                <div class="wb-muted" style="font-size: 11px; margin-top: 2px; line-height: 1.35;">{{ b.effectZh }}</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- B: 1.1 全据点光环帕鲁（23 种）与「育婴师」全据点光环词条 -->
+        <div style="display: flex; flex-direction: column; gap: 9px; padding-top: 12px; border-top: 1px solid var(--wb-border);">
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
+            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+              <strong style="font-size: 13.5px; color: #f4faf8;">1.1 全据点光环帕鲁 &amp; 「育婴师」光环词条</strong>
+              <n-tag size="tiny" :bordered="false" type="success">已在岗 {{ auraSummary.active }} 项</n-tag>
+              <n-tag v-if="auraSummary.idleReady > 0" size="tiny" :bordered="false" type="warning">
+                箱内闲置可调入 {{ auraSummary.idleReady }} 项
+              </n-tag>
+            </div>
+            <n-radio-group v-model:value="auraFilterMode" size="small">
+              <n-radio-button value="relevant">本据点相关 ({{ auraSummary.relevantCount }})</n-radio-button>
+              <n-radio-button value="all">全部 {{ auraSummary.total }} 项</n-radio-button>
+            </n-radio-group>
+          </div>
+
+          <div class="wb-aura-grid">
+            <div
+              v-for="aura in displayedAuraEntries"
+              :key="aura.id"
+              class="wb-aura-card"
+              :class="{
+                'is-active': aura.active,
+                'is-idle-owned': !aura.active && aura.ownedIdlePals.length > 0,
+                'is-unowned': !aura.active && aura.ownedIdlePals.length === 0,
+              }"
+            >
+              <div style="display: flex; align-items: center; gap: 9px;">
+                <PalAvatar
+                  v-if="aura.speciesId"
+                  :species="speciesMap.get(aura.speciesId)"
+                  :species-id="aura.speciesId"
+                  :size="32"
+                  :show-element="false"
+                />
+                <div
+                  v-else
+                  style="width: 32px; height: 32px; border-radius: 50%; background: linear-gradient(135deg, rgba(45, 212, 191, 0.28), rgba(234, 182, 77, 0.3)); border: 1px solid rgba(45, 212, 191, 0.55); display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; font-size: 13px;"
+                >
+                  ✦
+                </div>
+                <div style="min-width: 0; flex: 1;">
+                  <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px;">
+                    <strong style="font-size: 12.5px; color: #f8fafc; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                      {{ aura.labelZh }}
+                    </strong>
+                    <span
+                      style="font-size: 10.5px; font-weight: 700; flex-shrink: 0;"
+                      :style="{
+                        color: aura.active ? '#34d399' : aura.ownedIdlePals.length > 0 ? '#fbbf24' : '#64748b',
+                      }"
+                    >
+                      {{ aura.active ? '✓ 生效中' : aura.ownedIdlePals.length > 0 ? `箱内有 ${aura.ownedIdlePals.length} 只` : '暂未持有' }}
+                    </span>
+                  </div>
+                  <div class="wb-muted" style="font-size: 11px; margin-top: 2px;">
+                    {{ aura.effectZh }} · <span style="opacity: 0.8;">{{ aura.stackRuleZh }}</span>
+                  </div>
+                </div>
+              </div>
+
+              <div v-if="aura.activeEffectSummaryZh" style="font-size: 11.5px; color: #6ee7b7;">
+                {{ aura.activeEffectSummaryZh }}
+              </div>
+
+              <div v-if="aura.ownedIdlePals.length > 0" style="display: flex; flex-wrap: wrap; align-items: center; gap: 5px;">
+                <span class="wb-muted" style="font-size: 10.5px;">{{ aura.active ? '箱内备选：' : '点击直达箱格：' }}</span>
+                <button
+                  v-for="idle in aura.ownedIdlePals.slice(0, 2)"
+                  :key="idle.instanceId"
+                  type="button"
+                  class="wb-aura-locate-btn"
+                  @click="emit('locate-pal', idle)"
+                >
+                  <span>Lv.{{ idle.level }}{{ idle.condensationStar > 0 ? ` ${idle.condensationStar}★` : '' }}</span>
+                  <span>· {{ formatPalContainerLabel(idle.location, lang) }}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="wb-muted" style="font-size: 11px; opacity: 0.8;">
+            注：「啦啦队 / 矿山首领 / 采伐领袖」仅在帕鲁随身携带于玩家队伍时提升玩家本人效率，放据点不加帕鲁工速，已从据点工速公式中剔除。
           </div>
         </div>
       </div>
@@ -908,12 +1156,19 @@ watch(
 
                 <div v-if="est.workerBreakdown && est.workerBreakdown.length > 0" class="wb-prod-workers">
                   <span class="wb-muted" style="font-size: 11px;">参与帕鲁：</span>
-                  <span v-for="wb in est.workerBreakdown" :key="wb.speciesId" class="wb-prod-worker-pill">
+                  <button
+                    v-for="wb in est.workerBreakdown"
+                    :key="wb.speciesId"
+                    type="button"
+                    class="wb-prod-worker-pill is-clickable"
+                    :title="`点击筛选下方「${getWorkLabel(est.workType, lang)}」在岗帕鲁`"
+                    @click="filterRosterByWork(est.workType)"
+                  >
                     <PalAvatar :species="speciesMap.get(wb.speciesId)" :species-id="wb.speciesId" :size="18" :show-element="false" />
                     <span>{{ formatSpeciesDisplayName(wb.speciesId, speciesMap, lang) }}</span>
                     <span style="color: var(--wb-accent);">×{{ wb.count }}</span>
                     <span class="wb-muted">Lv.{{ wb.maxLv }}</span>
-                  </span>
+                  </button>
                 </div>
 
                 <div v-if="showFormulas && est.formulaZh" class="wb-prod-formula">
@@ -968,12 +1223,19 @@ watch(
 
                 <div v-if="est.workerBreakdown && est.workerBreakdown.length > 0" class="wb-prod-workers">
                   <span class="wb-muted" style="font-size: 11px;">参与帕鲁：</span>
-                  <span v-for="wb in est.workerBreakdown" :key="wb.speciesId" class="wb-prod-worker-pill">
+                  <button
+                    v-for="wb in est.workerBreakdown"
+                    :key="wb.speciesId"
+                    type="button"
+                    class="wb-prod-worker-pill is-clickable"
+                    :title="`点击筛选下方「${getWorkLabel(est.workType, lang)}」在岗帕鲁`"
+                    @click="filterRosterByWork(est.workType)"
+                  >
                     <PalAvatar :species="speciesMap.get(wb.speciesId)" :species-id="wb.speciesId" :size="18" :show-element="false" />
                     <span>{{ formatSpeciesDisplayName(wb.speciesId, speciesMap, lang) }}</span>
                     <span style="color: var(--wb-accent);">×{{ wb.count }}</span>
                     <span class="wb-muted">Lv.{{ wb.maxLv }}</span>
-                  </span>
+                  </button>
                 </div>
 
                 <div v-if="showFormulas && est.formulaZh" class="wb-prod-formula">
@@ -985,119 +1247,123 @@ watch(
         </template>
 
         <div class="wb-muted" style="font-size: 11px; opacity: 0.82; border-top: 1px solid var(--wb-border); padding-top: 8px;">
-          核算口径：基于实档建筑与工位竞争（每矿 3 槽均摊）、11 项增益雕像、在岗有效工种（含满星 +1 与技能书）、被动工速、昼夜出勤及监控台档位推导；未计入帕鲁研究所科技加成与地形寻路卡顿。
+          核算口径：已计入实档建筑与工位竞争（每矿 3 槽均摊）、全量增益雕像、在岗光环帕鲁（工种 +1 / 农田增幅 / 塞赫麦特 / 双海月 / 棉花糖省粮 / 菇波降 SAN）、满星 +1/技能书、词条工速、昼夜出勤及监控台档位；未计入研究所已解锁节点数值与地形寻路卡顿。
         </div>
       </div>
 
-      <!-- 工种供需诊断与箱内替补（先列异常项 + 触发建筑，健康工种紧凑收拢） -->
-      <n-card
-        :title="isZh ? `工种供需诊断与箱内替补（异常 ${issueWorkGaps.length} 项 / 达标 ${healthyWorkGaps.length} 项）` : `Workforce Demand & Replacements`"
-        size="small"
-        class="wb-card"
-        :bordered="false"
-      >
-        <div style="display: flex; flex-direction: column; gap: 12px;">
-          <div
-            v-for="gap in issueWorkGaps"
-            :key="gap.workType"
-            style="padding: 12px; border-radius: 10px; background: var(--wb-surface-2); border: 1px solid var(--wb-border);"
-            :style="gap.status === 'missing' ? 'border-color: rgba(248, 113, 113, 0.45);' : 'border-color: rgba(234, 182, 77, 0.36);'"
-          >
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; flex-wrap: wrap; gap: 8px;">
-              <span style="display: inline-flex; align-items: center; gap: 7px; flex-wrap: wrap;">
-                <img :src="WORK_META[gap.workType].icon" alt="" style="width: 18px; height: 18px; object-fit: contain;" />
-                <b>{{ getWorkLabel(gap.workType, lang) }}</b>
-                <span class="wb-muted tabular-nums" style="font-size: 12px;">
-                  （设施需求 Lv.{{ gap.requiredMinLevel }} / 当前最高 Lv.{{ gap.currentMaxLevel }}）
-                </span>
-              </span>
-              <n-tag size="tiny" :bordered="false" :type="gap.status === 'missing' ? 'error' : 'warning'">
-                {{
-                  gap.status === 'missing'
-                    ? (isZh ? '红灯：无人负责' : 'Missing')
-                    : gap.status === 'night_halt'
-                      ? (isZh ? '黄灯：夜间停工' : 'Night Halt')
-                      : (isZh ? '黄灯：等级偏低' : 'Understaffed')
-                }}
-              </n-tag>
-            </div>
-
-            <div v-if="gap.demandFacilityNames && gap.demandFacilityNames.length > 0" style="display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-bottom: 8px;">
-              <span class="wb-muted" style="font-size: 11px;">触发建筑：</span>
-              <span v-for="(fn, fi) in gap.demandFacilityNames" :key="fi" class="wb-evidence-chip">{{ fn }}</span>
-            </div>
-
-            <n-progress
-              type="line"
-              :percentage="Math.min(100, Math.round(gap.nightCoverageRatio * 100))"
-              :status="gap.nightCoverageRatio >= 0.5 ? 'success' : 'warning'"
-              style="margin-bottom: 8px;"
+      <!-- 工种供需诊断与箱内替补 -->
+      <div ref="workAuditSectionEl">
+        <n-card
+          :title="isZh ? `工种供需诊断与箱内替补（异常 ${issueWorkGaps.length} 项 / 达标 ${healthyWorkGaps.length} 项）` : `Workforce Demand & Replacements`"
+          size="small"
+          class="wb-card"
+          :bordered="false"
+        >
+          <div style="display: flex; flex-direction: column; gap: 12px;">
+            <div
+              v-for="gap in issueWorkGaps"
+              :id="`wb-gap-${gap.workType}`"
+              :key="gap.workType"
+              :class="{ 'wb-gap-highlight': highlightedGapWork === gap.workType }"
+              style="padding: 12px; border-radius: 10px; background: var(--wb-surface-2); border: 1px solid var(--wb-border);"
+              :style="gap.status === 'missing' ? 'border-color: rgba(248, 113, 113, 0.45);' : 'border-color: rgba(234, 182, 77, 0.36);'"
             >
-              <span class="wb-muted">{{ isZh ? '夜班覆盖' : 'Night' }} {{ Math.round(gap.nightCoverageRatio * 100) }}%</span>
-            </n-progress>
-
-            <div v-if="gap.topIdleCandidates.length > 0">
-              <div class="wb-muted" style="margin-bottom: 6px; font-size: 12px;">
-                {{
-                  gap.status === 'night_halt' && !gap.topIdleCandidates.some((c) => c.isNocturnal)
-                    ? (isZh
-                        ? `箱内暂缺自带夜行/暗属性的【${getWorkLabel(gap.workType, lang)}】替补（建议给在岗${findDaytimeWorkerToReplace(gap.workType) ? `【${findDaytimeWorkerToReplace(gap.workType)}】` : '帕鲁'}打「夜行性/吸血鬼」词条，或从下方高阶候选中培养）：`
-                        : `No nocturnal ${getWorkLabel(gap.workType, lang)} replacement in box (consider adding Nocturnal/Vampiric, or pick from top candidates below):`)
-                    : findDaytimeWorkerToReplace(gap.workType) && gap.status === 'night_halt'
-                      ? (isZh ? `建议从箱内调出以下夜行帕鲁，替换当前会睡觉的【${findDaytimeWorkerToReplace(gap.workType)}】：` : `Replace sleeping [${findDaytimeWorkerToReplace(gap.workType)}] with:`)
-                      : (isZh ? '仓库闲置高阶候选（已标明帕鲁箱页格，点击可直接定位）：' : 'Top idle candidates from box:')
-                }}
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; flex-wrap: wrap; gap: 8px;">
+                <span style="display: inline-flex; align-items: center; gap: 7px; flex-wrap: wrap;">
+                  <img :src="WORK_META[gap.workType].icon" alt="" style="width: 18px; height: 18px; object-fit: contain;" />
+                  <b>{{ getWorkLabel(gap.workType, lang) }}</b>
+                  <span class="wb-muted tabular-nums" style="font-size: 12px;">
+                    （设施需求 Lv.{{ gap.requiredMinLevel }} / 当前最高 Lv.{{ gap.currentMaxLevel }}）
+                  </span>
+                </span>
+                <n-tag size="tiny" :bordered="false" :type="gap.status === 'missing' ? 'error' : 'warning'">
+                  {{
+                    gap.status === 'missing'
+                      ? (isZh ? '红灯：无人负责' : 'Missing')
+                      : gap.status === 'night_halt'
+                        ? (isZh ? '黄灯：夜间停工' : 'Night Halt')
+                        : (isZh ? '黄灯：等级偏低' : 'Understaffed')
+                  }}
+                </n-tag>
               </div>
-              <div style="display: flex; flex-wrap: wrap; gap: 8px;">
-                <div
-                  v-for="cand in gap.topIdleCandidates"
-                  :key="cand.pal.instanceId"
-                  style="padding: 8px 10px; border-radius: 8px; background: rgba(10, 18, 21, 0.9); border: 1px solid rgba(45, 212, 191, 0.25); display: flex; flex-direction: column; gap: 5px; cursor: pointer; min-width: 195px;"
-                  @click="emit('locate-pal', cand.pal)"
-                >
-                  <div style="display: flex; align-items: center; gap: 8px;">
-                    <PalAvatar :species="speciesMap.get(cand.pal.speciesId)" :species-id="cand.pal.speciesId" :size="30" :show-element="false" />
-                    <div>
-                      <div style="font-size: 12.5px; font-weight: 600;">
-                        {{ formatSpeciesDisplayName(cand.pal.speciesId, speciesMap, lang) }}
-                        <span class="wb-muted" style="font-weight: 400; font-size: 11px;">Lv.{{ cand.pal.level }}</span>
+
+              <div v-if="gap.demandFacilityNames && gap.demandFacilityNames.length > 0" style="display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-bottom: 8px;">
+                <span class="wb-muted" style="font-size: 11px;">触发建筑：</span>
+                <span v-for="(fn, fi) in gap.demandFacilityNames" :key="fi" class="wb-evidence-chip">{{ fn }}</span>
+              </div>
+
+              <n-progress
+                type="line"
+                :percentage="Math.min(100, Math.round(gap.nightCoverageRatio * 100))"
+                :status="gap.nightCoverageRatio >= 0.5 ? 'success' : 'warning'"
+                style="margin-bottom: 8px;"
+              >
+                <span class="wb-muted">{{ isZh ? '夜班覆盖' : 'Night' }} {{ Math.round(gap.nightCoverageRatio * 100) }}%</span>
+              </n-progress>
+
+              <div v-if="gap.topIdleCandidates.length > 0">
+                <div class="wb-muted" style="margin-bottom: 6px; font-size: 12px;">
+                  {{
+                    gap.status === 'night_halt' && !gap.topIdleCandidates.some((c) => c.isNocturnal)
+                      ? (isZh
+                          ? `箱内暂缺自带夜行/暗属性的【${getWorkLabel(gap.workType, lang)}】替补（建议给在岗${findDaytimeWorkerToReplace(gap.workType) ? `【${findDaytimeWorkerToReplace(gap.workType)}】` : '帕鲁'}打「夜行性/吸血鬼」词条，或从下方高阶候选中培养）：`
+                          : `No nocturnal ${getWorkLabel(gap.workType, lang)} replacement in box (consider adding Nocturnal/Vampiric, or pick from top candidates below):`)
+                      : findDaytimeWorkerToReplace(gap.workType) && gap.status === 'night_halt'
+                        ? (isZh ? `建议从箱内调出以下夜行帕鲁，替换当前会睡觉的【${findDaytimeWorkerToReplace(gap.workType)}】：` : `Replace sleeping [${findDaytimeWorkerToReplace(gap.workType)}] with:`)
+                        : (isZh ? '仓库闲置高阶候选（已标明帕鲁箱页格，点击可直接定位）：' : 'Top idle candidates from box:')
+                  }}
+                </div>
+                <div style="display: flex; flex-wrap: wrap; gap: 8px;">
+                  <div
+                    v-for="cand in gap.topIdleCandidates"
+                    :key="cand.pal.instanceId"
+                    style="padding: 8px 10px; border-radius: 8px; background: rgba(10, 18, 21, 0.9); border: 1px solid rgba(45, 212, 191, 0.25); display: flex; flex-direction: column; gap: 5px; cursor: pointer; min-width: 195px;"
+                    @click="emit('locate-pal', cand.pal)"
+                  >
+                    <div style="display: flex; align-items: center; gap: 8px;">
+                      <PalAvatar :species="speciesMap.get(cand.pal.speciesId)" :species-id="cand.pal.speciesId" :size="30" :show-element="false" />
+                      <div>
+                        <div style="font-size: 12.5px; font-weight: 600;">
+                          {{ formatSpeciesDisplayName(cand.pal.speciesId, speciesMap, lang) }}
+                          <span class="wb-muted" style="font-weight: 400; font-size: 11px;">Lv.{{ cand.pal.level }}</span>
+                        </div>
+                        <div style="font-size: 11px; color: var(--wb-accent);">{{ cand.reason }}</div>
                       </div>
-                      <div style="font-size: 11px; color: var(--wb-accent);">{{ cand.reason }}</div>
+                    </div>
+                    <div class="wb-muted" style="font-size: 11px;">
+                      位置：{{ formatPalContainerLabel(cand.pal.location, lang) }}
                     </div>
                   </div>
-                  <div class="wb-muted" style="font-size: 11px;">
-                    位置：{{ formatPalContainerLabel(cand.pal.location, lang) }}
+                </div>
+              </div>
+            </div>
+
+            <div v-if="healthyWorkGaps.length > 0" style="display: flex; flex-direction: column; gap: 7px;">
+              <div class="wb-muted" style="font-size: 11.5px; font-weight: 600;">已达标工种（{{ healthyWorkGaps.length }} 项）</div>
+              <div class="wb-work-ok-grid">
+                <div v-for="gap in healthyWorkGaps" :key="gap.workType" class="wb-work-ok-chip">
+                  <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
+                    <span style="display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600;">
+                      <img :src="WORK_META[gap.workType].icon" alt="" style="width: 16px; height: 16px;" />
+                      {{ getWorkLabel(gap.workType, lang) }}
+                    </span>
+                    <span class="tabular-nums" style="font-size: 11.5px; color: var(--wb-emerald); font-weight: 600;">
+                      Lv.{{ gap.currentMaxLevel }} ✓
+                    </span>
+                  </div>
+                  <div class="wb-muted tabular-nums" style="font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                    需求 Lv.{{ gap.requiredMinLevel }} · 夜班 {{ Math.round(gap.nightCoverageRatio * 100) }}%
+                    <template v-if="gap.demandFacilityNames?.length"> · {{ gap.demandFacilityNames[0] }}</template>
                   </div>
                 </div>
               </div>
             </div>
           </div>
-
-          <div v-if="healthyWorkGaps.length > 0" style="display: flex; flex-direction: column; gap: 7px;">
-            <div class="wb-muted" style="font-size: 11.5px; font-weight: 600;">已达标工种（{{ healthyWorkGaps.length }} 项）</div>
-            <div class="wb-work-ok-grid">
-              <div v-for="gap in healthyWorkGaps" :key="gap.workType" class="wb-work-ok-chip">
-                <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
-                  <span style="display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600;">
-                    <img :src="WORK_META[gap.workType].icon" alt="" style="width: 16px; height: 16px;" />
-                    {{ getWorkLabel(gap.workType, lang) }}
-                  </span>
-                  <span class="tabular-nums" style="font-size: 11.5px; color: var(--wb-emerald); font-weight: 600;">
-                    Lv.{{ gap.currentMaxLevel }} ✓
-                  </span>
-                </div>
-                <div class="wb-muted tabular-nums" style="font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
-                  需求 Lv.{{ gap.requiredMinLevel }} · 夜班 {{ Math.round(gap.nightCoverageRatio * 100) }}%
-                  <template v-if="gap.demandFacilityNames?.length"> · {{ gap.demandFacilityNames[0] }}</template>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </n-card>
+        </n-card>
+      </div>
 
       <!-- 当前驻扎在岗帕鲁名单（已按 instanceId 去重，与顶栏人数 100% 一致） -->
-      <div class="wb-card" style="display: flex; flex-direction: column; gap: 12px;">
+      <div ref="rosterSectionEl" class="wb-card" style="display: flex; flex-direction: column; gap: 12px;">
         <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;">
           <strong style="font-size: 14.5px; color: #f8fafc; white-space: nowrap;">
             {{ isZh ? `当前驻扎在岗帕鲁 (${displayedCampWorkers.length}/${currentCampWorkers.length} 只)` : `On-Duty Base Pals (${displayedCampWorkers.length}/${currentCampWorkers.length})` }}

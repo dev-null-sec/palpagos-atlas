@@ -889,8 +889,103 @@ test('据点透明体检：全局箱重复 ID 去重、11 项增益雕像、放�
     gameData,
   });
   assert.equal(hubAudit.dedupedWorkerCount, 19, '高级矿脉枢纽去重在岗数应为 19（不再把全局箱副本算成 20）');
-  assert.equal(hubAudit.activeBuffs?.length, 11, '高级矿脉枢纽应完整识别 11 项实建增益雕像');
+  assert.equal(hubAudit.buffFacilityChecklist?.length, 15, '应返回完整 15 项 1.1 官方全据点增益设施清单');
+  assert.equal(hubAudit.activeBuffs?.length, 12, '高级矿脉枢纽应完整识别 12 项实建增益设施（含帕鲁工作研究所，圣火台未建）');
+  assert.equal(hubAudit.baseAuraChecklist?.length, 23, '应返回完整 23 项 1.1 全据点光环帕鲁与育婴师词条清查（含双海月联动）');
+  const flameStatue = hubAudit.buffFacilityChecklist?.find((b) => b.id === 'flame_cauldron');
+  const medStatue = hubAudit.buffFacilityChecklist?.find((b) => b.id === 'witch_cauldron');
+  assert.equal(flameStatue?.built, false, '圣火台 (OlympicCauldron) 未建造，不得与魔女之釜混淆');
+  assert.equal(medStatue?.built, true, '魔女之釜 (Cauldron) 属于制药雕像且已建造');
+  assert.ok(hubAudit.baseAuraChecklist?.some((a) => a.id === 'aura_braloha' && a.active), '应识别高级矿脉枢纽在岗的梁叶龙光环');
   // 电力缺失不应在 power 和 workforce 里被重复扣两次分
   const elecDeductions = (hubAudit.scoreBreakdown ?? []).filter((d) => d.reasonZh.includes('发电'));
   assert.equal(elecDeductions.length, 1, '缺失发电帕鲁只应扣一次分，不得双重扣分');
+});
+
+test('1.1 全据点光环与词条物理：重岩龟采矿+1、梅莉姆农田增产、可可棉花糖省粮、啦啦队不污染帕鲁工速', () => {
+  // 1) 重岩龟部署后应使同据点其他帕鲁的采矿有效等级 +1
+  const baseWithMinerOnly = auditBaseCampCore({
+    baseCamp: {
+      baseCampId: 'B_AURA',
+      name: '光环测试',
+      guildId: 'G1',
+      level: 20,
+      pixelX: 500,
+      pixelY: 500,
+      gameX: 0,
+      gameY: 0,
+      workerPalIds: ['M1'],
+      facilities: [{ instanceId: 'F1', objectId: 'CopperPit_2', isBuilt: true }],
+      storedSchematicItemIds: [],
+      palBedCount: 4,
+      hotSpringCount: 1,
+      foodBoxCount: 1,
+    },
+    focus: 'balanced',
+    candidatePals: [makePal({ instanceId: 'M1', speciesId: 'Anubis', level: 50, condensationStar: 0 })],
+    lockedOtherBasePalIds: [],
+    gameData,
+  });
+  const baseWithCubeTurtle = auditBaseCampCore({
+    baseCamp: {
+      baseCampId: 'B_AURA',
+      name: '光环测试',
+      guildId: 'G1',
+      level: 20,
+      pixelX: 500,
+      pixelY: 500,
+      gameX: 0,
+      gameY: 0,
+      workerPalIds: ['M1', 'AURA_TURTLE'],
+      facilities: [{ instanceId: 'F1', objectId: 'CopperPit_2', isBuilt: true }],
+      storedSchematicItemIds: [],
+      palBedCount: 4,
+      hotSpringCount: 1,
+      foodBoxCount: 1,
+    },
+    focus: 'balanced',
+    candidatePals: [
+      makePal({ instanceId: 'M1', speciesId: 'Anubis', level: 50, condensationStar: 0 }),
+      makePal({ instanceId: 'AURA_TURTLE', speciesId: 'CubeTurtle', level: 50, condensationStar: 0 }),
+    ],
+    lockedOtherBasePalIds: [],
+    gameData,
+  });
+  const lvBefore = baseWithMinerOnly.workBreakdown.find((w) => w.workType === 'Mining')?.currentMaxLevel ?? 0;
+  const lvAfter = baseWithCubeTurtle.workBreakdown.find((w) => w.workType === 'Mining')?.currentMaxLevel ?? 0;
+  assert.equal(lvAfter, lvBefore + 1, `部署重岩龟后其他帕鲁采矿等级应 +1 (${lvBefore} -> ${lvAfter})`);
+
+  // 2) 啦啦队 (TrainerWorkSpeed_UP_1) 只加玩家本人，不得提高帕鲁制造工力
+  const makeCraftAudit = (passives) =>
+    auditBaseCampCore({
+      baseCamp: {
+        baseCampId: 'B_TRAINER',
+        name: '词条口径验证',
+        guildId: 'G1',
+        level: 20,
+        pixelX: 500,
+        pixelY: 500,
+        gameX: 0,
+        gameY: 0,
+        workerPalIds: ['W1'],
+        facilities: [{ instanceId: 'FC1', objectId: 'Factory_Hard_04', isBuilt: true }],
+        storedSchematicItemIds: [],
+        palBedCount: 2,
+        hotSpringCount: 1,
+        foodBoxCount: 1,
+      },
+      focus: 'balanced',
+      candidatePals: [makePal({ instanceId: 'W1', speciesId: 'Anubis', level: 50, passiveIds: passives })],
+      lockedOtherBasePalIds: [],
+      gameData,
+    });
+  const plainCraft = makeCraftAudit([]).productionEstimates?.find((e) => e.key === 'handcraft')?.estimatedPerHour ?? 0;
+  const motivatorCraft =
+    makeCraftAudit(['TrainerWorkSpeed_UP_1']).productionEstimates?.find((e) => e.key === 'handcraft')?.estimatedPerHour ?? 0;
+  assert.equal(motivatorCraft, plainCraft, '啦啦队仅对玩家生效，不得污染帕鲁手工有效工力');
+
+  // 3) 神树苗床 (-50% 饱腹) 与可可棉花糖光环 (-25% 饱腹) 应真实降低口粮消耗
+  const normalFoodDemand = makeCraftAudit([]).sustainability?.totalFoodDemandPerHour ?? 0;
+  const seedlingFoodDemand = makeCraftAudit(['WorldTree_FullStomach']).sustainability?.totalFoodDemandPerHour ?? 0;
+  assert.ok(seedlingFoodDemand < normalFoodDemand, `神树苗床应显著降低口粮消耗 (${seedlingFoodDemand} < ${normalFoodDemand})`);
 });

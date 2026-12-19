@@ -101,10 +101,36 @@ export interface BaseProductionEstimate {
 
 export interface BaseBuffFacility {
   id: string;
+  group: 'global' | 'work';
   labelZh: string;
   effectZh: string;
   iconPath: string;
   count: number;
+  built: boolean;
+  /** 是否与当前据点已有建筑/产能直接相关（未建时标为推荐补建） */
+  relevant: boolean;
+  workType?: WorkSuitabilityType;
+  noteZh?: string;
+}
+
+export interface BaseAuraPalStatus {
+  id: string;
+  kind: 'work_plus1' | 'global_aura' | 'passive_aura';
+  speciesId?: string;
+  passiveId?: string;
+  labelZh: string;
+  effectZh: string;
+  stackRuleZh: string;
+  workType?: WorkSuitabilityType;
+  /** 是否与当前据点用途/在岗阵容直接相关 */
+  relevant: boolean;
+  /** 当前据点是否已部署并生效 */
+  active: boolean;
+  activeCount: number;
+  activeEffectSummaryZh?: string;
+  deployedPals: ParsedPalInstance[];
+  /** 若玩家箱内/全局箱已有闲置可用个体，直接标明以便一键定位替换 */
+  ownedIdlePals: ParsedPalInstance[];
 }
 
 export interface BaseScoreDeduction {
@@ -131,6 +157,8 @@ export interface BaseSustainabilityCheck {
     ratioPercent?: number;
     detailZh: string;
     evidenceTags?: string[];
+    /** 若有对应工种硬缺口（如电力/搬运），支持从底线卡直跳下方箱内替补 */
+    jumpWorkType?: WorkSuitabilityType;
   }>;
 }
 
@@ -160,8 +188,12 @@ export interface BaseAuditResult {
   healthScore: number;
   /** 100 分起评的逐项扣分明细账单（每一笔都能对照真实设施与帕鲁核验） */
   scoreBreakdown?: BaseScoreDeduction[];
-  /** 检测到已生效的据点增益设施（α/β波发生器、矿镐架、喷泉、筒仓等） */
+  /** 已建造生效的据点增益设施 */
   activeBuffs?: BaseBuffFacility[];
+  /** 全部 15 项 1.1 官方全据点增益设施全量清单（含已建与未建，绝不隐藏） */
+  buffFacilityChecklist?: BaseBuffFacility[];
+  /** 全部 24 项 1.1 全据点光环帕鲁与「育婴师」光环词条清查（含在岗与箱内可用提示） */
+  baseAuraChecklist?: BaseAuraPalStatus[];
   alerts: Array<{ severity: 'error' | 'warn' | 'info'; title: string; detail: string }>;
   workBreakdown: WorkSuitabilityGap[];
   productionEstimates?: BaseProductionEstimate[];

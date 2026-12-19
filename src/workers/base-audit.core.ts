@@ -3,6 +3,7 @@ import type { ParsedPalInstance } from '../contracts/save-schema';
 import type {
   BaseAuditRequest,
   BaseAuditResult,
+  BaseAuraPalStatus,
   BaseBuffFacility,
   BaseProductionEstimate,
   BaseScoreDeduction,
@@ -116,117 +117,256 @@ const FRIENDLY_FACILITY_ZH: Record<string, string> = {
   StationDeforest: '伐木场',
   StationDeforest2: '伐木场 II',
   StationDeforest3: '高级伐木场',
+  Clinic: '诊疗所',
+  Ancient_Clinic: '古代文明诊疗所',
+  BaseCampWorkHard02: '优质监控台',
+  BaseCampWorkHard03: '古代文明监控台',
+  OlympicCauldron: '圣火台',
+  Cauldron: '魔女之釜',
+  Lab: '帕鲁工作研究所',
 };
 
-const BUFF_FACILITY_SPECS: Array<{
+interface BuffFacilitySpec {
   id: string;
+  group: 'global' | 'work';
   match: RegExp;
   labelZh: string;
   effectZh: string;
   iconPath: string;
+  noteZh?: string;
   workType?: WorkSuitabilityType;
   globalSpeedPct?: number;
   sanDrainReducePct?: number;
   workBonusPct?: number;
-}> = [
+  /** 进阶阶梯型设施（如优质/古代监控台、普通/古代诊疗所） */
+  tiers?: Array<{
+    match: RegExp;
+    labelZh: string;
+    effectZh: string;
+    iconPath: string;
+    sanDrainReducePct?: number;
+  }>;
+}
+
+/** 幻兽帕鲁 1.1 全量 15 项全据点增益设施（5 座全局环境设施 + 10 座专属工种雕像，全部不叠加） */
+const BUFF_FACILITY_SPECS: BuffFacilitySpec[] = [
+  // === 全局环境 / 速度 / SAN / 卫生 ===
   {
     id: 'beta_wave',
+    group: 'global',
     match: /^WorkSpeedIncrease/i,
     labelZh: 'β波发生器',
     effectZh: '全据点工速 +20%',
     iconPath: './icons/base/buff_beta.webp',
+    noteZh: '不叠加',
     globalSpeedPct: 20,
   },
   {
     id: 'alpha_wave',
+    group: 'global',
     match: /^SanityDecrease/i,
     labelZh: 'α波发生器',
     effectZh: 'SAN 消耗 -20%',
     iconPath: './icons/base/buff_alpha.webp',
+    noteZh: '与菇波实机不叠加',
     sanDrainReducePct: 20,
   },
   {
-    id: 'mining_tool',
-    match: /^MiningTool/i,
-    labelZh: '矿镐与头盔',
-    effectZh: '采矿效率 +20%',
-    iconPath: './icons/base/buff_mining.webp',
-    workType: 'Mining',
-    workBonusPct: 20,
+    id: 'adv_monitor',
+    group: 'global',
+    match: /^BaseCampWorkHard0[23]$/i,
+    labelZh: '优质 / 古代监控台',
+    effectZh: '指挥兼减缓 SAN 下降',
+    iconPath: './icons/base/buff_stand3.webp',
+    noteZh: '1.0/1.1 进阶监控台',
+    tiers: [
+      {
+        match: /^BaseCampWorkHard03$/i,
+        labelZh: '古代文明监控台',
+        effectZh: '全息指挥 · 强效降 SAN (-15%)',
+        iconPath: './icons/base/buff_stand3.webp',
+        sanDrainReducePct: 15,
+      },
+      {
+        match: /^BaseCampWorkHard02$/i,
+        labelZh: '优质监控台',
+        effectZh: '指挥工作 · 降 SAN (-10%)',
+        iconPath: './icons/base/buff_stand2.webp',
+        sanDrainReducePct: 10,
+      },
+    ],
   },
   {
-    id: 'stump_axe',
-    match: /^Stump$/i,
-    labelZh: '树桩与斧',
-    effectZh: '伐木效率 +20%',
-    iconPath: './icons/base/buff_lumber.webp',
-    workType: 'Deforest',
-    workBonusPct: 20,
+    id: 'clinic',
+    group: 'global',
+    match: /^(Clinic|Ancient_Clinic)$/i,
+    labelZh: '诊疗所 / 古代诊疗所',
+    effectZh: '派制药宠降 SAN 与伤病',
+    iconPath: './icons/base/buff_ancient_clinic.webp',
+    noteZh: '需制药宠驻守维持卫生',
+    tiers: [
+      {
+        match: /^Ancient_Clinic$/i,
+        labelZh: '古代文明诊疗所',
+        effectZh: '顶级卫生 · 强效降 SAN 防病 (-15%)',
+        iconPath: './icons/base/buff_ancient_clinic.webp',
+        sanDrainReducePct: 15,
+      },
+      {
+        match: /^Clinic$/i,
+        labelZh: '诊疗所',
+        effectZh: '基础卫生 · 降 SAN 防病 (-8%)',
+        iconPath: './icons/base/buff_clinic.webp',
+        sanDrainReducePct: 8,
+      },
+    ],
   },
   {
-    id: 'silo',
-    match: /^Silo$/i,
-    labelZh: '筒仓',
-    effectZh: '播种效率 +20%',
-    iconPath: './icons/base/buff_silo.webp',
-    workType: 'Seeding',
-    workBonusPct: 20,
+    id: 'research_lab',
+    group: 'global',
+    match: /^Lab$/i,
+    labelZh: '帕鲁工作研究所',
+    effectZh: '永久研究全据点各工种加成',
+    iconPath: './icons/base/buff_lab.webp',
+    noteZh: '全公会共享 · 任一据点建 1 座即可',
   },
+  // === 10 项专属工种效率雕像（均 +20%，不叠加；注：搬运与牧场无雕像，靠光环宠补） ===
   {
-    id: 'fountain',
-    match: /^Fountain$/i,
-    labelZh: '喷泉',
-    effectZh: '浇水效率 +20%',
-    iconPath: './icons/base/buff_fountain.webp',
-    workType: 'Watering',
-    workBonusPct: 20,
-  },
-  {
-    id: 'flower_bed',
-    match: /^FlowerBed$/i,
-    labelZh: '花坛',
-    effectZh: '采集效率 +20%',
-    iconPath: './icons/base/buff_flower.webp',
-    workType: 'Collection',
-    workBonusPct: 20,
-  },
-  {
-    id: 'toolbox',
-    match: /^ToolBox/i,
-    labelZh: '工具箱',
-    effectZh: '手工效率 +20%',
-    iconPath: './icons/base/buff_toolbox.webp',
-    workType: 'Handcraft',
-    workBonusPct: 20,
-  },
-  {
-    id: 'cauldron',
-    match: /^(Cauldron|OlympicCauldron)$/i,
-    labelZh: '魔女大锅',
+    id: 'flame_cauldron',
+    group: 'work',
+    match: /^OlympicCauldron$/i,
+    labelZh: '圣火台',
     effectZh: '生火效率 +20%',
-    iconPath: './icons/base/buff_cauldron.webp',
+    iconPath: './icons/base/buff_flame.webp',
+    noteZh: '不叠加',
     workType: 'EmitFlame',
     workBonusPct: 20,
   },
   {
+    id: 'fountain',
+    group: 'work',
+    match: /^Fountain$/i,
+    labelZh: '喷泉',
+    effectZh: '浇水效率 +20%',
+    iconPath: './icons/base/buff_fountain.webp',
+    noteZh: '不叠加',
+    workType: 'Watering',
+    workBonusPct: 20,
+  },
+  {
+    id: 'silo',
+    group: 'work',
+    match: /^Silo$/i,
+    labelZh: '筒仓',
+    effectZh: '播种效率 +20%',
+    iconPath: './icons/base/buff_silo.webp',
+    noteZh: '不叠加',
+    workType: 'Seeding',
+    workBonusPct: 20,
+  },
+  {
     id: 'transmission_tower',
+    group: 'work',
     match: /^TransmissionTower$/i,
     labelZh: '输电塔',
     effectZh: '发电效率 +20%',
     iconPath: './icons/base/buff_tower.webp',
+    noteZh: '不叠加',
     workType: 'GenerateElectricity',
     workBonusPct: 20,
   },
   {
+    id: 'toolbox',
+    group: 'work',
+    match: /^ToolBox/i,
+    labelZh: '大型工具箱',
+    effectZh: '手工效率 +20%',
+    iconPath: './icons/base/buff_toolbox.webp',
+    noteZh: '不叠加',
+    workType: 'Handcraft',
+    workBonusPct: 20,
+  },
+  {
+    id: 'flower_bed',
+    group: 'work',
+    match: /^FlowerBed$/i,
+    labelZh: '花坛',
+    effectZh: '采集效率 +20%',
+    iconPath: './icons/base/buff_flower.webp',
+    noteZh: '不叠加',
+    workType: 'Collection',
+    workBonusPct: 20,
+  },
+  {
+    id: 'stump_axe',
+    group: 'work',
+    match: /^Stump$/i,
+    labelZh: '树桩和斧头',
+    effectZh: '伐木效率 +20%',
+    iconPath: './icons/base/buff_lumber.webp',
+    noteZh: '不叠加',
+    workType: 'Deforest',
+    workBonusPct: 20,
+  },
+  {
+    id: 'mining_tool',
+    group: 'work',
+    match: /^MiningTool/i,
+    labelZh: '矿车',
+    effectZh: '采矿效率 +20%',
+    iconPath: './icons/base/buff_mining.webp',
+    noteZh: '不叠加',
+    workType: 'Mining',
+    workBonusPct: 20,
+  },
+  {
+    id: 'witch_cauldron',
+    group: 'work',
+    match: /^Cauldron$/i,
+    labelZh: '魔女之釜',
+    effectZh: '制药效率 +20%',
+    iconPath: './icons/base/buff_cauldron.webp',
+    noteZh: '不叠加',
+    workType: 'ProductMedicine',
+    workBonusPct: 20,
+  },
+  {
     id: 'snowman',
+    group: 'work',
     match: /^Snowman$/i,
     labelZh: '雪人',
     effectZh: '冷却效率 +20%',
     iconPath: './icons/base/buff_snowman.webp',
+    noteZh: '不叠加',
     workType: 'Cool',
     workBonusPct: 20,
   },
 ];
+
+/** 幻兽帕鲁 1.1 全量 12 种「其他据点帕鲁对应工种适应性 +1」光环帕鲁（不可叠加） */
+const WORK_PLUS1_AURA_SPECS: Array<{
+  speciesId: string;
+  nameZh: string;
+  workType: WorkSuitabilityType;
+}> = [
+  { speciesId: 'CatMage_Fire', nameZh: '炽巫猫', workType: 'EmitFlame' },
+  { speciesId: 'ClioneTwins', nameZh: '莉欧·莉涅', workType: 'Watering' },
+  { speciesId: 'FlowerDoll', nameZh: '花丽娜', workType: 'Seeding' },
+  { speciesId: 'ElecPomeranian', nameZh: '电汪汪', workType: 'GenerateElectricity' },
+  { speciesId: 'PinkRabbit', nameZh: '姬小兔', workType: 'Handcraft' },
+  { speciesId: 'CloverFairy', nameZh: '幸叶茸', workType: 'Collection' },
+  { speciesId: 'Deer_Ground', nameZh: '祇岳鹿', workType: 'Deforest' },
+  { speciesId: 'CubeTurtle', nameZh: '重岩龟', workType: 'Mining' },
+  { speciesId: 'MushroomLady', nameZh: '红菇娘', workType: 'ProductMedicine' },
+  { speciesId: 'BlackPuppy_Ice', nameZh: '冬丸', workType: 'Cool' },
+  { speciesId: 'Yeti', nameZh: '白绒雪怪', workType: 'Transport' },
+  { speciesId: 'CuteButterfly', nameZh: '幻悦蝶', workType: 'MonsterFarm' },
+];
+
+function scaleByStar(star: number, table: [number, number, number, number, number]): number {
+  const idx = Math.max(0, Math.min(4, Math.round(star || 0)));
+  return table[idx];
+}
 
 export interface SpeciesLookup {
   get(id: string): PalSpecies | undefined;
@@ -270,12 +410,23 @@ export function dedupeBaseWorkers(
 function getEffectiveWorkLevel(
   pal: ParsedPalInstance,
   sp: PalSpecies,
-  workType: WorkSuitabilityType
+  workType: WorkSuitabilityType,
+  workPlus1Providers?: Map<WorkSuitabilityType, Set<string>>
 ): number {
   const baseLv = sp.workSuitability[workType] ?? 0;
   if (baseLv <= 0) return 0;
-  const bonusLv =
+  let bonusLv =
     (pal.condensationStar === 4 ? 1 : 0) + (pal.workSuitabilityBonus?.[workType] ?? 0);
+  // 牧场之子 (+1) / 牧场之主 (+2) 专属词条
+  if (workType === 'MonsterFarm') {
+    if (pal.passiveIds.includes('WorkSuitabilityAddRank_MonsterFarm_2')) bonusLv += 2;
+    else if (pal.passiveIds.includes('WorkSuitabilityAddRank_MonsterFarm_1')) bonusLv += 1;
+  }
+  // 1.0/1.1 全据点「其他据点帕鲁适应性 +1」光环宠（仅加成除自己以外的其他据点帕鲁；同种部署 ≥2 只时可互加）
+  const providers = workPlus1Providers?.get(workType);
+  if (providers && (providers.size >= 2 || (providers.size === 1 && !providers.has(pal.instanceId)))) {
+    bonusLv += 1;
+  }
   return Math.min(10, baseLv + bonusLv);
 }
 
@@ -298,10 +449,47 @@ function getWorkSpeedBonusPct(
 ): number {
   let pct = 0;
   for (const pid of pal.passiveIds) {
+    // 「啦啦队」等 Trainer*/Player* 词条仅在随身队伍中对玩家本人有效，严禁混入据点帕鲁工速
+    if (/^(Trainer|Player)/i.test(pid)) continue;
     const eff = passiveMap.get(pid)?.effects.workSpeedPct;
     if (typeof eff === 'number') pct += eff;
   }
   return pct;
+}
+
+function getIndividualHungerMult(
+  pal: ParsedPalInstance,
+  passiveMap: Map<string, PassiveSkill>
+): number {
+  let reducePct = 0;
+  for (const pid of pal.passiveIds) {
+    if (pid === 'WorldTree_FullStomach') reducePct += 50;
+    else if (pid === 'PAL_FullStomach_Down_3') reducePct += 20;
+    else if (pid === 'PAL_FullStomach_Down_2') reducePct += 15;
+    else if (pid === 'PAL_FullStomach_Down_1') reducePct += 10;
+    else if (pid === 'PAL_FullStomach_Up_1') reducePct -= 10;
+    else if (pid === 'PAL_FullStomach_Up_2') reducePct -= 15;
+    else if (pid === 'WorldTree_MoveSpeed') reducePct -= 15;
+    else {
+      const hr = passiveMap.get(pid)?.effects.hungerReducePct;
+      if (typeof hr === 'number') reducePct += hr;
+    }
+  }
+  return Math.max(0.35, Math.min(1.5, 1 - reducePct / 100));
+}
+
+function getIndividualSanDrainDeltaPct(pal: ParsedPalInstance): number {
+  let delta = 0;
+  for (const pid of pal.passiveIds) {
+    if (pid === 'WorldTree_Sanity') delta -= 50;
+    else if (pid === 'PAL_Sanity_Down_3') delta -= 20;
+    else if (pid === 'PAL_Sanity_Down_2') delta -= 15;
+    else if (pid === 'PAL_Sanity_Down_1') delta -= 10;
+    else if (pid === 'WorldTree_CraftSpeed') delta += 15;
+    else if (pid === 'PAL_Sanity_Up_2') delta += 15;
+    else if (pid === 'PAL_Sanity_Up_1') delta += 10;
+  }
+  return delta;
 }
 
 function pickTopIdleCandidates(
@@ -426,39 +614,29 @@ export function auditBaseCampCore(req: BaseAuditRequest): BaseAuditResult {
     );
   };
 
-  // 检测已生效的 11 种据点增益设施
-  const activeBuffs: BaseBuffFacility[] = [];
-  let globalSpeedBuffPct = 0;
-  let sanDrainReducePct = 0;
-  const workBuffPctMap = new Map<WorkSuitabilityType, number>();
-  for (const spec of BUFF_FACILITY_SPECS) {
-    const cnt = countMatching((oid) => spec.match.test(oid));
-    if (cnt <= 0) continue;
-    activeBuffs.push({
-      id: spec.id,
-      labelZh: spec.labelZh,
-      effectZh: spec.effectZh,
-      iconPath: spec.iconPath,
-      count: cnt,
-    });
-    if (spec.globalSpeedPct) globalSpeedBuffPct += spec.globalSpeedPct;
-    if (spec.sanDrainReducePct) sanDrainReducePct += spec.sanDrainReducePct;
-    if (spec.workType && spec.workBonusPct) {
-      workBuffPctMap.set(spec.workType, (workBuffPctMap.get(spec.workType) ?? 0) + spec.workBonusPct);
-    }
-  }
-  const globalSpeedMult = 1 + globalSpeedBuffPct / 100;
-
-  // 统计每项工种需求及触发该需求的实建设施名
+  // 1) 先统计每项工种需求及触发该需求的实建设施名（排除纯雕像，但保留诊疗所对制药宠的真实需求）
   const demandMap = new Map<WorkSuitabilityType, { minLv: number; slots: number; facNames: Map<string, number> }>();
   for (const placed of baseCamp.facilities) {
-    // 树桩与斧 (Stump) / 矿镐架 (MiningTool) 是增益雕像，不是需要分配帕鲁常驻的工位设施
-    if (/^(Stump|MiningTool|Silo|Fountain|FlowerBed|ToolBox|Snowman|TransmissionTower|Cauldron|OlympicCauldron)$/i.test(placed.objectId)) {
+    if (
+      /^(Stump|MiningTool|Silo|Fountain|FlowerBed|ToolBox|Snowman|TransmissionTower|Cauldron|OlympicCauldron|WorkSpeedIncrease|SanityDecrease|BaseCampWorkHard|Lab)/i.test(
+        placed.objectId
+      )
+    ) {
       continue;
     }
     const def =
       facilityMap.get(placed.objectId) ?? facilityLowerMap.get(placed.objectId.toLowerCase());
-    if (!def?.requiredWork) continue;
+    if (!def?.requiredWork) {
+      if (/^(Clinic|Ancient_Clinic)$/i.test(placed.objectId)) {
+        const prev = demandMap.get('ProductMedicine') ?? { minLv: 1, slots: 0, facNames: new Map<string, number>() };
+        prev.minLv = Math.max(prev.minLv, placed.objectId === 'Ancient_Clinic' ? 3 : 1);
+        prev.slots += 1;
+        const fn = labelFacility(placed.objectId);
+        prev.facNames.set(fn, (prev.facNames.get(fn) ?? 0) + 1);
+        demandMap.set('ProductMedicine', prev);
+      }
+      continue;
+    }
     const prev = demandMap.get(def.requiredWork) ?? { minLv: 1, slots: 0, facNames: new Map<string, number>() };
     prev.minLv = Math.max(prev.minLv, def.minWorkLevel ?? 1);
     prev.slots += def.slots;
@@ -466,6 +644,402 @@ export function auditBaseCampCore(req: BaseAuditRequest): BaseAuditResult {
     prev.facNames.set(fn, (prev.facNames.get(fn) ?? 0) + 1);
     demandMap.set(def.requiredWork, prev);
   }
+
+  // 农田/配种/孵化/牧场/矿场/油田数量前置统计（用于精准判断哪些增益建筑和光环宠与当前据点相关）
+  const foodFarmCount = countMatching((id) => /^FarmBlock|^AncientFarmBlock/i.test(id));
+  const ranchCount = facilityCounts.get('MonsterFarm') ?? 0;
+  const breedCount = countMatching((id) => /^(BreedFarm|MultiElectricHatchingPalEggWithBreed)$/i.test(id));
+  const hatcherCount = countMatching((id) => /HatchingPalEgg/i.test(id));
+  const oilPreCount = countMatching((id) => /^OilPump/i.test(id));
+  const hasRelevantWork = (wt: WorkSuitabilityType): boolean => {
+    if (demandMap.has(wt)) return true;
+    if (foodFarmCount > 0 && (wt === 'Seeding' || wt === 'Watering' || wt === 'Collection')) return true;
+    if (ranchCount > 0 && wt === 'MonsterFarm') return true;
+    if (oilPreCount > 0 && wt === 'GenerateElectricity') return true;
+    return false;
+  };
+
+  // 2) 构建 1.1 全量 15 项据点增益建筑清查表（永不隐藏未建项，且自动标明本据点是否相关）
+  const buffFacilityChecklist: BaseBuffFacility[] = [];
+  const activeBuffs: BaseBuffFacility[] = [];
+  let globalSpeedBuffPct = 0;
+  let alphaWaveSanPct = 0;
+  let advMonitorSanPct = 0;
+  let clinicSanPct = 0;
+  const workBuffPctMap = new Map<WorkSuitabilityType, number>();
+
+  for (const spec of BUFF_FACILITY_SPECS) {
+    let labelZh = spec.labelZh;
+    let effectZh = spec.effectZh;
+    let iconPath = spec.iconPath;
+    let cnt = 0;
+    let tierSanPct = spec.sanDrainReducePct ?? 0;
+
+    if (spec.tiers && spec.tiers.length > 0) {
+      let matchedTier: (typeof spec.tiers)[number] | null = null;
+      for (const tier of spec.tiers) {
+        const tc = countMatching((oid) => tier.match.test(oid));
+        cnt += tc;
+        if (tc > 0 && !matchedTier) {
+          matchedTier = tier;
+        }
+      }
+      if (matchedTier) {
+        labelZh = matchedTier.labelZh;
+        effectZh = matchedTier.effectZh;
+        iconPath = matchedTier.iconPath;
+        tierSanPct = matchedTier.sanDrainReducePct ?? 0;
+      } else {
+        tierSanPct = 0;
+      }
+    } else {
+      cnt = countMatching((oid) => spec.match.test(oid));
+    }
+
+    const built = cnt > 0;
+    const relevant =
+      spec.group === 'global'
+        ? currentWorkers.length >= 4 || built
+        : spec.workType
+          ? hasRelevantWork(spec.workType) || built
+          : built;
+
+    const entry: BaseBuffFacility = {
+      id: spec.id,
+      group: spec.group,
+      labelZh,
+      effectZh,
+      iconPath,
+      count: cnt,
+      built,
+      relevant,
+      workType: spec.workType,
+      noteZh: spec.noteZh,
+    };
+    buffFacilityChecklist.push(entry);
+
+    if (built) {
+      activeBuffs.push(entry);
+      if (spec.globalSpeedPct) globalSpeedBuffPct += spec.globalSpeedPct;
+      if (spec.id === 'alpha_wave') alphaWaveSanPct = Math.max(alphaWaveSanPct, tierSanPct);
+      else if (spec.id === 'adv_monitor') advMonitorSanPct = Math.max(advMonitorSanPct, tierSanPct);
+      else if (spec.id === 'clinic') clinicSanPct = Math.max(clinicSanPct, tierSanPct);
+      if (spec.workType && spec.workBonusPct) {
+        workBuffPctMap.set(spec.workType, (workBuffPctMap.get(spec.workType) ?? 0) + spec.workBonusPct);
+      }
+    }
+  }
+  const globalSpeedMult = 1 + globalSpeedBuffPct / 100;
+
+  // 3) 1.1 全量 24 项「全据点光环帕鲁 & 育婴师词条」清查与实效换算
+  const uniqueIdleMap = new Map<string, ParsedPalInstance>();
+  for (const p of idleCandidates) {
+    if (!uniqueIdleMap.has(p.instanceId)) uniqueIdleMap.set(p.instanceId, p);
+  }
+  const uniqueIdleList = Array.from(uniqueIdleMap.values());
+  const findIdleBySpecies = (speciesId: string): ParsedPalInstance[] => {
+    const low = speciesId.toLowerCase();
+    return uniqueIdleList
+      .filter((p) => p.speciesId.toLowerCase() === low)
+      .sort((a, b) => (b.condensationStar - a.condensationStar) || (b.level - a.level))
+      .slice(0, 3);
+  };
+  const findDeployedBySpecies = (speciesId: string): ParsedPalInstance[] => {
+    const low = speciesId.toLowerCase();
+    return currentWorkers.filter((p) => p.speciesId.toLowerCase() === low);
+  };
+
+  const baseAuraChecklist: BaseAuraPalStatus[] = [];
+  const workPlus1Providers = new Map<WorkSuitabilityType, Set<string>>();
+
+  // 3a) 12 项「其他据点帕鲁对应工种适应性 +1」光环宠
+  for (const ws of WORK_PLUS1_AURA_SPECS) {
+    const deployed = findDeployedBySpecies(ws.speciesId);
+    const ownedIdle = findIdleBySpecies(ws.speciesId);
+    if (deployed.length > 0) {
+      workPlus1Providers.set(ws.workType, new Set(deployed.map((p) => p.instanceId)));
+    }
+    const wl = WORK_LABEL_ZH[ws.workType] ?? ws.workType;
+    const isRel =
+      hasRelevantWork(ws.workType) ||
+      (ws.workType === 'Transport' && (foodFarmCount > 0 || ranchCount > 0 || demandMap.has('Mining') || demandMap.has('Deforest'))) ||
+      deployed.length > 0;
+    baseAuraChecklist.push({
+      id: `aura_work_${ws.workType.toLowerCase()}`,
+      kind: 'work_plus1',
+      speciesId: ws.speciesId,
+      labelZh: `${ws.nameZh} · 全据点${wl} +1`,
+      effectZh: `其他据点帕鲁「${wl}」适应性等级 +1`,
+      stackRuleZh: '不可叠加',
+      workType: ws.workType,
+      relevant: isRel,
+      active: deployed.length > 0,
+      activeCount: deployed.length,
+      activeEffectSummaryZh: deployed.length > 0 ? `已生效 · 其余在岗帕鲁${wl} +1 级` : undefined,
+      deployedPals: deployed,
+      ownedIdlePals: ownedIdle,
+    });
+  }
+
+  // 3b) 11 项全局功能光环帕鲁
+  const shroomerDeployed = findDeployedBySpecies('MushroomDragon_Dark');
+  const shroomerSanReducePct = Math.min(
+    90,
+    shroomerDeployed.reduce((s, p) => s + scaleByStar(p.condensationStar, [10, 11, 12, 13, 15]), 0)
+  );
+  baseAuraChecklist.push({
+    id: 'aura_shroomer_dark',
+    kind: 'global_aura',
+    speciesId: 'MushroomDragon_Dark',
+    labelZh: '菇波 · 全据点减 SAN 消耗',
+    effectZh: '全据点 SAN 下降速度 -10~15%（每只按星级）',
+    stackRuleZh: '可叠加（上限 90% · 与α波不叠加）',
+    relevant: currentWorkers.length >= 4 || shroomerDeployed.length > 0,
+    active: shroomerDeployed.length > 0,
+    activeCount: shroomerDeployed.length,
+    activeEffectSummaryZh:
+      shroomerDeployed.length > 0
+        ? `在岗 ${shroomerDeployed.length} 只 · SAN 消耗 -${shroomerSanReducePct}%${alphaWaveSanPct > 0 ? '（与α波取较大值）' : ''}`
+        : undefined,
+    deployedPals: shroomerDeployed,
+    ownedIdlePals: findIdleBySpecies('MushroomDragon_Dark'),
+  });
+
+  const sweetsDeployed = findDeployedBySpecies('SweetsSheep');
+  const sweetsGroundDeployed = findDeployedBySpecies('SweetsSheep_Ground');
+  const sweetsMaxPct = sweetsDeployed.reduce(
+    (m, p) => Math.max(m, scaleByStar(p.condensationStar, [10, 12, 14, 17, 20])),
+    0
+  );
+  const sweetsGroundMaxPct = sweetsGroundDeployed.reduce(
+    (m, p) => Math.max(m, scaleByStar(p.condensationStar, [15, 17, 19, 22, 25])),
+    0
+  );
+  const baseHungerAuraReducePct = Math.max(sweetsMaxPct, sweetsGroundMaxPct);
+  baseAuraChecklist.push({
+    id: 'aura_sweets_ground',
+    kind: 'global_aura',
+    speciesId: 'SweetsSheep_Ground',
+    labelZh: '可可棉花糖 · 全据点省口粮',
+    effectZh: '全据点帕鲁饱腹度消耗 -15~25%',
+    stackRuleZh: '不可叠加',
+    relevant: currentWorkers.length >= 6 || sweetsGroundDeployed.length > 0,
+    active: sweetsGroundDeployed.length > 0,
+    activeCount: sweetsGroundDeployed.length,
+    activeEffectSummaryZh: sweetsGroundDeployed.length > 0 ? `已生效 · 全据点饱腹消耗 -${sweetsGroundMaxPct}%` : undefined,
+    deployedPals: sweetsGroundDeployed,
+    ownedIdlePals: findIdleBySpecies('SweetsSheep_Ground'),
+  });
+  baseAuraChecklist.push({
+    id: 'aura_sweets',
+    kind: 'global_aura',
+    speciesId: 'SweetsSheep',
+    labelZh: '棉花糖 · 全据点省口粮',
+    effectZh: '全据点帕鲁饱腹度消耗 -10~20%',
+    stackRuleZh: '不可叠加',
+    relevant: (currentWorkers.length >= 6 && sweetsGroundDeployed.length === 0) || sweetsDeployed.length > 0,
+    active: sweetsDeployed.length > 0,
+    activeCount: sweetsDeployed.length,
+    activeEffectSummaryZh: sweetsDeployed.length > 0 ? `已生效 · 全据点饱腹消耗 -${sweetsMaxPct}%` : undefined,
+    deployedPals: sweetsDeployed,
+    ownedIdlePals: findIdleBySpecies('SweetsSheep'),
+  });
+
+  const lulluDeployed = findDeployedBySpecies('LeafPrincess');
+  // 春彩娘 2 只后边际递减，取前 2 只主导增幅换算折合生长提速
+  const lulluSortedPcts = lulluDeployed
+    .map((p) => scaleByStar(p.condensationStar, [50, 55, 60, 65, 70]))
+    .sort((a, b) => b - a);
+  const lulluEffectiveBonusPct =
+    lulluSortedPcts.length === 0
+      ? 0
+      : Math.round(
+          (lulluSortedPcts[0] ?? 0) * 0.25 +
+            (lulluSortedPcts[1] ?? 0) * 0.1 +
+            Math.max(0, lulluSortedPcts.length - 2) * 3
+        );
+  const lulluGrowthMult = 1 + lulluEffectiveBonusPct / 100;
+  baseAuraChecklist.push({
+    id: 'aura_lullu',
+    kind: 'global_aura',
+    speciesId: 'LeafPrincess',
+    labelZh: '春彩娘 · 农田生长加速',
+    effectZh: '全据点农田作物生长速度 +50~70%',
+    stackRuleZh: '可叠加（2 只后明显递减）',
+    relevant: foodFarmCount > 0 || lulluDeployed.length > 0,
+    active: lulluDeployed.length > 0,
+    activeCount: lulluDeployed.length,
+    activeEffectSummaryZh:
+      lulluDeployed.length > 0
+        ? `在岗 ${lulluDeployed.length} 只 · 农田综合提速约 +${lulluEffectiveBonusPct}%`
+        : undefined,
+    deployedPals: lulluDeployed,
+    ownedIdlePals: findIdleBySpecies('LeafPrincess'),
+  });
+
+  const pruneliaDeployed = findDeployedBySpecies('BlueberryFairy');
+  const pruneliaYieldBonusPct = pruneliaDeployed.reduce(
+    (s, p) => s + scaleByStar(p.condensationStar, [18, 22, 26, 30, 35]),
+    0
+  );
+  const pruneliaYieldMult = 1 + pruneliaYieldBonusPct / 100;
+  baseAuraChecklist.push({
+    id: 'aura_prunelia',
+    kind: 'global_aura',
+    speciesId: 'BlueberryFairy',
+    labelZh: '梅莉姆 · 农田收获增产',
+    effectZh: '全据点农田作物收获量 +18~35%（每只按星级）',
+    stackRuleZh: '可多只叠加',
+    relevant: foodFarmCount > 0 || pruneliaDeployed.length > 0,
+    active: pruneliaDeployed.length > 0,
+    activeCount: pruneliaDeployed.length,
+    activeEffectSummaryZh:
+      pruneliaDeployed.length > 0 ? `在岗 ${pruneliaDeployed.length} 只 · 农田收获量 +${pruneliaYieldBonusPct}%` : undefined,
+    deployedPals: pruneliaDeployed,
+    ownedIdlePals: findIdleBySpecies('BlueberryFairy'),
+  });
+
+  const bralohaDeployed = findDeployedBySpecies('Plesiosaur');
+  const bralohaEggPct = bralohaDeployed.reduce(
+    (m, p) => Math.max(m, scaleByStar(p.condensationStar, [20, 27, 35, 42, 50])),
+    0
+  );
+  baseAuraChecklist.push({
+    id: 'aura_braloha',
+    kind: 'global_aura',
+    speciesId: 'Plesiosaur',
+    labelZh: '梁叶龙 · 配种产蛋加速',
+    effectZh: '全据点配种牧场产蛋速度 +20~50%',
+    stackRuleZh: '不可叠加',
+    relevant: breedCount > 0 || bralohaDeployed.length > 0,
+    active: bralohaDeployed.length > 0,
+    activeCount: bralohaDeployed.length,
+    activeEffectSummaryZh:
+      bralohaDeployed.length > 0
+        ? `已生效 · 配种产蛋 +${bralohaEggPct}%${breedCount === 0 ? '（本据点当前无配种牧场）' : ''}`
+        : undefined,
+    deployedPals: bralohaDeployed,
+    ownedIdlePals: findIdleBySpecies('Plesiosaur'),
+  });
+
+  const thunderBirdDeployed = findDeployedBySpecies('ThunderFluffyBird');
+  const thunderHatchPct = thunderBirdDeployed.reduce(
+    (m, p) => Math.max(m, scaleByStar(p.condensationStar, [20, 25, 30, 35, 40])),
+    0
+  );
+  baseAuraChecklist.push({
+    id: 'aura_thunder_bird',
+    kind: 'global_aura',
+    speciesId: 'ThunderFluffyBird',
+    labelZh: '雷云鹫 · 孵蛋速度加速',
+    effectZh: '全据点帕鲁蛋孵化速度 +20~40%',
+    stackRuleZh: '不可叠加',
+    relevant: breedCount > 0 || hatcherCount > 0 || thunderBirdDeployed.length > 0,
+    active: thunderBirdDeployed.length > 0,
+    activeCount: thunderBirdDeployed.length,
+    activeEffectSummaryZh: thunderBirdDeployed.length > 0 ? `已生效 · 孵化速度 +${thunderHatchPct}%` : undefined,
+    deployedPals: thunderBirdDeployed,
+    ownedIdlePals: findIdleBySpecies('ThunderFluffyBird'),
+  });
+
+  const anubisDeployedCount = findDeployedBySpecies('Anubis').length;
+  const sekhmetDeployed = findDeployedBySpecies('Sekhmet');
+  const sekhmetAnubisBoostPct = sekhmetDeployed.reduce(
+    (m, p) => Math.max(m, scaleByStar(p.condensationStar, [20, 25, 30, 35, 40])),
+    0
+  );
+  baseAuraChecklist.push({
+    id: 'aura_sekhmet',
+    kind: 'global_aura',
+    speciesId: 'Sekhmet',
+    labelZh: '塞赫麦特 · 阿努比斯工速增幅',
+    effectZh: '据点内所有阿努比斯工作速度 +20~40%',
+    stackRuleZh: '不可叠加',
+    relevant: anubisDeployedCount > 0 || sekhmetDeployed.length > 0,
+    active: sekhmetDeployed.length > 0 && anubisDeployedCount > 0,
+    activeCount: sekhmetDeployed.length,
+    activeEffectSummaryZh:
+      sekhmetDeployed.length > 0
+        ? anubisDeployedCount > 0
+          ? `已生效 · 正在增幅 ${anubisDeployedCount} 只阿努比斯 (+${sekhmetAnubisBoostPct}%)`
+          : '已在岗（当前据点暂无阿努比斯受加成）'
+        : undefined,
+    deployedPals: sekhmetDeployed,
+    ownedIdlePals: findIdleBySpecies('Sekhmet'),
+  });
+
+  const jellyFairyDeployed = findDeployedBySpecies('JellyfishFairy');
+  const jellyGhostDeployed = findDeployedBySpecies('JellyfishGhost');
+  const jellyPairActive = jellyFairyDeployed.length > 0 && jellyGhostDeployed.length > 0;
+  const jellyFairyBoostPct = jellyPairActive
+    ? jellyFairyDeployed.reduce((m, p) => Math.max(m, scaleByStar(p.condensationStar, [50, 65, 80, 100, 120])), 0)
+    : 0;
+  const jellyGhostBoostPct = jellyPairActive
+    ? jellyGhostDeployed.reduce((m, p) => Math.max(m, scaleByStar(p.condensationStar, [50, 65, 80, 100, 120])), 0)
+    : 0;
+  baseAuraChecklist.push({
+    id: 'aura_jellyfish_pair',
+    kind: 'global_aura',
+    speciesId: 'JellyfishFairy',
+    labelZh: '海月仙 + 海月灵 · 双人浇水联动',
+    effectZh: '两者同时在据点时，互相浇水工速 +50~120%',
+    stackRuleZh: '双人联动 · 不可叠加',
+    workType: 'Watering',
+    relevant: jellyFairyDeployed.length > 0 || jellyGhostDeployed.length > 0,
+    active: jellyPairActive,
+    activeCount: jellyFairyDeployed.length + jellyGhostDeployed.length,
+    activeEffectSummaryZh: jellyPairActive
+      ? `双人已联动 · 浇水工速 +${Math.max(jellyFairyBoostPct, jellyGhostBoostPct)}%`
+      : jellyFairyDeployed.length > 0 || jellyGhostDeployed.length > 0
+        ? '仅上阵其一，补齐另一只即可触发浇水联动'
+        : undefined,
+    deployedPals: [...jellyFairyDeployed, ...jellyGhostDeployed],
+    ownedIdlePals: [...findIdleBySpecies('JellyfishFairy'), ...findIdleBySpecies('JellyfishGhost')].slice(0, 3),
+  });
+
+  const kingWhaleDeployed = findDeployedBySpecies('KingWhale');
+  baseAuraChecklist.push({
+    id: 'aura_king_whale',
+    kind: 'global_aura',
+    speciesId: 'KingWhale',
+    labelZh: '奥沧鲸 · 据点空防炮击',
+    effectZh: '据点上空持续盘旋并远程炮轰入侵敌人',
+    stackRuleZh: '每据点限 1 只',
+    relevant: kingWhaleDeployed.length > 0,
+    active: kingWhaleDeployed.length > 0,
+    activeCount: kingWhaleDeployed.length,
+    activeEffectSummaryZh: kingWhaleDeployed.length > 0 ? '已在岗 · 据点空防值守中' : undefined,
+    deployedPals: kingWhaleDeployed,
+    ownedIdlePals: findIdleBySpecies('KingWhale'),
+  });
+
+  // 3c) 1.0/1.1 唯一全据点被动光环词条：「育婴师」(MutationPal_Babysitter)
+  const babysitterDeployed = currentWorkers.filter((p) => p.passiveIds.includes('MutationPal_Babysitter'));
+  const babysitterIdle = uniqueIdleList
+    .filter((p) => p.passiveIds.includes('MutationPal_Babysitter'))
+    .sort((a, b) => b.level - a.level)
+    .slice(0, 3);
+  baseAuraChecklist.push({
+    id: 'aura_passive_babysitter',
+    kind: 'passive_aura',
+    passiveId: 'MutationPal_Babysitter',
+    labelZh: '词条「育婴师」· 配种/孵化双加速',
+    effectZh: '携此彩词条驻守据点：配种产蛋 +30%、孵化 +30%',
+    stackRuleZh: '全据点被动光环词条',
+    relevant: breedCount > 0 || hatcherCount > 0 || babysitterDeployed.length > 0,
+    active: babysitterDeployed.length > 0,
+    activeCount: babysitterDeployed.length,
+    activeEffectSummaryZh:
+      babysitterDeployed.length > 0
+        ? `在岗 ${babysitterDeployed.length} 只携带「育婴师」· 产蛋/孵化 +30%`
+        : undefined,
+    deployedPals: babysitterDeployed,
+    ownedIdlePals: babysitterIdle,
+  });
+
+  // 合并最终 SAN 减免（按 1.1 实机规则：α波发生器与菇波不叠加取较大值；进阶监控台与诊疗所独立加算）
+  const waveOrShroomerSanPct = Math.max(alphaWaveSanPct, shroomerSanReducePct);
+  const totalBaseSanReducePct = Math.min(90, waveOrShroomerSanPct + advMonitorSanPct + clinicSanPct);
 
   function measureWorkType(workType: WorkSuitabilityType) {
     let maxLv = 0;
@@ -481,15 +1055,24 @@ export function auditBaseCampCore(req: BaseAuditRequest): BaseAuditResult {
     for (const worker of currentWorkers) {
       const sp = speciesLookup.get(worker.speciesId);
       if (!sp) continue;
-      const effectiveLv = getEffectiveWorkLevel(worker, sp, workType);
+      const effectiveLv = getEffectiveWorkLevel(worker, sp, workType, workPlus1Providers);
       if (effectiveLv > 0) {
         dayWorkers++;
         maxLv = Math.max(maxLv, effectiveLv);
         sumLv += effectiveLv;
         const baseWeight = WORK_LEVEL_WEIGHT[effectiveLv] ?? 1;
         totalScore += baseWeight;
-        const speedPct = getWorkSpeedBonusPct(worker, passiveMap);
-        const speedMult = Math.max(0.5, 1 + Math.min(200, speedPct) / 100);
+        let speedPct = getWorkSpeedBonusPct(worker, passiveMap);
+        // 塞赫麦特：据点中全部阿努比斯工速 +20~40%
+        if (sekhmetAnubisBoostPct > 0 && sp.id.toLowerCase() === 'anubis') {
+          speedPct += sekhmetAnubisBoostPct;
+        }
+        // 海月仙 + 海月灵双人浇水联动
+        if (workType === 'Watering' && jellyPairActive) {
+          if (sp.id.toLowerCase() === 'jellyfishfairy') speedPct += jellyFairyBoostPct;
+          if (sp.id.toLowerCase() === 'jellyfishghost') speedPct += jellyGhostBoostPct;
+        }
+        const speedMult = Math.max(0.5, 1 + Math.min(260, speedPct) / 100);
         sumSpeedMult += speedMult;
         const nocturnal = isPalNocturnal(worker, sp, passiveMap);
         const uptime = nocturnal ? 1.0 : 0.72;
@@ -790,8 +1373,7 @@ export function auditBaseCampCore(req: BaseAuditRequest): BaseAuditResult {
     });
   }
 
-  // 4) 农田口粮产出（受播种/浇水/采集三环木桶效应约束）
-  const foodFarmCount = countMatching((id) => /^FarmBlock|^AncientFarmBlock/i.test(id));
+  // 4) 农田口粮产出（受播种/浇水/采集三环木桶效应约束 + 春彩娘生长提速 + 梅莉姆收获增产！）
   let estimatedFoodOutputPerHour = 0;
   let cropFoodOutputPerHour = 0;
   if (foodFarmCount > 0) {
@@ -805,16 +1387,24 @@ export function auditBaseCampCore(req: BaseAuditRequest): BaseAuditResult {
     if (wateringStats.dayWorkers === 0) missingLinks.push('浇水');
     if (collectionStats.dayWorkers === 0) missingLinks.push('采集');
 
+    const farmAuraMult = lulluGrowthMult * pruneliaYieldMult;
     cropFoodOutputPerHour =
       missingLinks.length > 0
         ? 0
-        : Math.min(Math.round(foodFarmCount * 55 * gearOutputMult), Math.round(minChainPower * 12));
+        : Math.min(
+            Math.round(foodFarmCount * 55 * gearOutputMult * farmAuraMult),
+            Math.round(minChainPower * 12 * farmAuraMult)
+          );
     estimatedFoodOutputPerHour += cropFoodOutputPerHour;
     const farmWorkersMerged = [
       ...seedingStats.matchedWorkers,
       ...wateringStats.matchedWorkers,
       ...collectionStats.matchedWorkers,
     ];
+    const farmAuraNote =
+      farmAuraMult > 1.001
+        ? ` × 农田光环 ${farmAuraMult.toFixed(2)}×${lulluDeployed.length > 0 ? `(春彩娘×${lulluDeployed.length})` : ''}${pruneliaDeployed.length > 0 ? `(梅莉姆×${pruneliaDeployed.length})` : ''}`
+        : '';
     productionEstimates.push({
       key: 'food_crop',
       labelZh: '农田食材产出',
@@ -832,13 +1422,12 @@ export function auditBaseCampCore(req: BaseAuditRequest): BaseAuditResult {
       formulaZh:
         missingLinks.length > 0
           ? `三环缺项：${missingLinks.join(' / ')}`
-          : `min(播种 ${Math.round(seedingStats.effectiveHourlyPower)}, 浇水 ${Math.round(wateringStats.effectiveHourlyPower)}, 采集 ${Math.round(collectionStats.effectiveHourlyPower)}) × 12，上限 ${Math.round(foodFarmCount * 55 * gearOutputMult)} 份/时`,
+          : `min(播种 ${Math.round(seedingStats.effectiveHourlyPower)}, 浇水 ${Math.round(wateringStats.effectiveHourlyPower)}, 采集 ${Math.round(collectionStats.effectiveHourlyPower)}) × 12${farmAuraNote}，上限 ${Math.round(foodFarmCount * 55 * gearOutputMult * farmAuraMult)} 份/时`,
       workerBreakdown: summarizeWorkersBySpecies(farmWorkersMerged),
     });
   }
 
-  // 5) 家畜牧场副产物（严格按物种区分：产蛋/奶/蜜/红莓的食材宠 vs 产帕鲁油/体液/羊毛/器官的素材宠）
-  const ranchCount = facilityCounts.get('MonsterFarm') ?? 0;
+  // 5) 家畜牧场副产物（严格按物种区分：产蛋/奶/蜜/红莓/棉花糖/蘑菇的食材宠 vs 产帕鲁油/体液/羊毛/器官的素材宠）
   let edibleRanchWorkersCount = 0;
   let materialRanchWorkersCount = 0;
   let ranchFoodOutputPerHour = 0;
@@ -943,12 +1532,17 @@ export function auditBaseCampCore(req: BaseAuditRequest): BaseAuditResult {
     });
   }
 
-  // === 据点可持续发展 4 大底线检测（每一项都附可核验数值比例与实建设施依据） ===
-  const totalFoodAmountPoints = currentWorkers.reduce((sum, w) => {
+  // === 据点可持续发展 4 大底线检测（计入单体食量词条 + 棉花糖/可可棉花糖省粮光环 + 高阶温泉/监控台/诊疗所/菇波） ===
+  const rawFoodAmountPoints = currentWorkers.reduce((sum, w) => {
     const sp = speciesLookup.get(w.speciesId);
     return sum + (sp?.foodAmount ?? 4);
   }, 0);
-  const totalFoodDemandPerHour = Math.round(totalFoodAmountPoints * 3.0 * gearHungerMult);
+  const adjustedFoodAmountPoints = currentWorkers.reduce((sum, w) => {
+    const sp = speciesLookup.get(w.speciesId);
+    return sum + (sp?.foodAmount ?? 4) * getIndividualHungerMult(w, passiveMap);
+  }, 0);
+  const baseHungerAuraMult = Math.max(0.5, 1 - baseHungerAuraReducePct / 100);
+  const totalFoodDemandPerHour = Math.round(adjustedFoodAmountPoints * 3.0 * gearHungerMult * baseHungerAuraMult);
   const kitchenCount = countMatching((id) =>
     /^(CookingStove|ElectricKitchen|HugeKitchen|HighTechKitchen|AncientCookingStove|CampFire)/i.test(id)
   );
@@ -959,8 +1553,12 @@ export function auditBaseCampCore(req: BaseAuditRequest): BaseAuditResult {
   let foodDetail = `农田+牧场食材约 ${estimatedFoodOutputPerHour} 份/时，覆盖在岗 ${currentWorkers.length} 只消耗（${totalFoodDemandPerHour} 份/时）。`;
   const foodEvidence: string[] = [
     `饲料箱 ×${baseCamp.foodBoxCount}`,
-    `总食量点 ${totalFoodAmountPoints}`,
+    `总食量点 ${rawFoodAmountPoints}`,
   ];
+  if (baseHungerAuraReducePct > 0) foodEvidence.push(`棉花糖光环 -${baseHungerAuraReducePct}% 饱腹消耗`);
+  if (Math.abs(adjustedFoodAmountPoints - rawFoodAmountPoints) >= 1) {
+    foodEvidence.push(`词条折算食量 ${adjustedFoodAmountPoints.toFixed(0)}`);
+  }
   if (foodFarmCount > 0) foodEvidence.push(`农田 ×${foodFarmCount}（~${cropFoodOutputPerHour}/时）`);
   if (edibleRanchWorkersCount > 0) foodEvidence.push(`食材放牧 ${edibleRanchWorkersCount} 只（~${ranchFoodOutputPerHour}/时）`);
   if (materialRanchWorkersCount > 0) foodEvidence.push(`素材放牧 ${materialRanchWorkersCount} 只（不产口粮）`);
@@ -991,16 +1589,35 @@ export function auditBaseCampCore(req: BaseAuditRequest): BaseAuditResult {
       ? 100
       : Math.min(100, Math.round((estimatedFoodOutputPerHour / totalFoodDemandPerHour) * 100));
 
-  // SAN 与心理（计入 α 波发生器减免！）
+  // SAN 与心理（计入 Spa3 和风/古代温泉、α波/菇波不叠加取大、进阶监控台、诊疗所与恶魔之手/仙人等个体词条！）
+  const spa3Count = facilityCounts.get('Spa3') ?? 0;
+  const ancientSpaCount = facilityCounts.get('Ancient_Spa') ?? 0;
+  const effectiveSpringPower =
+    baseCamp.hotSpringCount + spa3Count * 0.25 + ancientSpaCount * 0.5;
   const baseWorkersPerSpring = workGear === 'brutal' ? 4 : workGear === 'hard' ? 5 : 7;
-  const effectiveWorkersPerSpring = sanDrainReducePct > 0 ? Math.round(baseWorkersPerSpring * 1.25) : baseWorkersPerSpring;
+  const sanReliefMult = 1 + Math.min(1.5, totalBaseSanReducePct / 60);
+  const effectiveWorkersPerSpring = Math.max(baseWorkersPerSpring, Math.round(baseWorkersPerSpring * sanReliefMult));
   const recommendedSprings =
     currentWorkers.length >= 4 ? Math.ceil(currentWorkers.length / effectiveWorkersPerSpring) : 0;
+
   const sanEvidence: string[] = [
     `帕鲁床 ${baseCamp.palBedCount}/${currentWorkers.length}`,
     `温泉 ×${baseCamp.hotSpringCount}（建议 ≥${recommendedSprings}）`,
   ];
-  if (sanDrainReducePct > 0) sanEvidence.push(`α波发生器（降SAN消耗 ${sanDrainReducePct}%）`);
+  if (ancientSpaCount > 0) sanEvidence.push(`古代文明温泉 ×${ancientSpaCount}`);
+  if (spa3Count > 0) sanEvidence.push(`和风温泉 ×${spa3Count}`);
+  if (alphaWaveSanPct > 0 || shroomerSanReducePct > 0) {
+    if (shroomerSanReducePct >= alphaWaveSanPct && shroomerSanReducePct > 0) {
+      sanEvidence.push(`菇波光环（降SAN -${shroomerSanReducePct}%${alphaWaveSanPct > 0 ? ' · 覆盖α波' : ''}）`);
+    } else {
+      sanEvidence.push(`α波发生器（降SAN -${alphaWaveSanPct}%）`);
+    }
+  }
+  if (advMonitorSanPct > 0) sanEvidence.push(`进阶监控台（降SAN -${advMonitorSanPct}%）`);
+  if (clinicSanPct > 0) sanEvidence.push(`诊疗所卫生（降SAN -${clinicSanPct}%）`);
+  const highSanDrainCount = currentWorkers.filter((w) => getIndividualSanDrainDeltaPct(w) > 0).length;
+  if (highSanDrainCount > 0) sanEvidence.push(`高掉SAN词条(恶魔之手等) ${highSanDrainCount} 只`);
+
   const negativeWorkers = currentWorkers.filter((w) =>
     w.passiveIds.some((pid) => passiveMap.get(pid)?.tier === 'negative')
   );
@@ -1010,30 +1627,30 @@ export function auditBaseCampCore(req: BaseAuditRequest): BaseAuditResult {
 
   let sanStatus: 'ok' | 'warn' | 'error' = 'ok';
   let sanHeadline = '食宿与回 SAN 稳健';
-  let sanDetail = `床位 ${baseCamp.palBedCount}/${currentWorkers.length}、温泉 ${baseCamp.hotSpringCount} 座${sanDrainReducePct > 0 ? ' + α波发生器' : ''}，满足当前强度挂机恢复。`;
+  let sanDetail = `床位 ${baseCamp.palBedCount}/${currentWorkers.length}、温泉 ${baseCamp.hotSpringCount} 座${totalBaseSanReducePct > 0 ? ` + 全据点降SAN -${totalBaseSanReducePct}%` : ''}，满足当前强度挂机恢复。`;
   if (baseCamp.palBedCount < currentWorkers.length) {
     sanStatus = 'error';
     sanHeadline = `床位不足（缺 ${currentWorkers.length - baseCamp.palBedCount} 张）`;
     sanDetail = '帕鲁无床睡觉会持续掉 SAN，很快引发抑郁、骨折或偷懒。';
-  } else if (workGear === 'brutal' && baseCamp.hotSpringCount < recommendedSprings) {
+  } else if (workGear === 'brutal' && effectiveSpringPower < recommendedSprings) {
     sanStatus = 'error';
     sanHeadline = '「残酷」超频下温泉严重不足';
     sanDetail = `残酷档 SAN 消耗翻倍，${currentWorkers.length} 只在岗建议至少 ${recommendedSprings} 座高阶温泉（当前 ${baseCamp.hotSpringCount} 座）。`;
-  } else if (recommendedSprings > 0 && baseCamp.hotSpringCount < recommendedSprings) {
+  } else if (recommendedSprings > 0 && effectiveSpringPower < recommendedSprings) {
     sanStatus = 'warn';
     sanHeadline = `温泉偏少（建议 ${recommendedSprings} 座）`;
-    sanDetail = `当前 ${baseCamp.hotSpringCount} 座温泉，${workGear === 'hard' ? '卖力档下 ' : ''}高强度挂机容易出现 SAN 偏低。`;
+    sanDetail = `当前 ${baseCamp.hotSpringCount} 座温泉，${workGear === 'hard' ? '卖力档下 ' : ''}高强度挂机容易出现 SAN 偏低（建 α波/诊疗所或放菇波可降低需求）。`;
   } else if (workGear === 'brutal') {
     sanStatus = 'warn';
     sanHeadline = '「残酷」档需常备药品与熟食';
-    sanDetail = '温泉数量达标，但残酷超频仍会加速伤病，建议常备药品柜并喂高级料理。';
+    sanDetail = '温泉与减 SAN 配置达标，但残酷超频仍会加速伤病，建议常备诊疗所/药品柜并喂高级料理。';
   }
   const sanRatioPct =
     baseCamp.palBedCount < currentWorkers.length
       ? Math.round((baseCamp.palBedCount / Math.max(1, currentWorkers.length)) * 60)
       : recommendedSprings <= 0
         ? 100
-        : Math.min(100, Math.round((baseCamp.hotSpringCount / recommendedSprings) * 100));
+        : Math.min(100, Math.round((effectiveSpringPower / recommendedSprings) * 100));
 
   // 电力与夜班（明确点出实建发电机、蓄电池、发电帕鲁和具体耗电设施清单！）
   const powerEvidence: string[] = [];
@@ -1287,6 +1904,7 @@ export function auditBaseCampCore(req: BaseAuditRequest): BaseAuditResult {
       ratioPercent: Math.round(powerFulfillment * 100),
       detailZh: powerDetail,
       evidenceTags: powerEvidence,
+      jumpWorkType: powerStatus !== 'ok' ? 'GenerateElectricity' : undefined,
     },
     {
       key: 'logistics',
@@ -1298,6 +1916,7 @@ export function auditBaseCampCore(req: BaseAuditRequest): BaseAuditResult {
       ratioPercent: logisticsRatioPct,
       detailZh: logisticsDetail,
       evidenceTags: logisticsEvidence,
+      jumpWorkType: logisticsStatus !== 'ok' ? 'Transport' : undefined,
     },
   ];
   const hasErr = pillars.some((p) => p.status === 'error');
@@ -1322,6 +1941,8 @@ export function auditBaseCampCore(req: BaseAuditRequest): BaseAuditResult {
     healthScore,
     scoreBreakdown,
     activeBuffs,
+    buffFacilityChecklist,
+    baseAuraChecklist,
     alerts,
     workBreakdown,
     productionEstimates,

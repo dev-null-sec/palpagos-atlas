@@ -16,11 +16,11 @@
     ]
   },
   "base": {
-    "durationSec": 12.58,
+    "durationSec": 10.92,
     "stepTimes": [
       0,
-      3.83,
-      7.92
+      4.5,
+      7.42
     ]
   },
   "atlas": {

@@ -346,33 +346,37 @@ def main():
 
         eff_types = [str(s.get(f"efftype{i}", "")) for i in range(1, 5)]
         eff_vals = [float(s.get(f"effect{i}", 0) or 0) for i in range(1, 5)]
+        is_trainer_only = sid.startswith("Trainer") or sid.startswith("Player")
         effects = {}
         tags = []
         for et, ev in zip(eff_types, eff_vals):
-            if "CraftSpeed" in et:
+            if "CraftSpeed" in et and not is_trainer_only:
                 effects["workSpeedPct"] = effects.get("workSpeedPct", 0) + ev
                 if "work_speed" not in tags:
                     tags.append("work_speed")
-            if "MoveSpeed" in et:
+            if "MoveSpeed" in et and not is_trainer_only:
                 effects["moveSpeedPct"] = effects.get("moveSpeedPct", 0) + ev
                 if "move_speed" not in tags:
                     tags.append("move_speed")
-            if "ShotAttack" in et or "MeleeAttack" in et:
+            if ("ShotAttack" in et or "MeleeAttack" in et) and not is_trainer_only:
                 if "attackPct" not in effects:
                     effects["attackPct"] = ev
                 if "attack" not in tags:
                     tags.append("attack")
-            if "Defense" in et:
+            if "Defense" in et and not is_trainer_only:
                 effects["defensePct"] = effects.get("defensePct", 0) + ev
                 if "defense" not in tags:
                     tags.append("defense")
             if "Sanity" in et:
-                effects["sanDropReducePct"] = abs(ev)
-                if "san_save" not in tags:
+                # 负值表示减缓 SAN 下降（正向收益），正值表示加快 SAN 消耗（负面）
+                reduce_val = -ev
+                effects["sanDropReducePct"] = reduce_val
+                if reduce_val > 0 and "san_save" not in tags:
                     tags.append("san_save")
-            if "FullStomach" in et:
-                effects["hungerReducePct"] = abs(ev)
-                if "hunger_save" not in tags:
+            if "FullStomach" in et or "Stomach" in et:
+                reduce_val = -ev
+                effects["hungerReducePct"] = reduce_val
+                if reduce_val > 0 and "hunger_save" not in tags:
                     tags.append("hunger_save")
         if "NonSleep" in sid or "Nocturnal" in sid or "Vampire" in sid:
             effects["grantsNocturnal"] = True
