@@ -24,6 +24,7 @@ export interface HabitatDataset {
 const props = defineProps<{
   speciesId: string;
   speciesName: string;
+  speciesIcon?: string;
   habitat: SpeciesHabitatRecord | null;
   loading?: boolean;
   hasFieldBoss?: boolean;
@@ -64,6 +65,12 @@ const hasTreeData = computed(() => {
 });
 
 const hasAnyMapData = computed(() => hasWorldData.value || hasTreeData.value);
+
+const hasWildCloud = computed(() => {
+  const h = props.habitat;
+  if (!h) return false;
+  return Boolean(h.dayWorld?.length || h.nightWorld?.length || h.dayTree?.length || h.nightTree?.length);
+});
 
 const dayPoints = computed(() =>
   activeLayer.value === 'tree' ? props.habitat?.dayTree ?? [] : props.habitat?.dayWorld ?? []
@@ -328,9 +335,9 @@ onMounted(() => {
         </n-tag>
       </div>
 
-      <div v-if="hasAnyMapData" style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-        <!-- 昼/夜/同显开关（仿 Paldb / 实机图鉴） -->
-        <div class="wb-hab-seg" role="group" aria-label="昼夜栖息切换">
+      <div v-if="hasAnyMapData && (hasWildCloud || (hasWorldData && hasTreeData))" style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+        <!-- 昼/夜/同显开关（仅在存在野生分布云图时展示） -->
+        <div v-if="hasWildCloud" class="wb-hab-seg" role="group" aria-label="昼夜栖息切换">
           <button
             type="button"
             class="wb-hab-seg-btn"
@@ -431,24 +438,33 @@ onMounted(() => {
             height="1024"
             class="wb-habitat-cloud-canvas"
           />
-          <!-- 野外 Alpha 头目固定点位标 -->
+          <!-- 野外 Alpha 头目固定点位标（直接显示该头目实机圆形头像 + 等级徽标） -->
           <button
             v-for="(bp, idx) in bossPoints"
             :key="idx"
             type="button"
             class="wb-hab-boss-pin"
+            :class="{ 'has-avatar': Boolean(speciesIcon) }"
             data-hab-ui
             :style="{
               left: `${(bp[0] / 1024) * 100}%`,
               top: `${(bp[1] / 1024) * 100}%`,
               transform: `translate(-50%, -50%) scale(${(1 / Math.sqrt(zoom)).toFixed(3)})`,
             }"
-            :title="`野外头目 ${bp[4] ? `Lv.${bp[4]} ` : ''}(${bp[2]}, ${bp[3]})`"
+            :title="`野外头目 ${speciesName}${bp[4] ? ` Lv.${bp[4]}` : ''} (${bp[2]}, ${bp[3]})`"
             @mouseenter="hoveredBoss = bp"
             @mouseleave="hoveredBoss = null"
             @click.stop="hasFieldBoss ? emit('locate-boss') : (hoveredBoss = bp)"
           >
-            <span class="wb-hab-boss-core">B</span>
+            <img
+              v-if="speciesIcon"
+              :src="speciesIcon"
+              :alt="speciesName"
+              class="wb-hab-boss-avatar"
+              draggable="false"
+            />
+            <span v-else class="wb-hab-boss-core">B</span>
+            <span v-if="bp[4] > 0" class="wb-hab-boss-lv tabular-nums">Lv.{{ bp[4] }}</span>
           </button>
         </div>
 

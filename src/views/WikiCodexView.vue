@@ -836,6 +836,7 @@ const learnersOfSelectedSkill = computed(() => {
         <PalHabitatMap
           :species-id="selectedSpecies.id"
           :species-name="selectedSpecies.nameZh"
+          :species-icon="selectedSpecies.iconPath"
           :habitat="selectedSpeciesHabitat"
           :loading="habitatLoading"
           :has-field-boss="bossSpeciesSet.has(selectedSpecies.id.toLowerCase())"
