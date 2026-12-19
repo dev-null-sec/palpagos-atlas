@@ -85,6 +85,49 @@ for (const mapIcon of [
   checkRelAsset(mapIcon);
 }
 
+for (const baseIcon of [
+  './icons/base/palbox.webp',
+  './icons/base/work_stand.webp',
+  './icons/base/pal_bed.webp',
+  './icons/base/factory.webp',
+  './icons/base/furnace.webp',
+  './icons/base/generator.webp',
+  './icons/base/battery.webp',
+  './icons/base/container.webp',
+  './icons/base/oil_pump.webp',
+  './icons/base/monster_farm.webp',
+  './icons/base/breed_farm.webp',
+  './icons/base/food_box.webp',
+  './icons/base/kitchen.webp',
+  './icons/base/farm_block.webp',
+  './icons/base/spa.webp',
+  './icons/base/buff_beta.webp',
+  './icons/base/buff_alpha.webp',
+  './icons/base/buff_mining.webp',
+  './icons/base/buff_lumber.webp',
+  './icons/base/buff_silo.webp',
+  './icons/base/buff_fountain.webp',
+  './icons/base/buff_flower.webp',
+  './icons/base/buff_toolbox.webp',
+  './icons/base/buff_cauldron.webp',
+  './icons/base/buff_tower.webp',
+  './icons/base/buff_snowman.webp',
+  './icons/base/mat_oil.webp',
+  './icons/base/mat_copper.webp',
+  './icons/base/mat_coal.webp',
+  './icons/base/mat_sulfur.webp',
+  './icons/base/mat_quartz.webp',
+  './icons/base/mat_hexolite.webp',
+  './icons/base/mat_skyore.webp',
+  './icons/base/mat_stone.webp',
+  './icons/base/mat_wood.webp',
+  './icons/base/mat_salad.webp',
+  './icons/base/mat_egg.webp',
+  './icons/base/mat_paloil.webp',
+]) {
+  checkRelAsset(baseIcon);
+}
+
 assert(missingAssets.length === 0, `Missing referenced assets in public/: ${missingAssets.slice(0, 10).join(', ')}`);
 
 console.log(

@@ -10,7 +10,7 @@ import {
   resolveChildSpeciesWithCombo,
   DEFAULT_NODE_BUDGET,
 } from '../../src/workers/breeding-solver.core.ts';
-import { auditBaseCampCore, buildSpeciesLookup } from '../../src/workers/base-audit.core.ts';
+import { auditBaseCampCore, buildSpeciesLookup, dedupeBaseWorkers } from '../../src/workers/base-audit.core.ts';
 import { inspectSaveModStats, scopeSaveForPlayer } from '../../src/services/save-scoping.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -815,4 +815,82 @@ test('真实 2026 存档 326 只帕鲁端到端压测（通过环境变量 PALPA
       `  [REAL-BASE AUDIT] ${camp.name}: score=${audit.healthScore}, alerts=${audit.alerts.map((a) => a.title).join(' | ')}`
     );
   }
+});
+
+test('据点透明体检：全局箱重复 ID 去重、11 项增益雕像、放牧食材/素材分流与 100 分扣分账单恒等式', () => {
+  // 1) dedupeBaseWorkers 必须过滤 GlobalPalStorage 同 instanceId 副本且优先保留 location.kind === 'base'
+  const duplicatedPool = [
+    makePal({ instanceId: 'DUP_1', speciesId: 'Anubis', location: { kind: 'global_storage', boxPage: 1, boxSlot: 1 } }),
+    makePal({ instanceId: 'DUP_1', speciesId: 'Anubis', location: { kind: 'base', baseCampId: 'B1' } }),
+    makePal({ instanceId: 'UNIQUE_2', speciesId: 'ChickenPal', location: { kind: 'base', baseCampId: 'B1' } }),
+  ];
+  const deduped = dedupeBaseWorkers(['DUP_1', 'UNIQUE_2'], duplicatedPool);
+  assert.equal(deduped.length, 2, '重复 instanceId 必须去重为 2 只');
+  assert.equal(deduped.find((p) => p.instanceId === 'DUP_1')?.location.kind, 'base', '应优先保留据点本体记录');
+
+  // 2) 纯素材放牧（趴趴鲶/美露帕/绸笠蛾）不计入口粮产出，骑士蜂/波霸牛/皮皮鸡计入食材产出
+  const ranchPals = [
+    makePal({ instanceId: 'R_OIL', speciesId: 'LazyCatfish', location: { kind: 'base', baseCampId: 'B_RANCH' } }),
+    makePal({ instanceId: 'R_WOOL', speciesId: 'Alpaca', location: { kind: 'base', baseCampId: 'B_RANCH' } }),
+    makePal({ instanceId: 'R_CLOTH', speciesId: 'WhiteMoth', location: { kind: 'base', baseCampId: 'B_RANCH' } }),
+  ];
+  const matOnlyAudit = auditBaseCampCore({
+    baseCamp: {
+      baseCampId: 'B_RANCH',
+      name: '素材牧场',
+      guildId: 'G1',
+      level: 20,
+      pixelX: 500,
+      pixelY: 500,
+      gameX: 0,
+      gameY: 0,
+      workerPalIds: ['R_OIL', 'R_WOOL', 'R_CLOTH'],
+      facilities: [{ instanceId: 'MF1', objectId: 'MonsterFarm', isBuilt: true }],
+      storedSchematicItemIds: [],
+      palBedCount: 4,
+      hotSpringCount: 1,
+      foodBoxCount: 1,
+    },
+    focus: 'balanced',
+    candidatePals: ranchPals,
+    lockedOtherBasePalIds: [],
+    gameData,
+  });
+  assert.equal(matOnlyAudit.sustainability?.estimatedFoodOutputPerHour, 0, '纯素材放牧宠不得虚报口粮产出');
+  assert.ok(matOnlyAudit.productionEstimates?.some((e) => e.key === 'ranch_material' && e.estimatedPerHour > 0));
+  assert.ok(!matOnlyAudit.productionEstimates?.some((e) => e.key === 'ranch_food'));
+
+  // 3) 真实示范存档 3 座据点全量核验：Base #2 去重 19 只、11 项增益雕像全识别、每座据点严格满足 100 + sum(delta) === healthScore
+  const demoSave = JSON.parse(fs.readFileSync(path.join(repoRoot, 'public/data/game/demo_save.json'), 'utf8'));
+  for (const camp of demoSave.baseCamps) {
+    const locked = demoSave.baseCamps
+      .filter((b) => b.baseCampId !== camp.baseCampId)
+      .flatMap((b) => b.workerPalIds);
+    const res = auditBaseCampCore({
+      baseCamp: camp,
+      focus: 'balanced',
+      workGear: 'normal',
+      candidatePals: demoSave.pals,
+      lockedOtherBasePalIds: locked,
+      gameData,
+    });
+    const sumDelta = (res.scoreBreakdown ?? []).reduce((s, d) => s + d.delta, 0);
+    const expectedScore = Math.max(10, Math.min(100, 100 + sumDelta));
+    assert.equal(res.healthScore, expectedScore, `${camp.name} 评分必须与 100 + 扣分明细严格一致`);
+    assert.equal(res.dedupedWorkerCount, camp.workerPalIds.length, `${camp.name} 去重在岗数应等于去重 workerPalIds`);
+  }
+  const hubCamp = demoSave.baseCamps[1];
+  const hubAudit = auditBaseCampCore({
+    baseCamp: hubCamp,
+    focus: 'balanced',
+    workGear: 'normal',
+    candidatePals: demoSave.pals,
+    lockedOtherBasePalIds: [],
+    gameData,
+  });
+  assert.equal(hubAudit.dedupedWorkerCount, 19, '高级矿脉枢纽去重在岗数应为 19（不再把全局箱副本算成 20）');
+  assert.equal(hubAudit.activeBuffs?.length, 11, '高级矿脉枢纽应完整识别 11 项实建增益雕像');
+  // 电力缺失不应在 power 和 workforce 里被重复扣两次分
+  const elecDeductions = (hubAudit.scoreBreakdown ?? []).filter((d) => d.reasonZh.includes('发电'));
+  assert.equal(elecDeductions.length, 1, '缺失发电帕鲁只应扣一次分，不得双重扣分');
 });

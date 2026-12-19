@@ -85,12 +85,33 @@ export interface BaseAuditRequest {
 export interface BaseProductionEstimate {
   key: string;
   labelZh: string;
+  category?: 'resource' | 'workforce';
+  iconPath?: string;
   facilityCount: number;
   workType: WorkSuitabilityType;
   estimatedPerHour: number;
   unitZh: string;
   status: 'optimal' | 'limited' | 'stalled';
   noteZh: string;
+  /** 透明展示具体计算公式与参与数值 */
+  formulaZh?: string;
+  /** 参与该产线的在岗帕鲁物种摘要（用于在 UI 展示真实头像） */
+  workerBreakdown?: Array<{ speciesId: string; count: number; maxLv: number }>;
+}
+
+export interface BaseBuffFacility {
+  id: string;
+  labelZh: string;
+  effectZh: string;
+  iconPath: string;
+  count: number;
+}
+
+export interface BaseScoreDeduction {
+  labelZh: string;
+  delta: number;
+  reasonZh: string;
+  category: 'bed_san' | 'food' | 'power' | 'logistics' | 'workforce' | 'passive';
 }
 
 export interface BaseSustainabilityCheck {
@@ -103,9 +124,13 @@ export interface BaseSustainabilityCheck {
   pillars: Array<{
     key: 'food' | 'san' | 'power' | 'logistics';
     labelZh: string;
+    iconPath?: string;
     status: 'ok' | 'warn' | 'error';
     headlineZh: string;
+    metricText?: string;
+    ratioPercent?: number;
     detailZh: string;
+    evidenceTags?: string[];
   }>;
 }
 
@@ -117,6 +142,8 @@ export interface WorkSuitabilityGap {
   currentTotalScore: number;
   nightCoverageRatio: number;
   status: 'ok' | 'understaffed' | 'missing' | 'night_halt';
+  /** 触发该工种需求的实建设施列表 */
+  demandFacilityNames?: string[];
   /** 针对该缺口的闲置高阶替补推荐（Top 3，供玩家自挑） */
   topIdleCandidates: Array<{
     pal: ParsedPalInstance;
@@ -128,7 +155,13 @@ export interface WorkSuitabilityGap {
 
 export interface BaseAuditResult {
   baseCampId: string;
+  /** 去重后的真实在岗帕鲁总数（排除跨世界全局箱重复 instanceId 副本） */
+  dedupedWorkerCount?: number;
   healthScore: number;
+  /** 100 分起评的逐项扣分明细账单（每一笔都能对照真实设施与帕鲁核验） */
+  scoreBreakdown?: BaseScoreDeduction[];
+  /** 检测到已生效的据点增益设施（α/β波发生器、矿镐架、喷泉、筒仓等） */
+  activeBuffs?: BaseBuffFacility[];
   alerts: Array<{ severity: 'error' | 'warn' | 'info'; title: string; detail: string }>;
   workBreakdown: WorkSuitabilityGap[];
   productionEstimates?: BaseProductionEstimate[];

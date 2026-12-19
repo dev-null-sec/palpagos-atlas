@@ -512,29 +512,31 @@ const SCENES = {
     rec.curY = 220;
     await rec.updateCursorVisual(rec.curX, rec.curY);
 
-    rec.markStep('切换多座据点查看底线与评分');
+    rec.markStep('切据点核对增益雕像与 100 分扣分账单');
     await rec.holdFrames(14);
-    await rec.clickByFn(`() => Array.from(document.querySelectorAll('.wb-layer-chip')).find(b => b.innerText.includes('油田基地'))`, { scrollIntoView: false });
+    await rec.clickByFn(`() => Array.from(document.querySelectorAll('.wb-base-tab')).find(b => b.innerText.includes('油田') || b.innerText.includes('#3'))`, { scrollIntoView: false });
     await sleep(220);
-    await rec.holdFrames(22);
-    await rec.clickByFn(`() => Array.from(document.querySelectorAll('.wb-layer-chip')).find(b => b.innerText.includes('高级矿脉'))`, { scrollIntoView: false });
+    await rec.holdFrames(18);
+    await rec.clickByFn(`() => Array.from(document.querySelectorAll('.wb-base-tab')).find(b => b.innerText.includes('高级矿脉') || b.innerText.includes('#2'))`, { scrollIntoView: false });
     await sleep(220);
-    await rec.holdFrames(12);
+    await rec.holdFrames(16);
 
-    rec.markStep('监控台换挡模拟每小时产能');
+    rec.markStep('监控台换挡看四大底线与产能公式');
     await rec.clickByFn(`() => Array.from(document.querySelectorAll('.n-radio-button')).find(b => b.innerText.includes('卖力'))`, { scrollIntoView: false });
     await sleep(180);
-    await rec.holdFrames(14);
-    await rec.smoothScrollWindow(310, 12);
+    await rec.holdFrames(12);
+    await rec.smoothScrollWindow(500, 12);
+    await rec.holdFrames(18);
+    await rec.smoothScrollWindow(1080, 12);
     await rec.holdFrames(22);
 
-    rec.markStep('按夜行/白班与负面词条排查在岗帕鲁');
-    await rec.smoothScrollWindow(640, 12);
-    await rec.holdFrames(12);
-    await rec.clickByFn(`() => Array.from(document.querySelectorAll('.n-radio-button')).find(b => b.innerText.trim() === '夜行')`, { scrollIntoView: false });
-    await rec.holdFrames(18);
+    rec.markStep('查箱内替补与按夜行/白班排查帕鲁');
+    await rec.smoothScrollWindow(1820, 14);
+    await rec.holdFrames(16);
+    await rec.clickByFn(`() => Array.from(document.querySelectorAll('.n-radio-button')).find(b => b.innerText.trim() === '夜行')`, { scrollIntoView: true });
+    await rec.holdFrames(16);
     await rec.clickByFn(`() => Array.from(document.querySelectorAll('.n-radio-button')).find(b => b.innerText.trim() === '白班')`, { scrollIntoView: false });
-    await rec.holdFrames(24);
+    await rec.holdFrames(22);
   },
 
   // 4. 全岛收集地图
