@@ -24,6 +24,7 @@ import {
   type BreedingPresetCategory,
 } from '@/data/breeding-presets';
 import { TEAM_PRESETS, TEAM_TRACK_META, type TeamFlexOption, type TeamMemberPreset, type TeamPreset, type TeamTrack } from '@/data/team-presets';
+import { ACTIVE_SKILL_META_MAP, RECOMMENDED_FRUIT_LIST, TRAP_SKILL_LIST } from '@/data/skill-meta';
 import { useToast } from '@/utils/toast';
 import PassiveBadge from '@/components/PassiveBadge.vue';
 import PalAvatar from '@/components/PalAvatar.vue';
@@ -177,13 +178,27 @@ function updateRequiredPassives(nextIds: string[]) {
 const speciesMap = computed(() => buildSpeciesLookup(props.gameData.species));
 const passiveMap = computed(() => new Map(props.gameData.passives.map((p) => [p.id, p])));
 const activeSkillMap = computed(() => {
-  const map = new Map<string, { nameZh: string; nameEn: string; element: string }>();
+  const map = new Map<
+    string,
+    { id: string; nameZh: string; nameEn: string; element: string; power: number; cooldown: number; hasSkillFruit?: boolean; isUnique?: boolean }
+  >();
   for (const s of props.gameData.activeSkills ?? []) {
     map.set(s.id, s);
     map.set(s.id.toLowerCase(), s);
   }
   return map;
 });
+
+function skillSourceTag(skId: string): { code: string; label: string; cls: string } {
+  const sk = activeSkillMap.value.get(skId);
+  if (sk?.isUnique) return { code: '专', label: '专属技能（建议保留）', cls: 'is-uniq' };
+  if (sk?.hasSkillFruit) return { code: '果', label: '技能果实直学（无需配种遗传）', cls: 'is-fruit' };
+  return { code: '遗', label: '无对应果实（需自带或配种遗传）', cls: 'is-gen' };
+}
+
+function getSkillMetaVerdict(skId: string): string {
+  return ACTIVE_SKILL_META_MAP.get(skId)?.verdictZh ?? '';
+}
 
 function formatActiveSkillName(rawId: string): string {
   const clean = rawId.replace(/^EPalWazaID::/i, '').trim();
@@ -1938,21 +1953,41 @@ function formatLocation(pal: ParsedPalInstance): string {
             </div>
 
             <div style="display: flex; flex-direction: column; gap: 5px;">
-              <span class="wb-muted" style="font-size: 11px;">推荐主动技</span>
-              <div style="display: flex; flex-wrap: wrap; gap: 4px;">
-                <span
-                  v-for="skId in slot.activeSkillIds"
-                  :key="skId"
-                  class="wb-team-skill-pill"
-                >
-                  <img
-                    v-if="activeSkillMap.get(skId)?.element && activeSkillMap.get(skId)?.element !== 'None'"
-                    :src="getElementIcon(activeSkillMap.get(skId)!.element as any)"
-                    :alt="getElementLabel(activeSkillMap.get(skId)!.element as any, lang)"
-                    style="width: 12px; height: 12px; object-fit: contain;"
-                  />
-                  <span>{{ formatActiveSkillName(skId) }}</span>
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
+                <span class="wb-muted" style="font-size: 11px;">
+                  {{ slot.member.isBacklineSlot ? '可选主动技（后台位）' : '推荐主动技' }}
                 </span>
+                <span class="wb-muted" style="font-size: 10px;">
+                  <b style="color: #fcd34d;">专</b>专属 · <b style="color: #34d399;">果</b>果实
+                </span>
+              </div>
+              <div style="display: flex; flex-wrap: wrap; gap: 4px;">
+                <n-tooltip v-for="skId in slot.activeSkillIds" :key="skId" trigger="hover" placement="top">
+                  <template #trigger>
+                    <span class="wb-team-skill-pill is-interactive">
+                      <img
+                        v-if="activeSkillMap.get(skId)?.element && activeSkillMap.get(skId)?.element !== 'None'"
+                        :src="getElementIcon(activeSkillMap.get(skId)!.element as any)"
+                        :alt="getElementLabel(activeSkillMap.get(skId)!.element as any, lang)"
+                        style="width: 12px; height: 12px; object-fit: contain;"
+                      />
+                      <span>{{ formatActiveSkillName(skId) }}</span>
+                      <span class="wb-sk-src-tag" :class="skillSourceTag(skId).cls">{{ skillSourceTag(skId).code }}</span>
+                    </span>
+                  </template>
+                  <div style="max-width: 240px; font-size: 11.5px; line-height: 1.5;">
+                    <div style="font-weight: 600; color: #f8fafc;">
+                      {{ formatActiveSkillName(skId) }}
+                      <span v-if="activeSkillMap.get(skId)" style="color: #94a3b8; font-weight: 400;">
+                        · P{{ activeSkillMap.get(skId)!.power }} / CT {{ activeSkillMap.get(skId)!.cooldown }}s
+                      </span>
+                    </div>
+                    <div style="color: #5eead4; margin-top: 2px;">{{ skillSourceTag(skId).label }}</div>
+                    <div v-if="getSkillMetaVerdict(skId)" style="color: #cbd5e1; margin-top: 3px;">
+                      {{ getSkillMetaVerdict(skId) }}
+                    </div>
+                  </div>
+                </n-tooltip>
               </div>
             </div>
 
@@ -2018,6 +2053,71 @@ function formatLocation(pal: ParsedPalInstance): string {
             </div>
           </article>
         </div>
+
+        <!-- 技能果实速查 & 陷阱技能避坑（跨物种通用，不再盲目照抄原生表） -->
+        <section class="wb-card wb-skill-guide-grid">
+          <div class="wb-skill-guide-col">
+            <div class="wb-skill-guide-head">
+              <strong style="color: #34d399;">必刷技能果实（不限原生表 · 脱手/多段/短 CD）</strong>
+              <span class="wb-muted" style="font-size: 11px;">帕鲁无需死守原生技能</span>
+            </div>
+            <div class="wb-skill-guide-list">
+              <div
+                v-for="meta in RECOMMENDED_FRUIT_LIST.slice(0, 8)"
+                :key="meta.id"
+                class="wb-skill-guide-row"
+              >
+                <div style="display: flex; align-items: center; gap: 6px; min-width: 0;">
+                  <img
+                    v-if="activeSkillMap.get(meta.id)?.element && activeSkillMap.get(meta.id)?.element !== 'None'"
+                    :src="getElementIcon(activeSkillMap.get(meta.id)!.element as any)"
+                    style="width: 13px; height: 13px; object-fit: contain; flex-shrink: 0;"
+                  />
+                  <strong style="font-size: 12px; color: #f8fafc; white-space: nowrap;">
+                    {{ formatActiveSkillName(meta.id) }}
+                  </strong>
+                  <span class="wb-sk-tier-pill" :class="meta.tier === 't0_fruit' ? 'is-t0' : 'is-t1'">
+                    {{ meta.badgeZh }}
+                  </span>
+                  <span v-if="activeSkillMap.get(meta.id)" class="wb-muted tabular-nums" style="font-size: 10.5px; margin-left: auto; white-space: nowrap;">
+                    P{{ activeSkillMap.get(meta.id)!.power }} · {{ activeSkillMap.get(meta.id)!.cooldown }}s
+                  </span>
+                </div>
+                <div class="wb-muted" style="font-size: 11px; line-height: 1.4;">{{ meta.verdictZh }}</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="wb-skill-guide-col">
+            <div class="wb-skill-guide-head">
+              <strong style="color: #fca5a5;">常见陷阱技能（面板 DPS 虚高 · 实战慎带）</strong>
+              <span class="wb-muted" style="font-size: 11px;">已在所有推荐配队中剔除</span>
+            </div>
+            <div class="wb-skill-guide-list">
+              <div
+                v-for="meta in TRAP_SKILL_LIST"
+                :key="meta.id"
+                class="wb-skill-guide-row is-trap"
+              >
+                <div style="display: flex; align-items: center; gap: 6px; min-width: 0;">
+                  <img
+                    v-if="activeSkillMap.get(meta.id)?.element && activeSkillMap.get(meta.id)?.element !== 'None'"
+                    :src="getElementIcon(activeSkillMap.get(meta.id)!.element as any)"
+                    style="width: 13px; height: 13px; object-fit: contain; flex-shrink: 0;"
+                  />
+                  <strong style="font-size: 12px; color: #fecaca; white-space: nowrap;">
+                    {{ formatActiveSkillName(meta.id) }}
+                  </strong>
+                  <span class="wb-sk-tier-pill is-trap">{{ meta.badgeZh }}</span>
+                  <span v-if="activeSkillMap.get(meta.id)" class="wb-muted tabular-nums" style="font-size: 10.5px; margin-left: auto; white-space: nowrap;">
+                    P{{ activeSkillMap.get(meta.id)!.power }} · {{ activeSkillMap.get(meta.id)!.cooldown }}s
+                  </span>
+                </div>
+                <div class="wb-muted" style="font-size: 11px; line-height: 1.4;">{{ meta.verdictZh }}</div>
+              </div>
+            </div>
+          </div>
+        </section>
       </div>
     </template>
   </div>

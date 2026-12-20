@@ -21,6 +21,7 @@ import {
 } from '@/utils/breeding-lookup';
 import { formatPalContainerLabel, formatSpeciesDisplayName, stripUeRichText } from '@/utils/display-names';
 import { ELEMENT_META, WORK_META, getElementIcon, getElementLabel, getWorkIcon, getWorkLabel } from '@/utils/work-icons';
+import { ACTIVE_SKILL_META_MAP } from '@/data/skill-meta';
 import { useToast } from '@/utils/toast';
 import PalAvatar from '@/components/PalAvatar.vue';
 import PalElementIcons from '@/components/PalElementIcons.vue';
@@ -387,6 +388,7 @@ const palsWithFocusedPassive = computed(() => {
 const activeSearch = ref('');
 const activeElementFilter = ref<'all' | PalElementType>('all');
 const activeFruitFilter = ref<'all' | 'fruit' | 'no_fruit'>('all');
+const activeMetaFilter = ref<'all' | 'rec' | 'trap'>('all');
 const activeSortBy = ref<'power_desc' | 'ct_asc' | 'dps_desc'>('power_desc');
 const activeSkillPage = ref(1);
 const ACTIVE_PAGE_SIZE = 36;
@@ -402,6 +404,12 @@ const filteredActiveSkills = computed<ActiveSkillDef[]>(() => {
     }
     if (activeFruitFilter.value === 'fruit' && !s.hasSkillFruit) return false;
     if (activeFruitFilter.value === 'no_fruit' && s.hasSkillFruit) return false;
+    if (activeMetaFilter.value === 'rec') {
+      const tier = ACTIVE_SKILL_META_MAP.get(s.id)?.tier;
+      if (tier !== 't0_fruit' && tier !== 't1_fruit') return false;
+    } else if (activeMetaFilter.value === 'trap') {
+      if (ACTIVE_SKILL_META_MAP.get(s.id)?.tier !== 'trap') return false;
+    }
     if (!kw) return true;
     return `${s.nameZh} ${s.nameEn} ${s.descZh} ${s.id}`.toLowerCase().includes(kw);
   });
@@ -425,7 +433,7 @@ const pagedActiveSkills = computed(() => {
   return filteredActiveSkills.value.slice(start, start + ACTIVE_PAGE_SIZE);
 });
 
-watch([activeSearch, activeElementFilter, activeFruitFilter, activeSortBy], () => {
+watch([activeSearch, activeElementFilter, activeFruitFilter, activeMetaFilter, activeSortBy], () => {
   activeSkillPage.value = 1;
 });
 
@@ -778,6 +786,11 @@ const learnersOfSelectedSkill = computed(() => {
             <span class="wb-muted tabular-nums" style="font-size: 12px;">
               匹配 <b style="color: var(--wb-text);">{{ filteredActiveSkills.length }}</b> 个
             </span>
+            <n-radio-group v-model:value="activeMetaFilter" size="small">
+              <n-radio-button value="all">全部口碑</n-radio-button>
+              <n-radio-button value="rec">推荐果实</n-radio-button>
+              <n-radio-button value="trap">避坑陷阱</n-radio-button>
+            </n-radio-group>
             <n-radio-group v-model:value="activeFruitFilter" size="small">
               <n-radio-button value="all">全部</n-radio-button>
               <n-radio-button value="fruit">果实可学</n-radio-button>
@@ -833,8 +846,20 @@ const learnersOfSelectedSkill = computed(() => {
               <img v-if="sk.element !== 'None'" :src="getElementIcon(sk.element)" style="width: 16px; height: 16px;" />
               <strong style="font-size: 13.5px;">{{ sk.nameZh }}</strong>
             </span>
-            <span style="display: inline-flex; gap: 6px; font-size: 11px;">
-              <span v-if="sk.hasSkillFruit" style="color: var(--wb-emerald);">果实</span>
+            <span style="display: inline-flex; gap: 5px; font-size: 11px; align-items: center; flex-shrink: 0;">
+              <span
+                v-if="ACTIVE_SKILL_META_MAP.get(sk.id)"
+                class="wb-sk-tier-pill"
+                :class="{
+                  'is-t0': ACTIVE_SKILL_META_MAP.get(sk.id)?.tier === 't0_fruit',
+                  'is-t1': ACTIVE_SKILL_META_MAP.get(sk.id)?.tier === 't1_fruit',
+                  'is-gen': ACTIVE_SKILL_META_MAP.get(sk.id)?.tier === 'genetic_only',
+                  'is-trap': ACTIVE_SKILL_META_MAP.get(sk.id)?.tier === 'trap',
+                }"
+              >
+                {{ ACTIVE_SKILL_META_MAP.get(sk.id)!.badgeZh }}
+              </span>
+              <span v-else-if="sk.hasSkillFruit" style="color: var(--wb-emerald);">果实</span>
               <span v-if="sk.isUnique" style="color: var(--wb-gold);">专属</span>
             </span>
           </div>
@@ -1054,6 +1079,18 @@ const learnersOfSelectedSkill = computed(() => {
           </n-button>
         </div>
         <div class="wb-muted" style="font-size: 12.5px; line-height: 1.55;">{{ stripUeRichText(selectedActiveSkill.descZh) }}</div>
+        <div
+          v-if="ACTIVE_SKILL_META_MAP.get(selectedActiveSkill.id)"
+          style="padding: 8px 11px; border-radius: 8px; font-size: 12px; line-height: 1.5;"
+          :style="
+            ACTIVE_SKILL_META_MAP.get(selectedActiveSkill.id)?.tier === 'trap'
+              ? 'background: rgba(248,113,113,0.1); border: 1px solid rgba(248,113,113,0.32); color: #fecaca;'
+              : 'background: rgba(52,211,153,0.1); border: 1px solid rgba(52,211,153,0.28); color: #a7f3d0;'
+          "
+        >
+          <strong>{{ ACTIVE_SKILL_META_MAP.get(selectedActiveSkill.id)!.badgeZh }}：</strong>
+          {{ ACTIVE_SKILL_META_MAP.get(selectedActiveSkill.id)!.verdictZh }}
+        </div>
         <div v-if="learnersOfSelectedSkill.length === 0" class="wb-muted">暂无常规图鉴物种通过升级习得该技能。</div>
         <div v-else style="display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 8px; max-height: 360px; overflow-y: auto;">
           <div

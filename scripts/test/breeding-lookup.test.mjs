@@ -14,6 +14,7 @@ import {
 } from '../../src/utils/breeding-lookup.ts';
 import { BREEDING_PRESETS } from '../../src/data/breeding-presets.ts';
 import { TEAM_PRESETS } from '../../src/data/team-presets.ts';
+import { ACTIVE_SKILL_META, TRAP_SKILL_LIST } from '../../src/data/skill-meta.ts';
 import { ELEMENT_META, WORK_META } from '../../src/utils/work-icons.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -190,6 +191,24 @@ test('TEAM_PRESETS: 所有 5 帕毕业配队的物种、词条、主动技与异
     farmTeam.members.filter((m) => (m.flexOptions?.length ?? 0) >= 2).length >= 3,
     '世界树刷材料队应提供 >= 3 个灵活位避免锁死 5 人'
   );
+
+  // 严格锁定技能果实与陷阱技能防回归
+  const trapIds = new Set(TRAP_SKILL_LIST.map((s) => s.id));
+  for (const meta of ACTIVE_SKILL_META) {
+    assert.ok(activeSkillIds.has(meta.id), `SKILL_META 技能 ID 不存在: ${meta.id}`);
+  }
+  for (const team of TEAM_PRESETS) {
+    for (const m of team.members) {
+      for (const sk of m.activeSkillIds) {
+        assert.ok(!trapIds.has(sk), `配队 ${team.id}/${m.speciesId} 不应推荐陷阱技能: ${sk}`);
+      }
+      for (const opt of m.flexOptions ?? []) {
+        for (const sk of opt.activeSkillIds) {
+          assert.ok(!trapIds.has(sk), `灵活位 ${team.id}/${opt.speciesId} 不应推荐陷阱技能: ${sk}`);
+        }
+      }
+    }
+  }
 });
 
 test('PalAvatar & filters: 移除头像角标与 OR 任一满足切换', () => {
