@@ -50,6 +50,14 @@ export interface DropPairEntry {
   isDoubleStack: boolean;
 }
 
+export interface FarmingUtilityEntry {
+  speciesId: string;
+  categoryZh: '解体与特产' | '钓鱼与打捞' | '探索与减重';
+  roleTagZh: string;
+  effectZh: string;
+  investmentZh: '抓满 4★ 浓缩即可' | '单只即用，无需浓缩' | '可兼打工/坐骑';
+}
+
 export const TEAM_TRACK_META: Record<TeamTrack, { label: string; desc: string }> = {
   human: {
     label: '人形帕鲁体系',
@@ -62,8 +70,7 @@ export const TEAM_TRACK_META: Record<TeamTrack, { label: string; desc: string }>
 };
 
 /**
- * 极简同系双叠 / 属性掉落对照表（点击任意帕鲁直跳「配种计算器 · 工具与掉落」预设）。
- * 减重、负重、免钥匙开箱、解体、钓鱼、矿产等单宠工具已下沉至 breeding-presets.ts 的 utility 分类。
+ * 同系双叠 / 属性击倒掉落加成表（归属「配队与备战 · 刷材与爆率」独立体系，抓满 4★ 浓缩即可，无需洗 4 词条）。
  */
 export const DROP_BOOST_STRIP: DropPairEntry[] = [
   {
@@ -137,6 +144,82 @@ export const DROP_BOOST_STRIP: DropPairEntry[] = [
     boostLabelZh: '+80%',
     noteZh: '放牧产种子',
     isDoubleStack: false,
+  },
+];
+
+/**
+ * 实用刷材与探索单宠工具表（实机只需抓满浓缩或单只即用，绝不误导玩家去花蛋糕洗 4 词条）。
+ */
+export const FARMING_UTILITY_PALS: FarmingUtilityEntry[] = [
+  {
+    speciesId: 'GrimGirl',
+    categoryZh: '解体与特产',
+    roleTagZh: '切肉刀掉落 +200%',
+    effectZh: '在队时用切肉刀解体帕鲁的道具掉落翻倍（100~200%，不可叠加），清理繁殖狗粮刷 Boss 掉落/核心材料必带。',
+    investmentZh: '抓满 4★ 浓缩即可',
+  },
+  {
+    speciesId: 'BlackPuppy',
+    categoryZh: '解体与特产',
+    roleTagZh: '铬铁探矿 +200%',
+    effectZh: '主动探测附近铬铁矿点，并肩采矿时铬铁矿掉落量最高 +200%（天坠/高阶洞窟必备）。',
+    investmentZh: '抓满 4★ 浓缩即可',
+  },
+  {
+    speciesId: 'BlackMetalDragon',
+    categoryZh: '解体与特产',
+    roleTagZh: '骑乘破矿 3300% · 金属 +300%',
+    effectZh: '骑乘时对矿石伤害大幅飙升且金属矿掉落最高 +300%；本身也是顶级暗系采矿打工宠。',
+    investmentZh: '可兼打工/坐骑',
+  },
+  {
+    speciesId: 'JellyfishGhost',
+    categoryZh: '钓鱼与打捞',
+    roleTagZh: '海上打捞道具 +95%',
+    effectZh: '在队时外海磁力打捞获得的道具（含应用技能书与高阶素材）最高 +95%（不可叠加）。',
+    investmentZh: '抓满 4★ 浓缩即可',
+  },
+  {
+    speciesId: 'JellyfishFairy',
+    categoryZh: '钓鱼与打捞',
+    roleTagZh: '垂钓道具 +95%',
+    effectZh: '在队时垂钓获得的道具（含世界树钓点圣水等）最高 +95%（不可叠加）。',
+    investmentZh: '抓满 4★ 浓缩即可',
+  },
+  {
+    speciesId: 'MimicDog',
+    categoryZh: '探索与减重',
+    roleTagZh: '免钥匙开锁箱',
+    effectZh: '并肩时无需钥匙即可打开铜/银/金各等级常规锁箱，跑图扫箱与挖藏宝图极省心。',
+    investmentZh: '单只即用，无需浓缩',
+  },
+  {
+    speciesId: 'CatBat',
+    categoryZh: '探索与减重',
+    roleTagZh: '超声波探宝雷达',
+    effectZh: '发动超声波扫描周围地下城、宝箱与废品点，跑图摸金开荒期随手抓一只即可上岗。',
+    investmentZh: '单只即用，无需浓缩',
+  },
+  {
+    speciesId: 'VolcanicMonster_Ice',
+    categoryZh: '探索与减重',
+    roleTagZh: '全矿石减重 65%',
+    effectZh: '在队时背包内所有矿石重量最高减轻 65%（不可叠加），外出搬铬铁/纯水晶防超重。',
+    investmentZh: '抓满 4★ 浓缩即可',
+  },
+  {
+    speciesId: 'PlantSlime',
+    categoryZh: '探索与减重',
+    roleTagZh: '伐木 +50% · 木材减重 60%',
+    effectZh: '在队时提升玩家伐木伤害并减轻所有木材重量（不可叠加），早期砍木建家过渡。',
+    investmentZh: '抓满 4★ 浓缩即可',
+  },
+  {
+    speciesId: 'PinkCat',
+    categoryZh: '探索与减重',
+    roleTagZh: '负重上限 +200',
+    effectZh: '在队直接提升玩家最大负重（100~200，不可叠加），前期搬家/跑商零成本过渡。',
+    investmentZh: '抓满 4★ 浓缩即可',
   },
 ];
 

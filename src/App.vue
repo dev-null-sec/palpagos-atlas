@@ -13,6 +13,7 @@ import {
 } from 'naive-ui';
 import {
   ArrowLeft,
+  BookMarked,
   BookOpen,
   ChevronDown,
   Compass,
@@ -55,13 +56,14 @@ import BreedingLabView from '@/views/BreedingLabView.vue';
 import TeamsReadinessView from '@/views/TeamsReadinessView.vue';
 import BaseOpsView from '@/views/BaseOpsView.vue';
 import AtlasRadarView from '@/views/AtlasRadarView.vue';
+import StrategyGuideView from '@/views/StrategyGuideView.vue';
 import PalboxProgressView from '@/views/PalboxProgressView.vue';
 import WikiCodexView from '@/views/WikiCodexView.vue';
 import PosterExportModal from '@/components/PosterExportModal.vue';
 import ChangelogModal, { type VersionManifest } from '@/components/ChangelogModal.vue';
 import ToastHost from '@/components/ToastHost.vue';
-import { BREEDING_PRESETS } from '@/data/breeding-presets';
 import { TEAM_PRESETS } from '@/data/team-presets';
+import { GUIDE_CHAPTERS } from '@/data/strategy-guide';
 import { useToast } from '@/utils/toast';
 
 const APP_VERSION = '1.0.0';
@@ -779,6 +781,15 @@ const atlasNavItems = computed(() => [
     hideMobile: false,
   },
   {
+    id: 'guide' as WorkbenchTab,
+    labelZh: '游玩攻略',
+    shortZh: '攻略',
+    labelEn: 'Strategy Guide',
+    icon: BookMarked,
+    badge: `${GUIDE_CHAPTERS.length}篇`,
+    hideMobile: true,
+  },
+  {
     id: 'palbox' as WorkbenchTab,
     labelZh: '帕鲁箱与图纸',
     shortZh: '帕鲁箱',
@@ -869,12 +880,6 @@ function handleCodexBreedTarget(speciesId: string, passives?: string[]) {
       ? `已填入「${name}」与 ${Math.min(4, passives.length)} 条推荐词条`
       : `已将「${name}」设为多代词条配种目标`
   );
-}
-
-function handleBreedUtilityPreset(speciesId: string) {
-  const hit = BREEDING_PRESETS.find((p) => p.speciesId === speciesId && p.category === 'utility')
-    ?? BREEDING_PRESETS.find((p) => p.speciesId === speciesId);
-  handleCodexBreedTarget(speciesId, hit?.passiveIds);
 }
 
 function handleOpenBreedingLookup(speciesId: string, mode: 'reverse' | 'forward' | 'chain' = 'reverse') {
@@ -989,6 +994,7 @@ const hasMobileCmdbarControls = computed(
 
 const moreToolsOptions = computed<DropdownOption[]>(() => {
   const opts: DropdownOption[] = [
+    { label: '游玩攻略与机制手册', key: 'nav-guide' },
     { label: '帕鲁箱与图纸', key: 'nav-palbox' },
     { label: '帕鲁百科图鉴', key: 'nav-codex' },
     { type: 'divider', key: 'div-nav' },
@@ -1006,6 +1012,10 @@ const moreToolsOptions = computed<DropdownOption[]>(() => {
 });
 
 function onMoreToolsSelect(key: string) {
+  if (key === 'nav-guide') {
+    switchTab('guide');
+    return;
+  }
   if (key === 'nav-palbox') {
     switchTab('palbox');
     return;
@@ -1493,7 +1503,7 @@ onBeforeUnmount(() => {
             </div>
 
             <div>
-              <div class="wb-rail-group-title">地图与百科</div>
+              <div class="wb-rail-group-title">地图与攻略</div>
               <div class="wb-rail-list">
                 <button
                   v-for="item in atlasNavItems"
@@ -1618,7 +1628,7 @@ onBeforeUnmount(() => {
             :lang="lang"
             @locate-pal="handleLocatePal"
             @breed-with-passives="(p) => handleCodexBreedTarget(p.speciesId, p.passiveIds)"
-            @breed-utility-preset="handleBreedUtilityPreset"
+            @open-codex="handleOpenCodexSpecies"
             @lookup-species="(id) => handleOpenBreedingLookup(id, 'reverse')"
             @open-skill-guide="handleOpenSkillGuide"
           />
@@ -1642,6 +1652,16 @@ onBeforeUnmount(() => {
             :focus-marker-guid="atlasFocusMarkerGuid"
             :lang="lang"
             @navigate-base="() => switchTab('base', true)"
+          />
+          <StrategyGuideView
+            v-else-if="activeTab === 'guide'"
+            :player="activePlayer"
+            :game-data="gameData"
+            :lang="lang"
+            @navigate="(tab) => switchTab(tab, true)"
+            @open-codex="handleOpenCodexSpecies"
+            @open-skill-guide="handleOpenSkillGuide"
+            @breed-with-passives="(p) => handleCodexBreedTarget(p.speciesId, p.passiveIds)"
           />
           <PalboxProgressView
             v-else-if="activeTab === 'palbox'"

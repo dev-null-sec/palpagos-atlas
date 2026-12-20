@@ -4,8 +4,8 @@ use pal_save_core::{
     decompress_sav, detect_container_magic, parse_save_bundle, PlayerSavInput, SaveBundleInput,
 };
 use server::{
-    detect_bundled_web_dir, detect_default_save_root, run_bridge_server_blocking, ServerConfig,
-    DEFAULT_BRIDGE_PORT,
+    detect_bundled_web_dir, detect_default_save_root, has_embedded_web,
+    run_bridge_server_blocking, ServerConfig, DEFAULT_BRIDGE_PORT,
 };
 use std::env;
 use std::fs;
@@ -139,9 +139,14 @@ fn run_serve_command(args: &[String], double_clicked: bool) -> ! {
     }
 
     let static_web_dir = detect_bundled_web_dir();
-    let has_offline_web = static_web_dir.is_some();
+    let embedded_web_ready = has_embedded_web();
+    let has_offline_web = static_web_dir.is_some() || embedded_web_ready;
     if let Some(ref web_dir) = static_web_dir {
-        eprintln!("已检测到随包离线工作台: {}（国内免代理秒开）", web_dir.display());
+        eprintln!("已检测到随包离线工作台: {}（优先加载本地磁盘目录）", web_dir.display());
+    } else if embedded_web_ready {
+        eprintln!("已启用程序内置离线工作台（单文件独立运行，直接打开本地服务）");
+    } else {
+        eprintln!("提示: 未检测到随包 web/ 目录且当前为轻量化构建，将回退打开在线工作台网页。");
     }
 
     let config = ServerConfig {

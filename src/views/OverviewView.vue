@@ -12,7 +12,7 @@ import { inspectSaveModStats } from '@/services/save-scoping';
 import PalAvatar from '@/components/PalAvatar.vue';
 import PalElementIcons from '@/components/PalElementIcons.vue';
 
-export type WorkbenchTab = 'overview' | 'breeding' | 'teams' | 'base' | 'atlas' | 'palbox' | 'codex';
+export type WorkbenchTab = 'overview' | 'breeding' | 'teams' | 'base' | 'atlas' | 'guide' | 'palbox' | 'codex';
 
 const QUEST_PARTNER_PAL: Record<string, string> = {
   Sub_TowerBossAwaken_GrassBoss: 'ElecPanda',

@@ -221,9 +221,11 @@ export interface FastTravelGroupResult {
   groups: FastTravelGroupedStop[];
 }
 
-// 5. 1.1「霸」难度备战审计结果
+// 5. 1.1「霸」难度与团本备战审计结果
 export interface SupremeReadinessResult {
   boss: SupremeBossAuditProfile;
+  encounterMode?: 'party' | 'raid_army';
+  recommendedRosterSize?: number;
   overallReady: boolean;
   readyCount: number;
   candidates: Array<{
@@ -231,5 +233,6 @@ export interface SupremeReadinessResult {
     score: number;
     passedChecks: string[];
     gaps: string[];
+    trapSkillIds?: string[];
   }>;
 }

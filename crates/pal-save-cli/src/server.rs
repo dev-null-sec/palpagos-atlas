@@ -17,6 +17,22 @@ use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(target_os = "windows")]
 use std::os::windows::process::CommandExt;
 
+mod embedded_web {
+    include!(concat!(env!("OUT_DIR"), "/embedded_web.rs"));
+}
+
+/// 当前二进制是否已内置离线前端静态资源（单文件拖出运行也能直接由 http://127.0.0.1:<port>/ 提供完整工作台）。
+pub fn has_embedded_web() -> bool {
+    embedded_web::HAS_EMBEDDED_WEB
+}
+
+fn lookup_embedded_asset(rel: &str) -> Option<&'static [u8]> {
+    embedded_web::EMBEDDED_WEB_ASSETS
+        .binary_search_by_key(&rel, |(k, _)| *k)
+        .ok()
+        .map(|idx| embedded_web::EMBEDDED_WEB_ASSETS[idx].1)
+}
+
 #[cfg(target_os = "windows")]
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 const UPDATE_CSRF_HEADER: &str = "x-pal-update-action";
@@ -633,6 +649,8 @@ fn handle_client_connection(mut stream: TcpStream, rt: &BridgeRuntime) {
         path if !path.starts_with("/api/") => {
             if let Some(ref web_dir) = rt.config.static_web_dir {
                 handle_static_file(&mut stream, web_dir, path, allowed_origin);
+            } else if has_embedded_web() {
+                handle_embedded_static_file(&mut stream, path, allowed_origin);
             } else {
                 write_json(
                     &mut stream,
@@ -797,6 +815,79 @@ fn handle_static_file(
     }
 }
 
+fn handle_embedded_static_file(
+    stream: &mut TcpStream,
+    req_path: &str,
+    allowed_origin: Option<&str>,
+) {
+    let rel = req_path.trim_start_matches('/');
+    let rel = if rel.is_empty() { "index.html" } else { rel };
+    if rel.contains("..") || rel.contains('\\') || rel.contains('\0') {
+        write_http_response(
+            stream,
+            &ResponseOptions {
+                status: 403,
+                reason: "Forbidden",
+                allowed_origin,
+                include_pna: false,
+                extra_headers: &[],
+            },
+            Some("text/plain; charset=utf-8"),
+            b"Forbidden",
+        );
+        return;
+    }
+
+    let (served_rel, bytes) = if let Some(b) = lookup_embedded_asset(rel) {
+        (rel, b)
+    } else if !rel.contains('.') {
+        if let Some(b) = lookup_embedded_asset("index.html") {
+            ("index.html", b)
+        } else {
+            write_http_response(
+                stream,
+                &ResponseOptions {
+                    status: 404,
+                    reason: "Not Found",
+                    allowed_origin,
+                    include_pna: false,
+                    extra_headers: &[],
+                },
+                Some("text/plain; charset=utf-8"),
+                b"Not Found",
+            );
+            return;
+        }
+    } else {
+        write_http_response(
+            stream,
+            &ResponseOptions {
+                status: 404,
+                reason: "Not Found",
+                allowed_origin,
+                include_pna: false,
+                extra_headers: &[],
+            },
+            Some("text/plain; charset=utf-8"),
+            b"Not Found",
+        );
+        return;
+    };
+
+    write_http_response(
+        stream,
+        &ResponseOptions {
+            status: 200,
+            reason: "OK",
+            allowed_origin,
+            include_pna: false,
+            extra_headers: &[],
+        },
+        Some(guess_content_type(Path::new(served_rel))),
+        bytes,
+    );
+}
+
 fn handle_health(stream: &mut TcpStream, rt: &BridgeRuntime, allowed_origin: Option<&str>) {
     let worlds = discover_worlds(&rt.config.save_root);
     let default_world_id = worlds.first().map(|w| w.world_id.as_str());
@@ -814,7 +905,8 @@ fn handle_health(stream: &mut TcpStream, rt: &BridgeRuntime, allowed_origin: Opt
             "service": "pal-save-cli",
             "version": env!("CARGO_PKG_VERSION"),
             "mode": "read-only",
-            "offlineWeb": rt.config.static_web_dir.is_some(),
+            "offlineWeb": rt.config.static_web_dir.is_some() || has_embedded_web(),
+            "embeddedWeb": has_embedded_web(),
             "supportsSelfUpdate": detect_updater_script().is_some(),
             "port": rt.listen_port,
             "pid": std::process::id(),

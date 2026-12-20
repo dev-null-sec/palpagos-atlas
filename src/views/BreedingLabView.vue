@@ -23,6 +23,7 @@ import {
   type BreedingPreset,
   type BreedingPresetCategory,
 } from '@/data/breeding-presets';
+import { getPassiveAcquisition } from '@/data/acquisition-meta';
 import PassiveBadge from '@/components/PassiveBadge.vue';
 import PalAvatar from '@/components/PalAvatar.vue';
 import PalElementIcons from '@/components/PalElementIcons.vue';
@@ -174,6 +175,30 @@ function updateRequiredPassives(nextIds: string[]) {
 
 const speciesMap = computed(() => buildSpeciesLookup(props.gameData.species));
 const passiveMap = computed(() => new Map(props.gameData.passives.map((p) => [p.id, p])));
+
+const surgeryDirectSelected = computed(() =>
+  requiredPassiveIds.value
+    .map((pid) => {
+      const def = passiveMap.value.get(pid);
+      if (!def) return null;
+      const acq = getPassiveAcquisition(def);
+      if (!acq.surgeryDirect) return null;
+      return { id: pid, nameZh: def.nameZh, note: acq.implantNoteZh ?? acq.shortTagZh };
+    })
+    .filter((x): x is { id: string; nameZh: string; note: string } => Boolean(x))
+);
+
+const nonSurgerySelectedCount = computed(
+  () => requiredPassiveIds.value.length - surgeryDirectSelected.value.length
+);
+
+function stripSurgeryPassivesForBreeding() {
+  const surgeryIds = new Set(surgeryDirectSelected.value.map((x) => x.id));
+  const kept = requiredPassiveIds.value.filter((id) => !surgeryIds.has(id));
+  if (kept.length > 0) {
+    requiredPassiveIds.value = kept;
+  }
+}
 
 // 三模式配种索引与计算（复用纯函数模块，无 40 条截断）
 const breedingIndex = computed(() =>
@@ -649,6 +674,37 @@ function formatLocation(pal: ParsedPalInstance): string {
                 </span>
               </div>
             </div>
+          </div>
+
+          <!-- 帕鲁手术台省蛋糕智能提示：自动识别可手术台直打词条 -->
+          <div v-if="surgeryDirectSelected.length > 0" class="wb-surgery-tip-bar">
+            <div style="flex: 1; min-width: min(260px, 100%); font-size: 12px; line-height: 1.55; color: #cbd5e1;">
+              <strong style="color: #5eead4;">帕鲁手术台省蛋糕提示：</strong>
+              <span>
+                <b
+                  v-for="(item, idx) in surgeryDirectSelected"
+                  :key="item.id"
+                  style="color: #eef2f4; font-weight: 600;"
+                >{{ item.nameZh }}<span class="wb-muted" style="font-weight: 400;">（{{ item.note }}）</span>{{ idx < surgeryDirectSelected.length - 1 ? '、' : '' }}</b>
+                可在 Lv.38 帕鲁手术台直接植入。
+                <template v-if="nonSurgerySelectedCount > 0">
+                  配种只需先锁住其余 <b>{{ nonSurgerySelectedCount }}</b> 条词条，成品再上手术台补齐即可大幅省蛋糕。
+                </template>
+                <template v-else>
+                  当前所选词条全部支持手术台直打，配出目标物种后直接上手术台即可。
+                </template>
+              </span>
+            </div>
+            <n-button
+              v-if="nonSurgerySelectedCount > 0"
+              size="tiny"
+              secondary
+              type="primary"
+              style="flex-shrink: 0;"
+              @click="stripSurgeryPassivesForBreeding"
+            >
+              仅配其余 {{ nonSurgerySelectedCount }} 条（省蛋糕）
+            </n-button>
           </div>
 
           <!-- 求解控制条 -->

@@ -22,6 +22,14 @@ import {
 import { formatPalContainerLabel, formatSpeciesDisplayName, stripUeRichText } from '@/utils/display-names';
 import { ELEMENT_META, WORK_META, getElementIcon, getElementLabel, getWorkIcon, getWorkLabel } from '@/utils/work-icons';
 import { ACTIVE_SKILL_META_MAP } from '@/data/skill-meta';
+import {
+  FRUIT_ORCHARD_HIGHLIGHTS,
+  PASSIVE_ACQUISITION_FILTERS,
+  WORK_BOOK_ACQUISITION_CHANNELS,
+  getActiveSkillAcquisition,
+  getPassiveAcquisition,
+  matchesPassiveAcquisitionFilter,
+} from '@/data/acquisition-meta';
 import { useToast } from '@/utils/toast';
 import PalAvatar from '@/components/PalAvatar.vue';
 import PalElementIcons from '@/components/PalElementIcons.vue';
@@ -339,11 +347,18 @@ function getPalBestStats(spId: string) {
   return { count: list.length, maxIv, list };
 }
 
-// ======================== 2. 被动词条 & 主动技能（含果实与可学帕鲁反查） ========================
+// ======================== 2. 被动词条 & 主动技能（含果实、技能书与基因获取途径） ========================
 const passiveSearch = ref('');
 const passiveTierFilter = ref<'all' | PassiveRankTier>('all');
+const passiveSourceFilter = ref<'all' | 'surgery' | 'world_tree' | 'mutation' | 'boss' | 'wild'>('all');
 const passiveSortBy = ref<'tier' | 'owned_desc' | 'name'>('tier');
 const focusedPassiveId = ref<string>(props.gameData.passives[0]?.id ?? '');
+const activeGuideDrawer = ref<'none' | 'orchard' | 'books'>('none');
+
+const focusedPassiveDef = computed(() => passiveMap.value.get(focusedPassiveId.value) ?? null);
+const focusedPassiveAcq = computed(() =>
+  focusedPassiveDef.value ? getPassiveAcquisition(focusedPassiveDef.value) : null
+);
 
 const PASSIVE_TIER_ORDER: Record<PassiveRankTier, number> = {
   rainbow: 0,
@@ -366,8 +381,10 @@ const filteredPassives = computed(() => {
   const kw = passiveSearch.value.trim().toLowerCase();
   const rows = props.gameData.passives.filter((p) => {
     if (passiveTierFilter.value !== 'all' && p.tier !== passiveTierFilter.value) return false;
+    if (!matchesPassiveAcquisitionFilter(p, passiveSourceFilter.value)) return false;
     if (!kw) return true;
-    return `${p.nameZh} ${p.nameEn} ${p.descZh} ${p.id}`.toLowerCase().includes(kw);
+    const acq = getPassiveAcquisition(p);
+    return `${p.nameZh} ${p.nameEn} ${p.descZh} ${p.id} ${acq.shortTagZh} ${acq.methodZh}`.toLowerCase().includes(kw);
   });
   return [...rows].sort((a, b) => {
     if (passiveSortBy.value === 'owned_desc') {
@@ -691,16 +708,16 @@ const learnersOfSelectedSkill = computed(() => {
       </div>
     </template>
 
-    <!-- Tab 2: 被动词条 + 仓库反查 -->
+    <!-- Tab 2: 被动词条与基因获取 + 仓库反查 -->
     <template v-else-if="subTab === 'passive'">
       <div class="wb-card-grid-2" style="align-items: start;">
         <section class="wb-card" style="display: flex; flex-direction: column; gap: 10px;">
           <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
-            <strong style="font-size: 13.5px;">被动词条列表（点选反查箱内持宠）</strong>
+            <strong style="font-size: 13.5px;">被动词条与基因来源（点选查看获取与箱内持宠）</strong>
             <span class="wb-muted tabular-nums" style="font-size: 11.5px;">{{ filteredPassives.length }} 条</span>
           </div>
           <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
-            <n-input v-model:value="passiveSearch" size="small" clearable style="flex: 1; min-width: 150px;" placeholder="搜词条名或效果..." />
+            <n-input v-model:value="passiveSearch" size="small" clearable style="flex: 1; min-width: 150px;" placeholder="搜词条名、效果或获取途径..." />
             <n-select
               v-model:value="passiveSortBy"
               size="small"
@@ -719,6 +736,19 @@ const learnersOfSelectedSkill = computed(() => {
               <n-radio-button value="negative">负</n-radio-button>
             </n-radio-group>
           </div>
+          <div style="display: flex; flex-wrap: wrap; gap: 5px;">
+            <button
+              v-for="f in PASSIVE_ACQUISITION_FILTERS"
+              :key="f.key"
+              type="button"
+              class="wb-layer-chip"
+              :class="{ 'is-active': passiveSourceFilter === f.key }"
+              style="padding: 3px 9px; font-size: 11.5px;"
+              @click="passiveSourceFilter = f.key"
+            >
+              {{ f.label }}
+            </button>
+          </div>
           <div style="max-height: 540px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding-right: 2px;">
             <div
               v-for="p in filteredPassives"
@@ -727,8 +757,16 @@ const learnersOfSelectedSkill = computed(() => {
               :class="{ 'is-selected': focusedPassiveId === p.id }"
               @click="focusedPassiveId = p.id"
             >
-              <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
-                <PassiveBadge :skill-id="p.id" :skill-map="passiveMap" :lang="lang" />
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
+                <span style="display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                  <PassiveBadge :skill-id="p.id" :skill-map="passiveMap" :lang="lang" />
+                  <span
+                    class="wb-acq-pill"
+                    :class="`is-${getPassiveAcquisition(p).channel}`"
+                  >
+                    {{ getPassiveAcquisition(p).shortTagZh }}
+                  </span>
+                </span>
                 <span
                   v-if="(ownedPassiveCountMap.get(p.id) ?? 0) > 0"
                   class="tabular-nums"
@@ -745,13 +783,33 @@ const learnersOfSelectedSkill = computed(() => {
           </div>
         </section>
 
-        <section class="wb-card" style="display: flex; flex-direction: column; gap: 10px;">
+        <section class="wb-card" style="display: flex; flex-direction: column; gap: 12px;">
+          <div
+            v-if="focusedPassiveDef && focusedPassiveAcq"
+            class="wb-acq-detail-box"
+          >
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
+              <span style="display: inline-flex; align-items: center; gap: 6px;">
+                <PassiveBadge :skill-id="focusedPassiveDef.id" :skill-map="passiveMap" :lang="lang" />
+                <span class="wb-acq-pill" :class="`is-${focusedPassiveAcq.channel}`">
+                  {{ focusedPassiveAcq.shortTagZh }}
+                </span>
+              </span>
+              <span v-if="focusedPassiveAcq.surgeryDirect" style="font-size: 11px; color: #5eead4; font-weight: 600;">
+                手术台可直打 · 省配种位
+              </span>
+            </div>
+            <div style="font-size: 12px; color: #dbe7e4; line-height: 1.55; margin-top: 6px;">
+              <strong style="color: #94a3b8;">获取方式：</strong>{{ focusedPassiveAcq.methodZh }}
+            </div>
+          </div>
+
           <div style="display: flex; justify-content: space-between; align-items: center;">
             <strong style="font-size: 13.5px;">实档持有此词条的帕鲁</strong>
             <span class="wb-muted tabular-nums" style="font-size: 12px;">{{ palsWithFocusedPassive.length }} 只</span>
           </div>
           <n-empty v-if="palsWithFocusedPassive.length === 0" description="当前存档仓库内暂未找到携带该词条的帕鲁" />
-          <div v-else style="display: flex; flex-direction: column; gap: 6px; max-height: 540px; overflow-y: auto;">
+          <div v-else style="display: flex; flex-direction: column; gap: 6px; max-height: 460px; overflow-y: auto;">
             <div
               v-for="pal in palsWithFocusedPassive"
               :key="pal.instanceId"
@@ -779,7 +837,7 @@ const learnersOfSelectedSkill = computed(() => {
       </div>
     </template>
 
-    <!-- Tab 3: 主动技能与技能果实 -->
+    <!-- Tab 3: 主动技能、果实农园与应用技能书获取 -->
     <template v-else>
       <div class="wb-toolbar" style="flex-direction: column; align-items: stretch; gap: 10px;">
         <div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between;">
@@ -812,37 +870,104 @@ const learnersOfSelectedSkill = computed(() => {
             />
           </div>
         </div>
-        <div class="wb-chip-strip" style="display: flex; flex-wrap: wrap; align-items: center; gap: 5px;">
-          <button
-            type="button"
-            class="wb-layer-chip"
-            :class="{ 'is-active': activeElementFilter === 'all' }"
-            style="padding: 3px 8px; font-size: 11.5px;"
-            @click="activeElementFilter = 'all'"
-          >
-            全部属性
-          </button>
-          <button
-            v-for="el in ELEMENT_KEYS"
-            :key="el"
-            type="button"
-            class="wb-layer-chip"
-            :class="{ 'is-active': activeElementFilter === el }"
-            style="padding: 3px 8px; font-size: 11.5px;"
-            @click="activeElementFilter = activeElementFilter === el ? 'all' : el"
-          >
-            <img :src="getElementIcon(el)" alt="" style="width: 13px; height: 13px;" />
-            <span>{{ getElementLabel(el, lang) }}</span>
-          </button>
+        <div class="wb-chip-strip" style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;">
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 5px;">
+            <button
+              type="button"
+              class="wb-layer-chip"
+              :class="{ 'is-active': activeElementFilter === 'all' }"
+              style="padding: 3px 8px; font-size: 11.5px;"
+              @click="activeElementFilter = 'all'"
+            >
+              全部属性
+            </button>
+            <button
+              v-for="el in ELEMENT_KEYS"
+              :key="el"
+              type="button"
+              class="wb-layer-chip"
+              :class="{ 'is-active': activeElementFilter === el }"
+              style="padding: 3px 8px; font-size: 11.5px;"
+              @click="activeElementFilter = activeElementFilter === el ? 'all' : el"
+            >
+              <img :src="getElementIcon(el)" alt="" style="width: 13px; height: 13px;" />
+              <span>{{ getElementLabel(el, lang) }}</span>
+            </button>
+          </div>
+          <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+            <button
+              type="button"
+              class="wb-layer-chip"
+              :class="{ 'is-active': activeGuideDrawer === 'orchard' }"
+              style="padding: 3px 9px; font-size: 11.5px;"
+              @click="activeGuideDrawer = activeGuideDrawer === 'orchard' ? 'none' : 'orchard'"
+            >
+              果实农园突变速查
+            </button>
+            <button
+              type="button"
+              class="wb-layer-chip"
+              :class="{ 'is-active': activeGuideDrawer === 'books' }"
+              style="padding: 3px 9px; font-size: 11.5px;"
+              @click="activeGuideDrawer = activeGuideDrawer === 'books' ? 'none' : 'books'"
+            >
+              应用技能书 5 大刷法
+            </button>
+          </div>
         </div>
       </div>
+
+      <!-- 可展开的速查面板：技能果实农园突变表 / 应用技能书获取渠道 -->
+      <section v-if="activeGuideDrawer === 'orchard'" class="wb-card wb-acq-drawer">
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
+          <strong style="font-size: 13.5px; color: #f8fafc;">技能果实农园 · 第 3 槽同属性突变速查</strong>
+          <span class="wb-muted" style="font-size: 11.5px;">种任意同属性果实，收获时第 3 槽有概率突变出高阶稀有果实；拿到 1 颗后再种回农园即可无限量产</span>
+        </div>
+        <div class="wb-card-grid-3" style="margin-top: 10px;">
+          <div v-for="row in FRUIT_ORCHARD_HIGHLIGHTS" :key="row.element" class="wb-acq-mini-card">
+            <div style="display: flex; align-items: center; gap: 6px; margin-bottom: 5px;">
+              <img :src="getElementIcon(row.element)" alt="" style="width: 15px; height: 15px;" />
+              <strong style="font-size: 12.5px; color: #eef2f4;">{{ getElementLabel(row.element, lang) }}系农园</strong>
+            </div>
+            <div class="wb-muted" style="font-size: 11.5px;">{{ row.seedHintZh }}</div>
+            <div style="display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px;">
+              <button
+                v-for="t in row.targets"
+                :key="t.skillId"
+                type="button"
+                class="wb-acq-target-btn"
+                @click="activeSkillMap.get(t.skillId) && openActiveSkillModal(activeSkillMap.get(t.skillId)!, false)"
+              >
+                → {{ t.nameZh }}
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section v-else-if="activeGuideDrawer === 'books'" class="wb-card wb-acq-drawer">
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
+          <strong style="font-size: 13.5px; color: #f8fafc;">应用技能书（工作适应性 +1）五大实机获取渠道</strong>
+          <span class="wb-muted" style="font-size: 11.5px;">用于把「天生暗系夜行」打工宠拉满工作等级，省下吸血鬼槽</span>
+        </div>
+        <div class="wb-card-grid-3" style="margin-top: 10px;">
+          <div v-for="ch in WORK_BOOK_ACQUISITION_CHANNELS" :key="ch.titleZh" class="wb-acq-mini-card">
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 4px;">
+              <strong style="font-size: 12.5px; color: #eef2f4;">{{ ch.titleZh }}</strong>
+              <n-tag size="tiny" :bordered="false" style="background: rgba(45,212,191,0.12); color: #5eead4;">{{ ch.tagZh }}</n-tag>
+            </div>
+            <div class="wb-muted" style="font-size: 11.5px; line-height: 1.5;">{{ ch.summaryZh }}</div>
+            <div style="font-size: 11px; color: #6ee7b7; margin-top: 5px; line-height: 1.45;">技巧：{{ ch.tipZh }}</div>
+          </div>
+        </div>
+      </section>
 
       <div class="wb-card-grid-3">
         <div
           v-for="sk in pagedActiveSkills"
           :key="sk.id"
           class="wb-card wb-card-interactive"
-          style="padding: 12px 14px;"
+          style="padding: 12px 14px; display: flex; flex-direction: column;"
           @click="openActiveSkillModal(sk, false)"
         >
           <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
@@ -870,8 +995,14 @@ const learnersOfSelectedSkill = computed(() => {
           <div class="wb-muted tabular-nums" style="font-size: 11.5px; margin-top: 5px;">
             威力 <b style="color: var(--wb-text-soft);">{{ sk.power }}</b> · CT <b style="color: var(--wb-text-soft);">{{ sk.cooldown }}s</b>
           </div>
-          <div class="wb-muted" style="font-size: 11.5px; margin-top: 4px; line-height: 1.45;">
+          <div class="wb-muted" style="font-size: 11.5px; margin-top: 4px; line-height: 1.45; flex: 1;">
             {{ stripUeRichText(sk.descZh) }}
+          </div>
+          <div
+            class="wb-skill-acq-foot"
+            :class="`is-${getActiveSkillAcquisition(sk).sourceKind}`"
+          >
+            获取：{{ getActiveSkillAcquisition(sk).shortTagZh }}
           </div>
         </div>
       </div>
@@ -1083,6 +1214,17 @@ const learnersOfSelectedSkill = computed(() => {
           </n-button>
         </div>
         <div class="wb-muted" style="font-size: 12.5px; line-height: 1.55;">{{ stripUeRichText(selectedActiveSkill.descZh) }}</div>
+        <div class="wb-acq-detail-box">
+          <div style="display: flex; align-items: center; gap: 6px; margin-bottom: 4px;">
+            <strong style="font-size: 12px; color: #5eead4;">获取方式</strong>
+            <span class="wb-acq-pill" :class="`is-${getActiveSkillAcquisition(selectedActiveSkill).sourceKind}`">
+              {{ getActiveSkillAcquisition(selectedActiveSkill).shortTagZh }}
+            </span>
+          </div>
+          <div style="font-size: 12px; color: #dbe7e4; line-height: 1.55;">
+            {{ getActiveSkillAcquisition(selectedActiveSkill).methodZh }}
+          </div>
+        </div>
         <div
           v-if="ACTIVE_SKILL_META_MAP.get(selectedActiveSkill.id)"
           style="padding: 8px 11px; border-radius: 8px; font-size: 12px; line-height: 1.5;"

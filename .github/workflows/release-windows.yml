@@ -74,20 +74,31 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
-      - name: Build standalone pal-save-cli.exe (release)
-        run: cargo build --release -p pal-save-cli --locked
-
-      - name: Download built web bundle
+      - name: Download built web bundle (for exe embedding & portable web/)
         uses: actions/download-artifact@v4
         with:
           name: web-dist-bundle
-          path: release-stage/web
+          path: dist
+
+      - name: Strip unused legacy guide videos from portable web bundle
+        shell: pwsh
+        run: |
+          if (Test-Path "dist/guides") {
+            Remove-Item -Recurse -Force "dist/guides"
+          }
+
+      - name: Build standalone pal-save-cli.exe (with embedded offline web fallback)
+        env:
+          PALPAGOS_EMBED_WEB_DIR: ${{ github.workspace }}/dist
+        run: cargo build --release -p pal-save-cli --locked
 
       - name: Stage Windows portable bundle + updater + SHA-256
         shell: pwsh
         run: |
           $stage = "release-stage"
           New-Item -ItemType Directory -Force -Path "$stage/scripts" | Out-Null
+          New-Item -ItemType Directory -Force -Path "$stage/web" | Out-Null
+          Copy-Item "dist/*" "$stage/web/" -Recurse -Force
           Copy-Item "target/release/pal-save-cli.exe" "$stage/palpagos-atlas.exe" -Force
           Copy-Item "scripts/update-workbench.ps1" "$stage/scripts/update-workbench.ps1" -Force
           Copy-Item "scripts/launch-updater.bat" "$stage/一键更新工作台.bat" -Force

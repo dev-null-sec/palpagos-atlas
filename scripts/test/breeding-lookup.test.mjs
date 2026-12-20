@@ -13,8 +13,16 @@ import {
   predictBreedingChild,
 } from '../../src/utils/breeding-lookup.ts';
 import { BREEDING_PRESETS } from '../../src/data/breeding-presets.ts';
-import { DROP_BOOST_STRIP, TEAM_PRESETS } from '../../src/data/team-presets.ts';
+import { DROP_BOOST_STRIP, FARMING_UTILITY_PALS, TEAM_PRESETS } from '../../src/data/team-presets.ts';
 import { ACTIVE_SKILL_META, TRAP_SKILL_LIST } from '../../src/data/skill-meta.ts';
+import {
+  FRUIT_ORCHARD_HIGHLIGHTS,
+  WORK_BOOK_ACQUISITION_CHANNELS,
+  getActiveSkillAcquisition,
+  getPassiveAcquisition,
+} from '../../src/data/acquisition-meta.ts';
+import { GUIDE_ROSTER_GROUPS, PROGRESSION_STAGES } from '../../src/data/strategy-guide.ts';
+import { auditSupremeBossReadiness } from '../../src/utils/supreme-audit.ts';
 import { ELEMENT_META, WORK_META } from '../../src/utils/work-icons.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -181,8 +189,15 @@ test('TEAM_PRESETS: 所有 5 帕毕业配队的物种、词条、主动技与异
       }
     }
   }
-  const farmPresets = BREEDING_PRESETS.filter((p) => p.category === 'utility');
-  assert.ok(farmPresets.length >= 10, `工具与掉落单宠预设应 >= 10，实际=${farmPresets.length}`);
+  // 配种预设不再收录无需洗 4 词条的爆率/探索/减重杂宠（猫蝠怪/捣蛋猫/寒霜兽/叶泥泥/旺财）
+  const forbiddenBreedingUtility = new Set(['CatBat', 'PinkCat', 'VolcanicMonster_Ice', 'PlantSlime', 'MimicDog']);
+  for (const preset of BREEDING_PRESETS) {
+    assert.ok(!forbiddenBreedingUtility.has(preset.speciesId), `配种预设不应诱导玩家给工具宠洗 4 词条: ${preset.speciesId}`);
+  }
+  assert.ok(FARMING_UTILITY_PALS.length >= 8, `独立刷材工具表应 >= 8 项，实际=${FARMING_UTILITY_PALS.length}`);
+  for (const util of FARMING_UTILITY_PALS) {
+    assert.ok(speciesIds.has(util.speciesId), `刷材工具物种不存在: ${util.speciesId}`);
+  }
   assert.ok(
     DROP_BOOST_STRIP.length === 9 &&
       DROP_BOOST_STRIP.filter((d) => d.isDoubleStack).length === 3,
@@ -198,6 +213,67 @@ test('TEAM_PRESETS: 所有 5 帕毕业配队的物种、词条、主动技与异
     TEAM_PRESETS.every((t) => t.track === 'human' || t.track === 'pal'),
     '配队页不应混入非战斗体系的凑数伪队伍'
   );
+
+  // 校验攻略页与获取渠道元数据中的所有 speciesId 与 skillId
+  for (const st of PROGRESSION_STAGES) {
+    for (const kp of st.keyPals) {
+      assert.ok(speciesIds.has(kp.speciesId), `攻略阶段 ${st.id} 物种不存在: ${kp.speciesId}`);
+    }
+  }
+  for (const grp of GUIDE_ROSTER_GROUPS) {
+    for (const item of grp.items) {
+      assert.ok(speciesIds.has(item.speciesId), `攻略推荐 ${grp.id} 物种不存在: ${item.speciesId}`);
+    }
+  }
+  for (const row of FRUIT_ORCHARD_HIGHLIGHTS) {
+    for (const t of row.targets) {
+      assert.ok(activeSkillIds.has(t.skillId), `农园突变目标技能不存在: ${t.skillId}`);
+    }
+  }
+  assert.equal(WORK_BOOK_ACQUISITION_CHANNELS.length, 5);
+  assert.equal(getPassiveAcquisition({ id: 'CraftSpeed_up2', tier: 'gold' }).surgeryDirect, true);
+  assert.equal(getPassiveAcquisition({ id: 'WorldTree_ATK', tier: 'rainbow' }).channel, 'world_tree_implant');
+  assert.equal(getPassiveAcquisition({ id: 'MutationPal_Immortal', tier: 'rainbow' }).channel, 'mutation_egg');
+  assert.equal(
+    getActiveSkillAcquisition({ id: 'HolyBlast', element: 'Normal', hasSkillFruit: true, isUnique: false, power: 700 }).sourceKind,
+    'orchard_mutation'
+  );
+
+  // 校验「霸」与团本备战审计：剔除打工虹词、识别果实克制、扣分预警陷阱技、团本展示 Top 15
+  const supremeWhale = gameData.supremeBosses.find((b) => b.id === 'Supreme_KingWhale');
+  const raidBellanoir = gameData.supremeBosses.find((b) => b.id === 'Raid_BellanoirLibero_Ultra');
+  assert.ok(supremeWhale && raidBellanoir);
+  const workRainbowPal = {
+    instanceId: 'W1',
+    speciesId: 'ThunderDragonMan',
+    level: 80,
+    gender: 'Male',
+    condensationStar: 4,
+    awakeningTier: 1,
+    isMutated: false,
+    isLucky: false,
+    isBoss: false,
+    ivs: { hp: 90, shot: 90, melee: 90, defense: 90 },
+    equippedActiveSkills: ['SelfExplosion', 'HyperBeam'],
+    passiveIds: ['WorldTree_CraftSpeed', 'CraftSpeed_up3', 'WorldTree_MoveSpeed'],
+    location: { kind: 'palbox', boxPage: 1, boxSlot: 1 },
+  };
+  const auditRes = auditSupremeBossReadiness(supremeWhale, [workRainbowPal], gameData);
+  assert.equal(auditRes.encounterMode, 'party');
+  assert.ok(auditRes.candidates[0].gaps.some((g) => g.includes('缺少战斗词条')), '不应把打工/移速虹词误判为战斗词条');
+  assert.ok(auditRes.candidates[0].gaps.some((g) => g.includes('含陷阱技')), '应对超自爆/帕鲁光束给出陷阱技预警');
+  assert.equal(auditRes.candidates[0].trapSkillIds?.length, 2);
+
+  const armyPals = Array.from({ length: 18 }, (_, i) => ({
+    ...workRainbowPal,
+    instanceId: `ARMY_${i}`,
+    speciesId: 'KingBahamut_Dragon',
+    equippedActiveSkills: ['FlameFunnel', 'HolyBlast'],
+    passiveIds: ['WorldTree_ATK', 'PAL_ALLAttack_up3', 'EternalFlame'],
+  }));
+  const raidAudit = auditSupremeBossReadiness(raidBellanoir, armyPals, gameData);
+  assert.equal(raidAudit.encounterMode, 'raid_army');
+  assert.equal(raidAudit.candidates.length, 15, '石板团本应体检 Top 15 军团而非截断为 5 只');
 
   // 严格锁定技能果实与陷阱技能防回归
   const trapIds = new Set(TRAP_SKILL_LIST.map((s) => s.id));
