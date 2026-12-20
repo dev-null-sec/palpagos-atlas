@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { NButton, NCollapse, NCollapseItem, NInput, NPagination, NRadioButton, NRadioGroup, NSelect, NTabs, NTabPane, NTag, NSpace } from 'naive-ui';
+import { NButton, NCollapse, NCollapseItem, NInput, NPagination, NRadioButton, NRadioGroup, NSelect, NTag, NSpace } from 'naive-ui';
 import { ArrowUpDown, BookOpen, GitFork, RotateCcw, Search, Sparkles } from 'lucide-vue-next';
 import type { GameDataBundle, PalElementType, SchematicDef, WorkSuitabilityType } from '@/contracts/game-data';
 import type { GuildSummary, ParsedPalInstance, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
@@ -10,7 +10,6 @@ import { formatSpeciesDisplayName } from '@/utils/display-names';
 import { ELEMENT_META, WORK_META } from '@/utils/work-icons';
 import PassiveBadge from '@/components/PassiveBadge.vue';
 import PalAvatar from '@/components/PalAvatar.vue';
-import GuideHelpButton from '@/components/GuideHelpButton.vue';
 
 const props = defineProps<{
   save: ParsedSaveContract;
@@ -26,10 +25,10 @@ const emit = defineEmits<{
   (e: 'open-codex', speciesId: string): void;
   (e: 'breed-target', speciesId: string): void;
   (e: 'breed-as-parent', speciesId: string): void;
-  (e: 'open-guide'): void;
 }>();
 
 const isZh = computed(() => props.lang === 'zh');
+const activeSubTab = ref<'palbox' | 'schematics'>('palbox');
 
 const keyword = ref('');
 const locationFilter = ref<'all' | 'palbox' | 'global_storage' | 'base' | 'party'>('all');
@@ -179,6 +178,7 @@ watch(
   () => props.highlightedPalId,
   (hid) => {
     if (!hid) return;
+    activeSubTab.value = 'palbox';
     const idx = filteredPals.value.findIndex((p) => p.instanceId === hid);
     if (idx >= 0) {
       palPage.value = Math.floor(idx / palPageSize) + 1;
@@ -312,404 +312,413 @@ const condensationSummary = computed(() => {
 <template>
   <div style="display: flex; flex-direction: column; gap: 16px;">
     <div class="wb-page-header" style="margin-bottom: 0;">
-      <div>
-        <div class="wb-title-row">
-          <h1 class="wb-page-title">{{ isZh ? '帕鲁箱与设计图查漏' : 'Palbox & Schematics' }}</h1>
-          <GuideHelpButton @click="emit('open-guide')" />
-        </div>
-        <p class="wb-page-sub">{{ isZh ? '合并查看帕鲁箱与跨世界全局箱，同时对照背包与公会箱子盘点还缺哪些传奇/史诗设计图' : 'Inspect Palbox/Global Storage Pals & audit inventory + guild chest schematics' }}</p>
+      <h1 class="wb-page-title">{{ isZh ? '帕鲁箱与设计图查漏' : 'Palbox & Schematics' }}</h1>
+      <div class="wb-inline-metrics">
+        <span>共 <b>{{ palStats.total }}</b> 只</span>
+        <span class="wb-sep">·</span>
+        <span>全局箱 <b style="color: var(--wb-accent);">{{ palStats.globalCount }}</b></span>
+        <span class="wb-sep">·</span>
+        <span>满 4 星 <b style="color: var(--wb-gold);">{{ palStats.fourStar }}</b></span>
+        <span class="wb-sep">·</span>
+        <span>觉醒/突变 <b style="color: var(--wb-emerald);">{{ palStats.awakened }}</b></span>
       </div>
     </div>
 
-    <n-tabs type="line" animated>
-      <n-tab-pane name="palbox" :tab="isZh ? '帕鲁箱与全局箱（觉醒/突变/IV）' : 'Palbox & Global Storage'">
-        <div style="display: flex; flex-direction: column; gap: 14px;">
-          <div class="wb-card" style="display: flex; flex-direction: column; gap: 11px;">
-            <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;">
-              <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
-                <span class="wb-pill-stat">入库总数：<b class="tabular-nums">{{ palStats.total }}</b></span>
-                <span class="wb-pill-stat">跨世界全局箱：<b class="tabular-nums" style="color: var(--wb-accent);">{{ palStats.globalCount }}</b></span>
-                <span class="wb-pill-stat">满 4 星浓缩：<b class="tabular-nums" style="color: var(--wb-gold);">{{ palStats.fourStar }}</b></span>
-                <span class="wb-pill-stat">1.0 觉醒/突变：<b class="tabular-nums" style="color: var(--wb-emerald);">{{ palStats.awakened }}</b></span>
-              </div>
+    <div class="wb-subtabs" role="tablist">
+      <button
+        type="button"
+        role="tab"
+        class="wb-subtab"
+        :class="{ 'is-active': activeSubTab === 'palbox' }"
+        @click="activeSubTab = 'palbox'"
+      >
+        <span>{{ isZh ? '帕鲁箱与全局箱' : 'Palbox & Global' }}</span>
+        <span class="wb-subtab-count tabular-nums">{{ filteredPals.length }}</span>
+      </button>
+      <button
+        type="button"
+        role="tab"
+        class="wb-subtab"
+        :class="{ 'is-active': activeSubTab === 'schematics' }"
+        @click="activeSubTab = 'schematics'"
+      >
+        <span>{{ isZh ? '传奇与史诗设计图' : 'Schematics' }}</span>
+        <span class="wb-subtab-count tabular-nums">{{ ownedSchematicCount }}/{{ gameData.schematics.length }}</span>
+      </button>
+    </div>
 
-              <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
-                <n-input
-                  v-model:value="keyword"
-                  size="small"
-                  placeholder="多词空格搜（如 阿努比斯 工匠 认真）"
-                  clearable
-                  style="width: 245px;"
-                >
-                  <template #prefix><Search :size="13" /></template>
-                </n-input>
-                <div style="display: inline-flex; align-items: center; gap: 5px;">
-                  <ArrowUpDown :size="13" style="color: var(--wb-muted);" />
-                  <n-select
-                    v-model:value="palSortBy"
-                    size="small"
-                    style="width: 152px;"
-                    :options="[
-                      { label: '按总 IV 降序', value: 'iv' },
-                      { label: '按箱子页格顺序', value: 'slot' },
-                      { label: '按等级降序', value: 'level' },
-                      { label: '按浓缩星级降序', value: 'star' },
-                      { label: '按觉醒阶数降序', value: 'awakening' },
-                      { label: '按图鉴编号升序', value: 'dex' },
-                    ]"
-                  />
-                </div>
-                <n-button v-if="hasPalFilters" size="tiny" quaternary type="info" @click="resetPalFilters">
-                  <template #icon><RotateCcw :size="12" /></template>
-                  重置
-                </n-button>
-              </div>
-            </div>
+    <template v-if="activeSubTab === 'palbox'">
+      <div class="wb-toolbar" style="flex-direction: column; align-items: stretch; gap: 10px;">
+        <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;">
+          <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
+            <n-input
+              v-model:value="keyword"
+              size="small"
+              placeholder="多词空格搜（如 阿努比斯 工匠 认真）"
+              clearable
+              style="width: 245px;"
+            >
+              <template #prefix><Search :size="13" /></template>
+            </n-input>
+            <n-radio-group v-model:value="locationFilter" size="small">
+              <n-radio-button value="all">全部</n-radio-button>
+              <n-radio-button value="palbox">帕鲁箱</n-radio-button>
+              <n-radio-button value="global_storage">全局箱</n-radio-button>
+              <n-radio-button value="base">据点</n-radio-button>
+              <n-radio-button value="party">队伍</n-radio-button>
+            </n-radio-group>
+          </div>
 
-            <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding-top: 8px; border-top: 1px solid var(--wb-border);">
-              <n-radio-group v-model:value="locationFilter" size="small">
-                <n-radio-button value="all">全部</n-radio-button>
-                <n-radio-button value="palbox">帕鲁箱</n-radio-button>
-                <n-radio-button value="global_storage">全局箱</n-radio-button>
-                <n-radio-button value="base">据点</n-radio-button>
-                <n-radio-button value="party">队伍</n-radio-button>
-              </n-radio-group>
+          <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
+            <div style="display: inline-flex; align-items: center; gap: 5px;">
+              <ArrowUpDown :size="13" style="color: var(--wb-muted);" />
               <n-select
-                v-model:value="genderFilter"
+                v-model:value="palSortBy"
                 size="small"
-                style="width: 96px;"
+                style="width: 152px;"
                 :options="[
-                  { label: '全部性别', value: 'all' },
-                  { label: '雄性 ♂', value: 'Male' },
-                  { label: '雌性 ♀', value: 'Female' },
+                  { label: '按总 IV 降序', value: 'iv' },
+                  { label: '按箱子页格顺序', value: 'slot' },
+                  { label: '按等级降序', value: 'level' },
+                  { label: '按浓缩星级降序', value: 'star' },
+                  { label: '按觉醒阶数降序', value: 'awakening' },
+                  { label: '按图鉴编号升序', value: 'dex' },
                 ]"
               />
-              <n-select v-model:value="elementFilter" size="small" style="width: 102px;" :options="elementOptions" />
-              <n-select v-model:value="workFilter" size="small" style="width: 102px;" :options="workOptions" />
-              <button type="button" class="wb-layer-chip" :class="{ 'is-active': luckyOnly }" style="padding: 3px 9px; font-size: 11.5px;" @click="luckyOnly = !luckyOnly">
-                <Sparkles :size="12" /> 仅闪光
-              </button>
-              <button type="button" class="wb-layer-chip" :class="{ 'is-active': fourStarOnly }" style="padding: 3px 9px; font-size: 11.5px;" @click="fourStarOnly = !fourStarOnly">
-                仅满 4 星
-              </button>
-              <button type="button" class="wb-layer-chip" :class="{ 'is-active': highIvOnly }" style="padding: 3px 9px; font-size: 11.5px;" @click="highIvOnly = !highIvOnly">
-                高 IV (≥90)
-              </button>
-              <button type="button" class="wb-layer-chip" :class="{ 'is-active': endgameOnly }" style="padding: 3px 9px; font-size: 11.5px;" @click="endgameOnly = !endgameOnly">
-                仅觉醒/突变
-              </button>
+            </div>
+            <n-button v-if="hasPalFilters" size="tiny" quaternary type="info" @click="resetPalFilters">
+              <template #icon><RotateCcw :size="12" /></template>
+              重置
+            </n-button>
+          </div>
+        </div>
+
+        <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
+          <n-select
+            v-model:value="genderFilter"
+            size="small"
+            style="width: 96px;"
+            :options="[
+              { label: '全部性别', value: 'all' },
+              { label: '雄性 ♂', value: 'Male' },
+              { label: '雌性 ♀', value: 'Female' },
+            ]"
+          />
+          <n-select v-model:value="elementFilter" size="small" style="width: 102px;" :options="elementOptions" />
+          <n-select v-model:value="workFilter" size="small" style="width: 102px;" :options="workOptions" />
+          <button type="button" class="wb-layer-chip" :class="{ 'is-active': luckyOnly }" style="padding: 3px 9px; font-size: 11.5px;" @click="luckyOnly = !luckyOnly">
+            <Sparkles :size="12" /> 仅闪光
+          </button>
+          <button type="button" class="wb-layer-chip" :class="{ 'is-active': fourStarOnly }" style="padding: 3px 9px; font-size: 11.5px;" @click="fourStarOnly = !fourStarOnly">
+            仅满 4 星
+          </button>
+          <button type="button" class="wb-layer-chip" :class="{ 'is-active': highIvOnly }" style="padding: 3px 9px; font-size: 11.5px;" @click="highIvOnly = !highIvOnly">
+            高 IV (≥90)
+          </button>
+          <button type="button" class="wb-layer-chip" :class="{ 'is-active': endgameOnly }" style="padding: 3px 9px; font-size: 11.5px;" @click="endgameOnly = !endgameOnly">
+            仅觉醒/突变
+          </button>
+        </div>
+      </div>
+
+      <div
+        v-if="filteredPals.length > palPageSize"
+        style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;"
+      >
+        <span class="wb-muted" style="font-size: 12px;">
+          筛选 <b class="tabular-nums" style="color: var(--wb-text);">{{ filteredPals.length }}</b> 只 · 第 {{ (palPage - 1) * palPageSize + 1 }}–{{ Math.min(palPage * palPageSize, filteredPals.length) }} 只
+        </span>
+        <n-pagination
+          v-model:page="palPage"
+          :page-size="palPageSize"
+          :item-count="filteredPals.length"
+          size="small"
+        />
+      </div>
+
+      <div class="wb-card-grid-4">
+        <div
+          v-for="pal in displayedPals"
+          :key="pal.instanceId"
+          class="wb-card wb-card-interactive"
+          :class="{ 'is-highlighted': highlightedPalId === pal.instanceId }"
+          style="padding: 13px 14px;"
+        >
+          <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 10px; gap: 8px;">
+            <div style="display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1;">
+              <PalAvatar
+                :species="speciesMap.get(pal.speciesId)"
+                :species-id="pal.speciesId"
+                :size="42"
+              />
+              <div style="min-width: 0; flex: 1;">
+                <strong
+                  style="display: block; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"
+                  :title="formatSpeciesDisplayName(pal.speciesId, speciesMap, lang)"
+                >
+                  {{ formatSpeciesDisplayName(pal.speciesId, speciesMap, lang) }}
+                </strong>
+                <div class="wb-muted" style="display: flex; align-items: center; gap: 5px; flex-wrap: nowrap; white-space: nowrap; margin-top: 2px; font-size: 11.5px;">
+                  <span class="tabular-nums">{{ pal.gender === 'Male' ? '♂' : pal.gender === 'Female' ? '♀' : '?' }} Lv.{{ pal.level }}</span>
+                  <span style="font-size: 10.5px; color: var(--wb-gold); letter-spacing: 0.5px;">
+                    {{ '★'.repeat(pal.condensationStar) }}{{ '☆'.repeat(4 - pal.condensationStar) }}
+                  </span>
+                </div>
+              </div>
+            </div>
+            <span class="wb-muted tabular-nums" style="font-size: 11px; flex-shrink: 0;">{{ formatLoc(pal) }}</span>
+          </div>
+
+          <div v-if="pal.awakeningTier > 0 || pal.isMutated || pal.isLucky" style="display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px;">
+            <n-tag v-if="pal.awakeningTier > 0" size="tiny" type="warning" :bordered="false">觉醒 +{{ pal.awakeningTier }}</n-tag>
+            <n-tag v-if="pal.isMutated" size="tiny" type="success" :bordered="false">突变{{ pal.mutationTag ? `·${pal.mutationTag}` : '' }}</n-tag>
+            <n-tag v-if="pal.isLucky" size="tiny" type="warning" :bordered="false">✨闪光</n-tag>
+          </div>
+
+          <!-- 迷你三项 IV 进度条 -->
+          <div class="wb-iv-bar" style="margin-bottom: 10px;">
+            <div class="wb-iv-cell">
+              <div style="display: flex; justify-content: space-between; font-size: 11px;">
+                <span class="wb-muted">血量</span>
+                <b class="tabular-nums">{{ pal.ivs.hp }}</b>
+              </div>
+              <div class="wb-iv-track"><div class="wb-iv-fill" :style="{ width: `${pal.ivs.hp}%`, background: ivColor(pal.ivs.hp) }" /></div>
+            </div>
+            <div class="wb-iv-cell">
+              <div style="display: flex; justify-content: space-between; font-size: 11px;">
+                <span class="wb-muted">攻击</span>
+                <b class="tabular-nums">{{ pal.ivs.shot }}</b>
+              </div>
+              <div class="wb-iv-track"><div class="wb-iv-fill" :style="{ width: `${pal.ivs.shot}%`, background: ivColor(pal.ivs.shot) }" /></div>
+            </div>
+            <div class="wb-iv-cell">
+              <div style="display: flex; justify-content: space-between; font-size: 11px;">
+                <span class="wb-muted">防御</span>
+                <b class="tabular-nums">{{ pal.ivs.defense }}</b>
+              </div>
+              <div class="wb-iv-track"><div class="wb-iv-fill" :style="{ width: `${pal.ivs.defense}%`, background: ivColor(pal.ivs.defense) }" /></div>
             </div>
           </div>
 
+          <n-space size="small">
+            <PassiveBadge v-for="pid in pal.passiveIds" :key="pid" :skill-id="pid" :skill-map="passiveMap" :lang="lang" />
+          </n-space>
+
           <div
-            v-if="filteredPals.length > palPageSize"
-            style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;"
+            style="display: flex; justify-content: flex-end; gap: 4px; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--wb-border);"
           >
-            <span class="wb-muted">
-              共筛选 <b class="tabular-nums">{{ filteredPals.length }}</b> 只，当前第 {{ (palPage - 1) * palPageSize + 1 }}–{{ Math.min(palPage * palPageSize, filteredPals.length) }} 只
-            </span>
-            <n-pagination
-              v-model:page="palPage"
-              :page-size="palPageSize"
-              :item-count="filteredPals.length"
-              size="small"
-            />
+            <n-button size="tiny" quaternary @click="emit('open-codex', speciesMap.get(pal.speciesId)?.id ?? pal.speciesId)">
+              <template #icon><BookOpen :size="11" /></template>
+              图鉴
+            </n-button>
+            <n-button size="tiny" quaternary type="info" @click="emit('breed-as-parent', speciesMap.get(pal.speciesId)?.id ?? pal.speciesId)">
+              <template #icon><GitFork :size="11" /></template>
+              当亲代
+            </n-button>
+            <n-button size="tiny" secondary type="primary" @click="emit('breed-target', speciesMap.get(pal.speciesId)?.id ?? pal.speciesId)">
+              做目标
+            </n-button>
           </div>
+        </div>
+      </div>
 
-          <div class="wb-card-grid-4">
-            <div
-              v-for="pal in displayedPals"
-              :key="pal.instanceId"
-              class="wb-card wb-card-interactive"
-              :style="
-                highlightedPalId === pal.instanceId
-                  ? 'border-color: var(--wb-accent); box-shadow: 0 0 0 2px rgba(45,212,191,0.35);'
-                  : ''
-              "
-            >
-              <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 10px; gap: 8px;">
-                <div style="display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1;">
-                  <PalAvatar
-                    :species="speciesMap.get(pal.speciesId)"
-                    :species-id="pal.speciesId"
-                    :size="44"
-                  />
-                  <div style="min-width: 0; flex: 1;">
-                    <strong
-                      style="display: block; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"
-                      :title="formatSpeciesDisplayName(pal.speciesId, speciesMap, lang)"
-                    >
-                      {{ formatSpeciesDisplayName(pal.speciesId, speciesMap, lang) }}
-                    </strong>
-                    <div class="wb-muted" style="display: flex; align-items: center; gap: 5px; flex-wrap: nowrap; white-space: nowrap; margin-top: 2px;">
-                      <span>{{ pal.gender === 'Male' ? '♂' : pal.gender === 'Female' ? '♀' : '?' }} Lv.{{ pal.level }}</span>
-                      <span style="font-size: 11px; color: var(--wb-gold); letter-spacing: 0.5px;">
-                        {{ '★'.repeat(pal.condensationStar) }}{{ '☆'.repeat(4 - pal.condensationStar) }}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-                <n-tag size="tiny" type="info" :bordered="false" style="flex-shrink: 0;">{{ formatLoc(pal) }}</n-tag>
-              </div>
+      <div
+        v-if="filteredPals.length > palPageSize"
+        style="display: flex; justify-content: center; padding-top: 4px;"
+      >
+        <n-pagination
+          v-model:page="palPage"
+          :page-size="palPageSize"
+          :item-count="filteredPals.length"
+          size="small"
+        />
+      </div>
+    </template>
 
-              <div v-if="pal.awakeningTier > 0 || pal.isMutated || pal.isLucky" style="display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px;">
-                <n-tag v-if="pal.awakeningTier > 0" size="tiny" type="warning" :bordered="false">觉醒 +{{ pal.awakeningTier }}</n-tag>
-                <n-tag v-if="pal.isMutated" size="tiny" type="success" :bordered="false">突变{{ pal.mutationTag ? `·${pal.mutationTag}` : '' }}</n-tag>
-                <n-tag v-if="pal.isLucky" size="tiny" type="warning" :bordered="false">✨闪光</n-tag>
-              </div>
-
-              <!-- 迷你三项 IV 进度条 -->
-              <div class="wb-iv-bar" style="margin-bottom: 10px;">
-                <div class="wb-iv-cell">
-                  <div style="display: flex; justify-content: space-between; font-size: 11px;">
-                    <span class="wb-muted">血量</span>
-                    <b class="tabular-nums">{{ pal.ivs.hp }}</b>
-                  </div>
-                  <div class="wb-iv-track"><div class="wb-iv-fill" :style="{ width: `${pal.ivs.hp}%`, background: ivColor(pal.ivs.hp) }" /></div>
-                </div>
-                <div class="wb-iv-cell">
-                  <div style="display: flex; justify-content: space-between; font-size: 11px;">
-                    <span class="wb-muted">攻击</span>
-                    <b class="tabular-nums">{{ pal.ivs.shot }}</b>
-                  </div>
-                  <div class="wb-iv-track"><div class="wb-iv-fill" :style="{ width: `${pal.ivs.shot}%`, background: ivColor(pal.ivs.shot) }" /></div>
-                </div>
-                <div class="wb-iv-cell">
-                  <div style="display: flex; justify-content: space-between; font-size: 11px;">
-                    <span class="wb-muted">防御</span>
-                    <b class="tabular-nums">{{ pal.ivs.defense }}</b>
-                  </div>
-                  <div class="wb-iv-track"><div class="wb-iv-fill" :style="{ width: `${pal.ivs.defense}%`, background: ivColor(pal.ivs.defense) }" /></div>
-                </div>
-              </div>
-
-              <n-space size="small">
-                <PassiveBadge v-for="pid in pal.passiveIds" :key="pid" :skill-id="pid" :skill-map="passiveMap" :lang="lang" />
-              </n-space>
-
-              <div
-                style="display: flex; justify-content: flex-end; gap: 6px; margin-top: 10px; padding-top: 8px; border-top: 1px solid rgba(148,179,174,0.1);"
-              >
-                <n-button size="tiny" quaternary @click="emit('open-codex', speciesMap.get(pal.speciesId)?.id ?? pal.speciesId)">
-                  <template #icon><BookOpen :size="11" /></template>
-                  图鉴
-                </n-button>
-                <n-button size="tiny" quaternary type="info" @click="emit('breed-as-parent', speciesMap.get(pal.speciesId)?.id ?? pal.speciesId)">
-                  <template #icon><GitFork :size="11" /></template>
-                  以此当亲代
-                </n-button>
-                <n-button size="tiny" secondary type="primary" @click="emit('breed-target', speciesMap.get(pal.speciesId)?.id ?? pal.speciesId)">
-                  做目标
-                </n-button>
-              </div>
-            </div>
+    <template v-else>
+      <div class="wb-toolbar" style="flex-direction: column; align-items: stretch; gap: 10px;">
+        <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px;">
+          <div class="wb-inline-metrics">
+            <span>已持有 <b style="color: var(--wb-gold);">{{ ownedSchematicCount }}</b> / {{ gameData.schematics.length }}</span>
+            <span class="wb-sep">·</span>
+            <span>合并「个人背包 + {{ (!guild?.guildName || guild.guildName === '无名公会' || guild.guildName === 'Unnamed Guild') ? '个人默认公会' : guild.guildName }}储物箱」</span>
+            <span class="wb-sep">·</span>
+            <span>命中 <b>{{ filteredSchematics.length }}</b> 张</span>
           </div>
-          <div
-            v-if="filteredPals.length > palPageSize"
-            style="display: flex; justify-content: center; padding-top: 4px;"
-          >
-            <n-pagination
-              v-model:page="palPage"
-              :page-size="palPageSize"
-              :item-count="filteredPals.length"
+          <div style="display: inline-flex; align-items: center; gap: 6px;">
+            <ArrowUpDown :size="13" style="color: var(--wb-muted);" />
+            <n-select
+              v-model:value="schematicSortBy"
               size="small"
+              style="width: 158px;"
+              :options="[
+                { label: '未获得优先', value: 'missing_first' },
+                { label: '传奇品质优先', value: 'rarity_desc' },
+                { label: '攻防数值从高到低', value: 'stat_desc' },
+                { label: '科技等级从高到低', value: 'tech_desc' },
+                { label: '按图纸名称排序', value: 'name_asc' },
+              ]"
             />
           </div>
         </div>
-      </n-tab-pane>
 
-      <n-tab-pane name="schematics" :tab="isZh ? '传奇/史诗设计图实档查漏' : 'Schematics Checklist'">
-        <div style="display: flex; flex-direction: column; gap: 14px;">
-          <div class="wb-card" style="display: flex; flex-direction: column; gap: 10px;">
-            <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px;">
-              <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px;">
-                <span class="wb-pill-stat">
-                  已持有：<b class="tabular-nums" style="color: var(--wb-gold);">{{ ownedSchematicCount }}</b> / {{ gameData.schematics.length }}
-                </span>
-                <span class="wb-muted">
-                  已合并「个人背包 + {{ (!guild?.guildName || guild.guildName === '无名公会' || guild.guildName === 'Unnamed Guild') ? '个人默认公会' : guild.guildName }} 储物箱」· 命中 <b class="tabular-nums">{{ filteredSchematics.length }}</b> 张
-                </span>
-              </div>
-              <div style="display: inline-flex; align-items: center; gap: 6px;">
-                <ArrowUpDown :size="13" style="color: var(--wb-muted);" />
-                <n-select
-                  v-model:value="schematicSortBy"
-                  size="small"
-                  style="width: 158px;"
-                  :options="[
-                    { label: '未获得优先', value: 'missing_first' },
-                    { label: '传奇品质优先', value: 'rarity_desc' },
-                    { label: '攻防数值从高到低', value: 'stat_desc' },
-                    { label: '科技等级从高到低', value: 'tech_desc' },
-                    { label: '按图纸名称排序', value: 'name_asc' },
-                  ]"
-                />
-              </div>
-            </div>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+          <n-input v-model:value="schematicKeyword" size="small" placeholder="搜图纸名 / 掉落来源" clearable style="width: 190px;">
+            <template #prefix><Search :size="13" /></template>
+          </n-input>
+          <n-radio-group v-model:value="schematicFilter" size="small">
+            <n-radio-button value="all">全部</n-radio-button>
+            <n-radio-button value="missing">未获得</n-radio-button>
+            <n-radio-button value="owned">已持有</n-radio-button>
+          </n-radio-group>
+          <n-radio-group v-model:value="schematicRarity" size="small">
+            <n-radio-button value="all">全品质</n-radio-button>
+            <n-radio-button value="legendary">传奇</n-radio-button>
+            <n-radio-button value="epic">史诗</n-radio-button>
+          </n-radio-group>
+          <n-select
+            v-model:value="schematicSlot"
+            size="small"
+            style="width: 102px;"
+            :options="[
+              { label: '全部部位', value: 'all' },
+              { label: '武器', value: 'weapon' },
+              { label: '防具', value: 'armor' },
+              { label: '头盔', value: 'helm' },
+              { label: '饰品', value: 'accessory' },
+            ]"
+          />
+          <n-select
+            v-model:value="schematicSourceGroup"
+            size="small"
+            style="width: 148px;"
+            :options="[
+              { label: '全部掉落区', value: 'all' },
+              { label: '石油钻井平台', value: 'oilrig' },
+              { label: '世界树 / 天坠', value: 'worldtree' },
+              { label: '头目 / 高塔', value: 'boss' },
+              { label: '宝箱 / 地下城', value: 'chest' },
+            ]"
+          />
+        </div>
+      </div>
 
-            <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center; padding-top: 8px; border-top: 1px solid var(--wb-border);">
-              <n-input v-model:value="schematicKeyword" size="small" placeholder="搜图纸名 / 掉落来源" clearable style="width: 190px;">
-                <template #prefix><Search :size="13" /></template>
-              </n-input>
-              <n-radio-group v-model:value="schematicFilter" size="small">
-                <n-radio-button value="all">全部</n-radio-button>
-                <n-radio-button value="missing">未获得</n-radio-button>
-                <n-radio-button value="owned">已持有</n-radio-button>
-              </n-radio-group>
-              <n-radio-group v-model:value="schematicRarity" size="small">
-                <n-radio-button value="all">全品质</n-radio-button>
-                <n-radio-button value="legendary">传奇</n-radio-button>
-                <n-radio-button value="epic">史诗</n-radio-button>
-              </n-radio-group>
-              <n-select
-                v-model:value="schematicSlot"
-                size="small"
-                style="width: 102px;"
-                :options="[
-                  { label: '全部部位', value: 'all' },
-                  { label: '武器', value: 'weapon' },
-                  { label: '防具', value: 'armor' },
-                  { label: '头盔', value: 'helm' },
-                  { label: '饰品', value: 'accessory' },
-                ]"
-              />
-              <n-select
-                v-model:value="schematicSourceGroup"
-                size="small"
-                style="width: 148px;"
-                :options="[
-                  { label: '全部掉落区', value: 'all' },
-                  { label: '石油钻井平台', value: 'oilrig' },
-                  { label: '世界树 / 天坠', value: 'worldtree' },
-                  { label: '头目 / 高塔', value: 'boss' },
-                  { label: '宝箱 / 地下城', value: 'chest' },
-                ]"
-              />
-            </div>
-          </div>
+      <div
+        v-if="filteredSchematics.length > schematicPageSize"
+        style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;"
+      >
+        <span class="wb-muted" style="font-size: 12px;">
+          第 {{ (schematicPage - 1) * schematicPageSize + 1 }}–{{ Math.min(schematicPage * schematicPageSize, filteredSchematics.length) }} 张 / 共 {{ filteredSchematics.length }} 张
+        </span>
+        <n-pagination
+          v-model:page="schematicPage"
+          :page-size="schematicPageSize"
+          :item-count="filteredSchematics.length"
+          size="small"
+        />
+      </div>
 
+      <div class="wb-card-grid-4">
+        <div
+          v-for="sc in displayedSchematics"
+          :key="sc.itemId"
+          class="wb-card wb-card-interactive"
+          :class="{ 'is-owned': ownedSchematicSet.has(sc.itemId) }"
+          style="display: flex; gap: 11px; align-items: flex-start; padding: 12px 13px;"
+        >
           <div
-            v-if="filteredSchematics.length > schematicPageSize"
-            style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;"
+            style="position: relative; width: 44px; height: 44px; border-radius: 10px; background: var(--wb-icon-plate); flex-shrink: 0; display: flex; align-items: center; justify-content: center; padding: 4px;"
+            :style="
+              sc.rarity === 'legendary'
+                ? 'border: 1px solid rgba(245,185,66,0.45);'
+                : 'border: 1px solid rgba(167,139,250,0.38);'
+            "
           >
-            <span class="wb-muted" style="font-size: 12px;">
-              当前第 {{ (schematicPage - 1) * schematicPageSize + 1 }}–{{ Math.min(schematicPage * schematicPageSize, filteredSchematics.length) }} 张 / 共 {{ filteredSchematics.length }} 张
-            </span>
-            <n-pagination
-              v-model:page="schematicPage"
-              :page-size="schematicPageSize"
-              :item-count="filteredSchematics.length"
-              size="small"
+            <img
+              v-if="sc.iconPath"
+              :src="sc.iconPath"
+              :alt="sc.nameZh"
+              decoding="sync"
+              style="width: 100%; height: 100%; object-fit: contain;"
+            />
+            <img
+              :src="'./icons/items/T_itemicon_Material_Blueprint.webp'"
+              alt=""
+              decoding="sync"
+              style="position: absolute; right: -4px; bottom: -4px; width: 16px; height: 16px; border-radius: 4px; background: #11161a; border: 1px solid var(--wb-border-strong); padding: 1px;"
             />
           </div>
-
-          <div class="wb-card-grid-4">
-            <div
-              v-for="sc in displayedSchematics"
-              :key="sc.itemId"
-              class="wb-card wb-card-interactive"
-              style="display: flex; gap: 11px; align-items: flex-start;"
-              :style="ownedSchematicSet.has(sc.itemId) ? 'border-color: rgba(52,211,153,0.38);' : ''"
-            >
-              <div
-                style="position: relative; width: 46px; height: 46px; border-radius: 10px; background: #09101c; flex-shrink: 0; display: flex; align-items: center; justify-content: center; padding: 4px;"
-                :style="
-                  sc.rarity === 'legendary'
-                    ? 'border: 1.5px solid rgba(245,185,66,0.62); box-shadow: 0 0 14px rgba(245,185,66,0.16);'
-                    : 'border: 1.5px solid rgba(167,139,250,0.48);'
-                "
+          <div style="flex: 1; min-width: 0;">
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 4px;">
+              <strong
+                style="font-size: 13px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1;"
+                :title="lang === 'zh' ? sc.nameZh : sc.nameEn"
               >
-                <img
-                  v-if="sc.iconPath"
-                  :src="sc.iconPath"
-                  :alt="sc.nameZh"
-                  decoding="sync"
-                  style="width: 100%; height: 100%; object-fit: contain;"
-                />
-                <img
-                  :src="'./icons/items/T_itemicon_Material_Blueprint.webp'"
-                  alt=""
-                  decoding="sync"
-                  style="position: absolute; right: -4px; bottom: -4px; width: 17px; height: 17px; border-radius: 4px; background: #0c1416; border: 1px solid rgba(148,179,174,0.35); padding: 1px;"
-                />
-              </div>
+                {{ lang === 'zh' ? sc.nameZh : sc.nameEn }}
+              </strong>
+              <span
+                style="display: inline-flex; align-items: center; gap: 4px; font-size: 11px; flex-shrink: 0;"
+                :style="{ color: ownedSchematicSet.has(sc.itemId) ? 'var(--wb-emerald)' : 'var(--wb-muted)' }"
+              >
+                <span class="wb-status-dot" :class="ownedSchematicSet.has(sc.itemId) ? 'is-ok' : 'is-idle'" />
+                {{ ownedSchematicSet.has(sc.itemId) ? '已持有' : '未获得' }}
+              </span>
+            </div>
+            <div class="wb-muted tabular-nums" style="font-size: 11.5px; margin-bottom: 5px; display: flex; flex-wrap: wrap; gap: 5px;">
+              <span :style="{ color: sc.rarity === 'legendary' ? '#f5b942' : '#c4b5fd', fontWeight: 600 }">
+                {{ sc.rarity === 'legendary' ? (isZh ? '传奇' : 'Legendary') : (isZh ? '史诗' : 'Epic') }}
+              </span>
+              <span>· {{ slotLabel(sc.slotType) }}</span>
+              <span v-if="sc.unlockTechLevel">· Lv.{{ sc.unlockTechLevel }}</span>
+              <span v-if="sc.physicalAtk" style="color: #fca5a5;">· ATK {{ sc.physicalAtk }}</span>
+              <span v-else-if="sc.physicalDef" style="color: #93c5fd;">· DEF {{ sc.physicalDef }}</span>
+            </div>
+            <div class="wb-muted" style="font-size: 11.5px; line-height: 1.45;">
+              {{ sc.dropSourceZh }}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div
+        v-if="filteredSchematics.length > schematicPageSize"
+        style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; padding-top: 4px;"
+      >
+        <span class="wb-muted" style="font-size: 12px;">
+          第 {{ (schematicPage - 1) * schematicPageSize + 1 }}–{{ Math.min(schematicPage * schematicPageSize, filteredSchematics.length) }} 张 / 共 {{ filteredSchematics.length }} 张
+        </span>
+        <n-pagination
+          v-model:page="schematicPage"
+          :page-size="schematicPageSize"
+          :item-count="filteredSchematics.length"
+          size="small"
+        />
+      </div>
+
+      <n-collapse>
+        <n-collapse-item title="次要账本：12 捕奖励与 4 星浓缩（116 只）狗粮统计" name="condense">
+          <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px;">
+            <div
+              v-for="row in condensationSummary"
+              :key="row.species.id"
+              style="padding: 10px; border-radius: 10px; background: var(--wb-surface-2); border: 1px solid var(--wb-border); display: flex; align-items: center; gap: 10px;"
+            >
+              <PalAvatar :species="row.species" :species-id="row.species.id" :size="34" :show-element="false" />
               <div style="flex: 1; min-width: 0;">
-                <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 6px;">
-                  <strong
-                    style="font-size: 13px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1;"
-                    :title="lang === 'zh' ? sc.nameZh : sc.nameEn"
-                  >
-                    {{ lang === 'zh' ? sc.nameZh : sc.nameEn }}
-                  </strong>
-                  <n-tag size="tiny" :bordered="false" :type="ownedSchematicSet.has(sc.itemId) ? 'success' : 'error'" style="flex-shrink: 0;">
-                    {{ ownedSchematicSet.has(sc.itemId) ? '已持有' : '未获得' }}
-                  </n-tag>
+                <div style="display: flex; justify-content: space-between;">
+                  <strong>{{ lang === 'zh' ? row.species.nameZh : row.species.nameEn }}</strong>
+                  <span class="tabular-nums" :style="{ fontSize: '11.5px', color: row.captured >= 12 ? 'var(--wb-emerald)' : 'var(--wb-gold)' }">
+                    {{ row.captured }}/12
+                  </span>
                 </div>
-                <div style="display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px;">
-                  <n-tag size="tiny" :bordered="false" :type="sc.rarity === 'legendary' ? 'warning' : 'info'">
-                    {{ sc.rarity === 'legendary' ? (isZh ? '传奇' : 'Legendary') : (isZh ? '史诗' : 'Epic') }}
-                  </n-tag>
-                  <n-tag size="tiny" :bordered="false" type="default">
-                    {{ slotLabel(sc.slotType) }}
-                  </n-tag>
-                  <n-tag v-if="sc.unlockTechLevel" size="tiny" :bordered="false" type="default">
-                    Lv.{{ sc.unlockTechLevel }}
-                  </n-tag>
-                  <n-tag v-if="sc.physicalAtk" size="tiny" :bordered="false" type="error">
-                    ATK {{ sc.physicalAtk }}
-                  </n-tag>
-                  <n-tag v-else-if="sc.physicalDef" size="tiny" :bordered="false" type="info">
-                    DEF {{ sc.physicalDef }}
-                  </n-tag>
-                </div>
-                <div class="wb-muted" style="font-size: 12px; line-height: 1.45;">
-                  {{ sc.dropSourceZh }}
+                <div class="wb-muted" style="margin-top: 3px;">
+                  现存 {{ row.owned }} 只 · 差 {{ Math.max(0, 116 - row.owned) }} 只满 4 星
                 </div>
               </div>
             </div>
           </div>
-
-          <div
-            v-if="filteredSchematics.length > schematicPageSize"
-            style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; padding-top: 4px;"
-          >
-            <span class="wb-muted">
-              当前第 {{ (schematicPage - 1) * schematicPageSize + 1 }}–{{ Math.min(schematicPage * schematicPageSize, filteredSchematics.length) }} 张 / 共 {{ filteredSchematics.length }} 张
-            </span>
-            <n-pagination
-              v-model:page="schematicPage"
-              :page-size="schematicPageSize"
-              :item-count="filteredSchematics.length"
-              size="small"
-            />
-          </div>
-
-          <n-collapse>
-            <n-collapse-item title="次要账本：12 捕奖励与 4 星浓缩（116 只）狗粮统计" name="condense">
-              <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px;">
-                <div
-                  v-for="row in condensationSummary"
-                  :key="row.species.id"
-                  style="padding: 10px; border-radius: 10px; background: var(--wb-surface-2); border: 1px solid var(--wb-border); display: flex; align-items: center; gap: 10px;"
-                >
-                  <PalAvatar :species="row.species" :species-id="row.species.id" :size="34" :show-element="false" />
-                  <div style="flex: 1; min-width: 0;">
-                    <div style="display: flex; justify-content: space-between;">
-                      <strong>{{ lang === 'zh' ? row.species.nameZh : row.species.nameEn }}</strong>
-                      <n-tag size="tiny" :bordered="false" :type="row.captured >= 12 ? 'success' : 'warning'">
-                        {{ row.captured }}/12
-                      </n-tag>
-                    </div>
-                    <div class="wb-muted" style="margin-top: 3px;">
-                      现存 {{ row.owned }} 只 · 差 {{ Math.max(0, 116 - row.owned) }} 只满 4 星
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </n-collapse-item>
-          </n-collapse>
-        </div>
-      </n-tab-pane>
-    </n-tabs>
+        </n-collapse-item>
+      </n-collapse>
+    </template>
   </div>
 </template>

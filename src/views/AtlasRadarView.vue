@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { NButton, NInput, NProgress, NRadioButton, NRadioGroup, NSwitch, NTag } from 'naive-ui';
+import { NButton, NInput, NProgress, NRadioButton, NRadioGroup, NSwitch, NTag, NTooltip } from 'naive-ui';
 import {
   Check,
   CheckCircle2,
   Copy,
+  HelpCircle,
   LocateFixed,
   Maximize2,
   Minimize2,
@@ -22,7 +23,6 @@ import type { BaseCampSummary, ParsedSaveContract, PlayerProgressSummary } from 
 import { groupMarkersByFastTravel } from '@/services/workbench-engine';
 import { formatBaseCampName } from '@/utils/display-names';
 import { useToast } from '@/utils/toast';
-import GuideHelpButton from '@/components/GuideHelpButton.vue';
 
 const props = defineProps<{
   save: ParsedSaveContract;
@@ -35,7 +35,6 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'navigate-base', baseCampId: string): void;
-  (e: 'open-guide'): void;
 }>();
 
 const isZh = computed(() => props.lang === 'zh');
@@ -1101,17 +1100,33 @@ const nearestFastTravelForSelected = computed(() => {
 </script>
 
 <template>
-  <div style="display: flex; flex-direction: column; gap: 12px;">
+  <div style="display: flex; flex-direction: column; gap: 10px;">
     <div class="wb-page-header wb-atlas-page-head" style="margin-bottom: 0;">
-      <div>
-        <div class="wb-title-row">
-          <h1 class="wb-page-title">{{ isZh ? '全岛收集地图' : 'Interactive World Map' }}</h1>
-          <GuideHelpButton @click="emit('open-guide')" />
-        </div>
-        <p class="wb-page-sub wb-atlas-sub-desktop">{{ isZh ? '滚轮缩放与按住拖拽浏览，接入原版地图与头目头像图标，点选任意标点可复制坐标或按最近传送点补漏' : 'Zoom & pan HD map with official game icons; click any pin to copy coords or plan fast-travel routes' }}</p>
+      <div style="display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap;">
+        <h1 class="wb-page-title">{{ isZh ? '全岛收集地图' : 'Interactive World Map' }}</h1>
+        <span class="wb-muted tabular-nums" style="font-size: 12px;">
+          {{ isZh ? `显示 ${visibleMarkers.length} 个标点` : `${visibleMarkers.length} pins` }}
+        </span>
+        <n-tooltip v-if="legacyEffigyExtra > 0" trigger="hover" placement="bottom">
+          <template #trigger>
+            <span
+              class="wb-muted"
+              style="display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; cursor: help;"
+            >
+              <HelpCircle :size="13" />
+              翠叶鼠已消 {{ matchedEffigyCount }}/{{ allEffigyMarkers.length }}
+            </span>
+          </template>
+          <div style="max-width: 300px; font-size: 12px; line-height: 1.55;">
+            {{
+              isZh
+                ? `新版 1.1 地图已消 ${matchedEffigyCount} / ${allEffigyMarkers.length} 座（余 ${allEffigyMarkers.length - matchedEffigyCount} 座可收集）；个人存档内另有 ${legacyEffigyExtra} 条跨版本地图重置前的历史 GUID 记录。`
+                : `Effigies: ${matchedEffigyCount}/${allEffigyMarkers.length} cleared on 1.1 map (+${legacyEffigyExtra} legacy GUIDs from pre-1.0 versions).`
+            }}
+          </div>
+        </n-tooltip>
       </div>
       <div style="display: flex; align-items: center; gap: 8px; flex-wrap: nowrap;">
-        <span class="wb-pill-stat">{{ isZh ? '显示' : 'Pins' }} <b class="tabular-nums">{{ visibleMarkers.length }}</b></span>
         <n-button size="small" secondary @click="showRoutePanel = !showRoutePanel">
           <template #icon>
             <component :is="showRoutePanel ? PanelRightClose : PanelRightOpen" :size="14" />
@@ -1121,8 +1136,8 @@ const nearestFastTravelForSelected = computed(() => {
       </div>
     </div>
 
-    <!-- 图例筛选条（桌面自动换行，手机端为单行横向滑动条，不占首屏高度） -->
-    <div class="wb-card wb-atlas-filter-card">
+    <!-- 图例筛选条（克制统一质感，取消霓虹边框；桌面自动换行，手机端单行横滑） -->
+    <div class="wb-toolbar wb-atlas-filter-card" style="flex-direction: column; align-items: stretch; gap: 8px; padding: 8px 0 10px;">
       <div class="wb-atlas-layers-strip wb-hscroll">
         <button
           v-for="cfg in LAYER_CONFIG"
@@ -1131,26 +1146,23 @@ const nearestFastTravelForSelected = computed(() => {
           class="wb-layer-chip"
           :class="{ 'is-active': selectedTypes.includes(cfg.type) }"
           :title="isZh ? '单击开关图层 · 双击仅看此类' : 'Click to toggle · Double-click to solo'"
-          :style="
-            selectedTypes.includes(cfg.type)
-              ? {
-                  background: `${cfg.color}22`,
-                  borderColor: `${cfg.color}b8`,
-                  boxShadow: `inset 0 1px 0 rgba(255,255,255,0.12), 0 0 10px ${cfg.color}26`,
-                }
-              : {}
-          "
           @click="toggleType(cfg.type)"
           @dblclick.prevent="soloType(cfg.type)"
         >
           <img
             :src="cfg.icon"
             alt=""
-            style="width: 16px; height: 16px; object-fit: contain; border-radius: 3px; flex-shrink: 0;"
-            :style="{ opacity: selectedTypes.includes(cfg.type) ? 1 : 0.45, filter: selectedTypes.includes(cfg.type) ? 'none' : 'grayscale(0.75)' }"
+            style="width: 15px; height: 15px; object-fit: contain; border-radius: 3px; flex-shrink: 0;"
+            :style="{ opacity: selectedTypes.includes(cfg.type) ? 1 : 0.42, filter: selectedTypes.includes(cfg.type) ? 'none' : 'grayscale(0.7)' }"
           />
           <span>{{ isZh ? cfg.label : cfg.labelEn }}</span>
-          <span class="tabular-nums" style="font-size: 11px; opacity: 0.72;">{{ typeCounts[cfg.type] ?? 0 }}</span>
+          <span
+            class="tabular-nums"
+            style="font-size: 11px;"
+            :style="{ color: selectedTypes.includes(cfg.type) ? cfg.color : 'var(--wb-dim)' }"
+          >
+            {{ typeCounts[cfg.type] ?? 0 }}
+          </span>
         </button>
 
         <button
@@ -1225,7 +1237,7 @@ const nearestFastTravelForSelected = computed(() => {
           @click="uncollectedOnly = !uncollectedOnly"
         >
           <n-switch :value="uncollectedOnly" size="small" @update:value="(v) => (uncollectedOnly = v)" @click.stop />
-          <span class="wb-muted">{{ isZh ? '隐藏已收集' : 'Hide Collected' }}</span>
+          <span class="wb-muted" style="font-size: 12px;">{{ isZh ? '隐藏已收集' : 'Hide Collected' }}</span>
         </label>
         <button
           v-if="manualCollectedList.length > 0"
@@ -1236,17 +1248,6 @@ const nearestFastTravelForSelected = computed(() => {
         >
           手标 {{ manualCollectedList.length }} · 清空
         </button>
-      </div>
-      <div
-        v-if="legacyEffigyExtra > 0"
-        class="wb-muted"
-        style="width: 100%; font-size: 11.5px; padding-top: 6px; border-top: 1px solid rgba(148,163,184,0.12);"
-      >
-        {{
-          isZh
-            ? `翠叶鼠说明：新版 1.1 地图已消 ${matchedEffigyCount} / ${allEffigyMarkers.length} 座（余 ${allEffigyMarkers.length - matchedEffigyCount} 座可收集）；个人存档内另有 ${legacyEffigyExtra} 条跨版本地图重置前的历史 GUID 记录。`
-            : `Effigies: ${matchedEffigyCount}/${allEffigyMarkers.length} cleared on 1.1 map (+${legacyEffigyExtra} legacy GUIDs from pre-1.0 versions).`
-        }}
       </div>
     </div>
 
@@ -1564,8 +1565,8 @@ const nearestFastTravelForSelected = computed(() => {
                   </strong>
                   <button
                     type="button"
+                    class="wb-icon-close-btn"
                     aria-label="关闭"
-                    style="background: transparent; border: none; color: var(--wb-muted); cursor: pointer; padding: 2px;"
                     @click.stop="selectedBaseCamp = null"
                   >
                     <X :size="14" />

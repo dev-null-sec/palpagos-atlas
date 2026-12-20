@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { NButton, NCard, NEmpty, NInput, NModal, NPagination, NRadioButton, NRadioGroup, NSelect, NSwitch, NTabs, NTabPane, NTag } from 'naive-ui';
+import { NButton, NEmpty, NInput, NModal, NPagination, NRadioButton, NRadioGroup, NSelect, NSwitch, NTag } from 'naive-ui';
 import {
   ArrowUpDown,
   Compass,
@@ -24,7 +24,6 @@ import { ELEMENT_META, WORK_META, getElementIcon, getElementLabel, getWorkIcon, 
 import PalAvatar from '@/components/PalAvatar.vue';
 import PassiveBadge from '@/components/PassiveBadge.vue';
 import PalHabitatMap, { type HabitatDataset, type SpeciesHabitatRecord } from '@/components/PalHabitatMap.vue';
-import GuideHelpButton from '@/components/GuideHelpButton.vue';
 
 const props = defineProps<{
   save: ParsedSaveContract;
@@ -40,10 +39,9 @@ const emit = defineEmits<{
   (e: 'lookup-species', speciesId: string): void;
   (e: 'locate-boss', speciesId: string): void;
   (e: 'locate-pal', pal: ParsedPalInstance): void;
-  (e: 'open-guide'): void;
 }>();
 
-const subTab = ref<'paldex' | 'skills'>('paldex');
+const subTab = ref<'paldex' | 'passive' | 'active'>('paldex');
 const speciesMap = computed(() => buildSpeciesLookup(props.gameData.species));
 const passiveMap = computed(() => new Map(props.gameData.passives.map((p) => [p.id, p])));
 const activeSkillMap = computed(() => new Map((props.gameData.activeSkills ?? []).map((s) => [s.id, s])));
@@ -296,7 +294,6 @@ function getPalBestStats(spId: string) {
 }
 
 // ======================== 2. 被动词条 & 主动技能（含果实与可学帕鲁反查） ========================
-const skillSubMode = ref<'passive' | 'active'>('passive');
 const passiveSearch = ref('');
 const passiveTierFilter = ref<'all' | PassiveRankTier>('all');
 const passiveSortBy = ref<'tier' | 'owned_desc' | 'name'>('tier');
@@ -404,373 +401,399 @@ const learnersOfSelectedSkill = computed(() => {
 <template>
   <div style="display: flex; flex-direction: column; gap: 16px;">
     <div class="wb-page-header" style="margin-bottom: 0;">
-      <div>
-        <div class="wb-title-row">
-          <h1 class="wb-page-title">帕鲁图鉴与词条百科</h1>
-          <GuideHelpButton @click="emit('open-guide')" />
-        </div>
-        <p class="wb-page-sub">
-          全游戏 {{ gameData.species.length }} 种帕鲁图鉴、{{ gameData.passives.length }} 条实机帕鲁词条与 {{ gameData.activeSkills?.length ?? 0 }} 个主动技能果实，实时联动你的存档持宠状态
-        </p>
-      </div>
-      <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-        <span class="wb-pill-stat">{{ gameData.species.length }} 物种</span>
-        <span class="wb-pill-stat">{{ gameData.passives.length }} 纯帕鲁词条</span>
-        <span class="wb-pill-stat">{{ gameData.activeSkills?.length ?? 0 }} 主动技能</span>
+      <h1 class="wb-page-title">帕鲁图鉴与词条百科</h1>
+      <div class="wb-inline-metrics">
+        <span><b>{{ gameData.species.length }}</b> 物种</span>
+        <span class="wb-sep">·</span>
+        <span><b>{{ gameData.passives.length }}</b> 被动词条</span>
+        <span class="wb-sep">·</span>
+        <span><b>{{ gameData.activeSkills?.length ?? 0 }}</b> 主动技能</span>
       </div>
     </div>
 
-    <n-tabs v-model:value="subTab" type="segment" animated>
-      <!-- Tab 1: 帕鲁全图鉴 -->
-      <n-tab-pane name="paldex" :tab="`帕鲁全图鉴 (${filteredSpecies.length})`">
-        <div class="wb-card" style="padding: 12px 14px; margin-bottom: 14px; display: flex; flex-direction: column; gap: 10px;">
-          <div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between;">
-            <n-input
-              v-model:value="palSearch"
-              size="small"
-              clearable
-              style="width: 280px;"
-              placeholder="搜名称 / 编号 / 伙伴技能..."
-              @update:value="paldexPage = 1"
+    <div class="wb-subtabs" role="tablist">
+      <button
+        type="button"
+        role="tab"
+        class="wb-subtab"
+        :class="{ 'is-active': subTab === 'paldex' }"
+        @click="subTab = 'paldex'"
+      >
+        <span>帕鲁全图鉴</span>
+        <span class="wb-subtab-count tabular-nums">{{ filteredSpecies.length }}</span>
+      </button>
+      <button
+        type="button"
+        role="tab"
+        class="wb-subtab"
+        :class="{ 'is-active': subTab === 'passive' }"
+        @click="subTab = 'passive'"
+      >
+        <span>被动词条</span>
+        <span class="wb-subtab-count tabular-nums">{{ gameData.passives.length }}</span>
+      </button>
+      <button
+        type="button"
+        role="tab"
+        class="wb-subtab"
+        :class="{ 'is-active': subTab === 'active' }"
+        @click="subTab = 'active'"
+      >
+        <span>主动技能与果实</span>
+        <span class="wb-subtab-count tabular-nums">{{ gameData.activeSkills?.length ?? 0 }}</span>
+      </button>
+    </div>
+
+    <!-- Tab 1: 帕鲁全图鉴 -->
+    <template v-if="subTab === 'paldex'">
+      <div class="wb-toolbar" style="flex-direction: column; align-items: stretch; gap: 10px;">
+        <div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between;">
+          <n-input
+            v-model:value="palSearch"
+            size="small"
+            clearable
+            style="width: 260px;"
+            placeholder="搜名称 / 编号 / 伙伴技能..."
+            @update:value="paldexPage = 1"
+          >
+            <template #prefix><Search :size="13" /></template>
+          </n-input>
+          <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+            <div style="display: inline-flex; align-items: center; gap: 6px;">
+              <ArrowUpDown :size="13" style="color: var(--wb-muted);" />
+              <n-select
+                v-model:value="palSortBy"
+                size="small"
+                style="width: 172px;"
+                :options="palSortOptions"
+              />
+            </div>
+            <label
+              style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer; user-select: none;"
+              @click="palIncompleteTwelveOnly = !palIncompleteTwelveOnly; paldexPage = 1"
             >
-              <template #prefix><Search :size="13" /></template>
-            </n-input>
-            <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
-              <div style="display: inline-flex; align-items: center; gap: 6px;">
-                <ArrowUpDown :size="13" style="color: var(--wb-muted);" />
-                <n-select
-                  v-model:value="palSortBy"
-                  size="small"
-                  style="width: 176px;"
-                  :options="palSortOptions"
-                />
+              <n-switch :value="palIncompleteTwelveOnly" size="small" @update:value="(v) => { palIncompleteTwelveOnly = v; paldexPage = 1; }" @click.stop />
+              <span class="wb-muted" style="font-size: 12px;">仅未满 12 捕</span>
+            </label>
+            <n-button
+              v-if="palElementFilter !== 'all' || palWorkFilter !== 'all' || palSearch || palIncompleteTwelveOnly || palSortBy !== 'dex_asc'"
+              size="tiny"
+              quaternary
+              type="info"
+              @click="palElementFilter = 'all'; palWorkFilter = 'all'; palSearch = ''; palIncompleteTwelveOnly = false; palSortBy = 'dex_asc'; paldexPage = 1;"
+            >
+              <template #icon><RotateCcw :size="12" /></template>
+              重置
+            </n-button>
+          </div>
+        </div>
+
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <span class="wb-muted" style="font-size: 11.5px; min-width: 30px; flex-shrink: 0;">属性</span>
+          <div class="wb-chip-strip" style="display: flex; flex-wrap: wrap; align-items: center; gap: 5px; flex: 1; min-width: 0;">
+            <button
+              type="button"
+              class="wb-layer-chip"
+              :class="{ 'is-active': palElementFilter === 'all' }"
+              style="padding: 3px 8px; font-size: 11.5px;"
+              @click="palElementFilter = 'all'; paldexPage = 1"
+            >
+              全部
+            </button>
+            <button
+              v-for="el in ELEMENT_KEYS"
+              :key="el"
+              type="button"
+              class="wb-layer-chip"
+              :class="{ 'is-active': palElementFilter === el }"
+              style="padding: 3px 8px; font-size: 11.5px;"
+              @click="palElementFilter = palElementFilter === el ? 'all' : el; paldexPage = 1"
+            >
+              <img :src="getElementIcon(el)" alt="" style="width: 13px; height: 13px;" />
+              <span>{{ getElementLabel(el, lang) }}</span>
+            </button>
+          </div>
+        </div>
+
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <span class="wb-muted" style="font-size: 11.5px; min-width: 30px; flex-shrink: 0;">工种</span>
+          <div class="wb-chip-strip" style="display: flex; flex-wrap: wrap; align-items: center; gap: 5px; flex: 1; min-width: 0;">
+            <button
+              type="button"
+              class="wb-layer-chip"
+              :class="{ 'is-active': palWorkFilter === 'all' }"
+              style="padding: 3px 8px; font-size: 11.5px;"
+              @click="palWorkFilter = 'all'; paldexPage = 1"
+            >
+              全部
+            </button>
+            <button
+              v-for="wk in WORK_KEYS"
+              :key="wk"
+              type="button"
+              class="wb-layer-chip"
+              :class="{ 'is-active': palWorkFilter === wk }"
+              style="padding: 3px 8px; font-size: 11.5px;"
+              @click="palWorkFilter = palWorkFilter === wk ? 'all' : wk; paldexPage = 1"
+            >
+              <img :src="getWorkIcon(wk)" alt="" style="width: 13px; height: 13px;" />
+              <span>{{ getWorkLabel(wk, lang) }}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div v-if="filteredSpecies.length > PALDEX_PAGE_SIZE" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+        <span class="wb-muted" style="font-size: 12px;">
+          匹配 <b class="tabular-nums" style="color: var(--wb-text);">{{ filteredSpecies.length }}</b> 种 · 点击查看栖息地图、双亲公式与箱内实宠
+        </span>
+        <n-pagination
+          v-model:page="paldexPage"
+          :page-size="PALDEX_PAGE_SIZE"
+          :item-count="filteredSpecies.length"
+          size="small"
+        />
+      </div>
+
+      <div class="wb-card-grid-4">
+        <div
+          v-for="sp in pagedSpecies"
+          :key="sp.id"
+          class="wb-card wb-card-interactive"
+          style="padding: 12px 13px;"
+          @click="openPalDetail(sp)"
+        >
+          <div style="display: flex; gap: 10px; align-items: center;">
+            <PalAvatar :species="sp" :species-id="sp.id" :size="46" :show-element="false" />
+            <div style="flex: 1; min-width: 0;">
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 4px;">
+                <strong style="font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                  <span class="wb-muted tabular-nums" style="font-weight: 500; font-size: 11.5px; margin-right: 3px;">#{{ sp.zukanIndex }}</span>{{ sp.nameZh }}
+                </strong>
+                <div style="display: inline-flex; gap: 3px; flex-shrink: 0;">
+                  <img
+                    v-for="el in sp.elements"
+                    :key="el"
+                    :src="getElementIcon(el)"
+                    :title="getElementLabel(el, lang)"
+                    style="width: 15px; height: 15px;"
+                  />
+                </div>
               </div>
-              <label
-                style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer; user-select: none;"
-                @click="palIncompleteTwelveOnly = !palIncompleteTwelveOnly; paldexPage = 1"
-              >
-                <n-switch :value="palIncompleteTwelveOnly" size="small" @update:value="(v) => { palIncompleteTwelveOnly = v; paldexPage = 1; }" @click.stop />
-                <span class="wb-muted" style="font-size: 12px;">仅看未满 12 捕</span>
-              </label>
-              <n-button
-                v-if="palElementFilter !== 'all' || palWorkFilter !== 'all' || palSearch || palIncompleteTwelveOnly || palSortBy !== 'dex_asc'"
-                size="tiny"
-                quaternary
-                type="info"
-                @click="palElementFilter = 'all'; palWorkFilter = 'all'; palSearch = ''; palIncompleteTwelveOnly = false; palSortBy = 'dex_asc'; paldexPage = 1;"
-              >
-                <template #icon><RotateCcw :size="12" /></template>
-                重置
+              <div style="display: flex; gap: 5px; flex-wrap: wrap; margin-top: 5px;">
+                <span
+                  v-for="(lv, wk) in sp.workSuitability"
+                  :key="wk"
+                  style="display: inline-flex; align-items: center; gap: 2px; font-size: 11px; color: var(--wb-text-soft);"
+                >
+                  <img :src="getWorkIcon(String(wk))" style="width: 12px; height: 12px;" />
+                  <span class="tabular-nums">{{ lv }}</span>
+                </span>
+              </div>
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 6px; font-size: 11px;">
+                <span
+                  class="tabular-nums"
+                  :style="{ color: getCaptureCount(sp.id) >= 12 ? '#34d399' : '#f5b942' }"
+                >
+                  {{ Math.min(12, getCaptureCount(sp.id)) }}/12 捕
+                </span>
+                <span class="wb-muted tabular-nums">
+                  {{
+                    getPalBestStats(sp.id).count > 0
+                      ? `箱内 ${getPalBestStats(sp.id).count} · IV ${getPalBestStats(sp.id).maxIv}`
+                      : '暂无'
+                  }}
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div v-if="filteredSpecies.length > PALDEX_PAGE_SIZE" style="display: flex; justify-content: center;">
+        <n-pagination
+          v-model:page="paldexPage"
+          :page-size="PALDEX_PAGE_SIZE"
+          :item-count="filteredSpecies.length"
+          size="small"
+        />
+      </div>
+    </template>
+
+    <!-- Tab 2: 被动词条 + 仓库反查 -->
+    <template v-else-if="subTab === 'passive'">
+      <div class="wb-card-grid-2" style="align-items: start;">
+        <section class="wb-card" style="display: flex; flex-direction: column; gap: 10px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <strong style="font-size: 13.5px;">被动词条列表（点选反查箱内持宠）</strong>
+            <span class="wb-muted tabular-nums" style="font-size: 11.5px;">{{ filteredPassives.length }} 条</span>
+          </div>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+            <n-input v-model:value="passiveSearch" size="small" clearable style="flex: 1; min-width: 150px;" placeholder="搜词条名或效果..." />
+            <n-select
+              v-model:value="passiveSortBy"
+              size="small"
+              style="width: 148px;"
+              :options="[
+                { label: '品质优先排序', value: 'tier' },
+                { label: '仓库持有最多', value: 'owned_desc' },
+                { label: '按名称排序', value: 'name' },
+              ]"
+            />
+            <n-radio-group v-model:value="passiveTierFilter" size="small">
+              <n-radio-button value="all">全部</n-radio-button>
+              <n-radio-button value="rainbow">虹</n-radio-button>
+              <n-radio-button value="gold">金</n-radio-button>
+              <n-radio-button value="white">白</n-radio-button>
+              <n-radio-button value="negative">负</n-radio-button>
+            </n-radio-group>
+          </div>
+          <div style="max-height: 540px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding-right: 2px;">
+            <div
+              v-for="p in filteredPassives"
+              :key="p.id"
+              class="wb-list-item-interactive"
+              :class="{ 'is-selected': focusedPassiveId === p.id }"
+              @click="focusedPassiveId = p.id"
+            >
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
+                <PassiveBadge :skill-id="p.id" :skill-map="passiveMap" :lang="lang" />
+                <span
+                  v-if="(ownedPassiveCountMap.get(p.id) ?? 0) > 0"
+                  class="tabular-nums"
+                  style="font-size: 11.5px; color: var(--wb-emerald); font-weight: 600;"
+                >
+                  箱内 {{ ownedPassiveCountMap.get(p.id) }} 只
+                </span>
+                <span v-else class="wb-muted" style="font-size: 11px;">暂无</span>
+              </div>
+              <div class="wb-muted" style="font-size: 11.5px; margin-top: 4px;">
+                {{ stripUeRichText(p.descZh) }}
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="wb-card" style="display: flex; flex-direction: column; gap: 10px;">
+          <div style="display: flex; justify-content: space-between; align-items: center;">
+            <strong style="font-size: 13.5px;">实档持有此词条的帕鲁</strong>
+            <span class="wb-muted tabular-nums" style="font-size: 12px;">{{ palsWithFocusedPassive.length }} 只</span>
+          </div>
+          <n-empty v-if="palsWithFocusedPassive.length === 0" description="当前存档仓库内暂未找到携带该词条的帕鲁" />
+          <div v-else style="display: flex; flex-direction: column; gap: 6px; max-height: 540px; overflow-y: auto;">
+            <div
+              v-for="pal in palsWithFocusedPassive"
+              :key="pal.instanceId"
+              style="display: flex; justify-content: space-between; align-items: center; padding: 8px 10px; border-radius: 8px; background: var(--wb-surface-2); border: 1px solid var(--wb-border);"
+            >
+              <div style="display: flex; align-items: center; gap: 8px;">
+                <PalAvatar :species="speciesMap.get(pal.speciesId)" :species-id="pal.speciesId" :size="32" />
+                <div>
+                  <strong style="font-size: 13px;">{{ formatSpeciesDisplayName(pal.speciesId, speciesMap, lang) }}</strong>
+                  <div class="wb-muted" style="font-size: 11.5px;">
+                    Lv.{{ pal.level }} · {{ formatPalContainerLabel(pal.location, lang) }}
+                  </div>
+                </div>
+              </div>
+              <n-button size="tiny" secondary type="info" @click="emit('locate-pal', pal)">
+                <template #icon><LocateFixed :size="12" /></template>
+                在帕鲁箱定位
               </n-button>
             </div>
           </div>
+        </section>
+      </div>
+    </template>
 
-          <div style="display: flex; align-items: center; gap: 8px;">
-            <span class="wb-muted" style="font-size: 11.5px; min-width: 34px; flex-shrink: 0;">属性</span>
-            <div class="wb-chip-strip" style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 1; min-width: 0;">
-              <button
-                type="button"
-                class="wb-layer-chip"
-                :class="{ 'is-active': palElementFilter === 'all' }"
-                style="padding: 3px 9px; font-size: 11.5px;"
-                @click="palElementFilter = 'all'; paldexPage = 1"
-              >
-                全部
-              </button>
-              <button
-                v-for="el in ELEMENT_KEYS"
-                :key="el"
-                type="button"
-                class="wb-layer-chip"
-                :class="{ 'is-active': palElementFilter === el }"
-                style="padding: 3px 9px; font-size: 11.5px;"
-                @click="palElementFilter = palElementFilter === el ? 'all' : el; paldexPage = 1"
-              >
-                <img :src="getElementIcon(el)" alt="" style="width: 14px; height: 14px;" />
-                <span>{{ getElementLabel(el, lang) }}</span>
-              </button>
-            </div>
-          </div>
-
-          <div style="display: flex; align-items: center; gap: 8px;">
-            <span class="wb-muted" style="font-size: 11.5px; min-width: 34px; flex-shrink: 0;">工种</span>
-            <div class="wb-chip-strip" style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 1; min-width: 0;">
-              <button
-                type="button"
-                class="wb-layer-chip"
-                :class="{ 'is-active': palWorkFilter === 'all' }"
-                style="padding: 3px 9px; font-size: 11.5px;"
-                @click="palWorkFilter = 'all'; paldexPage = 1"
-              >
-                全部
-              </button>
-              <button
-                v-for="wk in WORK_KEYS"
-                :key="wk"
-                type="button"
-                class="wb-layer-chip"
-                :class="{ 'is-active': palWorkFilter === wk }"
-                style="padding: 3px 9px; font-size: 11.5px;"
-                @click="palWorkFilter = palWorkFilter === wk ? 'all' : wk; paldexPage = 1"
-              >
-                <img :src="getWorkIcon(wk)" alt="" style="width: 14px; height: 14px;" />
-                <span>{{ getWorkLabel(wk, lang) }}</span>
-              </button>
-            </div>
-          </div>
-        </div>
-
-        <div v-if="filteredSpecies.length > PALDEX_PAGE_SIZE" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px;">
-          <span class="wb-muted" style="font-size: 12px;">
-            共匹配 <b class="tabular-nums" style="color: var(--wb-text);">{{ filteredSpecies.length }}</b> 种帕鲁（点击卡片查看配种双亲、工种与实档持有）
-          </span>
-          <n-pagination
-            v-model:page="paldexPage"
-            :page-size="PALDEX_PAGE_SIZE"
-            :item-count="filteredSpecies.length"
-            size="small"
-          />
-        </div>
-
-        <div class="wb-card-grid-4">
-          <n-card
-            v-for="sp in pagedSpecies"
-            :key="sp.id"
-            size="small"
-            style="cursor: pointer; transition: border-color 0.15s ease;"
-            @click="openPalDetail(sp)"
-          >
-            <div style="display: flex; gap: 10px; align-items: center;">
-              <PalAvatar :species="sp" :species-id="sp.id" :size="48" :show-element="false" />
-              <div style="flex: 1; min-width: 0;">
-                <div style="display: flex; justify-content: space-between; align-items: center; gap: 4px;">
-                  <strong style="font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
-                    #{{ sp.zukanIndex }} {{ sp.nameZh }}
-                  </strong>
-                  <div style="display: inline-flex; gap: 3px; flex-shrink: 0;">
-                    <img
-                      v-for="el in sp.elements"
-                      :key="el"
-                      :src="getElementIcon(el)"
-                      :title="getElementLabel(el, lang)"
-                      style="width: 16px; height: 16px;"
-                    />
-                  </div>
-                </div>
-                <div style="display: flex; gap: 4px; flex-wrap: wrap; margin-top: 4px;">
-                  <span
-                    v-for="(lv, wk) in sp.workSuitability"
-                    :key="wk"
-                    style="display: inline-flex; align-items: center; gap: 2px; font-size: 11px; color: #cbd5e1; background: rgba(148,163,184,0.1); padding: 1px 5px; border-radius: 4px;"
-                  >
-                    <img :src="getWorkIcon(String(wk))" style="width: 12px; height: 12px;" />
-                    {{ lv }}
-                  </span>
-                </div>
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 6px; font-size: 11px;">
-                  <span
-                    class="tabular-nums"
-                    :style="{ color: getCaptureCount(sp.id) >= 12 ? '#6ee7b7' : '#fcd34d' }"
-                  >
-                    捕获 {{ Math.min(12, getCaptureCount(sp.id)) }}/12
-                  </span>
-                  <span class="wb-muted tabular-nums">
-                    {{
-                      getPalBestStats(sp.id).count > 0
-                        ? `箱内 ${getPalBestStats(sp.id).count}只 · IV ${getPalBestStats(sp.id).maxIv}`
-                        : '箱内暂无'
-                    }}
-                  </span>
-                </div>
-              </div>
-            </div>
-          </n-card>
-        </div>
-
-        <div v-if="filteredSpecies.length > PALDEX_PAGE_SIZE" style="display: flex; justify-content: center; margin-top: 14px;">
-          <n-pagination
-            v-model:page="paldexPage"
-            :page-size="PALDEX_PAGE_SIZE"
-            :item-count="filteredSpecies.length"
-            size="small"
-          />
-        </div>
-      </n-tab-pane>
-
-      <!-- Tab 2: 词条与技能果实百科 -->
-      <n-tab-pane name="skills" tab="词条与技能果实百科">
-        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 12px;">
-          <n-radio-group v-model:value="skillSubMode" size="small">
-            <n-radio-button value="passive">被动词条 ({{ gameData.passives.length }})</n-radio-button>
-            <n-radio-button value="active">主动技能与果实 ({{ gameData.activeSkills?.length ?? 0 }})</n-radio-button>
-          </n-radio-group>
-        </div>
-
-        <!-- 2A. 被动词条 + 仓库反查 -->
-        <div v-if="skillSubMode === 'passive'" class="wb-card-grid-2" style="align-items: start;">
-          <n-card title="纯帕鲁词条图鉴（点击反查持宠）" size="small" class="wb-card" :bordered="false">
-            <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; align-items: center;">
-              <n-input v-model:value="passiveSearch" size="small" clearable style="flex: 1; min-width: 150px;" placeholder="搜词条名或效果..." />
-              <n-select
-                v-model:value="passiveSortBy"
-                size="small"
-                style="width: 152px;"
-                :options="[
-                  { label: '品质优先排序', value: 'tier' },
-                  { label: '仓库持有最多', value: 'owned_desc' },
-                  { label: '按名称排序', value: 'name' },
-                ]"
-              />
-              <n-radio-group v-model:value="passiveTierFilter" size="small">
-                <n-radio-button value="all">全部</n-radio-button>
-                <n-radio-button value="rainbow">虹色</n-radio-button>
-                <n-radio-button value="gold">金色</n-radio-button>
-                <n-radio-button value="white">白色</n-radio-button>
-                <n-radio-button value="negative">负面</n-radio-button>
-              </n-radio-group>
-            </div>
-            <div style="max-height: 520px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px;">
-              <div
-                v-for="p in filteredPassives"
-                :key="p.id"
-                style="padding: 8px 10px; border-radius: 8px; cursor: pointer; border: 1px solid var(--wb-border); background: var(--wb-surface-2); transition: all 0.14s ease;"
-                :style="focusedPassiveId === p.id ? { borderColor: 'rgba(45, 212, 191, 0.72)', background: 'rgba(45, 212, 191, 0.14)', boxShadow: '0 0 0 1px rgba(45, 212, 191, 0.25) inset' } : {}"
-                @click="focusedPassiveId = p.id"
-              >
-                <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
-                  <PassiveBadge :skill-id="p.id" :skill-map="passiveMap" :lang="lang" />
-                  <n-tag
-                    v-if="(ownedPassiveCountMap.get(p.id) ?? 0) > 0"
-                    size="tiny"
-                    type="success"
-                    :bordered="false"
-                  >
-                    仓库 {{ ownedPassiveCountMap.get(p.id) }} 只
-                  </n-tag>
-                  <span v-else class="wb-muted" style="font-size: 11px;">仓库暂无</span>
-                </div>
-                <div class="wb-muted" style="font-size: 11.5px; margin-top: 4px;">
-                  {{ stripUeRichText(p.descZh) }}
-                </div>
-              </div>
-            </div>
-          </n-card>
-
-          <n-card :title="`实档持有此词条的帕鲁 (${palsWithFocusedPassive.length})`" size="small" class="wb-card" :bordered="false">
-            <n-empty v-if="palsWithFocusedPassive.length === 0" description="当前存档仓库内暂未找到携带该词条的帕鲁" />
-            <div v-else style="display: flex; flex-direction: column; gap: 8px; max-height: 540px; overflow-y: auto;">
-              <div
-                v-for="pal in palsWithFocusedPassive"
-                :key="pal.instanceId"
-                style="display: flex; justify-content: space-between; align-items: center; padding: 8px 10px; border-radius: 8px; background: var(--wb-surface-2); border: 1px solid var(--wb-border);"
-              >
-                <div style="display: flex; align-items: center; gap: 8px;">
-                  <PalAvatar :species="speciesMap.get(pal.speciesId)" :species-id="pal.speciesId" :size="32" />
-                  <div>
-                    <strong style="font-size: 13px;">{{ formatSpeciesDisplayName(pal.speciesId, speciesMap, lang) }}</strong>
-                    <div class="wb-muted" style="font-size: 11.5px;">
-                      Lv.{{ pal.level }} · {{ formatPalContainerLabel(pal.location, lang) }}
-                    </div>
-                  </div>
-                </div>
-                <n-button size="tiny" secondary type="info" @click="emit('locate-pal', pal)">
-                  <template #icon><LocateFixed :size="12" /></template>
-                  在帕鲁箱定位
-                </n-button>
-              </div>
-            </div>
-          </n-card>
-        </div>
-
-        <!-- 2B. 主动技能与技能果实（全量分页 + 点击反查可学物种） -->
-        <div v-else>
-          <div class="wb-card" style="padding: 12px 14px; margin-bottom: 12px; display: flex; flex-direction: column; gap: 10px;">
-            <div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between;">
-              <n-input v-model:value="activeSearch" size="small" clearable style="width: 240px;" placeholder="搜技能名或说明..." />
-              <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px;">
-                <span class="wb-muted tabular-nums" style="font-size: 12px;">
-                  匹配 <b>{{ filteredActiveSkills.length }}</b> 个技能
-                </span>
-                <n-radio-group v-model:value="activeFruitFilter" size="small">
-                  <n-radio-button value="all">全部技能</n-radio-button>
-                  <n-radio-button value="fruit">果实可学</n-radio-button>
-                  <n-radio-button value="no_fruit">无果实·仅遗传/专属</n-radio-button>
-                </n-radio-group>
-                <n-select
-                  v-model:value="activeSortBy"
-                  size="small"
-                  style="width: 172px;"
-                  :options="[
-                    { label: '威力从高到低', value: 'power_desc' },
-                    { label: '冷却 CT 从短到长', value: 'ct_asc' },
-                    { label: '秒均威力 (威力/CT)', value: 'dps_desc' },
-                  ]"
-                />
-              </div>
-            </div>
-            <div class="wb-chip-strip" style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px;">
-              <button
-                type="button"
-                class="wb-layer-chip"
-                :class="{ 'is-active': activeElementFilter === 'all' }"
-                style="padding: 3px 9px; font-size: 11.5px;"
-                @click="activeElementFilter = 'all'"
-              >
-                全部属性
-              </button>
-              <button
-                v-for="el in ELEMENT_KEYS"
-                :key="el"
-                type="button"
-                class="wb-layer-chip"
-                :class="{ 'is-active': activeElementFilter === el }"
-                style="padding: 3px 9px; font-size: 11.5px;"
-                @click="activeElementFilter = activeElementFilter === el ? 'all' : el"
-              >
-                <img :src="getElementIcon(el)" alt="" style="width: 14px; height: 14px;" />
-                <span>{{ getElementLabel(el, lang) }}</span>
-              </button>
-            </div>
-          </div>
-
-          <div class="wb-card-grid-3">
-            <n-card
-              v-for="sk in pagedActiveSkills"
-              :key="sk.id"
+    <!-- Tab 3: 主动技能与技能果实 -->
+    <template v-else>
+      <div class="wb-toolbar" style="flex-direction: column; align-items: stretch; gap: 10px;">
+        <div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between;">
+          <n-input v-model:value="activeSearch" size="small" clearable style="width: 240px;" placeholder="搜技能名或说明...">
+            <template #prefix><Search :size="13" /></template>
+          </n-input>
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px;">
+            <span class="wb-muted tabular-nums" style="font-size: 12px;">
+              匹配 <b style="color: var(--wb-text);">{{ filteredActiveSkills.length }}</b> 个
+            </span>
+            <n-radio-group v-model:value="activeFruitFilter" size="small">
+              <n-radio-button value="all">全部</n-radio-button>
+              <n-radio-button value="fruit">果实可学</n-radio-button>
+              <n-radio-button value="no_fruit">无果实/专属</n-radio-button>
+            </n-radio-group>
+            <n-select
+              v-model:value="activeSortBy"
               size="small"
-              style="cursor: pointer;"
-              @click="openActiveSkillModal(sk, false)"
-            >
-              <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
-                <span style="display: inline-flex; align-items: center; gap: 6px;">
-                  <img v-if="sk.element !== 'None'" :src="getElementIcon(sk.element)" style="width: 16px; height: 16px;" />
-                  <strong style="font-size: 13.5px;">{{ sk.nameZh }}</strong>
-                </span>
-                <div style="display: inline-flex; gap: 4px;">
-                  <n-tag v-if="sk.hasSkillFruit" size="tiny" type="success" :bordered="false">果实可学</n-tag>
-                  <n-tag v-if="sk.isUnique" size="tiny" type="warning" :bordered="false">专属技</n-tag>
-                </div>
-              </div>
-              <div class="wb-muted tabular-nums" style="font-size: 11.5px; margin-top: 5px;">
-                威力 {{ sk.power }} · CT {{ sk.cooldown }}s
-              </div>
-              <div class="wb-muted" style="font-size: 11.5px; margin-top: 4px; line-height: 1.4;">
-                {{ stripUeRichText(sk.descZh) }}
-              </div>
-            </n-card>
-          </div>
-
-          <div v-if="filteredActiveSkills.length > ACTIVE_PAGE_SIZE" style="display: flex; justify-content: center; margin-top: 14px;">
-            <n-pagination
-              v-model:page="activeSkillPage"
-              :page-size="ACTIVE_PAGE_SIZE"
-              :item-count="filteredActiveSkills.length"
-              size="small"
+              style="width: 164px;"
+              :options="[
+                { label: '威力从高到低', value: 'power_desc' },
+                { label: '冷却 CT 从短到长', value: 'ct_asc' },
+                { label: '秒均威力 (威力/CT)', value: 'dps_desc' },
+              ]"
             />
           </div>
         </div>
-      </n-tab-pane>
-    </n-tabs>
+        <div class="wb-chip-strip" style="display: flex; flex-wrap: wrap; align-items: center; gap: 5px;">
+          <button
+            type="button"
+            class="wb-layer-chip"
+            :class="{ 'is-active': activeElementFilter === 'all' }"
+            style="padding: 3px 8px; font-size: 11.5px;"
+            @click="activeElementFilter = 'all'"
+          >
+            全部属性
+          </button>
+          <button
+            v-for="el in ELEMENT_KEYS"
+            :key="el"
+            type="button"
+            class="wb-layer-chip"
+            :class="{ 'is-active': activeElementFilter === el }"
+            style="padding: 3px 8px; font-size: 11.5px;"
+            @click="activeElementFilter = activeElementFilter === el ? 'all' : el"
+          >
+            <img :src="getElementIcon(el)" alt="" style="width: 13px; height: 13px;" />
+            <span>{{ getElementLabel(el, lang) }}</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="wb-card-grid-3">
+        <div
+          v-for="sk in pagedActiveSkills"
+          :key="sk.id"
+          class="wb-card wb-card-interactive"
+          style="padding: 12px 14px;"
+          @click="openActiveSkillModal(sk, false)"
+        >
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
+            <span style="display: inline-flex; align-items: center; gap: 6px;">
+              <img v-if="sk.element !== 'None'" :src="getElementIcon(sk.element)" style="width: 16px; height: 16px;" />
+              <strong style="font-size: 13.5px;">{{ sk.nameZh }}</strong>
+            </span>
+            <span style="display: inline-flex; gap: 6px; font-size: 11px;">
+              <span v-if="sk.hasSkillFruit" style="color: var(--wb-emerald);">果实</span>
+              <span v-if="sk.isUnique" style="color: var(--wb-gold);">专属</span>
+            </span>
+          </div>
+          <div class="wb-muted tabular-nums" style="font-size: 11.5px; margin-top: 5px;">
+            威力 <b style="color: var(--wb-text-soft);">{{ sk.power }}</b> · CT <b style="color: var(--wb-text-soft);">{{ sk.cooldown }}s</b>
+          </div>
+          <div class="wb-muted" style="font-size: 11.5px; margin-top: 4px; line-height: 1.45;">
+            {{ stripUeRichText(sk.descZh) }}
+          </div>
+        </div>
+      </div>
+
+      <div v-if="filteredActiveSkills.length > ACTIVE_PAGE_SIZE" style="display: flex; justify-content: center;">
+        <n-pagination
+          v-model:page="activeSkillPage"
+          :page-size="ACTIVE_PAGE_SIZE"
+          :item-count="filteredActiveSkills.length"
+          size="small"
+        />
+      </div>
+    </template>
 
     <!-- 帕鲁全图鉴详情弹窗 -->
     <n-modal
@@ -896,7 +919,8 @@ const learnersOfSelectedSkill = computed(() => {
             <div
               v-for="ls in selectedSpecies.learnset"
               :key="ls.skillId"
-              style="padding: 6px 8px; border-radius: 8px; background: var(--wb-surface-2); border: 1px solid var(--wb-border); font-size: 12px; cursor: pointer;"
+              class="wb-card wb-card-interactive"
+              style="padding: 6px 8px; border-radius: 8px; font-size: 12px;"
               title="点击反查该技能的全部可学帕鲁"
               @click="openSkillFromDetail(ls.skillId)"
             >
@@ -971,8 +995,8 @@ const learnersOfSelectedSkill = computed(() => {
           <div
             v-for="row in learnersOfSelectedSkill"
             :key="row.sp.id"
-            class="wb-card-interactive"
-            style="display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px; background: var(--wb-surface-2); border: 1px solid var(--wb-border); cursor: pointer;"
+            class="wb-card wb-card-interactive"
+            style="display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px;"
             @click="openPalDetail(row.sp)"
           >
             <PalAvatar :species="row.sp" :species-id="row.sp.id" :size="30" :show-element="false" />

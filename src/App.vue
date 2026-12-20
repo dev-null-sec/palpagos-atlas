@@ -26,7 +26,6 @@ import {
   RefreshCw,
   Upload,
   Users,
-  Zap,
 } from 'lucide-vue-next';
 import { DEMO_GAME_DATA, DEMO_SAVE_SNAPSHOT } from '@/services/demo-data';
 import { collectSaveBundleFromDataTransfer } from '@/services/workbench-engine';
@@ -58,7 +57,6 @@ import PalboxProgressView from '@/views/PalboxProgressView.vue';
 import WikiCodexView from '@/views/WikiCodexView.vue';
 import PosterExportModal from '@/components/PosterExportModal.vue';
 import ChangelogModal, { type VersionManifest } from '@/components/ChangelogModal.vue';
-import PageGuideModal from '@/components/PageGuideModal.vue';
 import ToastHost from '@/components/ToastHost.vue';
 import { useToast } from '@/utils/toast';
 
@@ -90,49 +88,49 @@ const themeOverrides: GlobalThemeOverrides = {
     successColor: '#34d399',
     warningColor: '#eab64d',
     errorColor: '#f87171',
-    bodyColor: '#080d0e',
-    cardColor: '#0f171a',
-    modalColor: '#0e1619',
-    popoverColor: '#152125',
-    inputColor: '#0b1214',
-    borderColor: 'rgba(148, 179, 174, 0.18)',
-    borderRadius: '10px',
+    bodyColor: '#090c0e',
+    cardColor: '#11161a',
+    modalColor: '#11161a',
+    popoverColor: '#161d22',
+    inputColor: '#0c1013',
+    borderColor: 'rgba(255, 255, 255, 0.09)',
+    borderRadius: '8px',
   },
   Button: {
-    borderRadiusSmall: '8px',
-    borderRadiusMedium: '9px',
+    borderRadiusSmall: '7px',
+    borderRadiusMedium: '8px',
     fontWeight: '500',
   },
   Tag: {
-    borderRadius: '6px',
+    borderRadius: '5px',
   },
   Tabs: {
-    tabTextColorLine: '#90a8a4',
-    tabTextColorHoverLine: '#e6f1ee',
-    tabTextColorActiveLine: '#5eead4',
+    tabTextColorLine: '#8b9aa3',
+    tabTextColorHoverLine: '#eef2f4',
+    tabTextColorActiveLine: '#f8fafc',
     tabFontWeightActive: '600',
     barColor: '#2dd4bf',
-    tabBorderColor: 'rgba(148, 179, 174, 0.16)',
-    colorSegment: 'rgba(10, 17, 19, 0.96)',
-    tabColorSegment: 'rgba(45, 212, 191, 0.22)',
-    tabTextColorSegment: '#90a8a4',
-    tabTextColorHoverSegment: '#e6f1ee',
-    tabTextColorActiveSegment: '#f0fdfa',
-    tabBorderRadius: '9px',
+    tabBorderColor: 'rgba(255, 255, 255, 0.08)',
+    colorSegment: 'rgba(13, 18, 22, 0.96)',
+    tabColorSegment: 'rgba(255, 255, 255, 0.08)',
+    tabTextColorSegment: '#8b9aa3',
+    tabTextColorHoverSegment: '#eef2f4',
+    tabTextColorActiveSegment: '#f8fafc',
+    tabBorderRadius: '7px',
   },
   Radio: {
-    buttonColor: 'rgba(11, 19, 21, 0.9)',
-    buttonColorActive: 'rgba(45, 212, 191, 0.22)',
-    buttonTextColor: '#90a8a4',
-    buttonTextColorHover: '#e6f1ee',
-    buttonTextColorActive: '#f0fdfa',
-    buttonBorderColor: 'rgba(148, 179, 174, 0.18)',
-    buttonBorderColorActive: 'rgba(45, 212, 191, 0.68)',
-    buttonBoxShadowFocus: '0 0 0 2px rgba(45, 212, 191, 0.22)',
+    buttonColor: 'transparent',
+    buttonColorActive: 'rgba(255, 255, 255, 0.08)',
+    buttonTextColor: '#8b9aa3',
+    buttonTextColorHover: '#eef2f4',
+    buttonTextColorActive: '#f8fafc',
+    buttonBorderColor: 'rgba(255, 255, 255, 0.1)',
+    buttonBorderColorActive: 'rgba(255, 255, 255, 0.22)',
+    buttonBoxShadowFocus: '0 0 0 2px rgba(45, 212, 191, 0.18)',
   },
   Card: {
-    colorModal: '#0e1619',
-    borderColor: 'rgba(148, 179, 174, 0.2)',
+    colorModal: '#11161a',
+    borderColor: 'rgba(255, 255, 255, 0.08)',
   },
 };
 
@@ -148,13 +146,6 @@ const crossNavTick = ref(0);
 const atlasFocusMarkerGuid = ref<string | undefined>(undefined);
 const showPosterModal = ref(false);
 const showChangelogModal = ref(false);
-const showGuideModal = ref(false);
-const activeGuidePage = ref<WorkbenchTab>('overview');
-
-function openPageGuide(page?: WorkbenchTab) {
-  activeGuidePage.value = page ?? activeTab.value;
-  showGuideModal.value = true;
-}
 const remoteManifest = ref<VersionManifest | null>(null);
 const checkingUpdate = ref(false);
 const NOTICE_DISMISS_STORAGE_KEY = `palpagos_notice_dismissed_${APP_VERSION}`;
@@ -294,10 +285,7 @@ async function initOrRefreshBridge(manualProbe = false) {
       bridgeWatcher?.stop();
       bridgeWatcher = null;
       if (manualProbe) {
-        uploadHintType.value = 'info';
-        uploadHint.value =
-          '未检测到本机只读服务（127.0.0.1:17865）。直接双击 palpagos-atlas.exe（或运行 cargo run -p pal-save-cli -- serve）即可开启自动跟进；未启动时仍可直接拖放世界目录。';
-        toast.warning('未检测到本机跟进服务，请先双击 palpagos-atlas.exe 或直接拖入存档');
+        toast.warning('未检测到本机跟进服务：请双击便携包内 palpagos-atlas.exe，或直接拖入世界存档文件夹', 4500);
       }
       return;
     }
@@ -958,7 +946,6 @@ const hasMobileCmdbarControls = computed(
 
 const moreToolsOptions = computed<DropdownOption[]>(() => {
   const opts: DropdownOption[] = [
-    { label: '新手操作演示教程（动图）', key: 'guide' },
     { label: '生成一图流名片', key: 'poster' },
     { label: `版本公告与在线更新 (v${APP_VERSION})`, key: 'changelog' },
     { label: '导出排查日志（不含隐私路径）', key: 'diagnostic' },
@@ -973,10 +960,6 @@ const moreToolsOptions = computed<DropdownOption[]>(() => {
 });
 
 function onMoreToolsSelect(key: string) {
-  if (key === 'guide') {
-    openPageGuide(activeTab.value);
-    return;
-  }
   if (key === 'poster') {
     showPosterModal.value = true;
     return;
@@ -1008,7 +991,7 @@ function onMoreToolsSelect(key: string) {
 
 const showNoticeBar = computed(() => {
   if (noticeDismissed.value) return false;
-  return Boolean(remoteManifest.value) || hasAppUpdate.value || hasCliUpdate.value;
+  return hasAppUpdate.value || hasCliUpdate.value;
 });
 
 const noticeBarBadge = computed(() => {
@@ -1208,7 +1191,7 @@ onBeforeUnmount(() => {
         @change="onFilePicked"
       />
 
-      <!-- 顶部双层统一指挥栏：品牌与偏好 + 一字排开的存档控制条 -->
+      <!-- 极简单行顶栏：品牌 + 存档控制 + 工具收纳（彻底取消双排与横幅叠罗汉） -->
       <header class="wb-header">
         <div class="wb-topbar">
           <div class="wb-brand">
@@ -1220,8 +1203,8 @@ onBeforeUnmount(() => {
                 style="width: 100%; height: 100%; object-fit: cover; display: block;"
               />
             </div>
-            <strong style="font-size: 16px; letter-spacing: -0.01em; color: #f4faf8;">
-              {{ isZh ? '《帕洛斯图志》' : 'Palpagos Atlas' }}
+            <strong style="font-size: 15px; letter-spacing: -0.01em; color: #f4f7f9;">
+              {{ isZh ? '帕洛斯图志' : 'Palpagos Atlas' }}
             </strong>
             <button
               type="button"
@@ -1232,12 +1215,132 @@ onBeforeUnmount(() => {
               <span>v{{ APP_VERSION }}</span>
               <span v-if="hasAppUpdate || hasCliUpdate" class="wb-ver-dot" />
             </button>
-            <span class="wb-muted wb-brand-ver" style="font-size: 12px;">
-              {{ isZh ? '幻兽帕鲁 1.1 只读存档工作台' : 'Palworld 1.1 Read-Only Workbench' }}
+          </div>
+
+          <div class="wb-topbar-center wb-desktop-only">
+            <n-select
+              v-if="bridgeConnected && bridgeWorldOptions.length > 0"
+              :value="selectedBridgeWorldId"
+              size="small"
+              style="width: 224px; flex-shrink: 0;"
+              :options="bridgeWorldOptions"
+              @update:value="onBridgeWorldChange"
+            />
+            <n-select
+              v-else-if="snapshotWorldOptions.length > 1"
+              :value="selectedSnapshotId"
+              size="small"
+              style="width: 224px; flex-shrink: 0;"
+              :options="snapshotWorldOptions"
+              @update:value="onSnapshotWorldChange"
+            />
+
+            <n-dropdown trigger="click" placement="bottom-start" :options="importSaveOptions" @select="onImportSaveSelect">
+              <button type="button" class="wb-tool-btn is-primary" :disabled="parsingSave">
+                <Upload :size="13" />
+                <span>{{ parsingSave ? '解析中…' : '导入存档' }}</span>
+                <ChevronDown :size="12" style="opacity: 0.72;" />
+              </button>
+            </n-dropdown>
+
+            <template v-if="bridgeConnected">
+              <n-tooltip trigger="hover" placement="bottom">
+                <template #trigger>
+                  <button
+                    type="button"
+                    class="wb-tool-btn"
+                    :class="{ 'is-live': bridgeAutoFollow }"
+                    @click="onBridgeAutoFollowChange(!bridgeAutoFollow)"
+                  >
+                    <span class="wb-live-dot" :class="{ 'is-on': bridgeAutoFollow }" />
+                    <span>{{ bridgeAutoFollow ? '实时跟进' : '跟进已暂停' }}</span>
+                  </button>
+                </template>
+                <div style="font-size: 12px; line-height: 1.6;">
+                  <div>本机只读服务已连接（v{{ bridgeVersion ?? '?' }}）</div>
+                  <div v-if="bridgeLastSyncLabel">最近同步：{{ bridgeLastSyncLabel }}</div>
+                  <div>点击切换游戏存盘自动刷新开关</div>
+                </div>
+              </n-tooltip>
+
+              <button
+                type="button"
+                class="wb-tool-btn"
+                :disabled="bridgeProbing"
+                title="立即从本机重新读取最新存档"
+                @click="refreshBridgeNow"
+              >
+                <RefreshCw :size="13" :class="{ 'wb-spin': bridgeProbing }" />
+                <span>刷新</span>
+              </button>
+            </template>
+            <button
+              v-else
+              type="button"
+              class="wb-tool-btn is-ghost"
+              :disabled="bridgeProbing"
+              title="连接本机 palpagos-atlas.exe 自动跟进服务"
+              @click="initOrRefreshBridge(true)"
+            >
+              <Radio :size="13" style="opacity: 0.75;" />
+              <span>{{ bridgeProbing ? '探测中…' : '连接本机' }}</span>
+            </button>
+
+            <n-select
+              v-if="playerOptions.length > 1"
+              v-model:value="selectedPlayerUid"
+              size="small"
+              class="wb-player-pill"
+              style="width: 152px; flex-shrink: 0;"
+              :options="playerOptions"
+            />
+            <span
+              v-else-if="playerOptions.length === 1"
+              class="wb-topbar-meta wb-player-pill"
+            >
+              {{ playerOptions[0].label }}
             </span>
+
+            <n-tooltip v-if="isMultiplayerSave" trigger="hover" placement="bottom">
+              <template #trigger>
+                <button
+                  type="button"
+                  class="wb-tool-btn"
+                  @click="scopeToActivePlayer = !scopeToActivePlayer"
+                >
+                  <Users :size="13" />
+                  <span>{{ scopeToActivePlayer ? '本公会' : '全服' }}</span>
+                </button>
+              </template>
+              <div style="max-width: 240px; font-size: 12px; line-height: 1.55;">
+                {{
+                  scopeToActivePlayer
+                    ? '已隔离其他玩家私人帕鲁箱与他家公会据点（点击切至全服视角）'
+                    : '当前展示全服所有玩家的帕鲁与据点（点击切回本公会视角）'
+                }}
+              </div>
+            </n-tooltip>
           </div>
 
           <div class="wb-topbar-actions">
+            <n-tooltip trigger="hover" placement="bottom-end">
+              <template #trigger>
+                <span
+                  class="wb-topbar-parts wb-desktop-only tabular-nums"
+                  :class="currentSave.worldMeta.loadedParts.hasPlayerSav ? 'is-ok' : 'is-warn'"
+                >
+                  <span class="wb-dot-mini" />
+                  {{ currentSave.worldMeta.loadedParts.hasPlayerSav ? `存档 ${loadedPartsCount}/4` : '缺个人档' }}
+                </span>
+              </template>
+              <div style="font-size: 12px; line-height: 1.6;">
+                <div>{{ currentSave.worldMeta.loadedParts.hasLevelSav ? '✓' : '○' }} 主世界档 (Level.sav)</div>
+                <div>{{ currentSave.worldMeta.loadedParts.hasPlayerSav ? '✓' : '✕' }} 玩家个人档 (Players/*.sav)</div>
+                <div>{{ currentSave.worldMeta.loadedParts.hasGlobalPalStorage ? '✓' : '○' }} 跨世界全局箱 (GlobalPalStorage.sav)</div>
+                <div>{{ currentSave.worldMeta.loadedParts.hasWorldOptionSav ? '✓' : '○' }} 世界规则参数 (WorldOption.sav)</div>
+              </div>
+            </n-tooltip>
+
             <n-dropdown
               trigger="click"
               placement="bottom-end"
@@ -1252,7 +1355,7 @@ onBeforeUnmount(() => {
 
             <button
               type="button"
-              class="wb-tool-btn is-gold wb-desktop-only"
+              class="wb-tool-btn is-ghost wb-desktop-only"
               @click="showPosterModal = true"
             >
               <ImageIcon :size="14" />
@@ -1265,48 +1368,21 @@ onBeforeUnmount(() => {
               :options="moreToolsOptions"
               @select="onMoreToolsSelect"
             >
-              <button type="button" class="wb-tool-btn" aria-label="更多工具">
+              <button type="button" class="wb-tool-btn is-ghost" aria-label="更多工具">
                 <MoreHorizontal :size="15" />
-                <span class="wb-more-label">更多工具</span>
-                <ChevronDown :size="12" class="wb-more-label" style="opacity: 0.7;" />
               </button>
             </n-dropdown>
           </div>
         </div>
 
-        <!-- 第二行：统一存档操作条（桌面端常驻；手机端仅在有世界/玩家/公会切换时按需展示） -->
-        <div class="wb-cmdbar" :class="{ 'is-mobile-empty': !hasMobileCmdbarControls }">
+        <!-- 手机端仅在有世界/玩家/公会切换时按需呈现轻量二级条 -->
+        <div v-if="hasMobileCmdbarControls" class="wb-cmdbar wb-mobile-only-bar">
           <div class="wb-cmdbar-left">
-            <n-tooltip v-if="bridgeConnected" trigger="hover" placement="bottom-start">
-              <template #trigger>
-                <span class="wb-status-chip is-online" style="cursor: default;">
-                  <Radio :size="13" />
-                  <span>实时服务已连接</span>
-                </span>
-              </template>
-              <div style="font-size: 12px; line-height: 1.6;">
-                <div>本机只读服务：127.0.0.1:17865（v{{ bridgeVersion ?? '?' }}）</div>
-                <div v-if="bridgeLastSyncLabel">最近同步：{{ bridgeLastSyncLabel }}</div>
-                <div>状态：{{ bridgeAutoFollow ? '已开启自动跟进读档' : '已暂停自动轮询，可手动刷新' }}</div>
-              </div>
-            </n-tooltip>
-            <button
-              v-else
-              type="button"
-              class="wb-tool-btn wb-desktop-only"
-              :disabled="bridgeProbing"
-              title="探测并连接本机 palpagos-atlas.exe 自动跟进服务"
-              @click="initOrRefreshBridge(true)"
-            >
-              <Radio :size="13" style="color: var(--wb-accent);" />
-              <span>{{ bridgeProbing ? '探测中…' : '连接本机跟进' }}</span>
-            </button>
-
             <n-select
               v-if="bridgeConnected && bridgeWorldOptions.length > 0"
               :value="selectedBridgeWorldId"
               size="small"
-              style="width: 242px; flex-shrink: 0;"
+              style="width: 196px; flex-shrink: 0;"
               :options="bridgeWorldOptions"
               @update:value="onBridgeWorldChange"
             />
@@ -1314,98 +1390,26 @@ onBeforeUnmount(() => {
               v-else-if="snapshotWorldOptions.length > 1"
               :value="selectedSnapshotId"
               size="small"
-              style="width: 242px; flex-shrink: 0;"
+              style="width: 196px; flex-shrink: 0;"
               :options="snapshotWorldOptions"
               @update:value="onSnapshotWorldChange"
             />
-
-            <n-dropdown trigger="click" placement="bottom-start" :options="importSaveOptions" @select="onImportSaveSelect">
-              <button type="button" class="wb-tool-btn is-primary wb-desktop-only" :disabled="parsingSave">
-                <Upload :size="13" />
-                <span>{{ parsingSave ? '解析中…' : '导入存档' }}</span>
-                <ChevronDown :size="12" style="opacity: 0.75;" />
-              </button>
-            </n-dropdown>
-
-            <template v-if="bridgeConnected">
-              <button
-                type="button"
-                class="wb-tool-btn is-gold"
-                :disabled="bridgeProbing"
-                title="立即从本机重新读取最新存档"
-                @click="refreshBridgeNow"
-              >
-                <RefreshCw :size="13" />
-                <span>刷新存档</span>
-              </button>
-
-              <button
-                type="button"
-                class="wb-tool-btn"
-                :class="{ 'is-live': bridgeAutoFollow }"
-                :title="bridgeAutoFollow ? '点击暂停自动轮询（游戏保存后自动刷新）' : '点击开启游戏存盘自动跟进'"
-                @click="onBridgeAutoFollowChange(!bridgeAutoFollow)"
-              >
-                <Zap :size="13" />
-                <span>{{ bridgeAutoFollow ? '自动跟进：开' : '自动跟进：关' }}</span>
-              </button>
-            </template>
-
             <n-select
               v-if="playerOptions.length > 1"
               v-model:value="selectedPlayerUid"
               size="small"
-              class="wb-player-pill"
-              style="width: 164px; flex-shrink: 0;"
+              style="width: 136px; flex-shrink: 0;"
               :options="playerOptions"
             />
-            <span
-              v-else-if="playerOptions.length === 1"
-              class="wb-status-chip wb-player-pill"
+            <button
+              v-if="isMultiplayerSave"
+              type="button"
+              class="wb-tool-btn"
+              @click="scopeToActivePlayer = !scopeToActivePlayer"
             >
-              {{ playerOptions[0].label }}
-            </span>
-
-            <n-tooltip v-if="isMultiplayerSave" trigger="hover" placement="bottom">
-              <template #trigger>
-                <button
-                  type="button"
-                  class="wb-tool-btn"
-                  :class="scopeToActivePlayer ? 'is-primary' : 'is-gold'"
-                  @click="scopeToActivePlayer = !scopeToActivePlayer"
-                >
-                  <Users :size="13" />
-                  <span>{{ scopeToActivePlayer ? '仅看本公会' : '全服视角' }}</span>
-                </button>
-              </template>
-              <div style="max-width: 260px; font-size: 12px; line-height: 1.55;">
-                {{
-                  scopeToActivePlayer
-                    ? '已隔离其他玩家私人帕鲁箱与他家公会据点（点击可切换为服主全服视角）。'
-                    : '当前展示全服所有玩家的帕鲁与据点（点击可切回仅看所选玩家与所属公会）。'
-                }}
-              </div>
-            </n-tooltip>
-          </div>
-
-          <div class="wb-cmdbar-right">
-            <n-tooltip trigger="hover" placement="bottom-end">
-              <template #trigger>
-                <span
-                  class="wb-status-chip wb-save-summary-pill tabular-nums"
-                  :class="currentSave.worldMeta.loadedParts.hasPlayerSav ? 'is-online' : 'is-warn'"
-                  style="cursor: default;"
-                >
-                  {{ currentSave.worldMeta.loadedParts.hasPlayerSav ? `✓ 存档 ${loadedPartsCount}/4` : '! 缺个人存档' }}
-                </span>
-              </template>
-              <div style="font-size: 12px; line-height: 1.6;">
-                <div>{{ currentSave.worldMeta.loadedParts.hasLevelSav ? '✓' : '○' }} 主世界档 (Level.sav)</div>
-                <div>{{ currentSave.worldMeta.loadedParts.hasPlayerSav ? '✓' : '✕' }} 玩家个人档 (Players/*.sav)</div>
-                <div>{{ currentSave.worldMeta.loadedParts.hasGlobalPalStorage ? '✓' : '○' }} 跨世界全局箱 (GlobalPalStorage.sav)</div>
-                <div>{{ currentSave.worldMeta.loadedParts.hasWorldOptionSav ? '✓' : '○' }} 世界规则参数 (WorldOption.sav)</div>
-              </div>
-            </n-tooltip>
+              <Users :size="12" />
+              <span>{{ scopeToActivePlayer ? '本公会' : '全服' }}</span>
+            </button>
           </div>
         </div>
       </header>
@@ -1471,7 +1475,8 @@ onBeforeUnmount(() => {
         </aside>
 
         <main class="wb-main">
-          <!-- 顶部单行版本公告条（可一键收起） -->
+          <div class="wb-main-inner" :class="{ 'is-wide': activeTab === 'atlas' }">
+          <!-- 仅在存在版本更新时显示轻量公告条 -->
           <div v-if="showNoticeBar" class="wb-notice-bar">
             <div class="wb-notice-main">
               <span
@@ -1534,7 +1539,6 @@ onBeforeUnmount(() => {
             @navigate="(tab) => switchTab(tab)"
             @export-poster="showPosterModal = true"
             @open-codex="handleOpenCodexSpecies"
-            @open-guide="openPageGuide('overview')"
           />
           <BreedingLabView
             v-else-if="activeTab === 'breeding'"
@@ -1549,7 +1553,6 @@ onBeforeUnmount(() => {
             :navigation-tick="crossNavTick"
             :lang="lang"
             @locate-pal="handleLocatePal"
-            @open-guide="openPageGuide('breeding')"
           />
           <BaseOpsView
             v-else-if="activeTab === 'base'"
@@ -1561,7 +1564,6 @@ onBeforeUnmount(() => {
             :lang="lang"
             @locate-camp="(camp) => { atlasFocusMarkerGuid = `camp:${camp.baseCampId}`; switchTab('atlas', true); }"
             @locate-pal="handleLocatePal"
-            @open-guide="openPageGuide('base')"
           />
           <AtlasRadarView
             v-else-if="activeTab === 'atlas'"
@@ -1572,7 +1574,6 @@ onBeforeUnmount(() => {
             :focus-marker-guid="atlasFocusMarkerGuid"
             :lang="lang"
             @navigate-base="() => switchTab('base', true)"
-            @open-guide="openPageGuide('atlas')"
           />
           <PalboxProgressView
             v-else-if="activeTab === 'palbox'"
@@ -1586,7 +1587,6 @@ onBeforeUnmount(() => {
             @open-codex="handleOpenCodexSpecies"
             @breed-target="handleCodexBreedTarget"
             @breed-as-parent="(id) => handleOpenBreedingLookup(id, 'forward')"
-            @open-guide="openPageGuide('palbox')"
           />
           <WikiCodexView
             v-else-if="activeTab === 'codex'"
@@ -1600,8 +1600,8 @@ onBeforeUnmount(() => {
             @lookup-species="(id) => handleOpenBreedingLookup(id, 'reverse')"
             @locate-boss="handleCodexLocateBoss"
             @locate-pal="handleLocatePal"
-            @open-guide="openPageGuide('codex')"
           />
+          </div>
         </main>
       </div>
 
@@ -1631,11 +1631,6 @@ onBeforeUnmount(() => {
         @check-update="checkRemoteVersion(true)"
         @apply-online-update="startBridgeOnlineUpdate"
         @export-diagnostic="exportSanitizedDiagnostic"
-      />
-
-      <PageGuideModal
-        v-model:show="showGuideModal"
-        v-model:page-id="activeGuidePage"
       />
 
       <ToastHost />

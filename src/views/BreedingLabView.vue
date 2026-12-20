@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { NAlert, NButton, NCard, NEmpty, NInput, NPagination, NProgress, NRadioButton, NRadioGroup, NSelect, NSwitch, NTabs, NTabPane, NTag, NSpace } from 'naive-ui';
+import { NAlert, NButton, NEmpty, NInput, NPagination, NProgress, NRadioButton, NRadioGroup, NSelect, NSwitch, NTag, NSpace } from 'naive-ui';
 import { ArrowLeftRight, ArrowRight, ArrowUpDown, CheckCircle2, ChevronDown, Filter, GitFork, Plus, Search, ShieldAlert, SlidersHorizontal, Sparkles, X } from 'lucide-vue-next';
 import type { GameDataBundle, PalSpecies, WorkSuitabilityType } from '@/contracts/game-data';
 import type { ParsedPalInstance, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
@@ -21,7 +21,6 @@ import PassiveBadge from '@/components/PassiveBadge.vue';
 import PalAvatar from '@/components/PalAvatar.vue';
 import PalPickerModal from '@/components/PalPickerModal.vue';
 import PassivePickerModal from '@/components/PassivePickerModal.vue';
-import GuideHelpButton from '@/components/GuideHelpButton.vue';
 
 const props = defineProps<{
   save: ParsedSaveContract;
@@ -38,7 +37,6 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'locate-pal', pal: ParsedPalInstance): void;
-  (e: 'open-guide'): void;
 }>();
 
 const activeSubTab = ref<'breeding' | 'lookup' | 'supreme'>(props.initialSubTab || 'breeding');
@@ -479,22 +477,53 @@ function formatLocation(pal: ParsedPalInstance): string {
 <template>
   <div style="display: flex; flex-direction: column; gap: 16px;">
     <div class="wb-page-header" style="margin-bottom: 0;">
-      <div>
-        <div class="wb-title-row">
-          <h1 class="wb-page-title">配种规划与「霸」备战</h1>
-          <GuideHelpButton @click="emit('open-guide')" />
-        </div>
-        <p class="wb-page-sub">直接按你仓库现有帕鲁算最短配种路线，并检查挑战「霸」与团本头目的主力达标情况</p>
+      <h1 class="wb-page-title">配种规划与「霸」备战</h1>
+      <div class="wb-inline-metrics">
+        <span>仓库 <b>{{ save.pals.length }}</b> 只可配</span>
+        <span class="wb-sep">·</span>
+        <span><b>{{ gameData.species.length }}</b> 物种配方</span>
+        <span class="wb-sep">·</span>
+        <span><b>{{ gameData.uniqueCombos.length }}</b> 固定组合</span>
       </div>
     </div>
 
-    <n-tabs v-model:value="activeSubTab" type="line" animated>
-    <n-tab-pane name="breeding" tab="仓库词条路线">
-      <div style="display: flex; flex-direction: column; gap: 16px;">
-        <n-card size="small" class="wb-card" :bordered="false">
+    <div class="wb-subtabs" role="tablist">
+      <button
+        type="button"
+        role="tab"
+        class="wb-subtab"
+        :class="{ 'is-active': activeSubTab === 'breeding' }"
+        @click="activeSubTab = 'breeding'"
+      >
+        <span>仓库词条路线</span>
+      </button>
+      <button
+        type="button"
+        role="tab"
+        class="wb-subtab"
+        :class="{ 'is-active': activeSubTab === 'lookup' }"
+        @click="activeSubTab = 'lookup'"
+      >
+        <span>配种公式正反查</span>
+      </button>
+      <button
+        type="button"
+        role="tab"
+        class="wb-subtab"
+        :class="{ 'is-active': activeSubTab === 'supreme' }"
+        @click="activeSubTab = 'supreme'"
+      >
+        <span>「霸」与团本备战</span>
+        <span v-if="supremeAudit" class="wb-subtab-count tabular-nums">{{ supremeAudit.readyCount }} 达标</span>
+      </button>
+    </div>
+
+    <template v-if="activeSubTab === 'breeding'">
+      <div style="display: flex; flex-direction: column; gap: 14px;">
+        <section class="wb-card">
           <!-- 快捷预设栏（带实机头像） -->
           <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 14px; padding-bottom: 10px; border-bottom: 1px solid var(--wb-border);">
-            <span class="wb-muted">常用目标：</span>
+            <span class="wb-muted" style="font-size: 12px;">常用目标：</span>
             <button
               type="button"
               class="wb-layer-chip"
@@ -528,11 +557,10 @@ function formatLocation(pal: ParsedPalInstance): string {
           <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 14px; align-items: stretch;">
             <!-- 目标帕鲁弹窗按钮 -->
             <div style="display: flex; flex-direction: column; gap: 6px;">
-              <div class="wb-muted">目标子代帕鲁（点击弹窗按头像 / 属性 / 工种筛选）</div>
+              <div class="wb-muted" style="font-size: 12px;">目标子代帕鲁</div>
               <button
                 type="button"
-                class="wb-card-interactive"
-                style="flex: 1; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border-radius: 10px; background: rgba(14, 24, 27, 0.78); border: 1px solid rgba(45, 212, 191, 0.34); cursor: pointer; text-align: left;"
+                class="wb-picker-trigger"
                 @click="showPalPicker = true"
               >
                 <div style="display: flex; align-items: center; gap: 11px; min-width: 0;">
@@ -562,8 +590,8 @@ function formatLocation(pal: ParsedPalInstance): string {
             <!-- 期望必带词条 4 槽位区 -->
             <div style="display: flex; flex-direction: column; gap: 6px;">
               <div style="display: flex; justify-content: space-between; align-items: center;">
-                <span class="wb-muted">
-                  期望必带词条（上限 <b class="tabular-nums" style="color: var(--wb-text);">{{ requiredPassiveIds.length }}/4</b>）
+                <span class="wb-muted" style="font-size: 12px;">
+                  期望必带词条（<b class="tabular-nums" style="color: var(--wb-text);">{{ requiredPassiveIds.length }}/4</b>）
                 </span>
                 <n-button v-if="requiredPassiveIds.length >= 4" size="tiny" quaternary type="info" @click="showPassivePicker = true">
                   <template #icon><SlidersHorizontal :size="12" /></template>
@@ -571,17 +599,17 @@ function formatLocation(pal: ParsedPalInstance): string {
                 </n-button>
               </div>
               <div
-                style="flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 10px; background: rgba(14, 24, 27, 0.78); border: 1px solid var(--wb-border);"
+                style="flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 10px; background: var(--wb-surface-2); border: 1px solid var(--wb-border);"
               >
                 <span
                   v-for="pid in requiredPassiveIds"
                   :key="pid"
-                  style="display: inline-flex; align-items: center; gap: 3px; padding: 2px 5px 2px 3px; border-radius: 8px; background: rgba(30, 41, 59, 0.85); border: 1px solid rgba(148, 163, 184, 0.2);"
+                  style="display: inline-flex; align-items: center; gap: 3px; padding: 2px 5px 2px 3px; border-radius: 7px; background: rgba(255, 255, 255, 0.04); border: 1px solid var(--wb-border);"
                 >
                   <PassiveBadge :skill-id="pid" :skill-map="passiveMap" :lang="lang" />
                   <button
                     type="button"
-                    style="border: none; background: transparent; color: #94a3b8; cursor: pointer; padding: 2px; display: inline-flex;"
+                    class="wb-icon-close-btn"
                     title="移除该词条"
                     @click="removeRequiredPassive(pid)"
                   >
@@ -592,13 +620,13 @@ function formatLocation(pal: ParsedPalInstance): string {
                 <button
                   v-if="requiredPassiveIds.length < 4"
                   type="button"
-                  style="display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; border-radius: 7px; border: 1px dashed rgba(45, 212, 191, 0.45); background: rgba(45, 212, 191, 0.07); color: var(--wb-accent); font-size: 12px; cursor: pointer;"
+                  class="wb-add-passive-btn"
                   @click="showPassivePicker = true"
                 >
-                  <Plus :size="13" /> 添加词条（还可加 {{ 4 - requiredPassiveIds.length }} 个）
+                  <Plus :size="13" /> 添加词条（余 {{ 4 - requiredPassiveIds.length }}）
                 </button>
                 <span v-else class="wb-muted" style="font-size: 11.5px; color: var(--wb-gold);">
-                  已满 4/4 个必带词条上限
+                  已满 4/4 个词条上限
                 </span>
               </div>
             </div>
@@ -608,22 +636,22 @@ function formatLocation(pal: ParsedPalInstance): string {
           <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--wb-border);">
             <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 14px;">
               <div style="display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-                <span class="wb-muted" style="white-space: nowrap;">搜索深度：</span>
+                <span class="wb-muted" style="white-space: nowrap; font-size: 12px;">搜索深度：</span>
                 <n-radio-group v-model:value="maxGenerations" size="small">
                   <n-radio-button :value="2">2 代</n-radio-button>
-                  <n-radio-button :value="3">3 代（推荐）</n-radio-button>
-                  <n-radio-button :value="4">4 代上限</n-radio-button>
+                  <n-radio-button :value="3">3 代</n-radio-button>
+                  <n-radio-button :value="4">4 代</n-radio-button>
                 </n-radio-group>
               </div>
 
               <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer; user-select: none;">
                 <n-switch v-model:value="inventoryOnly" size="small" />
-                <span class="wb-muted">仅用已有库存</span>
+                <span class="wb-muted" style="font-size: 12px;">仅用已有库存</span>
               </label>
 
               <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer; user-select: none;">
                 <n-switch v-model:value="prioritizeHighIv" size="small" />
-                <span class="wb-muted">优先高个体值（IV）</span>
+                <span class="wb-muted" style="font-size: 12px;">优先高个体值（IV）</span>
               </label>
             </div>
 
@@ -631,7 +659,7 @@ function formatLocation(pal: ParsedPalInstance): string {
               {{ solving ? '正在计算路线…' : result ? `已自动计算 · ${result.elapsedMs} ms` : '修改条件后自动计算' }}
             </span>
           </div>
-        </n-card>
+        </section>
 
         <PalPickerModal
           v-model:show="showPalPicker"
@@ -653,20 +681,38 @@ function formatLocation(pal: ParsedPalInstance): string {
           @update:selected-ids="updateRequiredPassives"
         />
 
-        <n-alert v-if="result?.note" type="warning" :bordered="false" style="background: rgba(234, 182, 77, 0.08);">
+        <n-alert
+          v-if="result?.note && (result.routes.length === 0 || result.truncatedByBudget)"
+          type="warning"
+          :bordered="false"
+        >
           {{ result.note.replace(/剪枝搜索中/g, '').replace(/，扩展 \d+ 节点/g, '') }}（耗时 {{ result.elapsedMs }} ms{{ result.truncatedByBudget ? ' · 已返回当前最优方案' : '' }}）
         </n-alert>
+        <div
+          v-else-if="result?.note"
+          class="wb-muted"
+          style="display: flex; align-items: center; gap: 6px; font-size: 12px; padding: 0 2px;"
+        >
+          <span class="wb-status-dot is-ok" />
+          <span>{{ result.note.replace(/剪枝搜索中/g, '').replace(/，扩展 \d+ 节点/g, '') }}（{{ result.elapsedMs }} ms）</span>
+        </div>
 
         <div v-if="result && result.routes.length > 0" style="display: flex; flex-direction: column; gap: 12px;">
-          <div v-for="route in result.routes" :key="route.planId" class="wb-card">
-            <n-space align="center" style="margin-bottom: 14px;">
-              <n-tag type="info">总代数：{{ route.totalGenerations }} 代</n-tag>
-              <n-tag type="warning">预估蛋糕：{{ route.estimatedTotalCakes }} 个</n-tag>
-              <n-tag type="success">综合评分：{{ route.overallScore }}</n-tag>
-              <n-tag v-if="route.missingWildSpeciesIds.length > 0" type="error">
-                需野外补抓：{{ route.missingWildSpeciesIds.length }} 种亲代
-              </n-tag>
-            </n-space>
+          <div v-for="(route, rIdx) in result.routes" :key="route.planId" class="wb-card">
+            <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--wb-border);">
+              <strong style="font-size: 13.5px;">方案 {{ rIdx + 1 }}</strong>
+              <div class="wb-inline-metrics">
+                <span><b>{{ route.totalGenerations }}</b> 代</span>
+                <span class="wb-sep">·</span>
+                <span>预估 <b style="color: var(--wb-gold);">{{ route.estimatedTotalCakes }}</b> 蛋糕</span>
+                <span class="wb-sep">·</span>
+                <span>综合评分 <b style="color: var(--wb-emerald);">{{ route.overallScore }}</b></span>
+                <template v-if="route.missingWildSpeciesIds.length > 0">
+                  <span class="wb-sep">·</span>
+                  <span style="color: #fca5a5;">需野外补抓 {{ route.missingWildSpeciesIds.length }} 种</span>
+                </template>
+              </div>
+            </div>
 
             <!-- 分代繁育树（桌面横向展开，手机端自动纵向顺排免横滑） -->
             <div class="wb-breeding-tree" style="display: flex; gap: 8px; overflow-x: auto; align-items: stretch; padding-bottom: 4px;">
@@ -751,13 +797,13 @@ function formatLocation(pal: ParsedPalInstance): string {
           </div>
         </div>
       </div>
-    </n-tab-pane>
+    </template>
 
     <!-- 三模式专业配种公式计算器（对标 Paldb / Palworld.gg / Palpedia + 实档库存联动） -->
-    <n-tab-pane name="lookup" tab="配种公式正反查">
+    <template v-else-if="activeSubTab === 'lookup'">
       <div style="display: flex; flex-direction: column; gap: 14px;">
-        <!-- 三模式切换条（桌面紧凑分段，手机等宽三键不裁切） -->
-        <div class="wb-card" style="padding: 10px 14px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;">
+        <!-- 三模式切换条（无外框轻量工具栏） -->
+        <div class="wb-toolbar" style="justify-content: space-between;">
           <div class="wb-mode-switcher" role="tablist" aria-label="配种计算模式">
             <button
               type="button"
@@ -791,7 +837,7 @@ function formatLocation(pal: ParsedPalInstance): string {
             </button>
           </div>
           <span class="wb-muted" style="font-size: 12px;">
-            内置 {{ gameData.species.length }} 种帕鲁配种值与 {{ gameData.uniqueCombos.length }} 条特殊配方，实时对照你的仓库库存
+            实时对照当前仓库库存
           </span>
         </div>
 
@@ -802,8 +848,8 @@ function formatLocation(pal: ParsedPalInstance): string {
               <!-- 大图鉴目标卡（点击更换目标） -->
               <button
                 type="button"
-                class="wb-card-interactive"
-                style="display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 12px; background: rgba(14, 24, 27, 0.86); border: 1px solid rgba(45, 212, 191, 0.4); cursor: pointer; text-align: left; min-width: min(320px, 100%);"
+                class="wb-picker-trigger"
+                style="flex: 0 1 auto; min-width: min(320px, 100%); padding: 10px 14px;"
                 @click="lookupPickerField = 'T'"
               >
                 <PalAvatar :species="comboTargetObj" :species-id="comboTarget" :size="50" :show-element="false" />
@@ -1192,8 +1238,8 @@ function formatLocation(pal: ParsedPalInstance): string {
                 :key="row.partner.id"
                 type="button"
                 class="wb-card wb-card-interactive"
+                :class="{ 'is-highlighted': comboParentB === row.partner.id }"
                 style="padding: 9px 11px; text-align: left; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 8px;"
-                :style="comboParentB === row.partner.id ? 'border-color: rgba(45,212,191,0.75); background: rgba(45,212,191,0.1);' : ''"
                 @click="comboParentB = row.partner.id"
               >
                 <div style="display: flex; align-items: center; gap: 6px; min-width: 0;">
@@ -1382,9 +1428,9 @@ function formatLocation(pal: ParsedPalInstance): string {
         @select="onLookupPickerSelect"
         @clear="onLookupPickerClear"
       />
-    </n-tab-pane>
+    </template>
 
-    <n-tab-pane name="supreme" tab="「霸」与团本备战">
+    <template v-else>
       <div v-if="supremeAudit" style="display: flex; flex-direction: column; gap: 14px;">
         <div class="wb-hero-strip">
           <div style="display: flex; flex-direction: column; gap: 12px; flex: 1; min-width: min(280px, 100%);">
@@ -1501,7 +1547,6 @@ function formatLocation(pal: ParsedPalInstance): string {
           </div>
         </div>
       </div>
-    </n-tab-pane>
-  </n-tabs>
+    </template>
   </div>
 </template>

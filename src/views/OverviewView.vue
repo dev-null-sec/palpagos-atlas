@@ -10,7 +10,6 @@ import type { GameDataBundle } from '@/contracts/game-data';
 import type { GuildSummary, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
 import { inspectSaveModStats } from '@/services/save-scoping';
 import PalAvatar from '@/components/PalAvatar.vue';
-import GuideHelpButton from '@/components/GuideHelpButton.vue';
 
 export type WorkbenchTab = 'overview' | 'breeding' | 'base' | 'atlas' | 'palbox' | 'codex';
 
@@ -39,7 +38,6 @@ const emit = defineEmits<{
   (e: 'navigate', tab: WorkbenchTab): void;
   (e: 'export-poster'): void;
   (e: 'open-codex', speciesId: string): void;
-  (e: 'open-guide'): void;
 }>();
 
 const isZh = computed(() => props.lang === 'zh');
@@ -168,26 +166,17 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
 </script>
 
 <template>
-  <div style="display: flex; flex-direction: column; gap: 18px;">
+  <div style="display: flex; flex-direction: column; gap: 16px;">
     <div class="wb-page-header" style="margin-bottom: 0;">
-      <div>
-        <div class="wb-title-row">
-          <h1 class="wb-page-title">{{ isZh ? '牧场总览与版本进度' : 'Ranch Overview & 1.1 Progress' }}</h1>
-          <GuideHelpButton @click="emit('open-guide')" />
-        </div>
-        <p class="wb-page-sub">{{ isZh ? '一屏扫清 1.1 高塔招募进度、传奇设计图缺口、翠叶鼠补漏与据点隐患' : 'Track 1.1 tower recruit quests, schematic gaps, effigies & base health at a glance' }}</p>
-      </div>
-      <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-        <span class="wb-pill-stat tabular-nums">
-          {{ isZh ? `第 ${save.worldMeta.inGameDay} 天 · 据点上限 ${save.worldMeta.baseCampWorkerMaxNum ?? 15} 只` : `Day ${save.worldMeta.inGameDay} · Cap ${save.worldMeta.baseCampWorkerMaxNum ?? 15}` }}
-        </span>
-        <span
-          v-if="save.health.orphanPalCount > 0"
-          class="wb-pill-stat tabular-nums"
-          style="border-color: rgba(248,113,113,0.4); color: #fca5a5;"
-        >
-          {{ isZh ? `异常幽灵实体 ${save.health.orphanPalCount}` : `Orphan Pals ${save.health.orphanPalCount}` }}
-        </span>
+      <h1 class="wb-page-title">{{ isZh ? '牧场总览与版本进度' : 'Ranch Overview & 1.1 Progress' }}</h1>
+      <div class="wb-inline-metrics">
+        <span>{{ isZh ? `第 ${save.worldMeta.inGameDay} 天` : `Day ${save.worldMeta.inGameDay}` }}</span>
+        <span class="wb-sep">·</span>
+        <span>{{ isZh ? `据点上限 ${save.worldMeta.baseCampWorkerMaxNum ?? 15} 只` : `Cap ${save.worldMeta.baseCampWorkerMaxNum ?? 15}` }}</span>
+        <template v-if="save.health.orphanPalCount > 0">
+          <span class="wb-sep">·</span>
+          <span style="color: #fca5a5;">{{ isZh ? `异常幽灵实体 ${save.health.orphanPalCount}` : `Orphan Pals ${save.health.orphanPalCount}` }}</span>
+        </template>
       </div>
     </div>
 
@@ -216,9 +205,9 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
         />
       </div>
 
-      <div style="position: relative; z-index: 1; display: flex; align-items: center; gap: 15px;">
+      <div style="position: relative; z-index: 1; display: flex; align-items: center; gap: 14px;">
         <div
-          style="width: 54px; height: 54px; border-radius: 14px; overflow: hidden; flex-shrink: 0; border: 1px solid rgba(234,182,77,0.46); box-shadow: 0 0 22px rgba(45,212,191,0.24); background: #0c1718;"
+          style="width: 48px; height: 48px; border-radius: 12px; overflow: hidden; flex-shrink: 0; border: 1px solid rgba(255,255,255,0.14); background: #0c1317;"
         >
           <img
             :src="'./brand/world_crest.webp'"
@@ -228,18 +217,19 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
           />
         </div>
         <div>
-          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-            <strong style="font-size: 16.5px; color: #f8fafc;">{{ cleanWorldName }}</strong>
-            <n-tag size="tiny" type="info" :bordered="false">读档 {{ save.worldMeta.parseDurationMs }} ms</n-tag>
-            <n-tag size="tiny" :type="hasHealthIssue ? 'warning' : 'success'" :bordered="false">
+          <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+            <strong style="font-size: 16px; color: #f8fafc;">{{ cleanWorldName }}</strong>
+            <span style="display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px;" :style="{ color: hasHealthIssue ? 'var(--wb-gold)' : 'var(--wb-emerald)' }">
+              <span class="wb-status-dot" :class="hasHealthIssue ? 'is-warn' : 'is-ok'" />
               {{ hasHealthIssue ? `有 ${healthAlerts.length + save.warnings.length} 条提醒` : '存档正常' }}
-            </n-tag>
+            </span>
+            <span class="wb-muted tabular-nums" style="font-size: 11.5px;">{{ save.worldMeta.parseDurationMs }} ms</span>
             <n-tooltip v-if="modStats.isModded" trigger="hover" placement="top">
               <template #trigger>
                 <n-tag
                   size="tiny"
                   :bordered="true"
-                  style="border-color: rgba(167,139,250,0.5); color: #ddd6fe; background: rgba(139,92,246,0.16); cursor: help;"
+                  style="border-color: rgba(167,139,250,0.4); color: #ddd6fe; background: rgba(139,92,246,0.12); cursor: help;"
                 >
                   Mod 兼容模式
                 </n-tag>
@@ -248,12 +238,12 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
                 已识别到非原版 Mod 内容（{{ modStats.unknownSpeciesIds.length }} 种自定义物种 · {{ modStats.unknownPassiveIds.length }} 条自定义词条，涉及 {{ modStats.modPalCount }} 只帕鲁）。工作台将安全保留展示，并在原版配种推导中自动跳过非原版物种。
               </div>
             </n-tooltip>
-            <n-tag v-if="isMultiplayerSave" size="tiny" type="info" :bordered="false">
-              联机档 · {{ save.players.length }} 人 / {{ save.guilds.length }} 公会
-            </n-tag>
+            <span v-if="isMultiplayerSave" class="wb-muted tabular-nums" style="font-size: 11.5px;">
+              · 联机 {{ save.players.length }} 人 / {{ save.guilds.length }} 公会
+            </span>
           </div>
-          <div class="wb-muted" style="margin-top: 4px; color: #cbd5e1;">
-            {{ isZh ? `当前视角：${player.nickname} · ${displayGuildName} · 已完成 ${completedQuestCount} / ${gameData.questChains.length} 条 1.1 核心支线` : `${player.nickname} · ${displayGuildName} · ${completedQuestCount}/${gameData.questChains.length} 1.1 quests` }}
+          <div class="wb-muted" style="margin-top: 3px; font-size: 12.5px;">
+            {{ isZh ? `${player.nickname} · ${displayGuildName} · 已完成 ${completedQuestCount} / ${gameData.questChains.length} 条 1.1 核心支线` : `${player.nickname} · ${displayGuildName} · ${completedQuestCount}/${gameData.questChains.length} 1.1 quests` }}
           </div>
         </div>
       </div>
@@ -333,7 +323,7 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
         @keydown.enter="emit('navigate', 'breeding')"
       >
         <div class="wb-stat-head">
-          <span class="wb-stat-label">{{ isZh ? '帕鲁箱与「霸」备战' : 'Palbox & Supreme Prep' }}</span>
+          <span class="wb-stat-label">{{ isZh ? '帕鲁箱与备战' : 'Palbox & Prep' }}</span>
           <span class="wb-stat-pct">{{ ownedUniqueSpeciesCount }} 种</span>
         </div>
         <div class="wb-stat-body">
@@ -364,7 +354,7 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
         @keydown.enter="emit('navigate', 'base')"
       >
         <div class="wb-stat-head">
-          <span class="wb-stat-label">{{ isZh ? '公会据点产能与挂机' : 'Guild Base Check' }}</span>
+          <span class="wb-stat-label">{{ isZh ? '公会据点检查' : 'Guild Base Check' }}</span>
           <span class="wb-stat-pct">在岗 {{ guildWorkerTotal }} 只</span>
         </div>
         <div class="wb-stat-body">
@@ -390,33 +380,49 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
 
     <!-- 1.1 高塔招募与世界树主线进度（1 张全宽世界树主线卡 + 工整 4×2 塔主网格） -->
     <div class="wb-card">
-      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; flex-wrap: wrap; gap: 8px;">
-        <div style="display: flex; align-items: center; gap: 8px;">
-          <span style="width: 3px; height: 15px; border-radius: 99px; background: var(--wb-accent);" />
-          <strong style="font-size: 15px;">{{ isZh ? '1.1 高塔首领招募 & 世界树主线进度' : '1.1 Tower Boss Recruits & World Tree Quests' }}</strong>
+      <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 14px; flex-wrap: wrap; gap: 8px;">
+        <div style="display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap;">
+          <strong style="font-size: 14.5px;">{{ isZh ? '1.1 高塔首领招募 & 世界树主线' : '1.1 Tower Boss Recruits & World Tree' }}</strong>
+          <span class="wb-muted" style="font-size: 12px;">完成委托可收编塔主入队并解锁服装</span>
         </div>
-        <span class="wb-muted">{{ isZh ? '已完成' : 'Completed' }} <b class="tabular-nums" style="color: var(--wb-text);">{{ completedQuestCount }} / {{ gameData.questChains.length }}</b></span>
+        <span class="wb-muted" style="font-size: 12px;">{{ isZh ? '已完成' : 'Completed' }} <b class="tabular-nums" style="color: var(--wb-text);">{{ completedQuestCount }} / {{ gameData.questChains.length }}</b></span>
       </div>
 
       <!-- 世界树主线独占一行横幅卡 -->
       <div
         v-if="worldTreeQuest"
-        style="padding: 13px 16px; border-radius: 12px; background: linear-gradient(135deg, rgba(45,212,191,0.11), rgba(234,182,77,0.06)); border: 1px solid rgba(45,212,191,0.3); margin-bottom: 12px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px;"
+        style="padding: 12px 14px; border-radius: 10px; background: var(--wb-surface-2); border: 1px solid var(--wb-border); border-left: 3px solid var(--wb-accent); margin-bottom: 12px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;"
       >
-        <div style="display: flex; align-items: center; gap: 12px;">
+        <div style="display: flex; align-items: center; gap: 11px;">
           <PalAvatar
             :species="speciesMap.get('WorldTreeDragon')"
             species-id="WorldTreeDragon"
-            :size="44"
+            :size="40"
           />
           <div>
             <div style="display: flex; align-items: center; gap: 8px;">
-              <strong style="font-size: 14px;">{{ lang === 'zh' ? worldTreeQuest.titleZh : worldTreeQuest.titleEn }}</strong>
-              <n-tag
-                size="tiny"
-                :bordered="false"
-                :type="player.questProgress[worldTreeQuest.id]?.status === 'completed' ? 'success' : player.questProgress[worldTreeQuest.id]?.status === 'in_progress' ? 'warning' : 'default'"
+              <strong style="font-size: 13.5px;">{{ lang === 'zh' ? worldTreeQuest.titleZh : worldTreeQuest.titleEn }}</strong>
+              <span
+                style="display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; white-space: nowrap; flex-shrink: 0;"
+                :style="{
+                  color:
+                    player.questProgress[worldTreeQuest.id]?.status === 'completed'
+                      ? 'var(--wb-emerald)'
+                      : player.questProgress[worldTreeQuest.id]?.status === 'in_progress'
+                        ? 'var(--wb-gold)'
+                        : 'var(--wb-muted)',
+                }"
               >
+                <span
+                  class="wb-status-dot"
+                  :class="
+                    player.questProgress[worldTreeQuest.id]?.status === 'completed'
+                      ? 'is-ok'
+                      : player.questProgress[worldTreeQuest.id]?.status === 'in_progress'
+                        ? 'is-warn'
+                        : 'is-idle'
+                  "
+                />
                 {{
                   player.questProgress[worldTreeQuest.id]?.status === 'completed'
                     ? '已完成'
@@ -424,7 +430,7 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
                       ? '推进中'
                       : '未触发'
                 }}
-              </n-tag>
+              </span>
             </div>
             <div class="wb-muted" style="font-size: 12px; margin-top: 2px;">{{ worldTreeQuest.rewardSummaryZh }}</div>
           </div>
@@ -434,8 +440,8 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
           <div
             v-for="st in worldTreeQuest.steps"
             :key="st.stepId"
-            style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; padding: 4px 10px; border-radius: 999px; background: rgba(10,19,20,0.65); border: 1px solid var(--wb-border);"
-            :style="player.questProgress[worldTreeQuest.id]?.completedStepIds.includes(st.stepId) ? 'color: #a7f3d0; border-color: rgba(52,211,153,0.35);' : 'color: var(--wb-muted);'"
+            style="display: inline-flex; align-items: center; gap: 5px; font-size: 12px;"
+            :style="player.questProgress[worldTreeQuest.id]?.completedStepIds.includes(st.stepId) ? 'color: #a7f3d0;' : 'color: var(--wb-muted);'"
           >
             <CheckCircle2
               v-if="player.questProgress[worldTreeQuest.id]?.completedStepIds.includes(st.stepId)"
@@ -453,65 +459,70 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
         <div
           v-for="qc in towerQuests"
           :key="qc.id"
-          style="padding: 13px 14px; border-radius: 12px; background: var(--wb-surface-2); border: 1px solid var(--wb-border); display: flex; flex-direction: column; gap: 10px;"
+          style="padding: 11px 13px; border-radius: 10px; background: var(--wb-surface-2); border: 1px solid var(--wb-border); display: flex; flex-direction: column; gap: 9px;"
           :style="
             player.questProgress[qc.id]?.status === 'completed'
-              ? 'border-color: rgba(52, 211, 153, 0.36); background: linear-gradient(180deg, rgba(16,185,129,0.08), rgba(20,30,48,0.95));'
+              ? 'border-color: rgba(52, 211, 153, 0.28); background: rgba(52, 211, 153, 0.04);'
               : player.questProgress[qc.id]?.status === 'in_progress'
-                ? 'border-color: rgba(245, 185, 66, 0.35);'
+                ? 'border-color: rgba(245, 185, 66, 0.25);'
                 : ''
           "
         >
-          <div style="display: flex; align-items: center; gap: 10px;">
+          <div style="display: flex; align-items: center; gap: 9px;">
             <PalAvatar
               :species="speciesMap.get(QUEST_PARTNER_PAL[qc.id] ?? '')"
               :species-id="QUEST_PARTNER_PAL[qc.id] ?? 'Anubis'"
-              :size="40"
+              :size="36"
             />
-            <div style="flex: 1; min-width: 0;">
-              <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
-                <strong style="font-size: 12.5px; line-height: 1.25;">
-                  {{ shortTowerTitle(qc) }}
-                </strong>
-                <n-tag
-                  size="tiny"
-                  :bordered="false"
-                  :type="
+            <div style="flex: 1; min-width: 0; display: flex; justify-content: space-between; align-items: center; gap: 6px;">
+              <strong style="font-size: 12.5px; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                {{ shortTowerTitle(qc) }}
+              </strong>
+              <span
+                style="display: inline-flex; align-items: center; gap: 4px; font-size: 11px; flex-shrink: 0;"
+                :style="{
+                  color:
                     player.questProgress[qc.id]?.status === 'completed'
-                      ? 'success'
+                      ? 'var(--wb-emerald)'
                       : player.questProgress[qc.id]?.status === 'in_progress'
-                        ? 'warning'
-                        : 'default'
+                        ? 'var(--wb-gold)'
+                        : 'var(--wb-muted)',
+                }"
+              >
+                <span
+                  class="wb-status-dot"
+                  :class="
+                    player.questProgress[qc.id]?.status === 'completed'
+                      ? 'is-ok'
+                      : player.questProgress[qc.id]?.status === 'in_progress'
+                        ? 'is-warn'
+                        : 'is-idle'
                   "
-                >
-                  {{
-                    player.questProgress[qc.id]?.status === 'completed'
-                      ? '已完成'
-                      : player.questProgress[qc.id]?.status === 'in_progress'
-                        ? '推进中'
-                        : '未触发'
-                  }}
-                </n-tag>
-              </div>
-              <div class="wb-muted" style="font-size: 11.5px; margin-top: 2px;">
-                {{ qc.id === 'Sub_TowerBossAwaken_GrassBoss' ? '收编入队 + 解锁化妆台服装' : '收编塔主入队 + 解锁服装' }}
-              </div>
+                />
+                {{
+                  player.questProgress[qc.id]?.status === 'completed'
+                    ? '已完成'
+                    : player.questProgress[qc.id]?.status === 'in_progress'
+                      ? '推进中'
+                      : '未触发'
+                }}
+              </span>
             </div>
           </div>
 
-          <div style="display: flex; flex-direction: column; gap: 5px; padding-top: 6px; border-top: 1px solid rgba(148,163,184,0.1);">
+          <div style="display: flex; flex-direction: column; gap: 4px; padding-top: 7px; border-top: 1px solid var(--wb-border);">
             <div
               v-for="st in qc.steps"
               :key="st.stepId"
-              style="display: flex; align-items: center; gap: 7px; font-size: 12px;"
+              style="display: flex; align-items: center; gap: 6px; font-size: 11.5px;"
               :style="player.questProgress[qc.id]?.completedStepIds.includes(st.stepId) ? 'color: #a7f3d0;' : 'color: var(--wb-muted);'"
             >
               <CheckCircle2
                 v-if="player.questProgress[qc.id]?.completedStepIds.includes(st.stepId)"
-                :size="14"
+                :size="13"
                 style="color: var(--wb-emerald); flex-shrink: 0;"
               />
-              <Circle v-else :size="14" style="color: var(--wb-dim); flex-shrink: 0;" />
+              <Circle v-else :size="13" style="color: var(--wb-dim); flex-shrink: 0;" />
               <span>{{ st.labelZh }}</span>
             </div>
           </div>
@@ -530,10 +541,10 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
         <div
           v-for="item in nearTwelveSpecies.slice(0, 12)"
           :key="item.species.id"
-          class="wb-card-interactive"
+          class="wb-card wb-card-interactive"
           role="button"
           tabindex="0"
-          style="padding: 10px 12px; border-radius: 10px; background: var(--wb-surface-2); border: 1px solid var(--wb-border); display: flex; align-items: center; gap: 10px; cursor: pointer;"
+          style="padding: 10px 12px; border-radius: 10px; display: flex; align-items: center; gap: 10px;"
           @click="emit('open-codex', item.species.id)"
           @keydown.enter.prevent="emit('open-codex', item.species.id)"
         >
