@@ -5,7 +5,9 @@ import { ArrowUpDown, RotateCcw, Search, X } from 'lucide-vue-next';
 import type { PalElementType, PalSpecies, WorkSuitabilityType } from '@/contracts/game-data';
 import { ELEMENT_META, WORK_META } from '@/utils/work-icons';
 import { parseZukanSortKey } from '@/utils/breeding-lookup';
+import { useToast } from '@/utils/toast';
 import PalAvatar from '@/components/PalAvatar.vue';
+import PalElementIcons from '@/components/PalElementIcons.vue';
 
 export type PalPickerSortKey =
   | 'dex_asc'
@@ -40,11 +42,10 @@ const emit = defineEmits<{
   (e: 'clear'): void;
 }>();
 
+const toast = useToast();
 const keyword = ref('');
 const elementFilters = ref<PalElementType[]>([]);
-const elementMatchMode = ref<'and' | 'or'>('and');
 const workFilters = ref<WorkSuitabilityType[]>([]);
-const workMatchMode = ref<'and' | 'or'>('and');
 const ownedOnly = ref(false);
 const regularOnly = ref(false);
 const sortBy = ref<PalPickerSortKey>(props.defaultSort);
@@ -55,11 +56,11 @@ function toggleElement(el: PalElementType) {
   if (elementFilters.value.includes(el)) {
     elementFilters.value = elementFilters.value.filter((x) => x !== el);
   } else {
-    const next = [...elementFilters.value, el];
-    elementFilters.value = next;
-    if (next.length >= 3 && elementMatchMode.value === 'and') {
-      elementMatchMode.value = 'or';
+    if (elementFilters.value.length >= 2) {
+      toast.info('帕鲁最多具备 2 种属性，请先取消一项');
+      return;
     }
+    elementFilters.value = [...elementFilters.value, el];
   }
 }
 
@@ -109,9 +110,7 @@ const hasActiveFilters = computed(
 function resetFilters() {
   keyword.value = '';
   elementFilters.value = [];
-  elementMatchMode.value = 'and';
   workFilters.value = [];
-  workMatchMode.value = 'and';
   ownedOnly.value = false;
   regularOnly.value = false;
   sortBy.value = props.defaultSort;
@@ -139,19 +138,11 @@ const filteredSpecies = computed(() => {
   const wkSel = workFilters.value;
 
   const list = props.speciesList.filter((sp) => {
-    if (elSel.length > 0) {
-      const ok =
-        elementMatchMode.value === 'and'
-          ? elSel.every((el) => sp.elements.includes(el))
-          : elSel.some((el) => sp.elements.includes(el));
-      if (!ok) return false;
+    if (elSel.length > 0 && !elSel.every((el) => sp.elements.includes(el))) {
+      return false;
     }
-    if (wkSel.length > 0) {
-      const ok =
-        workMatchMode.value === 'and'
-          ? wkSel.every((wk) => (sp.workSuitability[wk] ?? 0) > 0)
-          : wkSel.some((wk) => (sp.workSuitability[wk] ?? 0) > 0);
-      if (!ok) return false;
+    if (wkSel.length > 0 && !wkSel.every((wk) => (sp.workSuitability[wk] ?? 0) > 0)) {
+      return false;
     }
     if (ownedOnly.value && (props.ownedCounts[sp.id] ?? 0) <= 0) return false;
     if (regularOnly.value && !sp.allowRegularBreeding) return false;
@@ -208,7 +199,7 @@ watch(
   }
 );
 
-watch([keyword, elementFilters, elementMatchMode, workFilters, workMatchMode, ownedOnly, regularOnly, sortBy], () => {
+watch([keyword, elementFilters, workFilters, ownedOnly, regularOnly, sortBy], () => {
   page.value = 1;
 });
 
@@ -302,7 +293,7 @@ function topWorks(sp: PalSpecies): Array<{ type: WorkSuitabilityType; level: num
         </n-button>
       </div>
 
-      <!-- 属性筛选栏（支持多选） -->
+      <!-- 属性筛选栏（严格交集 AND，最多选 2 项） -->
       <div style="display: flex; align-items: center; gap: 8px;">
         <span class="wb-muted" style="font-size: 12px; min-width: 38px; flex-shrink: 0;">属性：</span>
         <div class="wb-chip-strip" style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 1; min-width: 0;">
@@ -310,7 +301,7 @@ function topWorks(sp: PalSpecies): Array<{ type: WorkSuitabilityType; level: num
             type="button"
             class="wb-layer-chip"
             :class="{ 'is-active': elementFilters.length === 0 }"
-            @click="elementFilters = []; elementMatchMode = 'and'"
+            @click="elementFilters = []"
           >
             全部
           </button>
@@ -320,23 +311,19 @@ function topWorks(sp: PalSpecies): Array<{ type: WorkSuitabilityType; level: num
             type="button"
             class="wb-layer-chip"
             :class="{ 'is-active': elementFilters.includes(elKey) }"
+            :style="!elementFilters.includes(elKey) && elementFilters.length >= 2 ? 'opacity: 0.45;' : ''"
             @click="toggleElement(elKey)"
           >
             <img :src="meta.icon" alt="" style="width: 14px; height: 14px; object-fit: contain;" />
             <span>{{ lang === 'zh' ? meta.labelZh : meta.labelEn }}</span>
           </button>
-          <div v-if="elementFilters.length >= 2" class="wb-match-mode-mini" title="多选属性匹配方式">
-            <button type="button" :class="{ 'is-active': elementMatchMode === 'and' }" @click="elementMatchMode = 'and'">
-              同时具备
-            </button>
-            <button type="button" :class="{ 'is-active': elementMatchMode === 'or' }" @click="elementMatchMode = 'or'">
-              任一满足
-            </button>
-          </div>
+          <span v-if="elementFilters.length >= 1" class="wb-muted" style="font-size: 11px; white-space: nowrap;">
+            同时具备 · 最多 2 项
+          </span>
         </div>
       </div>
 
-      <!-- 工种筛选栏（支持多选） -->
+      <!-- 工种筛选栏（严格交集 AND） -->
       <div style="display: flex; align-items: center; gap: 8px;">
         <span class="wb-muted" style="font-size: 12px; min-width: 38px; flex-shrink: 0;">工种：</span>
         <div class="wb-chip-strip" style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 1; min-width: 0;">
@@ -344,7 +331,7 @@ function topWorks(sp: PalSpecies): Array<{ type: WorkSuitabilityType; level: num
             type="button"
             class="wb-layer-chip"
             :class="{ 'is-active': workFilters.length === 0 }"
-            @click="workFilters = []; workMatchMode = 'and'"
+            @click="workFilters = []"
           >
             不限
           </button>
@@ -359,14 +346,9 @@ function topWorks(sp: PalSpecies): Array<{ type: WorkSuitabilityType; level: num
             <img :src="wMeta.icon" alt="" style="width: 14px; height: 14px; object-fit: contain;" />
             <span>{{ lang === 'zh' ? wMeta.labelZh : wMeta.labelEn }}</span>
           </button>
-          <div v-if="workFilters.length >= 2" class="wb-match-mode-mini" title="多选工种匹配方式">
-            <button type="button" :class="{ 'is-active': workMatchMode === 'and' }" @click="workMatchMode = 'and'">
-              同时具备
-            </button>
-            <button type="button" :class="{ 'is-active': workMatchMode === 'or' }" @click="workMatchMode = 'or'">
-              任一满足
-            </button>
-          </div>
+          <span v-if="workFilters.length >= 1" class="wb-muted" style="font-size: 11px; white-space: nowrap;">
+            同时具备
+          </span>
         </div>
       </div>
 
@@ -387,15 +369,10 @@ function topWorks(sp: PalSpecies): Array<{ type: WorkSuitabilityType; level: num
 
       <!-- 4 列带头像与属性/工种帕鲁卡片网格 -->
       <div v-if="pagedSpecies.length === 0" class="wb-muted" style="padding: 36px 0; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 8px;">
-        <span>当前筛选条件下没有匹配的帕鲁。</span>
-        <n-button
-          v-if="(elementFilters.length >= 2 && elementMatchMode === 'and') || (workFilters.length >= 2 && workMatchMode === 'and')"
-          size="tiny"
-          type="primary"
-          secondary
-          @click="if (elementFilters.length >= 2) elementMatchMode = 'or'; if (workFilters.length >= 2) workMatchMode = 'or';"
-        >
-          改为「任一满足」查看
+        <span>没有同时满足当前全部筛选条件的帕鲁。</span>
+        <n-button size="tiny" quaternary type="info" @click="resetFilters">
+          <template #icon><RotateCcw :size="12" /></template>
+          重置筛选
         </n-button>
       </div>
 
@@ -419,21 +396,14 @@ function topWorks(sp: PalSpecies): Array<{ type: WorkSuitabilityType; level: num
           <div style="display: flex; align-items: center; gap: 10px;">
             <PalAvatar :species="sp" :species-id="sp.id" :size="44" :show-element="false" />
             <div style="flex: 1; min-width: 0;">
-              <div style="display: flex; align-items: center; justify-content: space-between; gap: 4px;">
-                <strong style="font-size: 13.5px; color: #f8fafc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
-                  {{ lang === 'zh' ? sp.nameZh : sp.nameEn }}
-                </strong>
-                <div style="display: inline-flex; align-items: center; gap: 3px; flex-shrink: 0;">
-                  <img
-                    v-for="el in sp.elements"
-                    :key="el"
-                    :src="ELEMENT_META[el]?.icon"
-                    :title="ELEMENT_META[el]?.labelZh"
-                    alt=""
-                    style="width: 14px; height: 14px; object-fit: contain;"
-                  />
-                  <span class="wb-muted tabular-nums" style="font-size: 11px;">#{{ sp.zukanIndex }}</span>
-                </div>
+              <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px;">
+                <span class="wb-pal-name-row" style="flex: 1; min-width: 0;">
+                  <PalElementIcons :elements="sp.elements" :size="14" :lang="lang" />
+                  <strong style="font-size: 13.5px; color: #f8fafc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+                    {{ lang === 'zh' ? sp.nameZh : sp.nameEn }}
+                  </strong>
+                </span>
+                <span class="wb-muted tabular-nums" style="font-size: 11px; flex-shrink: 0;">#{{ sp.zukanIndex }}</span>
               </div>
               <div class="wb-muted" style="font-size: 11.5px; margin-top: 2px;">
                 配种值 <b class="tabular-nums">{{ sp.combiRank < 9000 ? sp.combiRank : '--' }}</b>

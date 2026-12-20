@@ -10,6 +10,7 @@ import type { GameDataBundle } from '@/contracts/game-data';
 import type { GuildSummary, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
 import { inspectSaveModStats } from '@/services/save-scoping';
 import PalAvatar from '@/components/PalAvatar.vue';
+import PalElementIcons from '@/components/PalElementIcons.vue';
 
 export type WorkbenchTab = 'overview' | 'breeding' | 'base' | 'atlas' | 'palbox' | 'codex';
 
@@ -400,8 +401,11 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
             :size="40"
           />
           <div>
-            <div style="display: flex; align-items: center; gap: 8px;">
-              <strong style="font-size: 13.5px;">{{ lang === 'zh' ? worldTreeQuest.titleZh : worldTreeQuest.titleEn }}</strong>
+            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+              <span class="wb-pal-name-row">
+                <PalElementIcons :elements="speciesMap.get('WorldTreeDragon')?.elements" :size="14" :lang="lang" />
+                <strong style="font-size: 13.5px;">{{ lang === 'zh' ? worldTreeQuest.titleZh : worldTreeQuest.titleEn }}</strong>
+              </span>
               <span
                 style="display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; white-space: nowrap; flex-shrink: 0;"
                 :style="{
@@ -475,9 +479,12 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
               :size="36"
             />
             <div style="flex: 1; min-width: 0; display: flex; justify-content: space-between; align-items: center; gap: 6px;">
-              <strong style="font-size: 12.5px; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
-                {{ shortTowerTitle(qc) }}
-              </strong>
+              <span class="wb-pal-name-row" style="flex: 1; min-width: 0;">
+                <PalElementIcons :elements="speciesMap.get(QUEST_PARTNER_PAL[qc.id] ?? '')?.elements" :size="13" :lang="lang" />
+                <strong style="font-size: 12.5px; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                  {{ shortTowerTitle(qc) }}
+                </strong>
+              </span>
               <span
                 style="display: inline-flex; align-items: center; gap: 4px; font-size: 11px; flex-shrink: 0;"
                 :style="{
@@ -551,7 +558,10 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
           <PalAvatar :species="item.species" :species-id="item.species.id" :size="40" />
           <div style="flex: 1; min-width: 0;">
             <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
-              <strong style="font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{{ lang === 'zh' ? item.species.nameZh : item.species.nameEn }}</strong>
+              <span class="wb-pal-name-row" style="flex: 1; min-width: 0;">
+                <PalElementIcons :elements="item.species.elements" :size="13" :lang="lang" />
+                <strong style="font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{{ lang === 'zh' ? item.species.nameZh : item.species.nameEn }}</strong>
+              </span>
               <span class="tabular-nums" style="font-size: 12px; font-weight: 600; color: var(--wb-gold); flex-shrink: 0;">
                 {{ item.count }}/12
               </span>

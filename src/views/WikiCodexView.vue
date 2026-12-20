@@ -21,7 +21,9 @@ import {
 } from '@/utils/breeding-lookup';
 import { formatPalContainerLabel, formatSpeciesDisplayName, stripUeRichText } from '@/utils/display-names';
 import { ELEMENT_META, WORK_META, getElementIcon, getElementLabel, getWorkIcon, getWorkLabel } from '@/utils/work-icons';
+import { useToast } from '@/utils/toast';
 import PalAvatar from '@/components/PalAvatar.vue';
+import PalElementIcons from '@/components/PalElementIcons.vue';
 import PassiveBadge from '@/components/PassiveBadge.vue';
 import PalHabitatMap, { type HabitatDataset, type SpeciesHabitatRecord } from '@/components/PalHabitatMap.vue';
 
@@ -77,12 +79,11 @@ const bossSpeciesSet = computed(() => {
   return set;
 });
 
-// ======================== 1. 帕鲁全图鉴（支持属性/工种多选 + 同时/任一逻辑） ========================
+const toast = useToast();
+// ======================== 1. 帕鲁全图鉴（严格交集 AND 多选，属性最多 2 项） ========================
 const palSearch = ref('');
 const palElementFilters = ref<PalElementType[]>([]);
-const palElementMode = ref<'and' | 'or'>('and');
 const palWorkFilters = ref<WorkSuitabilityType[]>([]);
-const palWorkMode = ref<'and' | 'or'>('and');
 const palIncompleteTwelveOnly = ref(false);
 const palSortBy = ref<'dex_asc' | 'dex_desc' | 'rank_asc' | 'work_desc' | 'owned_desc' | 'capture_near' | 'atk_desc' | 'hp_desc'>('dex_asc');
 
@@ -90,12 +91,11 @@ function togglePalElement(el: PalElementType) {
   if (palElementFilters.value.includes(el)) {
     palElementFilters.value = palElementFilters.value.filter((x) => x !== el);
   } else {
-    const next = [...palElementFilters.value, el];
-    palElementFilters.value = next;
-    // 游戏内帕鲁最多双属性，选到 3 个及以上属性时自动切为「任一满足」避免必出 0 结果
-    if (next.length >= 3 && palElementMode.value === 'and') {
-      palElementMode.value = 'or';
+    if (palElementFilters.value.length >= 2) {
+      toast.info('帕鲁最多具备 2 种属性，请先取消一项');
+      return;
     }
+    palElementFilters.value = [...palElementFilters.value, el];
   }
   paldexPage.value = 1;
 }
@@ -212,19 +212,11 @@ const filteredSpecies = computed(() => {
   const elSel = palElementFilters.value;
   const wkSel = palWorkFilters.value;
   const rows = props.gameData.species.filter((sp) => {
-    if (elSel.length > 0) {
-      const ok =
-        palElementMode.value === 'and'
-          ? elSel.every((el) => sp.elements.includes(el))
-          : elSel.some((el) => sp.elements.includes(el));
-      if (!ok) return false;
+    if (elSel.length > 0 && !elSel.every((el) => sp.elements.includes(el))) {
+      return false;
     }
-    if (wkSel.length > 0) {
-      const ok =
-        palWorkMode.value === 'and'
-          ? wkSel.every((wk) => (sp.workSuitability[wk] ?? 0) > 0)
-          : wkSel.some((wk) => (sp.workSuitability[wk] ?? 0) > 0);
-      if (!ok) return false;
+    if (wkSel.length > 0 && !wkSel.every((wk) => (sp.workSuitability[wk] ?? 0) > 0)) {
+      return false;
     }
     if (palIncompleteTwelveOnly.value && getCaptureCount(sp.id) >= 12) return false;
     if (tokens.length === 0) return true;
@@ -267,7 +259,7 @@ const filteredSpecies = computed(() => {
   });
 });
 
-watch([palSearch, palElementFilters, palElementMode, palWorkFilters, palWorkMode, palIncompleteTwelveOnly, palSortBy], () => {
+watch([palSearch, palElementFilters, palWorkFilters, palIncompleteTwelveOnly, palSortBy], () => {
   paldexPage.value = 1;
 });
 
@@ -393,7 +385,7 @@ const palsWithFocusedPassive = computed(() => {
 });
 
 const activeSearch = ref('');
-const activeElementFilters = ref<PalElementType[]>([]);
+const activeElementFilter = ref<'all' | PalElementType>('all');
 const activeFruitFilter = ref<'all' | 'fruit' | 'no_fruit'>('all');
 const activeSortBy = ref<'power_desc' | 'ct_asc' | 'dps_desc'>('power_desc');
 const activeSkillPage = ref(1);
@@ -402,18 +394,10 @@ const selectedActiveSkill = ref<ActiveSkillDef | null>(null);
 const showActiveSkillModal = ref(false);
 const skillModalOpenedFromPal = ref(false);
 
-function toggleActiveElement(el: PalElementType) {
-  if (activeElementFilters.value.includes(el)) {
-    activeElementFilters.value = activeElementFilters.value.filter((x) => x !== el);
-  } else {
-    activeElementFilters.value = [...activeElementFilters.value, el];
-  }
-}
-
 const filteredActiveSkills = computed<ActiveSkillDef[]>(() => {
   const kw = activeSearch.value.trim().toLowerCase();
   const rows = (props.gameData.activeSkills ?? []).filter((s) => {
-    if (activeElementFilters.value.length > 0 && !activeElementFilters.value.includes(s.element as PalElementType)) {
+    if (activeElementFilter.value !== 'all' && s.element !== activeElementFilter.value) {
       return false;
     }
     if (activeFruitFilter.value === 'fruit' && !s.hasSkillFruit) return false;
@@ -441,7 +425,7 @@ const pagedActiveSkills = computed(() => {
   return filteredActiveSkills.value.slice(start, start + ACTIVE_PAGE_SIZE);
 });
 
-watch([activeSearch, activeElementFilters, activeFruitFilter, activeSortBy], () => {
+watch([activeSearch, activeElementFilter, activeFruitFilter, activeSortBy], () => {
   activeSkillPage.value = 1;
 });
 
@@ -539,7 +523,7 @@ const learnersOfSelectedSkill = computed(() => {
               size="tiny"
               quaternary
               type="info"
-              @click="palElementFilters = []; palElementMode = 'and'; palWorkFilters = []; palWorkMode = 'and'; palSearch = ''; palIncompleteTwelveOnly = false; palSortBy = 'dex_asc'; paldexPage = 1;"
+              @click="palElementFilters = []; palWorkFilters = []; palSearch = ''; palIncompleteTwelveOnly = false; palSortBy = 'dex_asc'; paldexPage = 1;"
             >
               <template #icon><RotateCcw :size="12" /></template>
               重置
@@ -555,7 +539,7 @@ const learnersOfSelectedSkill = computed(() => {
               class="wb-layer-chip"
               :class="{ 'is-active': palElementFilters.length === 0 }"
               style="padding: 3px 8px; font-size: 11.5px;"
-              @click="palElementFilters = []; palElementMode = 'and'; paldexPage = 1"
+              @click="palElementFilters = []; paldexPage = 1"
             >
               全部
             </button>
@@ -566,19 +550,15 @@ const learnersOfSelectedSkill = computed(() => {
               class="wb-layer-chip"
               :class="{ 'is-active': palElementFilters.includes(el) }"
               style="padding: 3px 8px; font-size: 11.5px;"
+              :style="!palElementFilters.includes(el) && palElementFilters.length >= 2 ? 'opacity: 0.45;' : ''"
               @click="togglePalElement(el)"
             >
               <img :src="getElementIcon(el)" alt="" style="width: 13px; height: 13px;" />
               <span>{{ getElementLabel(el, lang) }}</span>
             </button>
-            <div v-if="palElementFilters.length >= 2" class="wb-match-mode-mini" title="多选属性匹配方式">
-              <button type="button" :class="{ 'is-active': palElementMode === 'and' }" @click="palElementMode = 'and'">
-                同时具备
-              </button>
-              <button type="button" :class="{ 'is-active': palElementMode === 'or' }" @click="palElementMode = 'or'">
-                任一满足
-              </button>
-            </div>
+            <span v-if="palElementFilters.length >= 1" class="wb-muted" style="font-size: 11px; white-space: nowrap;">
+              同时具备 · 最多 2 项
+            </span>
           </div>
         </div>
 
@@ -590,7 +570,7 @@ const learnersOfSelectedSkill = computed(() => {
               class="wb-layer-chip"
               :class="{ 'is-active': palWorkFilters.length === 0 }"
               style="padding: 3px 8px; font-size: 11.5px;"
-              @click="palWorkFilters = []; palWorkMode = 'and'; paldexPage = 1"
+              @click="palWorkFilters = []; paldexPage = 1"
             >
               全部
             </button>
@@ -606,38 +586,24 @@ const learnersOfSelectedSkill = computed(() => {
               <img :src="getWorkIcon(wk)" alt="" style="width: 13px; height: 13px;" />
               <span>{{ getWorkLabel(wk, lang) }}</span>
             </button>
-            <div v-if="palWorkFilters.length >= 2" class="wb-match-mode-mini" title="多选工种匹配方式">
-              <button type="button" :class="{ 'is-active': palWorkMode === 'and' }" @click="palWorkMode = 'and'">
-                同时具备
-              </button>
-              <button type="button" :class="{ 'is-active': palWorkMode === 'or' }" @click="palWorkMode = 'or'">
-                任一满足
-              </button>
-            </div>
+            <span v-if="palWorkFilters.length >= 1" class="wb-muted" style="font-size: 11px; white-space: nowrap;">
+              同时具备
+            </span>
           </div>
         </div>
       </div>
 
       <div v-if="filteredSpecies.length === 0" class="wb-card" style="padding: 28px 16px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 10px;">
-        <span class="wb-muted">当前多选条件下暂无匹配的帕鲁。</span>
-        <div style="display: flex; gap: 8px; flex-wrap: wrap; justify-content: center;">
-          <n-button
-            v-if="(palElementFilters.length >= 2 && palElementMode === 'and') || (palWorkFilters.length >= 2 && palWorkMode === 'and')"
-            size="tiny"
-            type="primary"
-            secondary
-            @click="if (palElementFilters.length >= 2) palElementMode = 'or'; if (palWorkFilters.length >= 2) palWorkMode = 'or';"
-          >
-            改为「任一满足」查看
-          </n-button>
-          <n-button
-            size="tiny"
-            quaternary
-            @click="palElementFilters = []; palWorkFilters = []; palSearch = ''; palIncompleteTwelveOnly = false;"
-          >
-            重置筛选
-          </n-button>
-        </div>
+        <span class="wb-muted">没有同时满足当前全部筛选条件的帕鲁。</span>
+        <n-button
+          size="tiny"
+          quaternary
+          type="info"
+          @click="palElementFilters = []; palWorkFilters = []; palSearch = ''; palIncompleteTwelveOnly = false; paldexPage = 1;"
+        >
+          <template #icon><RotateCcw :size="12" /></template>
+          重置筛选
+        </n-button>
       </div>
 
       <div v-if="filteredSpecies.length > PALDEX_PAGE_SIZE" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
@@ -663,19 +629,14 @@ const learnersOfSelectedSkill = computed(() => {
           <div style="display: flex; gap: 10px; align-items: center;">
             <PalAvatar :species="sp" :species-id="sp.id" :size="46" :show-element="false" />
             <div style="flex: 1; min-width: 0;">
-              <div style="display: flex; justify-content: space-between; align-items: center; gap: 4px;">
-                <strong style="font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
-                  <span class="wb-muted tabular-nums" style="font-weight: 500; font-size: 11.5px; margin-right: 3px;">#{{ sp.zukanIndex }}</span>{{ sp.nameZh }}
-                </strong>
-                <div style="display: inline-flex; gap: 3px; flex-shrink: 0;">
-                  <img
-                    v-for="el in sp.elements"
-                    :key="el"
-                    :src="getElementIcon(el)"
-                    :title="getElementLabel(el, lang)"
-                    style="width: 15px; height: 15px;"
-                  />
-                </div>
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
+                <span class="wb-pal-name-row" style="flex: 1; min-width: 0;">
+                  <PalElementIcons :elements="sp.elements" :size="14" :lang="lang" />
+                  <strong style="font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                    {{ sp.nameZh }}
+                  </strong>
+                </span>
+                <span class="wb-muted tabular-nums" style="font-size: 11px; flex-shrink: 0;">#{{ sp.zukanIndex }}</span>
               </div>
               <div style="display: flex; gap: 5px; flex-wrap: wrap; margin-top: 5px;">
                 <span
@@ -787,7 +748,10 @@ const learnersOfSelectedSkill = computed(() => {
               <div style="display: flex; align-items: center; gap: 8px;">
                 <PalAvatar :species="speciesMap.get(pal.speciesId)" :species-id="pal.speciesId" :size="32" />
                 <div>
-                  <strong style="font-size: 13px;">{{ formatSpeciesDisplayName(pal.speciesId, speciesMap, lang) }}</strong>
+                  <span class="wb-pal-name-row">
+                    <PalElementIcons :elements="speciesMap.get(pal.speciesId)?.elements" :size="13" :lang="lang" />
+                    <strong style="font-size: 13px;">{{ formatSpeciesDisplayName(pal.speciesId, speciesMap, lang) }}</strong>
+                  </span>
                   <div class="wb-muted" style="font-size: 11.5px;">
                     Lv.{{ pal.level }} · {{ formatPalContainerLabel(pal.location, lang) }}
                   </div>
@@ -835,9 +799,9 @@ const learnersOfSelectedSkill = computed(() => {
           <button
             type="button"
             class="wb-layer-chip"
-            :class="{ 'is-active': activeElementFilters.length === 0 }"
+            :class="{ 'is-active': activeElementFilter === 'all' }"
             style="padding: 3px 8px; font-size: 11.5px;"
-            @click="activeElementFilters = []"
+            @click="activeElementFilter = 'all'"
           >
             全部属性
           </button>
@@ -846,9 +810,9 @@ const learnersOfSelectedSkill = computed(() => {
             :key="el"
             type="button"
             class="wb-layer-chip"
-            :class="{ 'is-active': activeElementFilters.includes(el) }"
+            :class="{ 'is-active': activeElementFilter === el }"
             style="padding: 3px 8px; font-size: 11.5px;"
-            @click="toggleActiveElement(el)"
+            @click="activeElementFilter = activeElementFilter === el ? 'all' : el"
           >
             <img :src="getElementIcon(el)" alt="" style="width: 13px; height: 13px;" />
             <span>{{ getElementLabel(el, lang) }}</span>
@@ -986,10 +950,12 @@ const learnersOfSelectedSkill = computed(() => {
               style="display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 5px 8px; border-radius: 7px; background: rgba(11,19,21,0.72); border: 1px solid rgba(148,179,174,0.14); font-size: 12px;"
             >
               <span style="display: inline-flex; align-items: center; gap: 4px; min-width: 0;">
-                <PalAvatar :species="pair.a" :species-id="pair.a.id" :size="20" :show-element="false" />
+                <PalAvatar :species="pair.a" :species-id="pair.a.id" :size="20" />
+                <PalElementIcons :elements="pair.a.elements" :size="11" :gap="1" :lang="lang" />
                 <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{{ pair.a.nameZh }}</span>
                 <span class="wb-muted">×</span>
-                <PalAvatar :species="pair.b" :species-id="pair.b.id" :size="20" :show-element="false" />
+                <PalAvatar :species="pair.b" :species-id="pair.b.id" :size="20" />
+                <PalElementIcons :elements="pair.b.elements" :size="11" :gap="1" :lang="lang" />
                 <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{{ pair.b.nameZh }}</span>
               </span>
               <n-tag v-if="pair.isUnique" size="tiny" type="warning" :bordered="false">固定</n-tag>
@@ -1097,11 +1063,14 @@ const learnersOfSelectedSkill = computed(() => {
             style="display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px;"
             @click="openPalDetail(row.sp)"
           >
-            <PalAvatar :species="row.sp" :species-id="row.sp.id" :size="30" :show-element="false" />
+            <PalAvatar :species="row.sp" :species-id="row.sp.id" :size="30" />
             <div style="min-width: 0;">
-              <div style="font-size: 12.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
-                {{ row.sp.nameZh }}
-              </div>
+              <span class="wb-pal-name-row">
+                <PalElementIcons :elements="row.sp.elements" :size="12" :gap="1" :lang="lang" />
+                <span style="font-size: 12.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                  {{ row.sp.nameZh }}
+                </span>
+              </span>
               <div class="wb-muted tabular-nums" style="font-size: 11px;">Lv.{{ row.level }} 习得</div>
             </div>
           </div>

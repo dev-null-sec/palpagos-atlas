@@ -23,8 +23,11 @@ import {
   type BreedingPreset,
   type BreedingPresetCategory,
 } from '@/data/breeding-presets';
+import { TEAM_PRESETS, TEAM_TRACK_META, type TeamMemberPreset, type TeamPreset, type TeamTrack } from '@/data/team-presets';
+import { useToast } from '@/utils/toast';
 import PassiveBadge from '@/components/PassiveBadge.vue';
 import PalAvatar from '@/components/PalAvatar.vue';
+import PalElementIcons from '@/components/PalElementIcons.vue';
 import PalPickerModal from '@/components/PalPickerModal.vue';
 import PassivePickerModal from '@/components/PassivePickerModal.vue';
 
@@ -34,7 +37,7 @@ const props = defineProps<{
   gameData: GameDataBundle;
   techFilterEnabled: boolean;
   initialTargetSpeciesId?: string;
-  initialSubTab?: 'breeding' | 'lookup' | 'supreme';
+  initialSubTab?: 'breeding' | 'lookup' | 'supreme' | 'teams';
   initialLookupMode?: 'reverse' | 'forward' | 'chain';
   initialLookupSpeciesId?: string;
   navigationTick?: number;
@@ -45,7 +48,9 @@ const emit = defineEmits<{
   (e: 'locate-pal', pal: ParsedPalInstance): void;
 }>();
 
-const activeSubTab = ref<'breeding' | 'lookup' | 'supreme'>(props.initialSubTab || 'breeding');
+const toast = useToast();
+const activeSubTab = ref<'breeding' | 'lookup' | 'supreme' | 'teams'>(props.initialSubTab || 'breeding');
+const selectedTeamId = ref<string>(TEAM_PRESETS[0]?.id ?? '');
 const targetSpeciesId = ref(props.initialTargetSpeciesId || 'Anubis');
 const requiredPassiveIds = ref<string[]>(['CraftSpeed_up2', 'CraftSpeed_up3']);
 const inventoryOnly = ref(true);
@@ -184,6 +189,82 @@ function formatActiveSkillName(rawId: string): string {
   const hit = activeSkillMap.value.get(clean) ?? activeSkillMap.value.get(clean.toLowerCase());
   if (!hit) return clean;
   return props.lang === 'zh' ? hit.nameZh : hit.nameEn;
+}
+
+// ==================== 毕业配队推荐（实档重复实例感知） ====================
+const ownedPalsByCanonical = computed(() => {
+  const map = new Map<string, ParsedPalInstance[]>();
+  for (const p of props.save.pals) {
+    const canon = speciesMap.value.get(p.speciesId)?.id ?? p.speciesId;
+    const arr = map.get(canon);
+    if (arr) arr.push(p);
+    else map.set(canon, [p]);
+  }
+  for (const arr of map.values()) {
+    arr.sort((a, b) => {
+      if (b.condensationStar !== a.condensationStar) return b.condensationStar - a.condensationStar;
+      if (b.level !== a.level) return b.level - a.level;
+      const ivA = a.ivs.hp + Math.max(a.ivs.shot, a.ivs.melee) + a.ivs.defense;
+      const ivB = b.ivs.hp + Math.max(b.ivs.shot, b.ivs.melee) + b.ivs.defense;
+      return ivB - ivA;
+    });
+  }
+  return map;
+});
+
+function resolveTeamOwnership(team: TeamPreset) {
+  const cursor = new Map<string, number>();
+  let readySlots = 0;
+  let fourStarSlots = 0;
+  const slots = team.members.map((member, index) => {
+    const list = ownedPalsByCanonical.value.get(member.speciesId) ?? [];
+    const idx = cursor.get(member.speciesId) ?? 0;
+    cursor.set(member.speciesId, idx + 1);
+    const assigned = list[idx] ?? null;
+    if (assigned) readySlots += 1;
+    if (assigned && assigned.condensationStar >= (member.mustCondenseStar ?? 4)) fourStarSlots += 1;
+    return {
+      index,
+      member,
+      species: speciesMap.value.get(member.speciesId),
+      assignedPal: assigned,
+      totalOwnedOfSpecies: list.length,
+    };
+  });
+  return {
+    team,
+    slots,
+    readySlots,
+    fourStarSlots,
+    totalSlots: team.members.length,
+  };
+}
+
+const teamEvaluations = computed(() => TEAM_PRESETS.map((t) => resolveTeamOwnership(t)));
+const groupedTeamEvaluations = computed(() =>
+  (['human', 'pal', 'explore'] as TeamTrack[]).map((track) => ({
+    track,
+    meta: TEAM_TRACK_META[track],
+    items: teamEvaluations.value.filter((ev) => ev.team.track === track),
+  }))
+);
+const activeTeamEval = computed(
+  () => teamEvaluations.value.find((e) => e.team.id === selectedTeamId.value) ?? teamEvaluations.value[0]
+);
+
+function breedTeamMember(member: TeamMemberPreset) {
+  targetSpeciesId.value = member.speciesId;
+  requiredPassiveIds.value = member.passiveIds.slice(0, 4);
+  activeSubTab.value = 'breeding';
+  const name = formatSpeciesDisplayName(member.speciesId, speciesMap.value, props.lang);
+  toast.info(`已填入「${name}」与 4 条推荐词条`);
+}
+
+function lookupTeamMember(member: TeamMemberPreset) {
+  comboTarget.value = member.speciesId;
+  reverseRequiredParentId.value = '';
+  lookupMode.value = 'reverse';
+  activeSubTab.value = 'lookup';
 }
 
 // 三模式配种索引与计算（复用纯函数模块，无 40 条截断）
@@ -536,6 +617,16 @@ function formatLocation(pal: ParsedPalInstance): string {
         <span>「霸」与团本备战</span>
         <span v-if="supremeAudit" class="wb-subtab-count tabular-nums">{{ supremeAudit.readyCount }} 达标</span>
       </button>
+      <button
+        type="button"
+        role="tab"
+        class="wb-subtab"
+        :class="{ 'is-active': activeSubTab === 'teams' }"
+        @click="activeSubTab = 'teams'"
+      >
+        <span>毕业配队推荐</span>
+        <span class="wb-subtab-count tabular-nums">{{ TEAM_PRESETS.length }} 套</span>
+      </button>
     </div>
 
     <template v-if="activeSubTab === 'breeding'">
@@ -615,9 +706,12 @@ function formatLocation(pal: ParsedPalInstance): string {
                   <PalAvatar :species="targetSpeciesObj" :species-id="targetSpeciesId" :size="44" />
                   <div style="min-width: 0;">
                     <div style="display: flex; align-items: center; gap: 6px;">
-                      <strong style="font-size: 14.5px; color: #f8fafc;">
-                        {{ formatSpeciesDisplayName(targetSpeciesId, speciesMap, lang) }}
-                      </strong>
+                      <span class="wb-pal-name-row">
+                        <PalElementIcons :elements="targetSpeciesObj?.elements" :size="14" :lang="lang" />
+                        <strong style="font-size: 14.5px; color: #f8fafc;">
+                          {{ formatSpeciesDisplayName(targetSpeciesId, speciesMap, lang) }}
+                        </strong>
+                      </span>
                       <span v-if="targetSpeciesObj" class="wb-muted tabular-nums" style="font-size: 11.5px;">
                         #{{ targetSpeciesObj.zukanIndex }}
                       </span>
@@ -794,9 +888,12 @@ function formatLocation(pal: ParsedPalInstance): string {
                         :size="36"
                       />
                       <div style="flex: 1; min-width: 0;">
-                        <div style="font-weight: 600; font-size: 13.5px; line-height: 1.25;">
-                          {{ speciesMap.get(node.speciesId)?.nameZh ?? node.speciesId }}
-                          <span v-if="node.sourcePal" class="wb-muted" style="font-size: 11.5px;">
+                        <div style="display: flex; align-items: center; gap: 5px; flex-wrap: wrap; font-weight: 600; font-size: 13.5px; line-height: 1.25;">
+                          <span class="wb-pal-name-row">
+                            <PalElementIcons :elements="speciesMap.get(node.speciesId)?.elements" :size="12" :gap="1" :lang="lang" />
+                            <span>{{ speciesMap.get(node.speciesId)?.nameZh ?? node.speciesId }}</span>
+                          </span>
+                          <span v-if="node.sourcePal" class="wb-muted" style="font-size: 11.5px; font-weight: 400;">
                             ({{ node.sourcePal.gender === 'Male' ? '♂' : '♀' }} Lv.{{ node.sourcePal.level }})
                           </span>
                         </div>
@@ -903,18 +1000,13 @@ function formatLocation(pal: ParsedPalInstance): string {
                 <PalAvatar :species="comboTargetObj" :species-id="comboTarget" :size="50" :show-element="false" />
                 <div style="flex: 1; min-width: 0;">
                   <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-                    <strong style="font-size: 15.5px; color: #f8fafc;">
-                      {{ formatSpeciesDisplayName(comboTarget, speciesMap, lang) }}
-                    </strong>
+                    <span class="wb-pal-name-row">
+                      <PalElementIcons :elements="comboTargetObj?.elements" :size="15" :lang="lang" />
+                      <strong style="font-size: 15.5px; color: #f8fafc;">
+                        {{ formatSpeciesDisplayName(comboTarget, speciesMap, lang) }}
+                      </strong>
+                    </span>
                     <span v-if="comboTargetObj" class="wb-muted tabular-nums" style="font-size: 12px;">#{{ comboTargetObj.zukanIndex }}</span>
-                    <img
-                      v-for="el in comboTargetObj?.elements ?? []"
-                      :key="el"
-                      :src="getElementIcon(el)"
-                      :title="getElementLabel(el, lang)"
-                      alt=""
-                      style="width: 15px; height: 15px;"
-                    />
                   </div>
                   <div class="wb-muted" style="font-size: 12px; margin-top: 3px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
                     <span>配种值 <b class="tabular-nums">{{ comboTargetObj?.combiRank ?? '--' }}</b></span>
@@ -1058,7 +1150,8 @@ function formatLocation(pal: ParsedPalInstance): string {
                     :title="`查看 ${row.a.nameZh} 的双亲配方`"
                     @click="comboTarget = row.a.id; reverseRequiredParentId = ''"
                   >
-                    <PalAvatar :species="row.a" :species-id="row.a.id" :size="28" :show-element="false" />
+                    <PalAvatar :species="row.a" :species-id="row.a.id" :size="28" />
+                    <PalElementIcons :elements="row.a.elements" :size="12" :gap="1" :lang="lang" />
                     <span class="wb-inline-pal-name">{{ row.a.nameZh }}</span>
                     <span v-if="row.ownedA > 0" class="wb-owned-dot" :title="`仓库已有 ${row.ownedA} 只`" />
                   </button>
@@ -1069,7 +1162,8 @@ function formatLocation(pal: ParsedPalInstance): string {
                     :title="`查看 ${row.b.nameZh} 的双亲配方`"
                     @click="comboTarget = row.b.id; reverseRequiredParentId = ''"
                   >
-                    <PalAvatar :species="row.b" :species-id="row.b.id" :size="28" :show-element="false" />
+                    <PalAvatar :species="row.b" :species-id="row.b.id" :size="28" />
+                    <PalElementIcons :elements="row.b.elements" :size="12" :gap="1" :lang="lang" />
                     <span class="wb-inline-pal-name">{{ row.b.nameZh }}</span>
                     <span v-if="row.ownedB > 0" class="wb-owned-dot" :title="`仓库已有 ${row.ownedB} 只`" />
                   </button>
@@ -1119,12 +1213,12 @@ function formatLocation(pal: ParsedPalInstance): string {
                 <div style="display: flex; align-items: center; gap: 10px;">
                   <PalAvatar :species="comboParentAObj" :species-id="comboParentA" :size="46" :show-element="false" />
                   <div style="flex: 1; min-width: 0; text-align: left;">
-                    <div style="display: flex; align-items: center; gap: 5px;">
+                    <span class="wb-pal-name-row">
+                      <PalElementIcons :elements="comboParentAObj?.elements" :size="14" :lang="lang" />
                       <strong style="font-size: 14.5px; color: #f8fafc; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
                         {{ formatSpeciesDisplayName(comboParentA, speciesMap, lang) }}
                       </strong>
-                      <img v-for="el in comboParentAObj?.elements ?? []" :key="el" :src="getElementIcon(el)" alt="" style="width: 14px; height: 14px;" />
-                    </div>
+                    </span>
                     <div class="wb-muted tabular-nums" style="font-size: 11.5px; margin-top: 2px;">
                       配种值 {{ comboParentAObj?.combiRank ?? '--' }} · 库存 {{ ownedSpeciesCounts[comboParentAObj?.id ?? comboParentA] ?? 0 }} 只
                     </div>
@@ -1154,12 +1248,12 @@ function formatLocation(pal: ParsedPalInstance): string {
                 <div style="display: flex; align-items: center; gap: 10px;">
                   <PalAvatar :species="comboParentBObj" :species-id="comboParentB" :size="46" :show-element="false" />
                   <div style="flex: 1; min-width: 0; text-align: left;">
-                    <div style="display: flex; align-items: center; gap: 5px;">
+                    <span class="wb-pal-name-row">
+                      <PalElementIcons :elements="comboParentBObj?.elements" :size="14" :lang="lang" />
                       <strong style="font-size: 14.5px; color: #f8fafc; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
                         {{ formatSpeciesDisplayName(comboParentB, speciesMap, lang) }}
                       </strong>
-                      <img v-for="el in comboParentBObj?.elements ?? []" :key="el" :src="getElementIcon(el)" alt="" style="width: 14px; height: 14px;" />
-                    </div>
+                    </span>
                     <div class="wb-muted tabular-nums" style="font-size: 11.5px; margin-top: 2px;">
                       配种值 {{ comboParentBObj?.combiRank ?? '--' }} · 库存 {{ ownedSpeciesCounts[comboParentBObj?.id ?? comboParentB] ?? 0 }} 只
                     </div>
@@ -1191,10 +1285,10 @@ function formatLocation(pal: ParsedPalInstance): string {
                 <div style="display: flex; align-items: center; gap: 11px;">
                   <PalAvatar :species="forwardBreedingResult.child" :species-id="forwardBreedingResult.child.id" :size="52" :show-element="false" />
                   <div style="flex: 1; min-width: 0;">
-                    <div style="display: flex; align-items: center; gap: 5px;">
+                    <span class="wb-pal-name-row">
+                      <PalElementIcons :elements="forwardBreedingResult.child.elements" :size="15" :lang="lang" />
                       <strong style="font-size: 15.5px; color: #f8fafc;">{{ forwardBreedingResult.child.nameZh }}</strong>
-                      <img v-for="el in forwardBreedingResult.child.elements" :key="el" :src="getElementIcon(el)" alt="" style="width: 14px; height: 14px;" />
-                    </div>
+                    </span>
                     <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 4px;">
                       <span
                         v-for="wk in topSpeciesWorks(forwardBreedingResult.child)"
@@ -1292,17 +1386,23 @@ function formatLocation(pal: ParsedPalInstance): string {
               >
                 <div style="display: flex; align-items: center; gap: 6px; min-width: 0;">
                   <span class="wb-muted" style="font-size: 11px;">+</span>
-                  <PalAvatar :species="row.partner" :species-id="row.partner.id" :size="26" :show-element="false" />
-                  <span style="font-size: 12.5px; color: #e2edea; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
-                    {{ row.partner.nameZh }}
+                  <PalAvatar :species="row.partner" :species-id="row.partner.id" :size="26" />
+                  <span class="wb-pal-name-row" style="min-width: 0;">
+                    <PalElementIcons :elements="row.partner.elements" :size="11" :gap="1" :lang="lang" />
+                    <span style="font-size: 12.5px; color: #e2edea; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                      {{ row.partner.nameZh }}
+                    </span>
                   </span>
                   <span v-if="row.partnerOwnedCount > 0" class="wb-owned-dot" :title="`仓库已有 ${row.partnerOwnedCount} 只`" />
                 </div>
                 <div style="display: flex; align-items: center; gap: 6px; flex-shrink: 0;">
                   <ArrowRight :size="12" class="wb-muted" />
-                  <PalAvatar :species="row.child" :species-id="row.child.id" :size="28" :show-element="false" />
+                  <PalAvatar :species="row.child" :species-id="row.child.id" :size="28" />
                   <div style="text-align: right;">
-                    <div style="font-size: 12.5px; font-weight: 600; color: #f8fafc;">{{ row.child.nameZh }}</div>
+                    <span class="wb-pal-name-row">
+                      <PalElementIcons :elements="row.child.elements" :size="11" :gap="1" :lang="lang" />
+                      <span style="font-size: 12.5px; font-weight: 600; color: #f8fafc;">{{ row.child.nameZh }}</span>
+                    </span>
                     <div v-if="row.isUnique" style="font-size: 10px; color: var(--wb-gold);">固定配方</div>
                     <div v-else class="wb-muted tabular-nums" style="font-size: 10px;">#{{ row.child.zukanIndex }}</div>
                   </div>
@@ -1332,9 +1432,12 @@ function formatLocation(pal: ParsedPalInstance): string {
               >
                 <div class="wb-muted" style="font-size: 11px; margin-bottom: 4px;">起始帕鲁（如携带传说 / 稀有词条的来源）</div>
                 <div style="display: flex; align-items: center; gap: 10px;">
-                  <PalAvatar :species="chainSourceObj" :species-id="chainSourceId" :size="42" :show-element="false" />
+                  <PalAvatar :species="chainSourceObj" :species-id="chainSourceId" :size="42" />
                   <div style="text-align: left;">
-                    <strong style="font-size: 14.5px; color: #f8fafc;">{{ formatSpeciesDisplayName(chainSourceId, speciesMap, lang) }}</strong>
+                    <span class="wb-pal-name-row">
+                      <PalElementIcons :elements="chainSourceObj?.elements" :size="14" :lang="lang" />
+                      <strong style="font-size: 14.5px; color: #f8fafc;">{{ formatSpeciesDisplayName(chainSourceId, speciesMap, lang) }}</strong>
+                    </span>
                     <div class="wb-muted tabular-nums" style="font-size: 11.5px;">
                       配种值 {{ chainSourceObj?.combiRank ?? '--' }} · 库存 {{ ownedSpeciesCounts[chainSourceObj?.id ?? chainSourceId] ?? 0 }} 只
                     </div>
@@ -1357,9 +1460,12 @@ function formatLocation(pal: ParsedPalInstance): string {
               >
                 <div class="wb-muted" style="font-size: 11px; margin-bottom: 4px;">目标子代帕鲁（想把词条传给谁？）</div>
                 <div style="display: flex; align-items: center; gap: 10px;">
-                  <PalAvatar :species="chainTargetObj" :species-id="chainTargetId" :size="42" :show-element="false" />
+                  <PalAvatar :species="chainTargetObj" :species-id="chainTargetId" :size="42" />
                   <div style="text-align: left;">
-                    <strong style="font-size: 14.5px; color: #f8fafc;">{{ formatSpeciesDisplayName(chainTargetId, speciesMap, lang) }}</strong>
+                    <span class="wb-pal-name-row">
+                      <PalElementIcons :elements="chainTargetObj?.elements" :size="14" :lang="lang" />
+                      <strong style="font-size: 14.5px; color: #f8fafc;">{{ formatSpeciesDisplayName(chainTargetId, speciesMap, lang) }}</strong>
+                    </span>
                     <div class="wb-muted tabular-nums" style="font-size: 11.5px;">
                       配种值 {{ chainTargetObj?.combiRank ?? '--' }} · 库存 {{ ownedSpeciesCounts[chainTargetObj?.id ?? chainTargetId] ?? 0 }} 只
                     </div>
@@ -1432,12 +1538,14 @@ function formatLocation(pal: ParsedPalInstance): string {
                     </div>
                     <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
                       <span style="display: inline-flex; align-items: center; gap: 5px;">
-                        <PalAvatar :species="step.parentA" :species-id="step.parentA.id" :size="26" :show-element="false" />
+                        <PalAvatar :species="step.parentA" :species-id="step.parentA.id" :size="26" />
+                        <PalElementIcons :elements="step.parentA.elements" :size="11" :gap="1" :lang="lang" />
                         <strong style="font-size: 12.5px;">{{ step.parentA.nameZh }}</strong>
                       </span>
                       <span class="wb-muted">×</span>
                       <span style="display: inline-flex; align-items: center; gap: 5px;">
-                        <PalAvatar :species="step.parentB" :species-id="step.parentB.id" :size="26" :show-element="false" />
+                        <PalAvatar :species="step.parentB" :species-id="step.parentB.id" :size="26" />
+                        <PalElementIcons :elements="step.parentB.elements" :size="11" :gap="1" :lang="lang" />
                         <strong style="font-size: 12.5px;">{{ step.parentB.nameZh }}</strong>
                         <n-tag v-if="step.partnerOwnedCount > 0" size="tiny" type="success" :bordered="false">
                           有{{ step.partnerOwnedCount }}只
@@ -1445,7 +1553,8 @@ function formatLocation(pal: ParsedPalInstance): string {
                       </span>
                       <ArrowRight :size="13" style="color: var(--wb-accent);" />
                       <span style="display: inline-flex; align-items: center; gap: 5px;">
-                        <PalAvatar :species="step.child" :species-id="step.child.id" :size="28" :show-element="false" />
+                        <PalAvatar :species="step.child" :species-id="step.child.id" :size="28" />
+                        <PalElementIcons :elements="step.child.elements" :size="11" :gap="1" :lang="lang" />
                         <strong style="font-size: 13px; color: #5eead4;">{{ step.child.nameZh }}</strong>
                       </span>
                     </div>
@@ -1478,7 +1587,7 @@ function formatLocation(pal: ParsedPalInstance): string {
       />
     </template>
 
-    <template v-else>
+    <template v-else-if="activeSubTab === 'supreme'">
       <div v-if="supremeAudit" style="display: flex; flex-direction: column; gap: 14px;">
         <div class="wb-hero-strip">
           <div style="display: flex; flex-direction: column; gap: 12px; flex: 1; min-width: min(280px, 100%);">
@@ -1555,7 +1664,10 @@ function formatLocation(pal: ParsedPalInstance): string {
                   :size="42"
                 />
                 <div>
-                  <strong style="font-size: 14.5px;">{{ formatSpeciesDisplayName(cand.pal.speciesId, speciesMap, lang) }}</strong>
+                  <span class="wb-pal-name-row">
+                    <PalElementIcons :elements="speciesMap.get(cand.pal.speciesId)?.elements" :size="14" :lang="lang" />
+                    <strong style="font-size: 14.5px;">{{ formatSpeciesDisplayName(cand.pal.speciesId, speciesMap, lang) }}</strong>
+                  </span>
                   <div class="wb-muted">
                     Lv.{{ cand.pal.level }} · 觉醒 +{{ cand.pal.awakeningTier }} ·
                     <span style="color: var(--wb-gold); letter-spacing: 0.5px;">
@@ -1600,6 +1712,216 @@ function formatLocation(pal: ParsedPalInstance): string {
               <span v-if="cand.pal.equippedActiveSkills.length === 0" class="wb-muted">未读取主动技</span>
             </div>
           </div>
+        </div>
+      </div>
+    </template>
+
+    <!-- ==================== TAB 4: 毕业配队推荐（1.1 实机核验 5 帕协同阵容） ==================== -->
+    <template v-else>
+      <div v-if="activeTeamEval" style="display: flex; flex-direction: column; gap: 14px;">
+        <!-- 顶部三体系分组切换条（人形帕鲁 / 帕鲁体系 / 功能探图，绝不混搭） -->
+        <div class="wb-team-track-row" role="tablist" aria-label="1.1 毕业配队方案">
+          <div
+            v-for="grp in groupedTeamEvaluations"
+            :key="grp.track"
+            class="wb-team-track-group"
+            :title="grp.meta.desc"
+          >
+            <span class="wb-team-track-label">{{ grp.meta.label }}</span>
+            <button
+              v-for="ev in grp.items"
+              :key="ev.team.id"
+              type="button"
+              role="tab"
+              class="wb-team-pill"
+              :class="{ 'is-active': selectedTeamId === ev.team.id }"
+              :aria-selected="selectedTeamId === ev.team.id"
+              @click="selectedTeamId = ev.team.id"
+            >
+              <span>{{ ev.team.shortLabel }}</span>
+              <span class="wb-team-pill-count tabular-nums">{{ ev.readySlots }}/{{ ev.totalSlots }}</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 阵容机制概览卡 + 实档集齐度 -->
+        <section class="wb-card wb-team-hero">
+          <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap;">
+            <div style="flex: 1; min-width: min(280px, 100%);">
+              <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                <strong style="font-size: 16px; color: #f8fafc;">{{ activeTeamEval.team.title }}</strong>
+                <n-tag size="tiny" :bordered="false" style="background: rgba(45, 212, 191, 0.14); color: #5eead4;">
+                  {{ activeTeamEval.team.archetypeTag }}
+                </n-tag>
+                <n-tag
+                  size="tiny"
+                  :bordered="false"
+                  :type="activeTeamEval.team.requireUniqueSpecies ? 'info' : 'warning'"
+                >
+                  {{ activeTeamEval.team.requireUniqueSpecies ? '5 异种' : '允许同种叠加' }}
+                </n-tag>
+              </div>
+              <p style="margin: 6px 0 0; font-size: 13px; color: var(--wb-text-soft); line-height: 1.55;">
+                {{ activeTeamEval.team.summaryZh }}
+              </p>
+            </div>
+
+            <div style="min-width: 190px; display: flex; flex-direction: column; gap: 5px;">
+              <div style="display: flex; justify-content: space-between; align-items: baseline; font-size: 12px;">
+                <span class="wb-muted">存档凑齐度</span>
+                <b
+                  class="tabular-nums"
+                  :style="{
+                    fontSize: '15px',
+                    color: activeTeamEval.readySlots === activeTeamEval.totalSlots ? 'var(--wb-emerald)' : '#f8fafc',
+                  }"
+                >
+                  {{ activeTeamEval.readySlots }} / {{ activeTeamEval.totalSlots }}
+                </b>
+              </div>
+              <n-progress
+                type="line"
+                :percentage="Math.round((activeTeamEval.readySlots / activeTeamEval.totalSlots) * 100)"
+                :show-indicator="false"
+                :status="activeTeamEval.readySlots === activeTeamEval.totalSlots ? 'success' : 'info'"
+              />
+              <span class="wb-muted tabular-nums" style="font-size: 11px;">
+                其中已满 4 星 {{ activeTeamEval.fourStarSlots }} / {{ activeTeamEval.totalSlots }} 槽位
+              </span>
+            </div>
+          </div>
+
+          <div class="wb-team-hero-meta">
+            <div class="wb-team-meta-box">
+              <div class="wb-team-meta-label">实战循环</div>
+              <div>{{ activeTeamEval.team.rotationZh }}</div>
+            </div>
+            <div class="wb-team-meta-box">
+              <div class="wb-team-meta-label is-warn">叠加规则与避坑</div>
+              <div>{{ activeTeamEval.team.caveatZh }}</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 5 帕协同槽位网格 -->
+        <div class="wb-team-grid">
+          <article
+            v-for="slot in activeTeamEval.slots"
+            :key="`${activeTeamEval.team.id}-${slot.index}`"
+            class="wb-card wb-team-card"
+            :class="{ 'is-owned': Boolean(slot.assignedPal) }"
+          >
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
+              <span class="wb-muted tabular-nums" style="font-size: 11.5px; font-weight: 600;">
+                {{ slot.index + 1 }} · {{ slot.member.roleLabel }}
+              </span>
+              <span
+                style="display: inline-flex; align-items: center; gap: 4px; font-size: 11px; flex-shrink: 0;"
+                :style="{ color: slot.assignedPal ? 'var(--wb-emerald)' : 'var(--wb-muted)' }"
+              >
+                <span class="wb-status-dot" :class="slot.assignedPal ? 'is-ok' : 'is-idle'" />
+                {{ slot.assignedPal ? '已拥有' : '待获取' }}
+              </span>
+            </div>
+
+            <div style="display: flex; align-items: center; gap: 10px;">
+              <PalAvatar :species="slot.species" :species-id="slot.member.speciesId" :size="44" />
+              <div style="flex: 1; min-width: 0;">
+                <span class="wb-pal-name-row">
+                  <PalElementIcons :elements="slot.species?.elements" :size="14" :lang="lang" />
+                  <strong style="font-size: 14px; color: #f8fafc; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                    {{ formatSpeciesDisplayName(slot.member.speciesId, speciesMap, lang) }}
+                  </strong>
+                </span>
+                <div class="wb-muted tabular-nums" style="font-size: 11px; margin-top: 2px;">
+                  <template v-if="slot.assignedPal">
+                    Lv.{{ slot.assignedPal.level }} ·
+                    <span style="color: var(--wb-gold);">
+                      {{ '★'.repeat(slot.assignedPal.condensationStar) }}{{ '☆'.repeat(4 - slot.assignedPal.condensationStar) }}
+                    </span>
+                    <template v-if="slot.totalOwnedOfSpecies > 1"> · 库{{ slot.totalOwnedOfSpecies }}</template>
+                  </template>
+                  <template v-else>
+                    建议 {{ slot.member.mustCondenseStar ?? 4 }}★ · 库{{ slot.totalOwnedOfSpecies }}
+                  </template>
+                </div>
+              </div>
+            </div>
+
+            <p style="margin: 0; font-size: 11.5px; color: var(--wb-muted); line-height: 1.5;">
+              {{ slot.member.whyZh }}
+            </p>
+
+            <div style="display: flex; flex-direction: column; gap: 5px;">
+              <span class="wb-muted" style="font-size: 11px;">推荐词条</span>
+              <div style="display: flex; flex-wrap: wrap; gap: 4px;">
+                <PassiveBadge
+                  v-for="pid in slot.member.passiveIds"
+                  :key="pid"
+                  :skill-id="pid"
+                  :skill-map="passiveMap"
+                  :lang="lang"
+                />
+              </div>
+            </div>
+
+            <div style="display: flex; flex-direction: column; gap: 5px;">
+              <span class="wb-muted" style="font-size: 11px;">推荐主动技</span>
+              <div style="display: flex; flex-wrap: wrap; gap: 4px;">
+                <span
+                  v-for="skId in slot.member.activeSkillIds"
+                  :key="skId"
+                  class="wb-team-skill-pill"
+                >
+                  <img
+                    v-if="activeSkillMap.get(skId)?.element && activeSkillMap.get(skId)?.element !== 'None'"
+                    :src="getElementIcon(activeSkillMap.get(skId)!.element as any)"
+                    :alt="getElementLabel(activeSkillMap.get(skId)!.element as any, lang)"
+                    style="width: 12px; height: 12px; object-fit: contain;"
+                  />
+                  <span>{{ formatActiveSkillName(skId) }}</span>
+                </span>
+              </div>
+            </div>
+
+            <div class="wb-team-card-foot">
+              <n-button
+                v-if="slot.assignedPal"
+                size="tiny"
+                quaternary
+                type="info"
+                @click="emit('locate-pal', slot.assignedPal)"
+              >
+                定位
+              </n-button>
+              <n-button
+                v-else
+                size="tiny"
+                quaternary
+                @click="lookupTeamMember(slot.member)"
+              >
+                查配方
+              </n-button>
+              <div style="display: flex; gap: 4px; margin-left: auto;">
+                <n-button
+                  v-if="slot.assignedPal"
+                  size="tiny"
+                  quaternary
+                  @click="lookupTeamMember(slot.member)"
+                >
+                  配方
+                </n-button>
+                <n-button
+                  size="tiny"
+                  secondary
+                  type="primary"
+                  @click="breedTeamMember(slot.member)"
+                >
+                  按此配种
+                </n-button>
+              </div>
+            </div>
+          </article>
         </div>
       </div>
     </template>

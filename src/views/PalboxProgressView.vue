@@ -8,8 +8,10 @@ import { buildSpeciesLookup } from '@/workers/base-audit.core';
 import { parseZukanSortKey } from '@/utils/breeding-lookup';
 import { formatSpeciesDisplayName } from '@/utils/display-names';
 import { ELEMENT_META, WORK_META } from '@/utils/work-icons';
+import { useToast } from '@/utils/toast';
 import PassiveBadge from '@/components/PassiveBadge.vue';
 import PalAvatar from '@/components/PalAvatar.vue';
+import PalElementIcons from '@/components/PalElementIcons.vue';
 
 const props = defineProps<{
   save: ParsedSaveContract;
@@ -30,13 +32,12 @@ const emit = defineEmits<{
 const isZh = computed(() => props.lang === 'zh');
 const activeSubTab = ref<'palbox' | 'schematics'>('palbox');
 
+const toast = useToast();
 const keyword = ref('');
 const locationFilter = ref<'all' | 'palbox' | 'global_storage' | 'base' | 'party'>('all');
 const genderFilter = ref<'all' | 'Male' | 'Female'>('all');
 const elementFilters = ref<PalElementType[]>([]);
-const elementMatchMode = ref<'and' | 'or'>('and');
 const workFilters = ref<WorkSuitabilityType[]>([]);
-const workMatchMode = ref<'and' | 'or'>('and');
 const endgameOnly = ref(false);
 const luckyOnly = ref(false);
 const fourStarOnly = ref(false);
@@ -85,14 +86,14 @@ function renderIconOptionLabel(option: { label?: string; icon?: string }) {
   );
 }
 
-watch(
-  () => elementFilters.value.length,
-  (len) => {
-    if (len >= 3 && elementMatchMode.value === 'and') {
-      elementMatchMode.value = 'or';
-    }
+function onElementFiltersUpdate(next: PalElementType[]) {
+  if (next.length > 2) {
+    toast.info('帕鲁最多具备 2 种属性，请先取消一项');
+    elementFilters.value = next.slice(0, 2);
+    return;
   }
-);
+  elementFilters.value = next;
+}
 
 const hasPalFilters = computed(
   () =>
@@ -113,9 +114,7 @@ function resetPalFilters() {
   locationFilter.value = 'all';
   genderFilter.value = 'all';
   elementFilters.value = [];
-  elementMatchMode.value = 'and';
   workFilters.value = [];
-  workMatchMode.value = 'and';
   endgameOnly.value = false;
   luckyOnly.value = false;
   fourStarOnly.value = false;
@@ -165,20 +164,10 @@ const filteredPals = computed(() => {
     }
     const sp = speciesMap.value.get(p.speciesId);
     if (elementFilters.value.length > 0) {
-      if (!sp) return false;
-      const ok =
-        elementMatchMode.value === 'and'
-          ? elementFilters.value.every((el) => sp.elements.includes(el))
-          : elementFilters.value.some((el) => sp.elements.includes(el));
-      if (!ok) return false;
+      if (!sp || !elementFilters.value.every((el) => sp.elements.includes(el))) return false;
     }
     if (workFilters.value.length > 0) {
-      if (!sp) return false;
-      const ok =
-        workMatchMode.value === 'and'
-          ? workFilters.value.every((wk) => (sp.workSuitability[wk] ?? 0) > 0)
-          : workFilters.value.some((wk) => (sp.workSuitability[wk] ?? 0) > 0);
-      if (!ok) return false;
+      if (!sp || !workFilters.value.every((wk) => (sp.workSuitability[wk] ?? 0) > 0)) return false;
     }
     if (tokens.length === 0) return true;
     const displayName = formatSpeciesDisplayName(p.speciesId, speciesMap.value, props.lang);
@@ -212,7 +201,7 @@ const displayedPals = computed(() => {
 });
 
 watch(
-  [keyword, locationFilter, genderFilter, elementFilters, elementMatchMode, workFilters, workMatchMode, endgameOnly, luckyOnly, fourStarOnly, highIvOnly, palSortBy, () => props.save.pals],
+  [keyword, locationFilter, genderFilter, elementFilters, workFilters, endgameOnly, luckyOnly, fourStarOnly, highIvOnly, palSortBy, () => props.save.pals],
   () => {
     palPage.value = 1;
   }
@@ -449,43 +438,28 @@ const condensationSummary = computed(() => {
             ]"
           />
           <n-select
-            v-model:value="elementFilters"
+            :value="elementFilters"
             size="small"
             multiple
             clearable
             max-tag-count="responsive"
-            placeholder="属性（可多选）"
-            style="min-width: 148px; max-width: 220px;"
+            placeholder="属性（同时具备·最多2）"
+            style="min-width: 176px; max-width: 240px;"
             :options="elementOptions"
             :render-label="renderIconOptionLabel"
+            @update:value="onElementFiltersUpdate"
           />
-          <div v-if="elementFilters.length >= 2" class="wb-match-mode-mini" title="多选属性匹配方式">
-            <button type="button" :class="{ 'is-active': elementMatchMode === 'and' }" @click="elementMatchMode = 'and'">
-              同时
-            </button>
-            <button type="button" :class="{ 'is-active': elementMatchMode === 'or' }" @click="elementMatchMode = 'or'">
-              任一
-            </button>
-          </div>
           <n-select
             v-model:value="workFilters"
             size="small"
             multiple
             clearable
             max-tag-count="responsive"
-            placeholder="工种（可多选）"
-            style="min-width: 148px; max-width: 220px;"
+            placeholder="工种（同时具备）"
+            style="min-width: 158px; max-width: 220px;"
             :options="workOptions"
             :render-label="renderIconOptionLabel"
           />
-          <div v-if="workFilters.length >= 2" class="wb-match-mode-mini" title="多选工种匹配方式">
-            <button type="button" :class="{ 'is-active': workMatchMode === 'and' }" @click="workMatchMode = 'and'">
-              同时
-            </button>
-            <button type="button" :class="{ 'is-active': workMatchMode === 'or' }" @click="workMatchMode = 'or'">
-              任一
-            </button>
-          </div>
           <button type="button" class="wb-layer-chip" :class="{ 'is-active': luckyOnly }" style="padding: 3px 9px; font-size: 11.5px;" @click="luckyOnly = !luckyOnly">
             <Sparkles :size="12" /> 仅闪光
           </button>
@@ -532,12 +506,15 @@ const condensationSummary = computed(() => {
                 :size="42"
               />
               <div style="min-width: 0; flex: 1;">
-                <strong
-                  style="display: block; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"
+                <span
+                  class="wb-pal-name-row"
                   :title="formatSpeciesDisplayName(pal.speciesId, speciesMap, lang)"
                 >
-                  {{ formatSpeciesDisplayName(pal.speciesId, speciesMap, lang) }}
-                </strong>
+                  <PalElementIcons :elements="speciesMap.get(pal.speciesId)?.elements" :size="13" :lang="lang" />
+                  <strong style="font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+                    {{ formatSpeciesDisplayName(pal.speciesId, speciesMap, lang) }}
+                  </strong>
+                </span>
                 <div class="wb-muted" style="display: flex; align-items: center; gap: 5px; flex-wrap: nowrap; white-space: nowrap; margin-top: 2px; font-size: 11.5px;">
                   <span class="tabular-nums">{{ pal.gender === 'Male' ? '♂' : pal.gender === 'Female' ? '♀' : '?' }} Lv.{{ pal.level }}</span>
                   <span style="font-size: 10.5px; color: var(--wb-gold); letter-spacing: 0.5px;">
@@ -785,9 +762,12 @@ const condensationSummary = computed(() => {
             >
               <PalAvatar :species="row.species" :species-id="row.species.id" :size="34" :show-element="false" />
               <div style="flex: 1; min-width: 0;">
-                <div style="display: flex; justify-content: space-between;">
-                  <strong>{{ lang === 'zh' ? row.species.nameZh : row.species.nameEn }}</strong>
-                  <span class="tabular-nums" :style="{ fontSize: '11.5px', color: row.captured >= 12 ? 'var(--wb-emerald)' : 'var(--wb-gold)' }">
+                <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
+                  <span class="wb-pal-name-row" style="min-width: 0;">
+                    <PalElementIcons :elements="row.species.elements" :size="13" :lang="lang" />
+                    <strong style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{{ lang === 'zh' ? row.species.nameZh : row.species.nameEn }}</strong>
+                  </span>
+                  <span class="tabular-nums" :style="{ fontSize: '11.5px', color: row.captured >= 12 ? 'var(--wb-emerald)' : 'var(--wb-gold)', flexShrink: 0 }">
                     {{ row.captured }}/12
                   </span>
                 </div>

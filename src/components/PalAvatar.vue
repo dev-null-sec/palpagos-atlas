@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import type { PalElementType, PalSpecies } from '@/contracts/game-data';
-import { getElementIcon, getElementLabel } from '@/utils/work-icons';
+import type { PalSpecies } from '@/contracts/game-data';
 import { formatSpeciesAvatarFallback, isKnownSpecialEntity } from '@/utils/display-names';
 
 const props = withDefaults(
@@ -13,7 +12,7 @@ const props = withDefaults(
   }>(),
   {
     size: 42,
-    showElement: true,
+    showElement: false,
   }
 );
 
@@ -25,16 +24,6 @@ watch(
     imgFailed.value = false;
   }
 );
-
-const displayElements = computed<PalElementType[]>(() =>
-  (props.species?.elements ?? []).slice(0, 2)
-);
-
-const badgeIconPx = computed(() => {
-  if (props.size >= 56) return 18;
-  if (props.size >= 40) return 14;
-  return 12;
-});
 
 const isModSpecies = computed(
   () => !props.species && Boolean(props.speciesId) && !isKnownSpecialEntity(props.speciesId)
@@ -80,22 +69,7 @@ const fallbackText = computed(() => formatSpeciesAvatarFallback(props.species, p
     </div>
 
     <span
-      v-if="showElement && displayElements.length > 0"
-      class="wb-avatar-el-cluster"
-      :class="{ 'is-dual': displayElements.length > 1 }"
-    >
-      <img
-        v-for="el in displayElements"
-        :key="el"
-        :src="getElementIcon(el)"
-        :alt="getElementLabel(el, 'zh')"
-        :title="getElementLabel(el, 'zh')"
-        decoding="sync"
-        :style="{ width: `${badgeIconPx}px`, height: `${badgeIconPx}px`, display: 'block', objectFit: 'contain' }"
-      />
-    </span>
-    <span
-      v-else-if="isModSpecies"
+      v-if="isModSpecies"
       style="position: absolute; right: -4px; bottom: -3px; padding: 0 3px; border-radius: 4px; font-size: 8.5px; font-weight: 700; line-height: 13px; letter-spacing: 0.03em; background: #1e1633; color: #ddd6fe; border: 1px solid rgba(167,139,250,0.6);"
     >
       MOD

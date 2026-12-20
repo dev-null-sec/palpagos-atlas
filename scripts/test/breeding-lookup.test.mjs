@@ -13,6 +13,7 @@ import {
   predictBreedingChild,
 } from '../../src/utils/breeding-lookup.ts';
 import { BREEDING_PRESETS } from '../../src/data/breeding-presets.ts';
+import { TEAM_PRESETS } from '../../src/data/team-presets.ts';
 import { ELEMENT_META, WORK_META } from '../../src/utils/work-icons.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -108,4 +109,54 @@ test('ELEMENT_META & WORK_META: 9 属性图标与 13 工种图标严格匹配实
   assert.equal(WORK_META.Cool.icon, './icons/ui/T_icon_palwork_10.webp');
   assert.equal(WORK_META.Transport.icon, './icons/ui/T_icon_palwork_11.webp');
   assert.equal(WORK_META.MonsterFarm.icon, './icons/ui/T_icon_palwork_12.webp');
+});
+
+test('TEAM_PRESETS: 所有 5 帕毕业配队的物种、词条、主动技与异种约束均与 game_data.json 严格一致', () => {
+  const speciesIds = new Set(gameData.species.map((s) => s.id));
+  const passiveIds = new Set(gameData.passives.map((p) => p.id));
+  const activeSkillIds = new Set(gameData.activeSkills.map((a) => a.id));
+  assert.ok(TEAM_PRESETS.length >= 5, `配队预设数量应 >= 5，实际=${TEAM_PRESETS.length}`);
+
+  const palOnlyDpsPassives = new Set(['WorldTree_ATK', 'WorldTree_ATK_DEF', 'PAL_ALLAttack_up3', 'Noukin']);
+  const playerOnlyDpsPassives = new Set(['TrainerATK_UP_1', 'ReloadSpeedUp_Passive']);
+  const seenIds = new Set();
+  for (const team of TEAM_PRESETS) {
+    assert.ok(!seenIds.has(team.id), `重复配队 ID: ${team.id}`);
+    seenIds.add(team.id);
+    assert.equal(team.members.length, 5, `配队 ${team.id} 必须恰有 5 个槽位`);
+    if (team.requireUniqueSpecies) {
+      const uniq = new Set(team.members.map((m) => m.speciesId));
+      assert.equal(uniq.size, 5, `异种约束配队 ${team.id} 存在重复物种`);
+    }
+    for (const m of team.members) {
+      assert.ok(speciesIds.has(m.speciesId), `配队 ${team.id} 物种不存在: ${m.speciesId}`);
+      assert.ok(m.passiveIds.length >= 1 && m.passiveIds.length <= 4, `配队 ${team.id}/${m.speciesId} 词条数越界`);
+      assert.equal(new Set(m.passiveIds).size, m.passiveIds.length, `配队 ${team.id}/${m.speciesId} 词条重复`);
+      for (const pid of m.passiveIds) {
+        assert.ok(passiveIds.has(pid), `配队 ${team.id}/${m.speciesId} 词条不存在: ${pid}`);
+        if (team.track === 'human') {
+          assert.ok(!palOnlyDpsPassives.has(pid), `人形帕鲁队 ${team.id}/${m.speciesId} 不应混入纯帕鲁输出词条 ${pid}`);
+        }
+        if (team.track === 'pal') {
+          assert.ok(!playerOnlyDpsPassives.has(pid), `帕鲁体系队 ${team.id}/${m.speciesId} 不应混入玩家输出词条 ${pid}`);
+        }
+      }
+      if (team.track === 'pal') {
+        assert.notEqual(m.speciesId, 'MonochromeQueen', `帕鲁体系队 ${team.id} 不应混入玩家增伤拐墨罗娜`);
+      }
+      assert.ok(m.activeSkillIds.length >= 1 && m.activeSkillIds.length <= 3, `配队 ${team.id}/${m.speciesId} 主动技数量越界`);
+      for (const sk of m.activeSkillIds) {
+        assert.ok(activeSkillIds.has(sk), `配队 ${team.id}/${m.speciesId} 主动技不存在: ${sk}`);
+      }
+    }
+  }
+});
+
+test('PalAvatar & filters: 移除头像角标与 OR 任一满足切换', () => {
+  const palAvatarSrc = fs.readFileSync(path.join(repoRoot, 'src/components/PalAvatar.vue'), 'utf-8');
+  assert.ok(!palAvatarSrc.includes('wb-avatar-el-cluster'), 'PalAvatar 不应再渲染属性角标');
+  assert.ok(palAvatarSrc.includes('showElement: false'), 'PalAvatar 默认不应显示角标');
+  const styleSrc = fs.readFileSync(path.join(repoRoot, 'src/style.css'), 'utf-8');
+  assert.ok(!styleSrc.includes('.wb-avatar-el-cluster'), 'style.css 不应残留旧角标样式');
+  assert.ok(!styleSrc.includes('.wb-match-mode-mini'), 'style.css 不应残留旧同时/任一切换样式');
 });

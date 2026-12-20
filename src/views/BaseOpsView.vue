@@ -22,6 +22,7 @@ import { formatPalContainerLabel, formatSpeciesDisplayName } from '@/utils/displ
 import { WORK_META, getWorkIcon, getWorkLabel } from '@/utils/work-icons';
 import PassiveBadge from '@/components/PassiveBadge.vue';
 import PalAvatar from '@/components/PalAvatar.vue';
+import PalElementIcons from '@/components/PalElementIcons.vue';
 
 const props = defineProps<{
   save: ParsedSaveContract;
@@ -953,8 +954,11 @@ watch(
                     :title="`点击去「在岗与替补」筛选 ${getWorkLabel(est.workType, lang)}`"
                     @click="filterRosterByWork(est.workType)"
                   >
-                    <PalAvatar :species="speciesMap.get(wb.speciesId)" :species-id="wb.speciesId" :size="18" :show-element="false" />
-                    <span>{{ formatSpeciesDisplayName(wb.speciesId, speciesMap, lang) }}</span>
+                    <PalAvatar :species="speciesMap.get(wb.speciesId)" :species-id="wb.speciesId" :size="18" />
+                    <span class="wb-pal-name-row">
+                      <PalElementIcons :elements="speciesMap.get(wb.speciesId)?.elements" :size="11" :gap="1" :lang="lang" />
+                      <span>{{ formatSpeciesDisplayName(wb.speciesId, speciesMap, lang) }}</span>
+                    </span>
                     <span style="color: var(--wb-accent);">×{{ wb.count }}</span>
                     <span class="wb-muted">Lv.{{ wb.maxLv }}</span>
                   </button>
@@ -1001,8 +1005,11 @@ watch(
                       class="wb-prod-worker-pill is-clickable"
                       @click="filterRosterByWork(est.workType)"
                     >
-                      <PalAvatar :species="speciesMap.get(wb.speciesId)" :species-id="wb.speciesId" :size="18" :show-element="false" />
-                      <span>{{ formatSpeciesDisplayName(wb.speciesId, speciesMap, lang) }}</span>
+                      <PalAvatar :species="speciesMap.get(wb.speciesId)" :species-id="wb.speciesId" :size="18" />
+                      <span class="wb-pal-name-row">
+                        <PalElementIcons :elements="speciesMap.get(wb.speciesId)?.elements" :size="11" :gap="1" :lang="lang" />
+                        <span>{{ formatSpeciesDisplayName(wb.speciesId, speciesMap, lang) }}</span>
+                      </span>
                       <span style="color: var(--wb-accent);">×{{ wb.count }}</span>
                       <span class="wb-muted">Lv.{{ wb.maxLv }}</span>
                     </button>
@@ -1130,10 +1137,13 @@ watch(
                     ✦
                   </div>
                   <div style="min-width: 0; flex: 1;">
-                    <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px;">
-                      <strong style="font-size: 12.5px; color: #f4f7f9; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
-                        {{ aura.labelZh }}
-                      </strong>
+                    <div style="display: flex; align-items: center; justify-content: space-between; gap: 4px;">
+                      <span class="wb-pal-name-row" style="min-width: 0;">
+                        <PalElementIcons v-if="aura.speciesId" :elements="speciesMap.get(aura.speciesId)?.elements" :size="12" :gap="1" :lang="lang" />
+                        <strong style="font-size: 12px; color: #f4f7f9; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                          {{ aura.labelZh }}
+                        </strong>
+                      </span>
                       <span
                         style="font-size: 10.5px; font-weight: 600; flex-shrink: 0;"
                         :style="{
@@ -1239,11 +1249,14 @@ watch(
                     @click="emit('locate-pal', cand.pal)"
                   >
                     <div style="display: flex; align-items: center; gap: 8px;">
-                      <PalAvatar :species="speciesMap.get(cand.pal.speciesId)" :species-id="cand.pal.speciesId" :size="28" :show-element="false" />
-                      <div>
-                        <div style="font-size: 12.5px; font-weight: 600;">
-                          {{ formatSpeciesDisplayName(cand.pal.speciesId, speciesMap, lang) }}
-                          <span class="wb-muted" style="font-weight: 400; font-size: 11px;">Lv.{{ cand.pal.level }}</span>
+                      <PalAvatar :species="speciesMap.get(cand.pal.speciesId)" :species-id="cand.pal.speciesId" :size="28" />
+                      <div style="min-width: 0;">
+                        <div style="display: flex; align-items: center; gap: 5px; font-size: 12.5px; font-weight: 600;">
+                          <span class="wb-pal-name-row">
+                            <PalElementIcons :elements="speciesMap.get(cand.pal.speciesId)?.elements" :size="12" :gap="1" :lang="lang" />
+                            <span>{{ formatSpeciesDisplayName(cand.pal.speciesId, speciesMap, lang) }}</span>
+                          </span>
+                          <span class="wb-muted" style="font-weight: 400; font-size: 11px; flex-shrink: 0;">Lv.{{ cand.pal.level }}</span>
                         </div>
                         <div style="font-size: 11px; color: var(--wb-accent);">{{ cand.reason }}</div>
                       </div>
@@ -1293,8 +1306,8 @@ watch(
                   multiple
                   clearable
                   max-tag-count="responsive"
-                  placeholder="工种（可多选）"
-                  style="min-width: 136px; max-width: 210px;"
+                  placeholder="工种（同时具备）"
+                  style="min-width: 152px; max-width: 220px;"
                   :options="campWorkerWorkOptions"
                 />
                 <n-select
@@ -1325,9 +1338,12 @@ watch(
                   <PalAvatar :species="w.sp" :species-id="w.pal.speciesId" :size="34" :show-element="false" />
                   <div style="flex: 1; min-width: 0;">
                     <div style="display: flex; justify-content: space-between; align-items: center; gap: 4px;">
-                      <strong style="font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
-                        {{ formatSpeciesDisplayName(w.pal.speciesId, speciesMap, lang) }}
-                      </strong>
+                      <span class="wb-pal-name-row" style="flex: 1; min-width: 0;">
+                        <PalElementIcons :elements="w.sp?.elements" :size="12" :gap="1" :lang="lang" />
+                        <strong style="font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                          {{ formatSpeciesDisplayName(w.pal.speciesId, speciesMap, lang) }}
+                        </strong>
+                      </span>
                       <n-tag size="tiny" :bordered="false" :type="w.isNocturnal ? 'info' : 'default'">
                         <template #icon><component :is="w.isNocturnal ? Moon : Sun" :size="10" /></template>
                         {{ w.isNocturnal ? '夜行' : '白班' }}
