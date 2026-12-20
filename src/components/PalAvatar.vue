@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import type { PalElementType, PalSpecies } from '@/contracts/game-data';
-import { getElementIcon } from '@/utils/work-icons';
+import { getElementIcon, getElementLabel } from '@/utils/work-icons';
 import { formatSpeciesAvatarFallback, isKnownSpecialEntity } from '@/utils/display-names';
 
 const props = withDefaults(
@@ -26,9 +26,15 @@ watch(
   }
 );
 
-const primaryElement = computed<PalElementType | undefined>(
-  () => props.species?.elements?.[0]
+const displayElements = computed<PalElementType[]>(() =>
+  (props.species?.elements ?? []).slice(0, 2)
 );
+
+const badgeIconPx = computed(() => {
+  if (props.size >= 56) return 18;
+  if (props.size >= 40) return 14;
+  return 12;
+});
 
 const isModSpecies = computed(
   () => !props.species && Boolean(props.speciesId) && !isKnownSpecialEntity(props.speciesId)
@@ -73,12 +79,21 @@ const fallbackText = computed(() => formatSpeciesAvatarFallback(props.species, p
       {{ fallbackText }}
     </div>
 
-    <img
-      v-if="showElement && primaryElement"
-      :src="getElementIcon(primaryElement)"
-      :alt="primaryElement"
-      style="position: absolute; right: -3px; bottom: -3px; width: 17px; height: 17px; border-radius: 50%; background: #080d0e; border: 1px solid rgba(255,255,255,0.22); padding: 1px;"
-    />
+    <span
+      v-if="showElement && displayElements.length > 0"
+      class="wb-avatar-el-cluster"
+      :class="{ 'is-dual': displayElements.length > 1 }"
+    >
+      <img
+        v-for="el in displayElements"
+        :key="el"
+        :src="getElementIcon(el)"
+        :alt="getElementLabel(el, 'zh')"
+        :title="getElementLabel(el, 'zh')"
+        decoding="sync"
+        :style="{ width: `${badgeIconPx}px`, height: `${badgeIconPx}px`, display: 'block', objectFit: 'contain' }"
+      />
+    </span>
     <span
       v-else-if="isModSpecies"
       style="position: absolute; right: -4px; bottom: -3px; padding: 0 3px; border-radius: 4px; font-size: 8.5px; font-weight: 700; line-height: 13px; letter-spacing: 0.03em; background: #1e1633; color: #ddd6fe; border: 1px solid rgba(167,139,250,0.6);"

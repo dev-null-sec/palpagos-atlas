@@ -1223,6 +1223,63 @@ body,
   color: var(--wb-accent);
 }
 
+/* 头像右下角单/双属性胶囊角标 */
+.wb-avatar-el-cluster {
+  position: absolute;
+  right: -4px;
+  bottom: -3px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  padding: 1.5px;
+  border-radius: 999px;
+  background: #080d0e;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.62);
+  pointer-events: auto;
+}
+
+.wb-avatar-el-cluster.is-dual {
+  right: -6px;
+  padding: 1.5px 2.5px;
+  gap: 2px;
+}
+
+/* 多选筛选「同时 / 任一」极简切换开关 */
+.wb-match-mode-mini {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px;
+  border-radius: 6px;
+  background: var(--wb-bg);
+  border: 1px solid var(--wb-border);
+  flex-shrink: 0;
+}
+
+.wb-match-mode-mini button {
+  padding: 2px 6px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--wb-dim);
+  font-size: 11px;
+  line-height: 1.3;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.wb-match-mode-mini button:hover:not(.is-active) {
+  color: #f8fafc;
+}
+
+.wb-match-mode-mini button.is-active {
+  background: rgba(45, 212, 191, 0.18);
+  color: #5eead4;
+  font-weight: 600;
+}
+
 .wb-layer-util-btn {
   display: inline-flex;
   align-items: center;
@@ -1664,6 +1721,12 @@ body,
   background-color: #0e1619 !important;
   border: 1px solid rgba(148, 179, 174, 0.24) !important;
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.76) !important;
+}
+
+.n-base-select-menu {
+  background-color: #151d22 !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  box-shadow: 0 16px 42px rgba(0, 0, 0, 0.78) !important;
 }
 
 .wb-region-bar {

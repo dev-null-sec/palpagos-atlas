@@ -77,12 +77,37 @@ const bossSpeciesSet = computed(() => {
   return set;
 });
 
-// ======================== 1. 帕鲁全图鉴 ========================
+// ======================== 1. 帕鲁全图鉴（支持属性/工种多选 + 同时/任一逻辑） ========================
 const palSearch = ref('');
-const palElementFilter = ref<PalElementType | 'all'>('all');
-const palWorkFilter = ref<WorkSuitabilityType | 'all'>('all');
+const palElementFilters = ref<PalElementType[]>([]);
+const palElementMode = ref<'and' | 'or'>('and');
+const palWorkFilters = ref<WorkSuitabilityType[]>([]);
+const palWorkMode = ref<'and' | 'or'>('and');
 const palIncompleteTwelveOnly = ref(false);
 const palSortBy = ref<'dex_asc' | 'dex_desc' | 'rank_asc' | 'work_desc' | 'owned_desc' | 'capture_near' | 'atk_desc' | 'hp_desc'>('dex_asc');
+
+function togglePalElement(el: PalElementType) {
+  if (palElementFilters.value.includes(el)) {
+    palElementFilters.value = palElementFilters.value.filter((x) => x !== el);
+  } else {
+    const next = [...palElementFilters.value, el];
+    palElementFilters.value = next;
+    // 游戏内帕鲁最多双属性，选到 3 个及以上属性时自动切为「任一满足」避免必出 0 结果
+    if (next.length >= 3 && palElementMode.value === 'and') {
+      palElementMode.value = 'or';
+    }
+  }
+  paldexPage.value = 1;
+}
+
+function togglePalWork(wk: WorkSuitabilityType) {
+  if (palWorkFilters.value.includes(wk)) {
+    palWorkFilters.value = palWorkFilters.value.filter((x) => x !== wk);
+  } else {
+    palWorkFilters.value = [...palWorkFilters.value, wk];
+  }
+  paldexPage.value = 1;
+}
 const selectedSpecies = ref<PalSpecies | null>(props.gameData.species[0] ?? null);
 const showPalDetailModal = ref(false);
 const habitatDataset = ref<HabitatDataset | null>(null);
@@ -131,13 +156,16 @@ watch(
   { immediate: true }
 );
 
-watch(palWorkFilter, (next) => {
-  if (next !== 'all') {
-    palSortBy.value = 'work_desc';
-  } else if (palSortBy.value === 'work_desc') {
-    palSortBy.value = 'dex_asc';
+watch(
+  () => palWorkFilters.value.length,
+  (len, prevLen) => {
+    if (len > 0 && (prevLen ?? 0) === 0) {
+      palSortBy.value = 'work_desc';
+    } else if (len === 0 && palSortBy.value === 'work_desc') {
+      palSortBy.value = 'dex_asc';
+    }
   }
-});
+);
 
 const paldexPage = ref(1);
 const PALDEX_PAGE_SIZE = 36;
@@ -150,7 +178,12 @@ const palSortOptions = computed(() => [
   { label: '图鉴编号（降序）', value: 'dex_desc' },
   { label: '配种力高阶在前', value: 'rank_asc' },
   {
-    label: palWorkFilter.value !== 'all' ? `按「${getWorkLabel(palWorkFilter.value, props.lang)}」等级最高` : '最高单项工种等级',
+    label:
+      palWorkFilters.value.length === 1
+        ? `按「${getWorkLabel(palWorkFilters.value[0], props.lang)}」等级最高`
+        : palWorkFilters.value.length > 1
+          ? '按所选工种合计等级最高'
+          : '最高单项工种等级',
     value: 'work_desc',
   },
   { label: '仓库持有最多', value: 'owned_desc' },
@@ -160,7 +193,9 @@ const palSortOptions = computed(() => [
 ]);
 
 function getPalWorkScore(sp: PalSpecies): number {
-  if (palWorkFilter.value !== 'all') return sp.workSuitability[palWorkFilter.value] ?? 0;
+  if (palWorkFilters.value.length > 0) {
+    return palWorkFilters.value.reduce((sum, wk) => sum + (sp.workSuitability[wk] ?? 0), 0);
+  }
   let best = 0;
   for (const lv of Object.values(sp.workSuitability)) {
     if ((lv ?? 0) > best) best = lv ?? 0;
@@ -174,9 +209,23 @@ const filteredSpecies = computed(() => {
     .toLowerCase()
     .split(/\s+/)
     .filter(Boolean);
+  const elSel = palElementFilters.value;
+  const wkSel = palWorkFilters.value;
   const rows = props.gameData.species.filter((sp) => {
-    if (palElementFilter.value !== 'all' && !sp.elements.includes(palElementFilter.value)) return false;
-    if (palWorkFilter.value !== 'all' && !(sp.workSuitability[palWorkFilter.value] ?? 0)) return false;
+    if (elSel.length > 0) {
+      const ok =
+        palElementMode.value === 'and'
+          ? elSel.every((el) => sp.elements.includes(el))
+          : elSel.some((el) => sp.elements.includes(el));
+      if (!ok) return false;
+    }
+    if (wkSel.length > 0) {
+      const ok =
+        palWorkMode.value === 'and'
+          ? wkSel.every((wk) => (sp.workSuitability[wk] ?? 0) > 0)
+          : wkSel.some((wk) => (sp.workSuitability[wk] ?? 0) > 0);
+      if (!ok) return false;
+    }
     if (palIncompleteTwelveOnly.value && getCaptureCount(sp.id) >= 12) return false;
     if (tokens.length === 0) return true;
     const hay = `${sp.zukanIndex} #${sp.zukanIndex} ${sp.id} ${sp.nameZh} ${sp.nameEn} ${sp.partnerSkillNameZh ?? ''}`.toLowerCase();
@@ -218,7 +267,7 @@ const filteredSpecies = computed(() => {
   });
 });
 
-watch([palSearch, palElementFilter, palWorkFilter, palIncompleteTwelveOnly, palSortBy], () => {
+watch([palSearch, palElementFilters, palElementMode, palWorkFilters, palWorkMode, palIncompleteTwelveOnly, palSortBy], () => {
   paldexPage.value = 1;
 });
 
@@ -344,7 +393,7 @@ const palsWithFocusedPassive = computed(() => {
 });
 
 const activeSearch = ref('');
-const activeElementFilter = ref<PalElementType | 'all'>('all');
+const activeElementFilters = ref<PalElementType[]>([]);
 const activeFruitFilter = ref<'all' | 'fruit' | 'no_fruit'>('all');
 const activeSortBy = ref<'power_desc' | 'ct_asc' | 'dps_desc'>('power_desc');
 const activeSkillPage = ref(1);
@@ -353,10 +402,20 @@ const selectedActiveSkill = ref<ActiveSkillDef | null>(null);
 const showActiveSkillModal = ref(false);
 const skillModalOpenedFromPal = ref(false);
 
+function toggleActiveElement(el: PalElementType) {
+  if (activeElementFilters.value.includes(el)) {
+    activeElementFilters.value = activeElementFilters.value.filter((x) => x !== el);
+  } else {
+    activeElementFilters.value = [...activeElementFilters.value, el];
+  }
+}
+
 const filteredActiveSkills = computed<ActiveSkillDef[]>(() => {
   const kw = activeSearch.value.trim().toLowerCase();
   const rows = (props.gameData.activeSkills ?? []).filter((s) => {
-    if (activeElementFilter.value !== 'all' && s.element !== activeElementFilter.value) return false;
+    if (activeElementFilters.value.length > 0 && !activeElementFilters.value.includes(s.element as PalElementType)) {
+      return false;
+    }
     if (activeFruitFilter.value === 'fruit' && !s.hasSkillFruit) return false;
     if (activeFruitFilter.value === 'no_fruit' && s.hasSkillFruit) return false;
     if (!kw) return true;
@@ -382,7 +441,7 @@ const pagedActiveSkills = computed(() => {
   return filteredActiveSkills.value.slice(start, start + ACTIVE_PAGE_SIZE);
 });
 
-watch([activeSearch, activeElementFilter, activeFruitFilter, activeSortBy], () => {
+watch([activeSearch, activeElementFilters, activeFruitFilter, activeSortBy], () => {
   activeSkillPage.value = 1;
 });
 
@@ -476,11 +535,11 @@ const learnersOfSelectedSkill = computed(() => {
               <span class="wb-muted" style="font-size: 12px;">仅未满 12 捕</span>
             </label>
             <n-button
-              v-if="palElementFilter !== 'all' || palWorkFilter !== 'all' || palSearch || palIncompleteTwelveOnly || palSortBy !== 'dex_asc'"
+              v-if="palElementFilters.length > 0 || palWorkFilters.length > 0 || palSearch || palIncompleteTwelveOnly || palSortBy !== 'dex_asc'"
               size="tiny"
               quaternary
               type="info"
-              @click="palElementFilter = 'all'; palWorkFilter = 'all'; palSearch = ''; palIncompleteTwelveOnly = false; palSortBy = 'dex_asc'; paldexPage = 1;"
+              @click="palElementFilters = []; palElementMode = 'and'; palWorkFilters = []; palWorkMode = 'and'; palSearch = ''; palIncompleteTwelveOnly = false; palSortBy = 'dex_asc'; paldexPage = 1;"
             >
               <template #icon><RotateCcw :size="12" /></template>
               重置
@@ -494,9 +553,9 @@ const learnersOfSelectedSkill = computed(() => {
             <button
               type="button"
               class="wb-layer-chip"
-              :class="{ 'is-active': palElementFilter === 'all' }"
+              :class="{ 'is-active': palElementFilters.length === 0 }"
               style="padding: 3px 8px; font-size: 11.5px;"
-              @click="palElementFilter = 'all'; paldexPage = 1"
+              @click="palElementFilters = []; palElementMode = 'and'; paldexPage = 1"
             >
               全部
             </button>
@@ -505,13 +564,21 @@ const learnersOfSelectedSkill = computed(() => {
               :key="el"
               type="button"
               class="wb-layer-chip"
-              :class="{ 'is-active': palElementFilter === el }"
+              :class="{ 'is-active': palElementFilters.includes(el) }"
               style="padding: 3px 8px; font-size: 11.5px;"
-              @click="palElementFilter = palElementFilter === el ? 'all' : el; paldexPage = 1"
+              @click="togglePalElement(el)"
             >
               <img :src="getElementIcon(el)" alt="" style="width: 13px; height: 13px;" />
               <span>{{ getElementLabel(el, lang) }}</span>
             </button>
+            <div v-if="palElementFilters.length >= 2" class="wb-match-mode-mini" title="多选属性匹配方式">
+              <button type="button" :class="{ 'is-active': palElementMode === 'and' }" @click="palElementMode = 'and'">
+                同时具备
+              </button>
+              <button type="button" :class="{ 'is-active': palElementMode === 'or' }" @click="palElementMode = 'or'">
+                任一满足
+              </button>
+            </div>
           </div>
         </div>
 
@@ -521,9 +588,9 @@ const learnersOfSelectedSkill = computed(() => {
             <button
               type="button"
               class="wb-layer-chip"
-              :class="{ 'is-active': palWorkFilter === 'all' }"
+              :class="{ 'is-active': palWorkFilters.length === 0 }"
               style="padding: 3px 8px; font-size: 11.5px;"
-              @click="palWorkFilter = 'all'; paldexPage = 1"
+              @click="palWorkFilters = []; palWorkMode = 'and'; paldexPage = 1"
             >
               全部
             </button>
@@ -532,14 +599,44 @@ const learnersOfSelectedSkill = computed(() => {
               :key="wk"
               type="button"
               class="wb-layer-chip"
-              :class="{ 'is-active': palWorkFilter === wk }"
+              :class="{ 'is-active': palWorkFilters.includes(wk) }"
               style="padding: 3px 8px; font-size: 11.5px;"
-              @click="palWorkFilter = palWorkFilter === wk ? 'all' : wk; paldexPage = 1"
+              @click="togglePalWork(wk)"
             >
               <img :src="getWorkIcon(wk)" alt="" style="width: 13px; height: 13px;" />
               <span>{{ getWorkLabel(wk, lang) }}</span>
             </button>
+            <div v-if="palWorkFilters.length >= 2" class="wb-match-mode-mini" title="多选工种匹配方式">
+              <button type="button" :class="{ 'is-active': palWorkMode === 'and' }" @click="palWorkMode = 'and'">
+                同时具备
+              </button>
+              <button type="button" :class="{ 'is-active': palWorkMode === 'or' }" @click="palWorkMode = 'or'">
+                任一满足
+              </button>
+            </div>
           </div>
+        </div>
+      </div>
+
+      <div v-if="filteredSpecies.length === 0" class="wb-card" style="padding: 28px 16px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 10px;">
+        <span class="wb-muted">当前多选条件下暂无匹配的帕鲁。</span>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap; justify-content: center;">
+          <n-button
+            v-if="(palElementFilters.length >= 2 && palElementMode === 'and') || (palWorkFilters.length >= 2 && palWorkMode === 'and')"
+            size="tiny"
+            type="primary"
+            secondary
+            @click="if (palElementFilters.length >= 2) palElementMode = 'or'; if (palWorkFilters.length >= 2) palWorkMode = 'or';"
+          >
+            改为「任一满足」查看
+          </n-button>
+          <n-button
+            size="tiny"
+            quaternary
+            @click="palElementFilters = []; palWorkFilters = []; palSearch = ''; palIncompleteTwelveOnly = false;"
+          >
+            重置筛选
+          </n-button>
         </div>
       </div>
 
@@ -555,7 +652,7 @@ const learnersOfSelectedSkill = computed(() => {
         />
       </div>
 
-      <div class="wb-card-grid-4">
+      <div v-if="filteredSpecies.length > 0" class="wb-card-grid-4">
         <div
           v-for="sp in pagedSpecies"
           :key="sp.id"
@@ -585,6 +682,7 @@ const learnersOfSelectedSkill = computed(() => {
                   v-for="(lv, wk) in sp.workSuitability"
                   :key="wk"
                   style="display: inline-flex; align-items: center; gap: 2px; font-size: 11px; color: var(--wb-text-soft);"
+                  :style="palWorkFilters.includes(String(wk) as WorkSuitabilityType) ? 'color: #5eead4; font-weight: 700;' : ''"
                 >
                   <img :src="getWorkIcon(String(wk))" style="width: 12px; height: 12px;" />
                   <span class="tabular-nums">{{ lv }}</span>
@@ -737,9 +835,9 @@ const learnersOfSelectedSkill = computed(() => {
           <button
             type="button"
             class="wb-layer-chip"
-            :class="{ 'is-active': activeElementFilter === 'all' }"
+            :class="{ 'is-active': activeElementFilters.length === 0 }"
             style="padding: 3px 8px; font-size: 11.5px;"
-            @click="activeElementFilter = 'all'"
+            @click="activeElementFilters = []"
           >
             全部属性
           </button>
@@ -748,9 +846,9 @@ const learnersOfSelectedSkill = computed(() => {
             :key="el"
             type="button"
             class="wb-layer-chip"
-            :class="{ 'is-active': activeElementFilter === el }"
+            :class="{ 'is-active': activeElementFilters.includes(el) }"
             style="padding: 3px 8px; font-size: 11.5px;"
-            @click="activeElementFilter = activeElementFilter === el ? 'all' : el"
+            @click="toggleActiveElement(el)"
           >
             <img :src="getElementIcon(el)" alt="" style="width: 13px; height: 13px;" />
             <span>{{ getElementLabel(el, lang) }}</span>

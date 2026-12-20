@@ -41,13 +41,35 @@ const emit = defineEmits<{
 }>();
 
 const keyword = ref('');
-const elementFilter = ref<'all' | PalElementType>('all');
-const workFilter = ref<'all' | WorkSuitabilityType>('all');
+const elementFilters = ref<PalElementType[]>([]);
+const elementMatchMode = ref<'and' | 'or'>('and');
+const workFilters = ref<WorkSuitabilityType[]>([]);
+const workMatchMode = ref<'and' | 'or'>('and');
 const ownedOnly = ref(false);
 const regularOnly = ref(false);
 const sortBy = ref<PalPickerSortKey>(props.defaultSort);
 const page = ref(1);
 const pageSize = 32;
+
+function toggleElement(el: PalElementType) {
+  if (elementFilters.value.includes(el)) {
+    elementFilters.value = elementFilters.value.filter((x) => x !== el);
+  } else {
+    const next = [...elementFilters.value, el];
+    elementFilters.value = next;
+    if (next.length >= 3 && elementMatchMode.value === 'and') {
+      elementMatchMode.value = 'or';
+    }
+  }
+}
+
+function toggleWork(wk: WorkSuitabilityType) {
+  if (workFilters.value.includes(wk)) {
+    workFilters.value = workFilters.value.filter((x) => x !== wk);
+  } else {
+    workFilters.value = [...workFilters.value, wk];
+  }
+}
 
 const elementEntries = Object.entries(ELEMENT_META) as Array<
   [PalElementType, (typeof ELEMENT_META)[PalElementType]]
@@ -64,9 +86,11 @@ const sortOptions = computed(() => [
   { label: '配种值降序（低阶常见在前）', value: 'rank_desc' },
   {
     label:
-      workFilter.value !== 'all'
-        ? `按「${WORK_META[workFilter.value].labelZh}」等级最高`
-        : '最高单项工种等级',
+      workFilters.value.length === 1
+        ? `按「${WORK_META[workFilters.value[0]].labelZh}」等级最高`
+        : workFilters.value.length > 1
+          ? '按所选工种合计等级最高'
+          : '最高单项工种等级',
     value: 'work_desc',
   },
   { label: '稀有度从高到低', value: 'rarity_desc' },
@@ -75,8 +99,8 @@ const sortOptions = computed(() => [
 const hasActiveFilters = computed(
   () =>
     keyword.value.trim().length > 0 ||
-    elementFilter.value !== 'all' ||
-    workFilter.value !== 'all' ||
+    elementFilters.value.length > 0 ||
+    workFilters.value.length > 0 ||
     ownedOnly.value ||
     regularOnly.value ||
     sortBy.value !== props.defaultSort
@@ -84,8 +108,10 @@ const hasActiveFilters = computed(
 
 function resetFilters() {
   keyword.value = '';
-  elementFilter.value = 'all';
-  workFilter.value = 'all';
+  elementFilters.value = [];
+  elementMatchMode.value = 'and';
+  workFilters.value = [];
+  workMatchMode.value = 'and';
   ownedOnly.value = false;
   regularOnly.value = false;
   sortBy.value = props.defaultSort;
@@ -93,8 +119,8 @@ function resetFilters() {
 }
 
 function getWorkScore(sp: PalSpecies): number {
-  if (workFilter.value !== 'all') {
-    return sp.workSuitability[workFilter.value] ?? 0;
+  if (workFilters.value.length > 0) {
+    return workFilters.value.reduce((sum, wk) => sum + (sp.workSuitability[wk] ?? 0), 0);
   }
   let best = 0;
   for (const lv of Object.values(sp.workSuitability)) {
@@ -109,10 +135,24 @@ const filteredSpecies = computed(() => {
     .toLowerCase()
     .split(/\s+/)
     .filter(Boolean);
+  const elSel = elementFilters.value;
+  const wkSel = workFilters.value;
 
   const list = props.speciesList.filter((sp) => {
-    if (elementFilter.value !== 'all' && !sp.elements.includes(elementFilter.value)) return false;
-    if (workFilter.value !== 'all' && (sp.workSuitability[workFilter.value] ?? 0) <= 0) return false;
+    if (elSel.length > 0) {
+      const ok =
+        elementMatchMode.value === 'and'
+          ? elSel.every((el) => sp.elements.includes(el))
+          : elSel.some((el) => sp.elements.includes(el));
+      if (!ok) return false;
+    }
+    if (wkSel.length > 0) {
+      const ok =
+        workMatchMode.value === 'and'
+          ? wkSel.every((wk) => (sp.workSuitability[wk] ?? 0) > 0)
+          : wkSel.some((wk) => (sp.workSuitability[wk] ?? 0) > 0);
+      if (!ok) return false;
+    }
     if (ownedOnly.value && (props.ownedCounts[sp.id] ?? 0) <= 0) return false;
     if (regularOnly.value && !sp.allowRegularBreeding) return false;
     if (tokens.length === 0) return true;
@@ -157,15 +197,18 @@ const pagedSpecies = computed(() => {
   return filteredSpecies.value.slice(start, start + pageSize);
 });
 
-watch(workFilter, (next) => {
-  if (next !== 'all') {
-    sortBy.value = 'work_desc';
-  } else if (sortBy.value === 'work_desc') {
-    sortBy.value = props.defaultSort;
+watch(
+  () => workFilters.value.length,
+  (len, prevLen) => {
+    if (len > 0 && (prevLen ?? 0) === 0) {
+      sortBy.value = 'work_desc';
+    } else if (len === 0 && sortBy.value === 'work_desc') {
+      sortBy.value = props.defaultSort;
+    }
   }
-});
+);
 
-watch([keyword, elementFilter, workFilter, ownedOnly, regularOnly, sortBy], () => {
+watch([keyword, elementFilters, elementMatchMode, workFilters, workMatchMode, ownedOnly, regularOnly, sortBy], () => {
   page.value = 1;
 });
 
@@ -192,13 +235,12 @@ function topWorks(sp: PalSpecies): Array<{ type: WorkSuitabilityType; level: num
   return (Object.entries(sp.workSuitability) as Array<[WorkSuitabilityType, number]>)
     .filter(([, lv]) => lv > 0)
     .sort((a, b) => {
-      if (workFilter.value !== 'all') {
-        if (a[0] === workFilter.value) return -1;
-        if (b[0] === workFilter.value) return 1;
-      }
+      const aHit = workFilters.value.includes(a[0]) ? 1 : 0;
+      const bHit = workFilters.value.includes(b[0]) ? 1 : 0;
+      if (bHit !== aHit) return bHit - aHit;
       return b[1] - a[1];
     })
-    .slice(0, 3)
+    .slice(0, 4)
     .map(([type, level]) => ({
       type,
       level,
@@ -260,15 +302,15 @@ function topWorks(sp: PalSpecies): Array<{ type: WorkSuitabilityType; level: num
         </n-button>
       </div>
 
-      <!-- 属性筛选栏 -->
+      <!-- 属性筛选栏（支持多选） -->
       <div style="display: flex; align-items: center; gap: 8px;">
         <span class="wb-muted" style="font-size: 12px; min-width: 38px; flex-shrink: 0;">属性：</span>
         <div class="wb-chip-strip" style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 1; min-width: 0;">
           <button
             type="button"
             class="wb-layer-chip"
-            :class="{ 'is-active': elementFilter === 'all' }"
-            @click="elementFilter = 'all'"
+            :class="{ 'is-active': elementFilters.length === 0 }"
+            @click="elementFilters = []; elementMatchMode = 'and'"
           >
             全部
           </button>
@@ -277,24 +319,32 @@ function topWorks(sp: PalSpecies): Array<{ type: WorkSuitabilityType; level: num
             :key="elKey"
             type="button"
             class="wb-layer-chip"
-            :class="{ 'is-active': elementFilter === elKey }"
-            @click="elementFilter = elementFilter === elKey ? 'all' : elKey"
+            :class="{ 'is-active': elementFilters.includes(elKey) }"
+            @click="toggleElement(elKey)"
           >
             <img :src="meta.icon" alt="" style="width: 14px; height: 14px; object-fit: contain;" />
             <span>{{ lang === 'zh' ? meta.labelZh : meta.labelEn }}</span>
           </button>
+          <div v-if="elementFilters.length >= 2" class="wb-match-mode-mini" title="多选属性匹配方式">
+            <button type="button" :class="{ 'is-active': elementMatchMode === 'and' }" @click="elementMatchMode = 'and'">
+              同时具备
+            </button>
+            <button type="button" :class="{ 'is-active': elementMatchMode === 'or' }" @click="elementMatchMode = 'or'">
+              任一满足
+            </button>
+          </div>
         </div>
       </div>
 
-      <!-- 工种筛选栏 -->
+      <!-- 工种筛选栏（支持多选） -->
       <div style="display: flex; align-items: center; gap: 8px;">
         <span class="wb-muted" style="font-size: 12px; min-width: 38px; flex-shrink: 0;">工种：</span>
         <div class="wb-chip-strip" style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 1; min-width: 0;">
           <button
             type="button"
             class="wb-layer-chip"
-            :class="{ 'is-active': workFilter === 'all' }"
-            @click="workFilter = 'all'"
+            :class="{ 'is-active': workFilters.length === 0 }"
+            @click="workFilters = []; workMatchMode = 'and'"
           >
             不限
           </button>
@@ -303,12 +353,20 @@ function topWorks(sp: PalSpecies): Array<{ type: WorkSuitabilityType; level: num
             :key="wKey"
             type="button"
             class="wb-layer-chip"
-            :class="{ 'is-active': workFilter === wKey }"
-            @click="workFilter = workFilter === wKey ? 'all' : wKey"
+            :class="{ 'is-active': workFilters.includes(wKey) }"
+            @click="toggleWork(wKey)"
           >
             <img :src="wMeta.icon" alt="" style="width: 14px; height: 14px; object-fit: contain;" />
             <span>{{ lang === 'zh' ? wMeta.labelZh : wMeta.labelEn }}</span>
           </button>
+          <div v-if="workFilters.length >= 2" class="wb-match-mode-mini" title="多选工种匹配方式">
+            <button type="button" :class="{ 'is-active': workMatchMode === 'and' }" @click="workMatchMode = 'and'">
+              同时具备
+            </button>
+            <button type="button" :class="{ 'is-active': workMatchMode === 'or' }" @click="workMatchMode = 'or'">
+              任一满足
+            </button>
+          </div>
         </div>
       </div>
 
@@ -328,8 +386,17 @@ function topWorks(sp: PalSpecies): Array<{ type: WorkSuitabilityType; level: num
       </div>
 
       <!-- 4 列带头像与属性/工种帕鲁卡片网格 -->
-      <div v-if="pagedSpecies.length === 0" class="wb-muted" style="padding: 36px 0; text-align: center;">
-        当前筛选条件下没有匹配的帕鲁，可点击上方「重置」放宽条件。
+      <div v-if="pagedSpecies.length === 0" class="wb-muted" style="padding: 36px 0; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 8px;">
+        <span>当前筛选条件下没有匹配的帕鲁。</span>
+        <n-button
+          v-if="(elementFilters.length >= 2 && elementMatchMode === 'and') || (workFilters.length >= 2 && workMatchMode === 'and')"
+          size="tiny"
+          type="primary"
+          secondary
+          @click="if (elementFilters.length >= 2) elementMatchMode = 'or'; if (workFilters.length >= 2) workMatchMode = 'or';"
+        >
+          改为「任一满足」查看
+        </n-button>
       </div>
 
       <div
@@ -384,7 +451,7 @@ function topWorks(sp: PalSpecies): Array<{ type: WorkSuitabilityType; level: num
                 :key="wk.type"
                 :title="`${wk.label} Lv.${wk.level}`"
                 style="display: inline-flex; align-items: center; gap: 2px; font-size: 11px; color: #cbd5e1;"
-                :style="workFilter === wk.type ? 'color: #5eead4; font-weight: 700;' : ''"
+                :style="workFilters.includes(wk.type) ? 'color: #5eead4; font-weight: 700;' : ''"
               >
                 <img :src="wk.icon" alt="" style="width: 13px; height: 13px; object-fit: contain;" />
                 <span class="tabular-nums">{{ wk.level }}</span>

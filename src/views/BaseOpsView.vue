@@ -329,7 +329,7 @@ const auraSummary = computed(() => {
 });
 
 const workerShiftFilter = ref<'all' | 'nocturnal' | 'daytime'>('all');
-const workerWorkFilter = ref<'all' | WorkSuitabilityType>('all');
+const workerWorkFilters = ref<WorkSuitabilityType[]>([]);
 const workerSortBy = ref<'work_desc' | 'issue_first' | 'level_desc'>('work_desc');
 
 const currentCampWorkers = computed(() => {
@@ -405,17 +405,19 @@ const campWorkerWorkOptions = computed(() => {
   for (const w of currentCampWorkers.value) {
     for (const wk of w.works) set.add(wk.work);
   }
-  return [
-    { label: '全部工种', value: 'all' },
-    ...Array.from(set).map((wk) => ({ label: getWorkLabel(wk, props.lang), value: wk })),
-  ];
+  return Array.from(set).map((wk) => ({ label: getWorkLabel(wk, props.lang), value: wk }));
 });
 
 const displayedCampWorkers = computed(() => {
   const filtered = currentCampWorkers.value.filter((w) => {
     if (workerShiftFilter.value === 'nocturnal' && !w.isNocturnal) return false;
     if (workerShiftFilter.value === 'daytime' && w.isNocturnal) return false;
-    if (workerWorkFilter.value !== 'all' && !w.works.some((wk) => wk.work === workerWorkFilter.value)) return false;
+    if (
+      workerWorkFilters.value.length > 0 &&
+      !workerWorkFilters.value.every((targetWk) => w.works.some((wk) => wk.work === targetWk))
+    ) {
+      return false;
+    }
     return true;
   });
   return [...filtered].sort((a, b) => {
@@ -428,9 +430,9 @@ const displayedCampWorkers = computed(() => {
     if (workerSortBy.value === 'level_desc') {
       return b.pal.level - a.pal.level || b.topWorkLevel - a.topWorkLevel;
     }
-    if (workerWorkFilter.value !== 'all') {
-      const la = a.works.find((x) => x.work === workerWorkFilter.value)?.level ?? 0;
-      const lb = b.works.find((x) => x.work === workerWorkFilter.value)?.level ?? 0;
+    if (workerWorkFilters.value.length > 0) {
+      const la = workerWorkFilters.value.reduce((s, tw) => s + (a.works.find((x) => x.work === tw)?.level ?? 0), 0);
+      const lb = workerWorkFilters.value.reduce((s, tw) => s + (b.works.find((x) => x.work === tw)?.level ?? 0), 0);
       if (lb !== la) return lb - la;
     }
     return b.topWorkLevel - a.topWorkLevel || b.pal.level - a.pal.level;
@@ -471,7 +473,7 @@ async function jumpToWorkAudit() {
 async function filterRosterByWork(workType: WorkSuitabilityType) {
   activeSubTab.value = 'roster';
   workerShiftFilter.value = 'all';
-  workerWorkFilter.value = workType;
+  workerWorkFilters.value = [workType];
   workerSortBy.value = 'work_desc';
   await nextTick();
   rosterSectionEl.value?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -1286,9 +1288,13 @@ watch(
                   <n-radio-button value="daytime">白班</n-radio-button>
                 </n-radio-group>
                 <n-select
-                  v-model:value="workerWorkFilter"
+                  v-model:value="workerWorkFilters"
                   size="small"
-                  style="width: 110px;"
+                  multiple
+                  clearable
+                  max-tag-count="responsive"
+                  placeholder="工种（可多选）"
+                  style="min-width: 136px; max-width: 210px;"
                   :options="campWorkerWorkOptions"
                 />
                 <n-select

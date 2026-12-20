@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, h, ref, watch } from 'vue';
 import { NButton, NCollapse, NCollapseItem, NInput, NPagination, NRadioButton, NRadioGroup, NSelect, NTag, NSpace } from 'naive-ui';
 import { ArrowUpDown, BookOpen, GitFork, RotateCcw, Search, Sparkles } from 'lucide-vue-next';
 import type { GameDataBundle, PalElementType, SchematicDef, WorkSuitabilityType } from '@/contracts/game-data';
@@ -33,8 +33,10 @@ const activeSubTab = ref<'palbox' | 'schematics'>('palbox');
 const keyword = ref('');
 const locationFilter = ref<'all' | 'palbox' | 'global_storage' | 'base' | 'party'>('all');
 const genderFilter = ref<'all' | 'Male' | 'Female'>('all');
-const elementFilter = ref<'all' | PalElementType>('all');
-const workFilter = ref<'all' | WorkSuitabilityType>('all');
+const elementFilters = ref<PalElementType[]>([]);
+const elementMatchMode = ref<'and' | 'or'>('and');
+const workFilters = ref<WorkSuitabilityType[]>([]);
+const workMatchMode = ref<'and' | 'or'>('and');
 const endgameOnly = ref(false);
 const luckyOnly = ref(false);
 const fourStarOnly = ref(false);
@@ -48,31 +50,57 @@ const schematicSlot = ref<'all' | 'weapon' | 'armor' | 'helm' | 'accessory'>('al
 const schematicSourceGroup = ref<'all' | 'oilrig' | 'worldtree' | 'boss' | 'chest'>('all');
 const schematicSortBy = ref<'missing_first' | 'rarity_desc' | 'stat_desc' | 'tech_desc' | 'name_asc'>('missing_first');
 
-const elementOptions = [
-  { label: '全部属性', value: 'all' },
-  ...(Object.entries(ELEMENT_META) as Array<[PalElementType, (typeof ELEMENT_META)[PalElementType]]>).map(([k, m]) => ({
+const elementOptions = (
+  Object.entries(ELEMENT_META) as Array<[PalElementType, (typeof ELEMENT_META)[PalElementType]]>
+).map(([k, m]) => ({
+  label: m.labelZh,
+  value: k,
+  icon: m.icon,
+}));
+
+const workOptions = (
+  Object.entries(WORK_META) as Array<[WorkSuitabilityType, (typeof WORK_META)[WorkSuitabilityType]]>
+)
+  .filter(([k]) => k !== 'OilExtraction')
+  .map(([k, m]) => ({
     label: m.labelZh,
     value: k,
-  })),
-];
+    icon: m.icon,
+  }));
 
-const workOptions = [
-  { label: '全部工种', value: 'all' },
-  ...(Object.entries(WORK_META) as Array<[WorkSuitabilityType, (typeof WORK_META)[WorkSuitabilityType]]>)
-    .filter(([k]) => k !== 'OilExtraction')
-    .map(([k, m]) => ({
-      label: m.labelZh,
-      value: k,
-    })),
-];
+function renderIconOptionLabel(option: { label?: string; icon?: string }) {
+  return h(
+    'span',
+    { style: 'display: inline-flex; align-items: center; gap: 6px;' },
+    [
+      option.icon
+        ? h('img', {
+            src: option.icon,
+            alt: '',
+            style: 'width: 14px; height: 14px; object-fit: contain; flex-shrink: 0;',
+          })
+        : null,
+      h('span', null, option.label ?? ''),
+    ]
+  );
+}
+
+watch(
+  () => elementFilters.value.length,
+  (len) => {
+    if (len >= 3 && elementMatchMode.value === 'and') {
+      elementMatchMode.value = 'or';
+    }
+  }
+);
 
 const hasPalFilters = computed(
   () =>
     keyword.value.trim().length > 0 ||
     locationFilter.value !== 'all' ||
     genderFilter.value !== 'all' ||
-    elementFilter.value !== 'all' ||
-    workFilter.value !== 'all' ||
+    elementFilters.value.length > 0 ||
+    workFilters.value.length > 0 ||
     endgameOnly.value ||
     luckyOnly.value ||
     fourStarOnly.value ||
@@ -84,8 +112,10 @@ function resetPalFilters() {
   keyword.value = '';
   locationFilter.value = 'all';
   genderFilter.value = 'all';
-  elementFilter.value = 'all';
-  workFilter.value = 'all';
+  elementFilters.value = [];
+  elementMatchMode.value = 'and';
+  workFilters.value = [];
+  workMatchMode.value = 'and';
   endgameOnly.value = false;
   luckyOnly.value = false;
   fourStarOnly.value = false;
@@ -134,8 +164,22 @@ const filteredPals = computed(() => {
       if (avgIv < 90 && p.ivs.hp < 95 && Math.max(p.ivs.shot, p.ivs.melee) < 95 && p.ivs.defense < 95) return false;
     }
     const sp = speciesMap.value.get(p.speciesId);
-    if (elementFilter.value !== 'all' && (!sp || !sp.elements.includes(elementFilter.value))) return false;
-    if (workFilter.value !== 'all' && (!sp || (sp.workSuitability[workFilter.value] ?? 0) <= 0)) return false;
+    if (elementFilters.value.length > 0) {
+      if (!sp) return false;
+      const ok =
+        elementMatchMode.value === 'and'
+          ? elementFilters.value.every((el) => sp.elements.includes(el))
+          : elementFilters.value.some((el) => sp.elements.includes(el));
+      if (!ok) return false;
+    }
+    if (workFilters.value.length > 0) {
+      if (!sp) return false;
+      const ok =
+        workMatchMode.value === 'and'
+          ? workFilters.value.every((wk) => (sp.workSuitability[wk] ?? 0) > 0)
+          : workFilters.value.some((wk) => (sp.workSuitability[wk] ?? 0) > 0);
+      if (!ok) return false;
+    }
     if (tokens.length === 0) return true;
     const displayName = formatSpeciesDisplayName(p.speciesId, speciesMap.value, props.lang);
     const passiveNames = p.passiveIds.map((pid) => passiveMap.value.get(pid)?.nameZh ?? pid).join(' ');
@@ -168,7 +212,7 @@ const displayedPals = computed(() => {
 });
 
 watch(
-  [keyword, locationFilter, genderFilter, elementFilter, workFilter, endgameOnly, luckyOnly, fourStarOnly, highIvOnly, palSortBy, () => props.save.pals],
+  [keyword, locationFilter, genderFilter, elementFilters, elementMatchMode, workFilters, workMatchMode, endgameOnly, luckyOnly, fourStarOnly, highIvOnly, palSortBy, () => props.save.pals],
   () => {
     palPage.value = 1;
   }
@@ -404,8 +448,44 @@ const condensationSummary = computed(() => {
               { label: '雌性 ♀', value: 'Female' },
             ]"
           />
-          <n-select v-model:value="elementFilter" size="small" style="width: 102px;" :options="elementOptions" />
-          <n-select v-model:value="workFilter" size="small" style="width: 102px;" :options="workOptions" />
+          <n-select
+            v-model:value="elementFilters"
+            size="small"
+            multiple
+            clearable
+            max-tag-count="responsive"
+            placeholder="属性（可多选）"
+            style="min-width: 148px; max-width: 220px;"
+            :options="elementOptions"
+            :render-label="renderIconOptionLabel"
+          />
+          <div v-if="elementFilters.length >= 2" class="wb-match-mode-mini" title="多选属性匹配方式">
+            <button type="button" :class="{ 'is-active': elementMatchMode === 'and' }" @click="elementMatchMode = 'and'">
+              同时
+            </button>
+            <button type="button" :class="{ 'is-active': elementMatchMode === 'or' }" @click="elementMatchMode = 'or'">
+              任一
+            </button>
+          </div>
+          <n-select
+            v-model:value="workFilters"
+            size="small"
+            multiple
+            clearable
+            max-tag-count="responsive"
+            placeholder="工种（可多选）"
+            style="min-width: 148px; max-width: 220px;"
+            :options="workOptions"
+            :render-label="renderIconOptionLabel"
+          />
+          <div v-if="workFilters.length >= 2" class="wb-match-mode-mini" title="多选工种匹配方式">
+            <button type="button" :class="{ 'is-active': workMatchMode === 'and' }" @click="workMatchMode = 'and'">
+              同时
+            </button>
+            <button type="button" :class="{ 'is-active': workMatchMode === 'or' }" @click="workMatchMode = 'or'">
+              任一
+            </button>
+          </div>
           <button type="button" class="wb-layer-chip" :class="{ 'is-active': luckyOnly }" style="padding: 3px 9px; font-size: 11.5px;" @click="luckyOnly = !luckyOnly">
             <Sparkles :size="12" /> 仅闪光
           </button>

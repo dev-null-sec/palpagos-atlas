@@ -1493,12 +1493,19 @@ function formatLocation(pal: ParsedPalInstance): string {
                   :class="{ 'is-active': selectedBossId === boss.id }"
                   @click="selectedBossId = boss.id"
                 >
-                  <img
-                    v-if="boss.bossElements[0]"
-                    :src="getElementIcon(boss.bossElements[0])"
-                    alt=""
-                    style="width: 14px; height: 14px; object-fit: contain;"
-                  />
+                  <span
+                    v-if="boss.bossElements.length > 0"
+                    style="display: inline-flex; align-items: center; gap: 2px;"
+                  >
+                    <img
+                      v-for="el in boss.bossElements"
+                      :key="el"
+                      :src="getElementIcon(el)"
+                      :title="getElementLabel(el, lang)"
+                      alt=""
+                      style="width: 14px; height: 14px; object-fit: contain;"
+                    />
+                  </span>
                   <span>{{ lang === 'zh' ? boss.nameZh : boss.nameEn }}</span>
                 </button>
               </div>
