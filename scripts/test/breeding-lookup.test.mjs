@@ -21,7 +21,7 @@ import {
   getActiveSkillAcquisition,
   getPassiveAcquisition,
 } from '../../src/data/acquisition-meta.ts';
-import { GUIDE_ROSTER_GROUPS, PROGRESSION_STAGES } from '../../src/data/strategy-guide.ts';
+import { CAKE_TYPES_1_1, STAGE_PLANS } from '../../src/data/strategy-guide.ts';
 import { auditSupremeBossReadiness } from '../../src/utils/supreme-audit.ts';
 import { ELEMENT_META, WORK_META } from '../../src/utils/work-icons.ts';
 
@@ -214,15 +214,31 @@ test('TEAM_PRESETS: 所有 5 帕毕业配队的物种、词条、主动技与异
     '配队页不应混入非战斗体系的凑数伪队伍'
   );
 
-  // 校验攻略页与获取渠道元数据中的所有 speciesId 与 skillId
-  for (const st of PROGRESSION_STAGES) {
-    for (const kp of st.keyPals) {
-      assert.ok(speciesIds.has(kp.speciesId), `攻略阶段 ${st.id} 物种不存在: ${kp.speciesId}`);
-    }
+  // 校验配种加速/双蛋/蛋糕三巨头必备帕鲁均已覆盖
+  for (const mustBreedHelper of ['NaughtyCat', 'Plesiosaur', 'ThunderFluffyBird', 'SakuraSaurus_Water', 'Cowpal', 'ChickenPal', 'SoldierBee']) {
+    assert.ok(
+      BREEDING_PRESETS.some((p) => p.speciesId === mustBreedHelper),
+      `配种预设应涵盖必备配种加速/双蛋/牧场帕鲁: ${mustBreedHelper}`
+    );
   }
-  for (const grp of GUIDE_ROSTER_GROUPS) {
-    for (const item of grp.items) {
-      assert.ok(speciesIds.has(item.speciesId), `攻略推荐 ${grp.id} 物种不存在: ${item.speciesId}`);
+  // 校验攻略页世界树前后 6 阶段、必打 Boss 与关键帕鲁全部为有效原版 ID
+  assert.equal(STAGE_PLANS.filter((s) => s.era === 'pre_world_tree').length, 4, '世界树前应包含 4 个闯关阶段');
+  assert.equal(STAGE_PLANS.filter((s) => s.era === 'post_world_tree').length, 2, '世界树后应包含 2 个终局阶段');
+  assert.equal(CAKE_TYPES_1_1.length, 5, '应完整列出 1.0/1.1 五种配种蛋糕');
+  const presetIdSet = new Set(BREEDING_PRESETS.map((p) => p.id));
+  for (const st of STAGE_PLANS) {
+    assert.ok(st.actions.length >= 3 && st.bosses.length >= 1, `阶段 ${st.id} 应含行动步骤与必打 Boss`);
+    for (const boss of st.bosses) {
+      assert.ok(speciesIds.has(boss.bossSpeciesId), `Boss 头像物种不存在: ${boss.bossSpeciesId}`);
+      for (const recId of boss.recommendedPalIds) {
+        assert.ok(speciesIds.has(recId), `Boss ${boss.id} 推荐帕鲁不存在: ${recId}`);
+      }
+    }
+    for (const kp of st.keyPals) {
+      assert.ok(speciesIds.has(kp.speciesId), `阶段 ${st.id} 推荐帕鲁不存在: ${kp.speciesId}`);
+      if (kp.presetId) {
+        assert.ok(presetIdSet.has(kp.presetId), `阶段 ${st.id} 关联预设不存在: ${kp.presetId}`);
+      }
     }
   }
   for (const row of FRUIT_ORCHARD_HIGHLIGHTS) {

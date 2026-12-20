@@ -52,10 +52,10 @@ export interface DropPairEntry {
 
 export interface FarmingUtilityEntry {
   speciesId: string;
-  categoryZh: '解体与特产' | '钓鱼与打捞' | '探索与减重';
+  categoryZh: '配种与捡蛋必备' | '解体与特产' | '钓鱼与打捞' | '探索与减重';
   roleTagZh: string;
   effectZh: string;
-  investmentZh: '抓满 4★ 浓缩即可' | '单只即用，无需浓缩' | '可兼打工/坐骑';
+  investmentZh: '抓/生满 4★ 浓缩即可' | '抓满 4★ 浓缩即可' | '单只即用，无需浓缩' | '4★ + 育婴师/吸血鬼' | '可兼打工/坐骑';
 }
 
 export const TEAM_TRACK_META: Record<TeamTrack, { label: string; desc: string }> = {
@@ -151,6 +151,34 @@ export const DROP_BOOST_STRIP: DropPairEntry[] = [
  * 实用刷材与探索单宠工具表（实机只需抓满浓缩或单只即用，绝不误导玩家去花蛋糕洗 4 词条）。
  */
 export const FARMING_UTILITY_PALS: FarmingUtilityEntry[] = [
+  {
+    speciesId: 'NaughtyCat',
+    categoryZh: '配种与捡蛋必备',
+    roleTagZh: '捡蛋 75% 双蛋（1变2）',
+    effectZh: '在队时捡起配种牧场或野外的帕鲁蛋，有最高 75% 概率额外再捡到 1 颗（不可叠加），配合蔬菜蛋糕产蛋效率翻倍！',
+    investmentZh: '抓/生满 4★ 浓缩即可',
+  },
+  {
+    speciesId: 'SakuraSaurus_Water',
+    categoryZh: '配种与捡蛋必备',
+    roleTagZh: '捡蛋 55% 变头目蛋',
+    effectZh: '在队时捡到的帕鲁蛋有最高 55% 概率升级为头目帕鲁蛋（Alpha 体型、血量更高），与笑魇猫同带捡蛋最佳。',
+    investmentZh: '抓/生满 4★ 浓缩即可',
+  },
+  {
+    speciesId: 'Plesiosaur',
+    categoryZh: '配种与捡蛋必备',
+    roleTagZh: '据点产蛋速度 +50%',
+    effectZh: '放在配种据点内即令所有配种牧场产蛋速度加快 20~50%（不可叠加），洗上「育婴师」可再叠全据点 +30% 产蛋与孵化！',
+    investmentZh: '4★ + 育婴师/吸血鬼',
+  },
+  {
+    speciesId: 'ThunderFluffyBird',
+    categoryZh: '配种与捡蛋必备',
+    roleTagZh: '据点孵蛋速度 +40%',
+    effectZh: '放在配种据点内即令所有孵蛋器孵化速度加快 20~40%（不可叠加），联机/官服非 0 秒孵蛋档必配。',
+    investmentZh: '4★ + 育婴师/吸血鬼',
+  },
   {
     speciesId: 'GrimGirl',
     categoryZh: '解体与特产',

@@ -1,4 +1,4 @@
-export type BreedingPresetCategory = 'hot' | 'combat' | 'work' | 'mount' | 'support';
+export type BreedingPresetCategory = 'hot' | 'combat' | 'work' | 'breeding_farm' | 'mount' | 'support';
 
 export interface BreedingPreset {
   id: string;
@@ -15,6 +15,7 @@ export const BREEDING_PRESET_CATEGORIES: Array<{ key: BreedingPresetCategory; la
   { key: 'hot', label: '热门' },
   { key: 'combat', label: '战斗主C' },
   { key: 'work', label: '夜行满书打工' },
+  { key: 'breeding_farm', label: '配种与牧场' },
   { key: 'mount', label: '海陆空坐骑' },
   { key: 'support', label: '石板炮台与战斗挂件' },
 ];
@@ -180,6 +181,74 @@ export const BREEDING_PRESETS: BreedingPreset[] = [
     passiveIds: ['WorldTree_CraftSpeed', 'CraftSpeed_up3', 'CraftSpeed_up2', 'PAL_CorporateSlave'],
   },
 
+  // ==================== 配种加速与蛋糕牧场（全据点育婴光环 + 蛋糕原料三巨头） ====================
+  {
+    id: 'breed_plesiosaur_egg_speed',
+    category: 'breeding_farm',
+    featured: true,
+    label: '产蛋加速 · 梁叶龙',
+    roleTag: '全据点产蛋+50%+育婴30%',
+    tip: '放配种据点即令牧场产蛋提速 +50%（4★），洗出「育婴师（再+30%产蛋/孵化）+吸血鬼（夜行不断）+明镜止水+神树苗床」，配种基地核心基建！',
+    speciesId: 'Plesiosaur',
+    passiveIds: ['MutationPal_Babysitter', 'Vampire', 'PAL_Sanity_Down_3', 'WorldTree_FullStomach'],
+  },
+  {
+    id: 'breed_thunder_fluffy_hatch',
+    category: 'breeding_farm',
+    label: '孵蛋加速 · 雷云鹫',
+    roleTag: '全据点孵化+40%+育婴30%',
+    tip: '放配种据点即令孵蛋器提速 +40%（4★），配「育婴师+吸血鬼+明镜止水+神树苗床」，不开 0 秒孵蛋的联机/官服档必备！',
+    speciesId: 'ThunderFluffyBird',
+    passiveIds: ['MutationPal_Babysitter', 'Vampire', 'PAL_Sanity_Down_3', 'WorldTree_FullStomach'],
+  },
+  {
+    id: 'breed_cowpal_ranch',
+    category: 'breeding_farm',
+    featured: true,
+    label: '蛋糕产奶 · 波霸牛',
+    roleTag: '牧场之主+恶魔手',
+    tip: '蛋糕原料基石（产奶）：牧场之主+恶魔之手+卓绝技艺+吸血鬼，24h 极限产奶支撑高频蔬菜/特制蛋糕消耗。',
+    speciesId: 'Cowpal',
+    passiveIds: ['WorkSuitabilityAddRank_MonsterFarm_2', 'WorldTree_CraftSpeed', 'CraftSpeed_up3', 'Vampire'],
+  },
+  {
+    id: 'breed_chicken_ranch',
+    category: 'breeding_farm',
+    label: '蛋糕产蛋 · 皮皮鸡',
+    roleTag: '牧场之主+恶魔手',
+    tip: '蛋糕原料基石（产蛋）：牧场之主+恶魔之手+卓绝技艺+吸血鬼，全天候满负荷供应蛋糕鸡蛋。',
+    speciesId: 'ChickenPal',
+    passiveIds: ['WorkSuitabilityAddRank_MonsterFarm_2', 'WorldTree_CraftSpeed', 'CraftSpeed_up3', 'Vampire'],
+  },
+  {
+    id: 'breed_soldier_bee_ranch',
+    category: 'breeding_farm',
+    label: '蛋糕蜂蜜 · 骑士蜂',
+    roleTag: '牧场之主+恶魔手',
+    tip: '蛋糕原料基石（蜂蜜）：牧场之主+恶魔之手+卓绝技艺+吸血鬼，告别手动买蜜/缺蜜停炉。',
+    speciesId: 'SoldierBee',
+    passiveIds: ['WorkSuitabilityAddRank_MonsterFarm_2', 'WorldTree_CraftSpeed', 'CraftSpeed_up3', 'Vampire'],
+  },
+  {
+    id: 'breed_naughty_cat_double_egg',
+    category: 'breeding_farm',
+    featured: true,
+    label: '双蛋必满星 · 笑魇猫',
+    roleTag: '捡蛋75%双蛋·博爱快生',
+    tip: '随身捡蛋 75% 概率 1 变 2（双蛋神宠）！无需洗 4 战斗/打工词条：直接在手术台给双亲打「博爱主义者」快速生满 116 只浓缩到 4★ 即可上岗！',
+    speciesId: 'NaughtyCat',
+    passiveIds: ['Test_PalEgg_HatchingSpeed_Up'],
+  },
+  {
+    id: 'breed_sakura_water_boss_egg',
+    category: 'breeding_farm',
+    label: '头目蛋必满星 · 海誓龙',
+    roleTag: '捡蛋55%头目蛋·博爱快生',
+    tip: '随身捡蛋 55% 概率变头目帕鲁蛋（血量更高），与笑魇猫同带捡蛋最佳！同样只需手术台打「博爱主义者」快速浓缩到 4★ 即可。',
+    speciesId: 'SakuraSaurus_Water',
+    passiveIds: ['Test_PalEgg_HatchingSpeed_Up'],
+  },
+
   // ==================== 海陆空坐骑（世界树「次元跳跃」跑图毕业） ====================
   {
     id: 'mount_jet_dragon',
@@ -266,14 +335,5 @@ export const BREEDING_PRESETS: BreedingPreset[] = [
     tip: '子弹命中叠满 30 层给并肩帕鲁最高 +150% 攻防；帕鲁体系里只走保命词条（守护圣盾+金刚之躯+特殊体质+铁壁军师）。',
     speciesId: 'ThunderDragonMan',
     passiveIds: ['WorldTree_DEF', 'Deffence_up3', 'MutationPal_Mutant', 'TrainerDEF_UP_1'],
-  },
-  {
-    id: 'support_cowpal_ranch',
-    category: 'support',
-    label: '蛋糕产奶 · 波霸牛',
-    roleTag: '牧场之主+恶魔手',
-    tip: '非暗系专职产奶位：牧场之主+恶魔之手+卓绝技艺+吸血鬼，24h 极限产奶支撑高频配种蛋糕消耗。',
-    speciesId: 'Cowpal',
-    passiveIds: ['WorkSuitabilityAddRank_MonsterFarm_2', 'WorldTree_CraftSpeed', 'CraftSpeed_up3', 'Vampire'],
   },
 ];

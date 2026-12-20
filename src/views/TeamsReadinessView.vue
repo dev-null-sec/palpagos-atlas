@@ -211,7 +211,12 @@ const activeTeamEval = computed(
 const doubleDropEntries = computed(() => DROP_BOOST_STRIP.filter((d) => d.isDoubleStack));
 const singleDropEntries = computed(() => DROP_BOOST_STRIP.filter((d) => !d.isDoubleStack));
 const farmingUtilityGroups = computed(() => {
-  const categories: Array<'解体与特产' | '钓鱼与打捞' | '探索与减重'> = ['解体与特产', '钓鱼与打捞', '探索与减重'];
+  const categories: Array<'配种与捡蛋必备' | '解体与特产' | '钓鱼与打捞' | '探索与减重'> = [
+    '配种与捡蛋必备',
+    '解体与特产',
+    '钓鱼与打捞',
+    '探索与减重',
+  ];
   return categories.map((cat) => ({
     category: cat,
     items: FARMING_UTILITY_PALS.filter((p) => p.categoryZh === cat),

@@ -63,7 +63,6 @@ import PosterExportModal from '@/components/PosterExportModal.vue';
 import ChangelogModal, { type VersionManifest } from '@/components/ChangelogModal.vue';
 import ToastHost from '@/components/ToastHost.vue';
 import { TEAM_PRESETS } from '@/data/team-presets';
-import { GUIDE_CHAPTERS } from '@/data/strategy-guide';
 import { useToast } from '@/utils/toast';
 
 const APP_VERSION = '1.0.0';
@@ -786,7 +785,7 @@ const atlasNavItems = computed(() => [
     shortZh: '攻略',
     labelEn: 'Strategy Guide',
     icon: BookMarked,
-    badge: `${GUIDE_CHAPTERS.length}篇`,
+    badge: '6阶段',
     hideMobile: true,
   },
   {
@@ -1655,6 +1654,7 @@ onBeforeUnmount(() => {
           />
           <StrategyGuideView
             v-else-if="activeTab === 'guide'"
+            :save="scopedSave"
             :player="activePlayer"
             :game-data="gameData"
             :lang="lang"
