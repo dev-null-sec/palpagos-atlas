@@ -21,7 +21,7 @@ import {
   getActiveSkillAcquisition,
   getPassiveAcquisition,
 } from '../../src/data/acquisition-meta.ts';
-import { CAKE_TYPES_1_1, STAGE_PLANS } from '../../src/data/strategy-guide.ts';
+import { CAKE_TYPES_1_1, STAGE_PLANS, WORK_BOOK_CHANNEL_ICONS } from '../../src/data/strategy-guide.ts';
 import { auditSupremeBossReadiness } from '../../src/utils/supreme-audit.ts';
 import { ELEMENT_META, WORK_META } from '../../src/utils/work-icons.ts';
 
@@ -221,17 +221,43 @@ test('TEAM_PRESETS: 所有 5 帕毕业配队的物种、词条、主动技与异
       `配种预设应涵盖必备配种加速/双蛋/牧场帕鲁: ${mustBreedHelper}`
     );
   }
-  // 校验攻略页世界树前后 6 阶段、必打 Boss 与关键帕鲁全部为有效原版 ID
+  // 校验攻略页世界树前后 6 阶段、必打 Boss、推荐帕鲁与全部真游戏图标路径均真实存在
   assert.equal(STAGE_PLANS.filter((s) => s.era === 'pre_world_tree').length, 4, '世界树前应包含 4 个闯关阶段');
   assert.equal(STAGE_PLANS.filter((s) => s.era === 'post_world_tree').length, 2, '世界树后应包含 2 个终局阶段');
   assert.equal(CAKE_TYPES_1_1.length, 5, '应完整列出 1.0/1.1 五种配种蛋糕');
+  const assertPublicIconExists = (iconPath, ctxLabel) => {
+    const rel = String(iconPath || '').replace(/^\.\//, '');
+    const full = path.join(repoRoot, 'public', rel);
+    assert.ok(fs.existsSync(full), `图标文件缺失 [${ctxLabel}]: ${iconPath} -> ${full}`);
+  };
+  for (const ck of CAKE_TYPES_1_1) {
+    assertPublicIconExists(ck.iconPath, `蛋糕:${ck.nameZh}`);
+  }
+  for (const [idx, ic] of WORK_BOOK_CHANNEL_ICONS.entries()) {
+    assertPublicIconExists(ic, `技能书渠道图标#${idx}`);
+  }
   const presetIdSet = new Set(BREEDING_PRESETS.map((p) => p.id));
   for (const st of STAGE_PLANS) {
     assert.ok(st.actions.length >= 3 && st.bosses.length >= 1, `阶段 ${st.id} 应含行动步骤与必打 Boss`);
+    for (const act of st.actions) {
+      assertPublicIconExists(act.iconPath, `阶段:${st.id}/步骤:${act.stepNo}`);
+    }
     for (const boss of st.bosses) {
       assert.ok(speciesIds.has(boss.bossSpeciesId), `Boss 头像物种不存在: ${boss.bossSpeciesId}`);
-      for (const recId of boss.recommendedPalIds) {
-        assert.ok(speciesIds.has(recId), `Boss ${boss.id} 推荐帕鲁不存在: ${recId}`);
+      assert.ok(boss.gearItems.length >= 2, `Boss ${boss.id} 应配置至少 2 个真实图标装备芯片`);
+      for (const g of boss.gearItems) {
+        assertPublicIconExists(g.iconPath, `Boss:${boss.id}/装备:${g.labelZh}`);
+      }
+      assert.ok(boss.recommendedPals.length >= 3, `Boss ${boss.id} 应推荐至少 3 只主力帕鲁`);
+      for (const rp of boss.recommendedPals) {
+        assert.ok(speciesIds.has(rp.speciesId), `Boss ${boss.id} 推荐帕鲁不存在: ${rp.speciesId}`);
+        if (boss.bossSpeciesId === 'KingWhale') {
+          assert.notEqual(
+            rp.speciesId,
+            'ThunderDragonMan',
+            `奥沧鲸海上空中战绝不应把波鲁杰克斯排进前排主力 (${boss.id})`
+          );
+        }
       }
     }
     for (const kp of st.keyPals) {
@@ -241,6 +267,13 @@ test('TEAM_PRESETS: 所有 5 帕毕业配队的物种、词条、主动技与异
       }
     }
   }
+  // 校验 game_data.json 中奥沧鲸与枯星龙 1.0/1.1 实机属性准确
+  const kingWhaleBoss = gameData.supremeBosses.find((b) => b.id === 'Supreme_KingWhale');
+  assert.deepEqual(kingWhaleBoss?.bossElements, ['Water'], '奥沧鲸实机应为纯水属性');
+  assert.deepEqual(kingWhaleBoss?.counterElements, ['Electricity'], '奥沧鲸实机应仅弱雷属性');
+  const worldTreeBoss = gameData.supremeBosses.find((b) => b.id === 'Supreme_WorldTreeDragon');
+  assert.deepEqual(worldTreeBoss?.bossElements, ['Normal'], '枯星龙实机应为无属性');
+  assert.deepEqual(worldTreeBoss?.counterElements, ['Dark'], '枯星龙实机应弱暗属性');
   for (const row of FRUIT_ORCHARD_HIGHLIGHTS) {
     for (const t of row.targets) {
       assert.ok(activeSkillIds.has(t.skillId), `农园突变目标技能不存在: ${t.skillId}`);

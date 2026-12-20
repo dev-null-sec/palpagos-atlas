@@ -1,22 +1,13 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { NButton, NTag } from 'naive-ui';
-import {
-  ArrowRight,
-  CheckCircle2,
-  Compass,
-  Factory,
-  GitFork,
-  Shield,
-  Sparkles,
-  Swords,
-} from 'lucide-vue-next';
+import { ArrowRight, CheckCircle2, Compass, Factory, GitFork, Swords } from 'lucide-vue-next';
 import type { GameDataBundle } from '@/contracts/game-data';
 import type { ParsedPalInstance, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
 import type { WorkbenchTab } from '@/views/OverviewView.vue';
 import { buildSpeciesLookup } from '@/workers/base-audit.core';
 import { formatSpeciesDisplayName } from '@/utils/display-names';
-import { getElementIcon, getElementLabel } from '@/utils/work-icons';
+import { getElementIcon, getElementLabel, getWorkIcon } from '@/utils/work-icons';
 import { BREEDING_PRESETS } from '@/data/breeding-presets';
 import { FRUIT_ORCHARD_HIGHLIGHTS, WORK_BOOK_ACQUISITION_CHANNELS } from '@/data/acquisition-meta';
 import { RECOMMENDED_FRUIT_LIST, TRAP_SKILL_LIST } from '@/data/skill-meta';
@@ -26,6 +17,7 @@ import {
   GUIDE_CHAPTERS,
   INVESTMENT_META,
   STAGE_PLANS,
+  WORK_BOOK_CHANNEL_ICONS,
   type GuideBossPrepCard,
   type GuideChapterId,
   type GuideStagePal,
@@ -112,19 +104,13 @@ function getOwnedBest(speciesId: string): { count: number; maxStar: number } {
 }
 
 function isBossCleared(boss: GuideBossPrepCard): boolean {
-  if (boss.saveBossAliases?.some((a) => defeatedBossSet.value.has(a.toLowerCase()))) {
-    return true;
-  }
+  if (boss.saveBossAliases?.some((a) => defeatedBossSet.value.has(a.toLowerCase()))) return true;
   if (boss.saveQuestId) {
     const qp = props.player.questProgress[boss.saveQuestId];
-    if (qp && (qp.status === 'completed' || qp.completedStepIds.includes('defeat_tower'))) {
-      return true;
-    }
+    if (qp && (qp.status === 'completed' || qp.completedStepIds.includes('defeat_tower'))) return true;
   }
   if (boss.checkOwnedSpeciesId) {
-    if (getCaptureCount(boss.checkOwnedSpeciesId) > 0 || getOwnedBest(boss.checkOwnedSpeciesId).count > 0) {
-      return true;
-    }
+    if (getCaptureCount(boss.checkOwnedSpeciesId) > 0 || getOwnedBest(boss.checkOwnedSpeciesId).count > 0) return true;
   }
   return false;
 }
@@ -153,16 +139,67 @@ function jumpPreset(presetId: string, fallbackSpeciesId: string) {
     emit('open-codex', fallbackSpeciesId);
   }
 }
+
+const WORK_PRESET_ICONS: Record<string, string> = {
+  work_monochrome_queen: getWorkIcon('Handcraft'),
+  work_black_metal_dragon: getWorkIcon('Mining'),
+  work_manticore_dark: getWorkIcon('EmitFlame'),
+  work_ghost_anglerfish: getWorkIcon('Watering'),
+  work_flower_prince: getWorkIcon('Seeding'),
+  work_hades_bird_electric: getWorkIcon('GenerateElectricity'),
+  work_ghost_dragon_transport: getWorkIcon('Transport'),
+  work_white_deer_dark: getWorkIcon('Deforest'),
+  work_bird_dragon_ice: getWorkIcon('Cool'),
+};
+
+const COMBAT_ARCHETYPES = [
+  {
+    id: 'human',
+    titleZh: '人形枪械转属流',
+    badgeZh: '通用 / 奥沧鲸 / 高塔',
+    accentColor: '#5eead4',
+    palIds: ['MonochromeQueen', 'SharkKid', 'SharkKid_Fire', 'ScorpionMan_Electric', 'Kirin'],
+    points: [
+      '底座：墨罗娜(+80%) + 蓝/红小鲨(+40%) = +120% 玩家攻',
+      '后 2 槽按 Boss 弱点切转属(+50%) + 克制(+40%)，或白真雪雀装弹',
+      '全队词条：突袭 + 铁壁 + 装填 + 特殊体质（绝不打帕鲁攻）',
+    ],
+  },
+  {
+    id: 'poison',
+    titleZh: '1.1 毒流贝菈露洁',
+    badgeZh: '枯星龙 / 终局团本真神',
+    accentColor: '#d8b4fe',
+    palIds: ['NightLady_Dark', 'ThunderDragonMan', 'ScorpionMan', 'OniGhostGirl', 'SleeveRabbit'],
+    points: [
+      '毒箭挂毒 + 吓丝妮令 Boss 攻击 -80% 防秒杀 + 蛊刺妖增伤 +65%',
+      '兔绣袖缩短伙伴技冷却 -50%，高频连发 2.5× 噩梦绽放',
+      '辅助全员纯防词条，无人机/点射续波鲁杰克斯 30 层 (+150%)',
+    ],
+  },
+  {
+    id: 'iron',
+    titleZh: '丹烽铁血 / 默世鹿觉醒流',
+    badgeZh: '最省心单刷 / 枯星龙轮椅',
+    accentColor: '#fcd34d',
+    palIds: ['WingGolem_Fire', 'LegendDeer', 'ThunderDragonMan', 'WhiteDeer_Dark', 'WhiteShieldDragon'],
+    points: [
+      '丹烽自拐 +210% 攻防配不死之身稳刷火弱/日常高难',
+      '觉醒默世鹿瞬移贴脸「光之雨」+无敌盾，打枯星龙容错拉满',
+      '第 5 槽常备艾基鲁迦(80%护盾)，防止玩家暴毙清空 30 层',
+    ],
+  },
+];
 </script>
 
 <template>
-  <div style="display: flex; flex-direction: column; gap: 16px;">
+  <div style="display: flex; flex-direction: column; gap: 14px;">
     <div class="wb-page-header" style="margin-bottom: 0;">
       <h1 class="wb-page-title">游玩攻略与 Boss 备战</h1>
       <div class="wb-inline-metrics">
         <span>当前角色 <b>Lv.{{ player.level }}</b></span>
         <span class="wb-sep">·</span>
-        <span>已对照存档自动标出通关与持宠状态</span>
+        <span>已同步存档通关与持宠状态</span>
       </div>
     </div>
 
@@ -181,153 +218,154 @@ function jumpPreset(presetId: string, fallbackSpeciesId: string) {
       </button>
     </div>
 
-    <!-- ==================== TAB 1: 世界树前后分阶段闯关 & 必打 Boss 备战 ==================== -->
+    <!-- ==================== TAB 1: 世界树前后分阶段闯关 & Boss 备战 ==================== -->
     <template v-if="activeChapter === 'roadmap'">
-      <!-- 双纪元可视化时间轴（明确区分 世界树前 vs 世界树后） -->
-      <section class="wb-card wb-era-stepper">
-        <div class="wb-era-group">
-          <div class="wb-era-head">
-            <span class="wb-era-dot is-pre" />
-            <strong>世界树前 · 主岛至天坠开拓期</strong>
-            <span class="wb-muted">Lv.1 – 68（解锁奥沧鲸越墙登岛前）</span>
-          </div>
-          <div class="wb-stage-rail">
-            <button
-              v-for="st in preWorldTreeStages"
-              :key="st.id"
-              type="button"
-              class="wb-stage-node"
-              :class="{
-                'is-active': activeStage.id === st.id,
-                'is-current': currentPlayerStageId === st.id,
-              }"
-              @click="selectStage(st.id)"
-            >
-              <div class="wb-stage-node-top">
-                <span class="wb-stage-code">{{ st.stageCode }}</span>
-                <span class="wb-stage-lv tabular-nums">{{ st.levelRange }}</span>
-                <span v-if="currentPlayerStageId === st.id" class="wb-stage-here">当前</span>
-              </div>
-              <div class="wb-stage-node-title">{{ st.shortTitle }}</div>
-              <div class="wb-stage-node-meta tabular-nums">
-                Boss {{ stageBossProgress(st).cleared }}/{{ stageBossProgress(st).total }}
-              </div>
-            </button>
-          </div>
+      <!-- 极简单行双纪元闯关条（世界树前 1-4 | 跨红墙 | 世界树后 5-6） -->
+      <nav class="wb-era-ribbon" aria-label="世界树前后阶段切换">
+        <div class="wb-era-segment">
+          <span class="wb-era-label is-pre">世界树前</span>
+          <button
+            v-for="st in preWorldTreeStages"
+            :key="st.id"
+            type="button"
+            class="wb-era-pill"
+            :class="{ 'is-active': activeStage.id === st.id, 'is-current': currentPlayerStageId === st.id }"
+            @click="selectStage(st.id)"
+          >
+            <span class="wb-era-pill-lv tabular-nums">{{ st.levelRange }}</span>
+            <span class="wb-era-pill-name">{{ st.shortTitle }}</span>
+            <span class="wb-era-pill-prog tabular-nums">{{ stageBossProgress(st).cleared }}/{{ stageBossProgress(st).total }}</span>
+          </button>
         </div>
 
-        <div class="wb-era-divider" aria-hidden="true">
-          <span>跨过樱岛北红墙</span>
-          <ArrowRight :size="13" />
+        <div class="wb-era-arrow" title="携奥沧鲸 + 空骑从樱岛北岸越红墙登世界树">
+          <img :src="'./icons/items/T_itemicon_Essential_WhaleWhistle.webp'" alt="" style="width: 16px; height: 16px;" />
+          <ArrowRight :size="12" />
         </div>
 
-        <div class="wb-era-group is-post">
-          <div class="wb-era-head">
-            <span class="wb-era-dot is-post" />
-            <strong>世界树后 · 1.0 / 1.1 终局期</strong>
-            <span class="wb-muted">Lv.68 – 80（世界树虹词 / 突变 / 觉醒 / 「霸」）</span>
-          </div>
-          <div class="wb-stage-rail is-two">
-            <button
-              v-for="st in postWorldTreeStages"
-              :key="st.id"
-              type="button"
-              class="wb-stage-node is-post"
-              :class="{
-                'is-active': activeStage.id === st.id,
-                'is-current': currentPlayerStageId === st.id,
-              }"
-              @click="selectStage(st.id)"
-            >
-              <div class="wb-stage-node-top">
-                <span class="wb-stage-code">{{ st.stageCode }}</span>
-                <span class="wb-stage-lv tabular-nums">{{ st.levelRange }}</span>
-                <span v-if="currentPlayerStageId === st.id" class="wb-stage-here">当前</span>
-              </div>
-              <div class="wb-stage-node-title">{{ st.shortTitle }}</div>
-              <div class="wb-stage-node-meta tabular-nums">
-                Boss {{ stageBossProgress(st).cleared }}/{{ stageBossProgress(st).total }}
-              </div>
-            </button>
-          </div>
+        <div class="wb-era-segment is-post">
+          <span class="wb-era-label is-post">世界树后</span>
+          <button
+            v-for="st in postWorldTreeStages"
+            :key="st.id"
+            type="button"
+            class="wb-era-pill is-post"
+            :class="{ 'is-active': activeStage.id === st.id, 'is-current': currentPlayerStageId === st.id }"
+            @click="selectStage(st.id)"
+          >
+            <span class="wb-era-pill-lv tabular-nums">{{ st.levelRange }}</span>
+            <span class="wb-era-pill-name">{{ st.shortTitle }}</span>
+            <span class="wb-era-pill-prog tabular-nums">{{ stageBossProgress(st).cleared }}/{{ stageBossProgress(st).total }}</span>
+          </button>
         </div>
-      </section>
+      </nav>
 
-      <!-- 当前选中阶段的可视化行动面板（零大段废话） -->
-      <section class="wb-card wb-stage-banner" :class="{ 'is-post': activeStage.era === 'post_world_tree' }">
-        <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
-          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+      <!-- 2 列扁平化主看板（左：做什么 + 必抓帕鲁；右：必打 Boss 图示备战卡）—— 彻底去除多层灰框嵌套 -->
+      <div class="wb-stage-board">
+        <!-- 左列：本阶段行动清单 + 必抓帕鲁 -->
+        <aside class="wb-card wb-stage-left">
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
             <span class="wb-guide-stage-badge" :class="{ 'is-post': activeStage.era === 'post_world_tree' }">
               {{ activeStage.era === 'post_world_tree' ? '世界树后' : '世界树前' }} · {{ activeStage.stageCode }}
             </span>
-            <span class="wb-pill-stat tabular-nums" style="padding: 2px 8px;">{{ activeStage.levelRange }}</span>
-            <strong style="font-size: 15.5px; color: #f8fafc;">{{ activeStage.titleZh }}</strong>
+            <span class="wb-muted tabular-nums" style="font-size: 12px;">{{ activeStage.levelRange }}</span>
           </div>
-          <n-tag
-            size="small"
-            :bordered="false"
-            :type="stageBossProgress(activeStage).cleared === stageBossProgress(activeStage).total ? 'success' : 'info'"
-          >
-            本阶段必打目标 {{ stageBossProgress(activeStage).cleared }} / {{ stageBossProgress(activeStage).total }} 已达成
-          </n-tag>
-        </div>
-        <div style="margin-top: 6px; font-size: 12.5px; color: var(--wb-text-soft); line-height: 1.55;">
-          {{ activeStage.headlineZh }}
-        </div>
-      </section>
+          <h2 style="margin: 8px 0 0; font-size: 15px; color: #f8fafc; line-height: 1.35;">{{ activeStage.titleZh }}</h2>
 
-      <!-- Block A: 按顺序干这 4 件事（编号横排行动卡） -->
-      <section style="display: flex; flex-direction: column; gap: 10px;">
-        <div class="wb-section-head-row">
-          <strong style="font-size: 14px; color: #f8fafc;">一、这一阶段按顺序干这 {{ activeStage.actions.length }} 件事</strong>
-          <span class="wb-muted" style="font-size: 11.5px;">按编号推进，绝不走弯路</span>
-        </div>
-        <div class="wb-action-step-grid">
-          <article v-for="act in activeStage.actions" :key="act.stepNo" class="wb-card wb-action-step-card">
-            <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px;">
-              <span class="wb-step-num tabular-nums">{{ act.stepNo }}</span>
-              <span class="wb-step-tag">{{ act.tagZh }}</span>
+          <!-- 4 步极简行动流（细线分隔，配真游戏图标） -->
+          <div class="wb-action-list">
+            <div v-for="act in activeStage.actions" :key="act.stepNo" class="wb-action-row">
+              <div class="wb-action-icon-wrap">
+                <img :src="act.iconPath" alt="" style="width: 24px; height: 24px; object-fit: contain;" />
+                <span class="wb-action-no tabular-nums">{{ act.stepNo }}</span>
+              </div>
+              <div style="flex: 1; min-width: 0;">
+                <div style="font-size: 13px; font-weight: 600; color: #eef2f4; line-height: 1.35;">{{ act.titleZh }}</div>
+                <div class="wb-muted" style="font-size: 11.5px; margin-top: 2px; line-height: 1.45;">{{ act.cueZh }}</div>
+              </div>
+              <button
+                v-if="act.jumpTab"
+                type="button"
+                class="wb-action-jump"
+                @click="emit('navigate', act.jumpTab)"
+              >
+                {{ act.jumpLabel }} ↗
+              </button>
             </div>
-            <strong style="font-size: 13.5px; color: #f8fafc; margin-top: 8px;">{{ act.titleZh }}</strong>
-            <p class="wb-muted" style="margin: 5px 0 0; font-size: 12px; line-height: 1.55; flex: 1;">
-              {{ act.descZh }}
-            </p>
-            <div v-if="act.jumpTab" style="margin-top: 10px;">
-              <n-button size="tiny" secondary type="primary" @click="emit('navigate', act.jumpTab)">
-                {{ act.jumpLabel || '前往工具' }}
-                <template #icon><ArrowRight :size="12" /></template>
-              </n-button>
+          </div>
+
+          <!-- 本阶段必抓 / 必配帕鲁 -->
+          <div class="wb-stage-subblock">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+              <strong style="font-size: 12.5px; color: #cbd5e1;">本阶段必抓 / 必配帕鲁</strong>
+              <span class="wb-muted" style="font-size: 11px;">点击直跳</span>
             </div>
-          </article>
-        </div>
-      </section>
+            <div style="display: flex; flex-direction: column; gap: 6px;">
+              <button
+                v-for="kp in activeStage.keyPals"
+                :key="kp.speciesId"
+                type="button"
+                class="wb-stage-pal-row"
+                @click="handleStagePalClick(kp)"
+              >
+                <PalAvatar :species="speciesMap.get(kp.speciesId)" :species-id="kp.speciesId" :size="32" />
+                <div style="flex: 1; min-width: 0; text-align: left;">
+                  <div style="display: flex; align-items: center; gap: 5px;">
+                    <PalElementIcons :elements="speciesMap.get(kp.speciesId)?.elements" :size="12" :lang="lang" />
+                    <strong style="font-size: 12.5px; color: #f8fafc;">{{ formatSpeciesDisplayName(kp.speciesId, speciesMap, lang) }}</strong>
+                    <span v-if="getOwnedBest(kp.speciesId).count > 0" class="tabular-nums" style="font-size: 10.5px; color: var(--wb-gold);">
+                      {{ getOwnedBest(kp.speciesId).maxStar }}★
+                    </span>
+                  </div>
+                  <div class="wb-muted" style="font-size: 11px; margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                    {{ kp.roleZh }}
+                  </div>
+                </div>
+                <span class="wb-invest-pill" :class="INVESTMENT_META[kp.investment].cls">
+                  {{ INVESTMENT_META[kp.investment].label }}
+                </span>
+              </button>
+            </div>
+          </div>
 
-      <!-- Block B: 本阶段必打 Boss & 备战卡片 -->
-      <section style="display: flex; flex-direction: column; gap: 10px;">
-        <div class="wb-section-head-row">
-          <strong style="font-size: 14px; color: #f8fafc;">二、本阶段必打 Boss 与备战方案</strong>
-          <span class="wb-muted" style="font-size: 11.5px;">直接标出属性弱点、推荐装备、克制帕鲁（头像可点）与保命打法</span>
-        </div>
+          <div class="wb-stage-goal-foot">{{ activeStage.goalLineZh }}</div>
+        </aside>
 
-        <div class="wb-boss-prep-grid">
+        <!-- 右列：本阶段必打 Boss 视觉备战区（无嵌套灰框，全真实图标芯片） -->
+        <section style="display: flex; flex-direction: column; gap: 12px; min-width: 0;">
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding: 0 2px;">
+            <strong style="font-size: 14px; color: #f8fafc;">
+              本阶段必打 Boss 备战（{{ stageBossProgress(activeStage).cleared }}/{{ stageBossProgress(activeStage).total }} 已达成）
+            </strong>
+            <span class="wb-muted" style="font-size: 11.5px;">配队帕鲁头像可点击直看栖息地 · 绿点代表仓库已有</span>
+          </div>
+
           <article
             v-for="boss in activeStage.bosses"
             :key="boss.id"
-            class="wb-card wb-boss-prep-card"
+            class="wb-card wb-boss-clean-card"
             :class="{ 'is-cleared': isBossCleared(boss) }"
           >
-            <!-- Boss 头部 -->
-            <div class="wb-boss-prep-head">
-              <div style="display: flex; align-items: center; gap: 11px; min-width: 0;">
-                <PalAvatar :species="speciesMap.get(boss.bossSpeciesId)" :species-id="boss.bossSpeciesId" :size="48" />
-                <div style="min-width: 0;">
-                  <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-                    <strong style="font-size: 14.5px; color: #f8fafc;">{{ boss.nameZh }}</strong>
-                    <span class="wb-pill-stat tabular-nums" style="padding: 1px 7px; font-size: 11px;">{{ boss.levelLabel }}</span>
-                  </div>
-                  <div class="wb-muted" style="font-size: 11.5px; margin-top: 2px;">
-                    {{ boss.categoryTag }} · {{ boss.locationZh }}
-                  </div>
+            <!-- 1. 头部：Boss 头像 + 属性弱点 + 存档状态 -->
+            <div class="wb-boss-clean-head">
+              <PalAvatar :species="speciesMap.get(boss.bossSpeciesId)" :species-id="boss.bossSpeciesId" :size="50" />
+              <div style="flex: 1; min-width: 0;">
+                <div style="display: flex; align-items: center; gap: 7px; flex-wrap: wrap;">
+                  <strong style="font-size: 15px; color: #f8fafc;">{{ boss.nameZh }}</strong>
+                  <span class="wb-pill-stat tabular-nums" style="padding: 1px 7px; font-size: 11px;">{{ boss.levelLabel }}</span>
+                  <span class="wb-muted" style="font-size: 11.5px;">{{ boss.locationZh }}</span>
+                </div>
+                <div style="display: flex; align-items: center; gap: 7px; flex-wrap: wrap; margin-top: 6px;">
+                  <span v-for="el in boss.bossElements" :key="`b-${el}`" class="wb-el-chip">
+                    <img :src="getElementIcon(el)" alt="" style="width: 13px; height: 13px;" />
+                    {{ getElementLabel(el, lang) }}
+                  </span>
+                  <ArrowRight :size="12" style="color: #5eead4;" />
+                  <span style="font-size: 11.5px; color: #6ee7b7; font-weight: 600;">弱 2×</span>
+                  <span v-for="el in boss.weakElements" :key="`w-${el}`" class="wb-el-chip is-counter">
+                    <img :src="getElementIcon(el)" alt="" style="width: 13px; height: 13px;" />
+                    {{ getElementLabel(el, lang) }}
+                  </span>
                 </div>
               </div>
               <n-tag
@@ -337,389 +375,318 @@ function jumpPreset(presetId: string, fallbackSpeciesId: string) {
                 style="flex-shrink: 0;"
               >
                 <template v-if="isBossCleared(boss)" #icon><CheckCircle2 :size="13" /></template>
-                {{ isBossCleared(boss) ? '存档已达成' : '待挑战' }}
+                {{ isBossCleared(boss) ? '已达成' : '待挑战' }}
               </n-tag>
             </div>
 
-            <!-- 属性弱点可视化对照条 -->
-            <div class="wb-boss-matchup-strip">
-              <div style="display: inline-flex; align-items: center; gap: 5px;">
-                <span class="wb-muted" style="font-size: 11.5px;">Boss 属性</span>
-                <span v-for="el in boss.bossElements" :key="`be-${el}`" class="wb-el-chip">
-                  <img :src="getElementIcon(el)" alt="" style="width: 13px; height: 13px;" />
-                  {{ getElementLabel(el, lang) }}
-                </span>
-              </div>
-              <ArrowRight :size="13" style="color: #5eead4; flex-shrink: 0;" />
-              <div style="display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap;">
-                <span style="font-size: 11.5px; color: #6ee7b7; font-weight: 600;">弱点 2× 推荐带</span>
-                <span v-for="el in boss.weakElements" :key="`we-${el}`" class="wb-el-chip is-counter">
-                  <img :src="getElementIcon(el)" alt="" style="width: 13px; height: 13px;" />
-                  {{ getElementLabel(el, lang) }}
+            <!-- 2. 推荐装备（真游戏武器/防具图标芯片） -->
+            <div class="wb-boss-band">
+              <span class="wb-boss-band-label">推荐装备</span>
+              <div class="wb-boss-chip-row">
+                <span v-for="g in boss.gearItems" :key="g.labelZh" class="wb-gear-chip">
+                  <img :src="g.iconPath" alt="" style="width: 20px; height: 20px; object-fit: contain;" />
+                  <span>{{ g.labelZh }}</span>
                 </span>
               </div>
             </div>
 
-            <!-- 4 格结构化备战清单 -->
-            <div class="wb-boss-prep-body">
-              <div class="wb-boss-prep-cell">
-                <div class="wb-boss-cell-label"><Shield :size="12" /> 推荐装备</div>
-                <div class="wb-boss-cell-text">{{ boss.gearZh }}</div>
-              </div>
-
-              <div class="wb-boss-prep-cell">
-                <div class="wb-boss-cell-label"><Swords :size="12" /> 推荐出战帕鲁（点击看栖息地）</div>
-                <div style="display: flex; flex-wrap: wrap; gap: 5px; margin-top: 4px;">
-                  <button
-                    v-for="pid in boss.recommendedPalIds"
-                    :key="pid"
-                    type="button"
-                    class="wb-mini-pal-chip"
-                    @click="emit('open-codex', pid)"
-                  >
-                    <PalAvatar :species="speciesMap.get(pid)" :species-id="pid" :size="20" />
-                    <span>{{ formatSpeciesDisplayName(pid, speciesMap, lang) }}</span>
-                    <span v-if="getOwnedBest(pid).count > 0" class="wb-flex-owned-dot" title="当前存档已持有" />
-                  </button>
-                </div>
-              </div>
-
-              <div class="wb-boss-prep-cell is-full">
-                <div class="wb-boss-cell-label"><Sparkles :size="12" /> 打法与保命要点</div>
-                <ul class="wb-boss-tactic-list">
-                  <li v-for="(t, idx) in boss.tacticsZh" :key="idx">{{ t }}</li>
-                </ul>
+            <!-- 3. 推荐出战帕鲁（真帕鲁头像 + 角色短签 + 持宠绿点） -->
+            <div class="wb-boss-band">
+              <span class="wb-boss-band-label">推荐主力</span>
+              <div class="wb-boss-chip-row">
+                <button
+                  v-for="rp in boss.recommendedPals"
+                  :key="rp.speciesId"
+                  type="button"
+                  class="wb-boss-pal-chip"
+                  @click="emit('open-codex', rp.speciesId)"
+                >
+                  <PalAvatar :species="speciesMap.get(rp.speciesId)" :species-id="rp.speciesId" :size="22" />
+                  <strong style="font-size: 12px; color: #f8fafc;">{{ formatSpeciesDisplayName(rp.speciesId, speciesMap, lang) }}</strong>
+                  <span class="wb-boss-pal-role">{{ rp.roleTagZh }}</span>
+                  <span v-if="getOwnedBest(rp.speciesId).count > 0" class="wb-flex-owned-dot" title="仓库已持有" />
+                </button>
               </div>
             </div>
 
-            <div class="wb-boss-prep-foot">
-              <span style="color: #fcd34d; font-weight: 600;">击败收益：</span>
-              <span style="color: #dbe7e4;">{{ boss.rewardZh }}</span>
+            <!-- 4. 打法要点（最多 2 句短口令） + 通关收益 -->
+            <div class="wb-boss-band is-tactics">
+              <span class="wb-boss-band-label">打法要点</span>
+              <ul class="wb-boss-short-list">
+                <li v-for="(t, i) in boss.tacticsZh" :key="i">{{ t }}</li>
+              </ul>
+            </div>
+
+            <div class="wb-boss-reward-bar">
+              <img :src="'./icons/items/T_itemicon_Material_Blueprint.webp'" alt="" style="width: 15px; height: 15px;" />
+              <strong style="color: #fcd34d;">收益：</strong>
+              <span>{{ boss.rewardZh }}</span>
             </div>
           </article>
-        </div>
-      </section>
-
-      <!-- Block C: 本阶段必抓 / 必配帕鲁（明确投资层级，绝不误导浪费蛋糕） -->
-      <section class="wb-card" style="display: flex; flex-direction: column; gap: 10px;">
-        <div class="wb-section-head-row">
-          <strong style="font-size: 14px; color: #f8fafc;">三、本阶段必抓 / 必配帕鲁（已标明投入层级）</strong>
-          <span class="wb-muted" style="font-size: 11.5px;">看清「抓来即用」「满 4★ 免洗词条」与「值得洗 4 词条」，把蛋糕花在刀刃上</span>
-        </div>
-        <div class="wb-stage-pal-grid">
-          <div v-for="kp in activeStage.keyPals" :key="kp.speciesId" class="wb-stage-pal-card">
-            <div style="display: flex; align-items: center; gap: 9px;">
-              <PalAvatar :species="speciesMap.get(kp.speciesId)" :species-id="kp.speciesId" :size="38" />
-              <div style="min-width: 0; flex: 1;">
-                <span class="wb-pal-name-row">
-                  <PalElementIcons :elements="speciesMap.get(kp.speciesId)?.elements" :size="13" :lang="lang" />
-                  <strong style="font-size: 13px; color: #f8fafc; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
-                    {{ formatSpeciesDisplayName(kp.speciesId, speciesMap, lang) }}
-                  </strong>
-                </span>
-                <div class="wb-muted tabular-nums" style="font-size: 11px; margin-top: 2px;">
-                  <template v-if="getOwnedBest(kp.speciesId).count > 0">
-                    已有 {{ getOwnedBest(kp.speciesId).count }} 只 · 最高 {{ getOwnedBest(kp.speciesId).maxStar }}★
-                  </template>
-                  <template v-else>仓库暂缺</template>
-                </div>
-              </div>
-            </div>
-            <div class="wb-muted" style="font-size: 11.5px; line-height: 1.45; flex: 1;">{{ kp.roleZh }}</div>
-            <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px; padding-top: 6px; border-top: 1px solid var(--wb-border);">
-              <span class="wb-invest-pill" :class="INVESTMENT_META[kp.investment].cls">
-                {{ INVESTMENT_META[kp.investment].label }}
-              </span>
-              <n-button size="tiny" quaternary type="primary" @click="handleStagePalClick(kp)">
-                {{ kp.presetId ? '去配种' : '栖息地' }}
-              </n-button>
-            </div>
-          </div>
-        </div>
-        <div class="wb-guide-callout" style="margin-top: 2px;">
-          <strong>{{ activeStage.milestoneCheckZh }}</strong>
-        </div>
-      </section>
+        </section>
+      </div>
     </template>
 
-    <!-- ==================== TAB 2: 配种与双蛋加速流水线（4 步可视化） ==================== -->
+    <!-- ==================== TAB 2: 配种与双蛋流水线（纯图标流程图） ==================== -->
     <template v-else-if="activeChapter === 'breeding_pipeline'">
-      <section class="wb-card wb-guide-intro">
-        <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
-          <div>
-            <strong style="font-size: 15px; color: #f8fafc;">1.0 / 1.1 高效配种四步流水线：双蛋 + 育婴加速 + 手术台省 70% 蛋糕</strong>
-            <div class="wb-muted" style="font-size: 12.5px; margin-top: 4px;">
-              先配齐下面这批「配种基础设施宠」，之后洗任何终局神宠速度翻倍、蛋糕消耗砍半！
+      <section class="wb-card" style="display: flex; flex-direction: column; gap: 14px;">
+        <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
+          <div style="display: flex; align-items: center; gap: 9px;">
+            <img :src="'./icons/base/breed_farm.webp'" alt="" style="width: 28px; height: 28px;" />
+            <div>
+              <strong style="font-size: 15px; color: #f8fafc;">1.0 / 1.1 配种提速四件套：基地加速 + 随身双蛋 + 蛋糕产粮</strong>
+              <div class="wb-muted" style="font-size: 11.5px;">配齐这 7 只基础宠，后面洗任何终局神宠效率翻倍、蛋糕省一半</div>
             </div>
           </div>
           <n-button size="small" secondary type="primary" @click="emit('navigate', 'breeding')">
-            <template #icon><GitFork :size="14" /></template>
+            <template #icon><GitFork :size="13" /></template>
             打开配种计算器
           </n-button>
         </div>
-      </section>
 
-      <!-- Step 1 & Step 2: 超级配种据点光环 + 随身捡双蛋双神 -->
-      <div class="wb-card-grid-2">
-        <section class="wb-card" style="display: flex; flex-direction: column; gap: 10px;">
-          <div style="display: flex; align-items: center; gap: 8px;">
-            <span class="wb-step-num">01</span>
-            <strong style="font-size: 14px; color: #f8fafc;">据点产蛋 / 孵蛋加速（放配种基地即生效）</strong>
-          </div>
-          <div style="display: flex; flex-direction: column; gap: 8px;">
-            <div class="wb-pipeline-pal-box">
-              <PalAvatar :species="speciesMap.get('Plesiosaur')" species-id="Plesiosaur" :size="42" />
+        <div class="wb-pipe-grid">
+          <!-- 列 1: 基地光环 -->
+          <div class="wb-pipe-col">
+            <div class="wb-pipe-head">
+              <span class="wb-step-num">01</span>
+              <img :src="'./icons/base/breed_farm.webp'" alt="" style="width: 18px; height: 18px;" />
+              <strong>放配种基地（洗育婴师+吸血鬼）</strong>
+            </div>
+            <div class="wb-pipe-item" @click="jumpPreset('breed_plesiosaur_egg_speed', 'Plesiosaur')">
+              <PalAvatar :species="speciesMap.get('Plesiosaur')" species-id="Plesiosaur" :size="38" />
               <div style="flex: 1; min-width: 0;">
-                <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-                  <strong style="font-size: 13.5px; color: #f8fafc;">梁叶龙</strong>
-                  <n-tag size="tiny" :bordered="false" style="background: rgba(45,212,191,0.14); color: #5eead4;">产蛋 +50%</n-tag>
-                  <span class="wb-muted tabular-nums" style="font-size: 11px;">
-                    {{ getOwnedBest('Plesiosaur').count > 0 ? `最高 ${getOwnedBest('Plesiosaur').maxStar}★` : '未持有' }}
-                  </span>
+                <div style="display: flex; align-items: center; gap: 6px;">
+                  <strong style="color: #f8fafc; font-size: 13px;">梁叶龙</strong>
+                  <span class="wb-pipe-stat">产蛋 +50%</span>
                 </div>
-                <div class="wb-muted" style="font-size: 11.5px; margin-top: 3px;">
-                  4★ 全据点配种牧场产蛋提速 50%！再洗「育婴师(+30%产蛋/孵化) + 吸血鬼(夜行)」叠加起飞。
-                </div>
+                <div class="wb-muted" style="font-size: 11px;">叠「育婴师」再加全基地 +30% 产蛋/孵化</div>
               </div>
-              <n-button size="tiny" secondary type="primary" @click="jumpPreset('breed_plesiosaur_egg_speed', 'Plesiosaur')">配种</n-button>
+              <span class="wb-action-jump">配种 ↗</span>
             </div>
-
-            <div class="wb-pipeline-pal-box">
-              <PalAvatar :species="speciesMap.get('ThunderFluffyBird')" species-id="ThunderFluffyBird" :size="42" />
+            <div class="wb-pipe-item" @click="jumpPreset('breed_thunder_fluffy_hatch', 'ThunderFluffyBird')">
+              <PalAvatar :species="speciesMap.get('ThunderFluffyBird')" species-id="ThunderFluffyBird" :size="38" />
               <div style="flex: 1; min-width: 0;">
-                <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-                  <strong style="font-size: 13.5px; color: #f8fafc;">雷云鹫</strong>
-                  <n-tag size="tiny" :bordered="false" style="background: rgba(45,212,191,0.14); color: #5eead4;">孵化 +40%</n-tag>
-                  <span class="wb-muted tabular-nums" style="font-size: 11px;">
-                    {{ getOwnedBest('ThunderFluffyBird').count > 0 ? `最高 ${getOwnedBest('ThunderFluffyBird').maxStar}★` : '未持有' }}
-                  </span>
+                <div style="display: flex; align-items: center; gap: 6px;">
+                  <strong style="color: #f8fafc; font-size: 13px;">雷云鹫</strong>
+                  <span class="wb-pipe-stat">孵化 +40%</span>
                 </div>
-                <div class="wb-muted" style="font-size: 11.5px; margin-top: 3px;">
-                  4★ 全据点孵蛋器提速 40%，同样搭「育婴师 + 吸血鬼」，联机/非 0 秒孵蛋服必配！
-                </div>
+                <div class="wb-muted" style="font-size: 11px;">联机/非 0 秒孵蛋服必放，叠育婴师+吸血鬼</div>
               </div>
-              <n-button size="tiny" secondary type="primary" @click="jumpPreset('breed_thunder_fluffy_hatch', 'ThunderFluffyBird')">配种</n-button>
+              <span class="wb-action-jump">配种 ↗</span>
             </div>
           </div>
-          <div class="wb-guide-callout" style="margin-top: 2px;">
-            <strong>双亲再打「博爱主义者」：</strong>产蛋速度直接 +100%（Lv.38 帕鲁手术台常驻，花金币直接打，刷 116 只浓缩狗粮神速！）。
-          </div>
-        </section>
 
-        <section class="wb-card" style="display: flex; flex-direction: column; gap: 10px;">
-          <div style="display: flex; align-items: center; gap: 8px;">
-            <span class="wb-step-num">02</span>
-            <strong style="font-size: 14px; color: #f8fafc;">随身捡蛋双神（捡蛋必带！满 4★ 免洗 4 词条）</strong>
-          </div>
-          <div style="display: flex; flex-direction: column; gap: 8px;">
-            <div class="wb-pipeline-pal-box">
-              <PalAvatar :species="speciesMap.get('NaughtyCat')" species-id="NaughtyCat" :size="42" />
+          <!-- 列 2: 随身捡双蛋 -->
+          <div class="wb-pipe-col">
+            <div class="wb-pipe-head">
+              <span class="wb-step-num">02</span>
+              <img :src="'./icons/base/mat_egg.webp'" alt="" style="width: 18px; height: 18px;" />
+              <strong>带身上捡蛋（满 4★ 免洗 4 词条）</strong>
+            </div>
+            <div class="wb-pipe-item" @click="emit('open-codex', 'NaughtyCat')">
+              <PalAvatar :species="speciesMap.get('NaughtyCat')" species-id="NaughtyCat" :size="38" />
               <div style="flex: 1; min-width: 0;">
-                <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-                  <strong style="font-size: 13.5px; color: #f8fafc;">笑魇猫（双蛋真神）</strong>
-                  <n-tag size="tiny" :bordered="false" style="background: rgba(245,185,66,0.16); color: #fcd34d;">75% 再捡 1 颗</n-tag>
-                  <span class="wb-muted tabular-nums" style="font-size: 11px;">
-                    {{ getOwnedBest('NaughtyCat').count > 0 ? `最高 ${getOwnedBest('NaughtyCat').maxStar}★` : '未持有' }}
-                  </span>
+                <div style="display: flex; align-items: center; gap: 6px;">
+                  <strong style="color: #f8fafc; font-size: 13px;">笑魇猫</strong>
+                  <span class="wb-pipe-stat is-gold">75% 双蛋</span>
                 </div>
-                <div class="wb-muted" style="font-size: 11.5px; margin-top: 3px;">
-                  随身带着去牧场捡蛋，最高 75% 概率 1 变 2！配合蔬菜蛋糕等于 1 块蛋糕出 3~4 颗蛋！
-                </div>
+                <div class="wb-muted" style="font-size: 11px;">做鞍放队里捡蛋 1 变 2，手术台打博爱速满 4★</div>
               </div>
-              <n-button size="tiny" secondary @click="emit('open-codex', 'NaughtyCat')">栖息地</n-button>
+              <span class="wb-action-jump">栖息 ↗</span>
             </div>
-
-            <div class="wb-pipeline-pal-box">
-              <PalAvatar :species="speciesMap.get('SakuraSaurus_Water')" species-id="SakuraSaurus_Water" :size="42" />
+            <div class="wb-pipe-item" @click="emit('open-codex', 'SakuraSaurus_Water')">
+              <PalAvatar :species="speciesMap.get('SakuraSaurus_Water')" species-id="SakuraSaurus_Water" :size="38" />
               <div style="flex: 1; min-width: 0;">
-                <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-                  <strong style="font-size: 13.5px; color: #f8fafc;">海誓龙（变头目蛋）</strong>
-                  <n-tag size="tiny" :bordered="false" style="background: rgba(168,85,247,0.16); color: #d8b4fe;">55% 变 Alpha 蛋</n-tag>
-                  <span class="wb-muted tabular-nums" style="font-size: 11px;">
-                    {{ getOwnedBest('SakuraSaurus_Water').count > 0 ? `最高 ${getOwnedBest('SakuraSaurus_Water').maxStar}★` : '未持有' }}
-                  </span>
+                <div style="display: flex; align-items: center; gap: 6px;">
+                  <strong style="color: #f8fafc; font-size: 13px;">海誓龙</strong>
+                  <span class="wb-pipe-stat is-purple">55% 头目蛋</span>
                 </div>
-                <div class="wb-muted" style="font-size: 11.5px; margin-top: 3px;">
-                  随身带着捡蛋最高 55% 升格为头目蛋（血量更高），比连理龙(45%)多 10%。
-                </div>
+                <div class="wb-muted" style="font-size: 11px;">做鞍放队里捡蛋变 Alpha 蛋，与笑魇猫同带</div>
               </div>
-              <n-button size="tiny" secondary @click="emit('open-codex', 'SakuraSaurus_Water')">栖息地</n-button>
+              <span class="wb-action-jump">栖息 ↗</span>
             </div>
           </div>
-          <div class="wb-guide-callout is-warn" style="margin-top: 2px;">
-            <strong>快速满星技巧：</strong>笑魇猫和海誓龙不用洗 4 战斗词条——给双亲在手术台打上「博爱主义者」，放牧场生满 116 只直接浓缩到 4★ 就能用一辈子！
-          </div>
-        </section>
-      </div>
 
-      <!-- Step 3: 蛋糕三巨头 + 5 种 1.0/1.1 专用蛋糕对照 -->
-      <section class="wb-card" style="display: flex; flex-direction: column; gap: 12px;">
-        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-          <span class="wb-step-num">03</span>
-          <strong style="font-size: 14px; color: #f8fafc;">蛋糕产粮三巨头 + 5 种 1.0/1.1 配种蛋糕怎么选</strong>
-        </div>
-
-        <div class="wb-card-grid-3">
-          <div class="wb-pipeline-pal-box">
-            <PalAvatar :species="speciesMap.get('Cowpal')" species-id="Cowpal" :size="36" />
-            <div style="flex: 1; min-width: 0;">
-              <strong style="font-size: 13px; color: #f8fafc;">波霸牛 · 产奶</strong>
-              <div class="wb-muted" style="font-size: 11px;">牧场之主+恶魔手+卓绝+吸血鬼</div>
+          <!-- 列 3: 蛋糕三巨头 -->
+          <div class="wb-pipe-col">
+            <div class="wb-pipe-head">
+              <span class="wb-step-num">03</span>
+              <img :src="'./icons/base/monster_farm.webp'" alt="" style="width: 18px; height: 18px;" />
+              <strong>牧场产粮（牧场之主+恶魔手+卓绝+吸血鬼）</strong>
             </div>
-            <n-button size="tiny" quaternary type="primary" @click="jumpPreset('breed_cowpal_ranch', 'Cowpal')">配种</n-button>
-          </div>
-          <div class="wb-pipeline-pal-box">
-            <PalAvatar :species="speciesMap.get('ChickenPal')" species-id="ChickenPal" :size="36" />
-            <div style="flex: 1; min-width: 0;">
-              <strong style="font-size: 13px; color: #f8fafc;">皮皮鸡 · 产蛋</strong>
-              <div class="wb-muted" style="font-size: 11px;">牧场之主+恶魔手+卓绝+吸血鬼</div>
+            <div class="wb-pipe-item" @click="jumpPreset('breed_cowpal_ranch', 'Cowpal')">
+              <PalAvatar :species="speciesMap.get('Cowpal')" species-id="Cowpal" :size="32" />
+              <strong style="color: #f8fafc; font-size: 12.5px; flex: 1;">波霸牛 · 产奶</strong>
+              <span class="wb-action-jump">配种 ↗</span>
             </div>
-            <n-button size="tiny" quaternary type="primary" @click="jumpPreset('breed_chicken_ranch', 'ChickenPal')">配种</n-button>
-          </div>
-          <div class="wb-pipeline-pal-box">
-            <PalAvatar :species="speciesMap.get('SoldierBee')" species-id="SoldierBee" :size="36" />
-            <div style="flex: 1; min-width: 0;">
-              <strong style="font-size: 13px; color: #f8fafc;">骑士蜂 · 蜂蜜</strong>
-              <div class="wb-muted" style="font-size: 11px;">牧场之主+恶魔手+卓绝+吸血鬼</div>
+            <div class="wb-pipe-item" @click="jumpPreset('breed_chicken_ranch', 'ChickenPal')">
+              <PalAvatar :species="speciesMap.get('ChickenPal')" species-id="ChickenPal" :size="32" />
+              <strong style="color: #f8fafc; font-size: 12.5px; flex: 1;">皮皮鸡 · 产蛋</strong>
+              <span class="wb-action-jump">配种 ↗</span>
             </div>
-            <n-button size="tiny" quaternary type="primary" @click="jumpPreset('breed_soldier_bee_ranch', 'SoldierBee')">配种</n-button>
+            <div class="wb-pipe-item" @click="jumpPreset('breed_soldier_bee_ranch', 'SoldierBee')">
+              <PalAvatar :species="speciesMap.get('SoldierBee')" species-id="SoldierBee" :size="32" />
+              <strong style="color: #f8fafc; font-size: 12.5px; flex: 1;">骑士蜂 · 蜂蜜</strong>
+              <span class="wb-action-jump">配种 ↗</span>
+            </div>
           </div>
         </div>
 
-        <div class="wb-cake-grid">
-          <div v-for="ck in CAKE_TYPES_1_1" :key="ck.nameZh" class="wb-acq-mini-card">
-            <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px;">
-              <strong style="font-size: 13px; color: #f8fafc;">{{ ck.nameZh }}</strong>
-              <span style="font-size: 11px; color: #5eead4; font-weight: 600;">{{ ck.effectTagZh }}</span>
+        <!-- 5 种蛋糕横向速查 -->
+        <div style="padding-top: 12px; border-top: 1px solid var(--wb-border);">
+          <div style="font-size: 12.5px; font-weight: 700; color: #cbd5e1; margin-bottom: 8px;">1.0 / 1.1 五种配种蛋糕怎么选</div>
+          <div class="wb-cake-grid">
+            <div v-for="ck in CAKE_TYPES_1_1" :key="ck.nameZh" class="wb-cake-tile">
+              <div style="display: flex; align-items: center; gap: 6px;">
+                <img :src="ck.iconPath" alt="" style="width: 20px; height: 20px; object-fit: contain;" />
+                <strong style="font-size: 12.5px; color: #f8fafc;">{{ ck.nameZh }}</strong>
+              </div>
+              <div style="font-size: 11.5px; color: #5eead4; font-weight: 600; margin-top: 4px;">{{ ck.effectTagZh }}</div>
+              <div class="wb-muted" style="font-size: 11px; margin-top: 2px;">{{ ck.useCaseZh }}</div>
             </div>
-            <div class="wb-muted" style="font-size: 11.5px; margin-top: 4px; line-height: 1.45;">{{ ck.useCaseZh }}</div>
           </div>
         </div>
-      </section>
 
-      <!-- Step 4: 手术台 vs 配种分工矩阵 -->
-      <section class="wb-card" style="display: flex; flex-direction: column; gap: 10px;">
-        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-          <span class="wb-step-num">04</span>
-          <strong style="font-size: 14px; color: #f8fafc;">帕鲁手术台（Lv.38）省蛋糕分工：哪些别傻孵、哪些必须配</strong>
-        </div>
-        <div class="wb-card-grid-3">
-          <div class="wb-guide-subpanel">
-            <div class="wb-guide-sublabel" style="color: #6ee7b7;">手术台常驻（建好花金币直打）</div>
-            <ul class="wb-guide-list">
-              <li>打工：<strong>社畜</strong>、认真、<strong>不眠</strong>、工作狂、积极思维、节食大师</li>
-              <li>功能：<strong>博爱主义者</strong>、手下留情、凶猛、游泳健将、矿山首领、采伐领袖</li>
-            </ul>
+        <!-- 手术台省蛋糕 3 栏速查 -->
+        <div style="padding-top: 12px; border-top: 1px solid var(--wb-border);">
+          <div style="display: flex; align-items: center; gap: 7px; margin-bottom: 8px;">
+            <img :src="'./icons/ui/T_icon_buildup.webp'" alt="" style="width: 18px; height: 18px;" />
+            <strong style="font-size: 12.5px; color: #cbd5e1;">Lv.38 帕鲁手术台分工（配种只锁右栏，前两栏直接上手术台打！）</strong>
           </div>
-          <div class="wb-guide-subpanel">
-            <div class="wb-guide-sublabel" style="color: #5eead4;">永久芯片（买一次无限植入）</div>
-            <ul class="wb-guide-list">
-              <li><strong>小型聚落悬赏官(74,-487)</strong>：工匠精神、顽强肉体、脑筋</li>
-              <li><strong>帕鲁竞技场(633,16)</strong>：<strong>沉着冷静</strong>、<strong>运动健将</strong>、无限精力</li>
-            </ul>
-          </div>
-          <div class="wb-guide-subpanel">
-            <div class="wb-guide-sublabel" style="color: #fcd34d;">必须配种遗传 / 一次性植入体</div>
-            <ul class="wb-guide-list">
-              <li><strong>世界树虹词</strong>：双刃圣剑、恶魔之手、次元跳跃、破坏神、守护圣盾</li>
-              <li><strong>突变/神兽/常规虹词</strong>：不死之身、特殊体质、育婴师、传说、魔女、永炎、侵略者、鬼神、卓绝、神速、吸血鬼、牧场之主</li>
-            </ul>
+          <div class="wb-card-grid-3">
+            <div class="wb-surgery-col">
+              <div class="wb-surgery-col-head is-ok">手术台常驻（金币直打）</div>
+              <div class="wb-tag-cloud">
+                <span v-for="t in ['社畜', '不眠', '博爱主义者', '凶猛', '认真', '工作狂', '手下留情', '游泳健将', '矿山/采伐']" :key="t" class="wb-kw-pill">{{ t }}</span>
+              </div>
+            </div>
+            <div class="wb-surgery-col">
+              <div class="wb-surgery-col-head is-teal">永久芯片（买一次无限打）</div>
+              <div class="wb-tag-cloud">
+                <span class="wb-kw-pill is-teal">悬赏：工匠精神</span>
+                <span class="wb-kw-pill is-teal">悬赏：顽强肉体</span>
+                <span class="wb-kw-pill is-teal">悬赏：脑筋</span>
+                <span class="wb-kw-pill is-teal">竞技场：沉着冷静</span>
+                <span class="wb-kw-pill is-teal">竞技场：运动健将</span>
+                <span class="wb-kw-pill is-teal">竞技场：无限精力</span>
+              </div>
+            </div>
+            <div class="wb-surgery-col">
+              <div class="wb-surgery-col-head is-gold">必须配种遗传 / 一次性植入</div>
+              <div class="wb-tag-cloud">
+                <span v-for="t in ['双刃圣剑', '恶魔之手', '次元跳跃', '破坏神', '不死之身', '特殊体质', '育婴师', '鬼神', '卓绝技艺', '神速', '吸血鬼', '传说/魔女/永炎/侵略者']" :key="t" class="wb-kw-pill is-gold">{{ t }}</span>
+              </div>
+            </div>
           </div>
         </div>
       </section>
     </template>
 
-    <!-- ==================== TAB 3: 战斗克制与体系速查 ==================== -->
+    <!-- ==================== TAB 3: 属性克制与三大实战流派 ==================== -->
     <template v-else-if="activeChapter === 'combat_matrix'">
-      <section class="wb-card" style="display: flex; flex-direction: column; gap: 12px;">
-        <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
-          <strong style="font-size: 14.5px; color: #f8fafc;">一、九属性克制速查（克制 2× · 被克 0.5× · 同属技 +20%）</strong>
+      <!-- 九属性克制极简图标矩阵 -->
+      <section class="wb-card" style="display: flex; flex-direction: column; gap: 10px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px;">
+          <strong style="font-size: 14px; color: #f8fafc;">一、九属性克制速查（克制 2× · 被克 0.5× · 同属技 +20%）</strong>
         </div>
-        <div class="wb-card-grid-3">
-          <div v-for="rule in ELEMENT_COUNTER_RULES" :key="rule.attacker" class="wb-acq-mini-card">
-            <div style="display: flex; align-items: center; gap: 7px; margin-bottom: 4px; flex-wrap: wrap;">
-              <span style="display: inline-flex; align-items: center; gap: 4px;">
-                <img :src="getElementIcon(rule.attacker)" alt="" style="width: 15px; height: 15px;" />
-                <strong style="font-size: 13px; color: #f8fafc;">{{ getElementLabel(rule.attacker, lang) }}</strong>
+        <div class="wb-el-matrix">
+          <div v-for="rule in ELEMENT_COUNTER_RULES" :key="rule.attacker" class="wb-el-matrix-item">
+            <span style="display: inline-flex; align-items: center; gap: 4px;">
+              <img :src="getElementIcon(rule.attacker)" alt="" style="width: 16px; height: 16px;" />
+              <strong style="font-size: 12.5px; color: #f8fafc;">{{ getElementLabel(rule.attacker, lang) }}</strong>
+            </span>
+            <ArrowRight :size="12" class="wb-muted" />
+            <span v-if="rule.strongAgainst.length > 0" style="display: inline-flex; gap: 4px;">
+              <span v-for="t in rule.strongAgainst" :key="t" class="wb-el-chip is-counter">
+                <img :src="getElementIcon(t)" alt="" style="width: 13px; height: 13px;" />
+                {{ getElementLabel(t, lang) }}
               </span>
-              <ArrowRight :size="12" class="wb-muted" />
-              <template v-if="rule.strongAgainst.length > 0">
-                <span v-for="t in rule.strongAgainst" :key="t" class="wb-el-chip is-counter">
-                  <img :src="getElementIcon(t)" alt="" style="width: 13px; height: 13px;" />
-                  {{ getElementLabel(t, lang) }}
-                </span>
-              </template>
-              <span v-else class="wb-muted" style="font-size: 11.5px;">无克制</span>
-            </div>
-            <div class="wb-muted" style="font-size: 11.5px;">{{ rule.noteZh }}</div>
+            </span>
+            <span v-else class="wb-muted" style="font-size: 11.5px;">无克制</span>
+            <span class="wb-muted" style="font-size: 11px; margin-left: auto;">{{ rule.shortNoteZh }}</span>
           </div>
         </div>
       </section>
 
+      <!-- 三大实战流派并排对比 -->
       <section class="wb-card" style="display: flex; flex-direction: column; gap: 12px;">
-        <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
-          <strong style="font-size: 14.5px; color: #f8fafc;">二、人形帕鲁体系 vs 纯帕鲁体系（严禁混搭）</strong>
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+          <strong style="font-size: 14px; color: #f8fafc;">二、1.1 三大主流毕业流派对比（切忌混搭）</strong>
           <n-button size="tiny" secondary type="primary" @click="emit('navigate', 'teams')">
             <template #icon><Swords :size="13" /></template>
-            去「配队与备战」照抄完整 6 套阵容
+            去「配队与备战」照抄完整 5 槽方案
           </n-button>
         </div>
-        <div class="wb-card-grid-2">
-          <div class="wb-guide-subpanel">
-            <div class="wb-guide-sublabel" style="color: #5eead4;">路线 A · 人形帕鲁体系（玩家拿枪 C）</div>
-            <ul class="wb-guide-list">
-              <li><strong>核心底座</strong>：4★ 墨罗娜(+80%) + 蓝小鲨(+20%) + 红小鲨(+20%) = +120% 玩家攻。</li>
-              <li><strong>灵活后 2 槽</strong>：打 Boss 带「召唤转属(+50%) + 对应克制(+40%)」，刷本带「白真雪雀(+50%装弹) + 武器增伤/护盾」。</li>
-              <li><strong>词条统一</strong>：全队 5 只「突袭指挥官 + 铁壁军师 + 装填大师 + 特殊体质」，<strong>不带双刃/鬼神</strong>。</li>
-            </ul>
-          </div>
-          <div class="wb-guide-subpanel">
-            <div class="wb-guide-sublabel" style="color: #fcd34d;">路线 B · 纯帕鲁体系（主力帕鲁 C）</div>
-            <ul class="wb-guide-list">
-              <li><strong>核心乘区</strong>：波鲁杰克斯(30层+150%攻防) + 织夜鹿(+80%帕攻) + 同系+30% + 丹烽/贝菈露洁/霄龙/双骑。</li>
-              <li><strong>保命关键</strong>：玩家轻点射续 30 层，绝不能暴毙（一倒清层），第 5 槽常备 4★ 艾基鲁迦 80% 护盾减伤。</li>
-              <li><strong>词条统一</strong>：主 C 满攻 + 不死之身吸血；4 辅助纯防「守护圣盾 + 金刚之躯 + 特殊体质 + 铁壁军师」，<strong>不混墨罗娜/突袭</strong>。</li>
+        <div class="wb-card-grid-3">
+          <div v-for="arc in COMBAT_ARCHETYPES" :key="arc.id" class="wb-archetype-col">
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap;">
+              <strong style="font-size: 13.5px;" :style="{ color: arc.accentColor }">{{ arc.titleZh }}</strong>
+              <span class="wb-muted" style="font-size: 11px;">{{ arc.badgeZh }}</span>
+            </div>
+            <div style="display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0;">
+              <button
+                v-for="pid in arc.palIds"
+                :key="pid"
+                type="button"
+                class="wb-avatar-click"
+                :title="formatSpeciesDisplayName(pid, speciesMap, lang)"
+                @click="emit('open-codex', pid)"
+              >
+                <PalAvatar :species="speciesMap.get(pid)" :species-id="pid" :size="32" />
+              </button>
+            </div>
+            <ul class="wb-boss-short-list">
+              <li v-for="(pt, i) in arc.points" :key="i">{{ pt }}</li>
             </ul>
           </div>
         </div>
       </section>
 
+      <!-- T0 果实 vs 陷阱技 -->
       <section class="wb-card" style="display: flex; flex-direction: column; gap: 10px;">
-        <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
-          <strong style="font-size: 14.5px; color: #f8fafc;">三、主动技取舍：5 颗 T0 必刷果实 vs 7 大陷阱技能</strong>
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+          <strong style="font-size: 14px; color: #f8fafc;">三、主动技取舍：T0 必刷 5 果实 vs 7 大陷阱技</strong>
           <n-button size="tiny" quaternary type="info" @click="emit('open-skill-guide')">
-            查全部技能与农园突变获取 <template #icon><ArrowRight :size="12" /></template>
+            查看全部技能与农园获取 <template #icon><ArrowRight :size="12" /></template>
           </n-button>
         </div>
         <div class="wb-card-grid-2">
-          <div class="wb-guide-subpanel">
-            <div class="wb-guide-sublabel" style="color: #6ee7b7;">必刷 T0 果实（脱手 / 脚下多段 / 短 CD）</div>
-            <ul class="wb-guide-list">
-              <li v-for="m in t0Fruits" :key="m.id">
-                <strong style="color: #eef2f4;">{{ activeSkillMap.get(m.id)?.nameZh ?? m.id }}</strong>：{{ m.verdictZh }}
-              </li>
-            </ul>
+          <div class="wb-surgery-col">
+            <div class="wb-surgery-col-head is-ok">T0 必刷果实（脱手 / 多段 / 短 CD）</div>
+            <div style="display: flex; flex-direction: column; gap: 6px; margin-top: 6px;">
+              <div v-for="m in t0Fruits" :key="m.id" style="display: flex; align-items: center; gap: 7px; font-size: 12px;">
+                <img
+                  v-if="activeSkillMap.get(m.id)?.element && activeSkillMap.get(m.id)?.element !== 'None'"
+                  :src="getElementIcon(activeSkillMap.get(m.id)!.element as any)"
+                  alt=""
+                  style="width: 14px; height: 14px; flex-shrink: 0;"
+                />
+                <strong style="color: #eef2f4; flex-shrink: 0;">{{ activeSkillMap.get(m.id)?.nameZh }}</strong>
+                <span class="wb-muted" style="font-size: 11.5px;">{{ m.verdictZh }}</span>
+              </div>
+            </div>
           </div>
-          <div class="wb-guide-subpanel">
-            <div class="wb-guide-sublabel" style="color: #fca5a5;">7 大实战陷阱技（站桩僵直/自爆，务必换掉）</div>
-            <ul class="wb-guide-list">
-              <li v-for="t in TRAP_SKILL_LIST" :key="t.id">
-                <strong style="color: #fecaca;">{{ activeSkillMap.get(t.id)?.nameZh ?? t.id }}（{{ t.badgeZh }}）</strong>：{{ t.verdictZh }}
-              </li>
-            </ul>
+          <div class="wb-surgery-col">
+            <div class="wb-surgery-col-head is-err">7 大陷阱技（僵直 / 自爆，务必用果实换掉）</div>
+            <div class="wb-tag-cloud" style="margin-top: 8px;">
+              <span v-for="t in TRAP_SKILL_LIST" :key="t.id" class="wb-kw-pill is-err">
+                {{ activeSkillMap.get(t.id)?.nameZh }} · {{ t.badgeZh }}
+              </span>
+            </div>
           </div>
         </div>
       </section>
     </template>
 
-    <!-- ==================== TAB 4: 据点满书与技能书渠道 ==================== -->
+    <!-- ==================== TAB 4: 暗系满书与技能书 ==================== -->
     <template v-else>
       <section class="wb-card" style="display: flex; flex-direction: column; gap: 12px;">
-        <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
-          <div>
-            <strong style="font-size: 14.5px; color: #f8fafc;">一、暗系夜行满书 9 工种毕业表（省下吸血鬼槽，4 槽纯工速 +245%）</strong>
-            <div class="wb-muted" style="font-size: 12px; margin-top: 3px;">
-              配种只需锁住「恶魔之手 + 卓绝技艺」，后两条「工匠精神 + 社畜」直接上 Lv.38 帕鲁手术台补齐！
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+          <div style="display: flex; align-items: center; gap: 8px;">
+            <img :src="'./icons/base/factory.webp'" alt="" style="width: 24px; height: 24px;" />
+            <div>
+              <strong style="font-size: 14px; color: #f8fafc;">一、暗系夜行满书 9 工种毕业表（省吸血鬼格，4 槽工速 +245%）</strong>
+              <div class="wb-muted" style="font-size: 11.5px;">配种只锁「恶魔之手 + 卓绝技艺」，「工匠精神 + 社畜」直接上手术台打！</div>
             </div>
           </div>
           <n-button size="tiny" secondary type="primary" @click="emit('navigate', 'base')">
@@ -729,56 +696,56 @@ function jumpPreset(presetId: string, fallbackSpeciesId: string) {
         </div>
 
         <div class="wb-card-grid-3">
-          <div v-for="preset in nocturnalWorkPresets" :key="preset.id" class="wb-pipeline-pal-box">
+          <div
+            v-for="preset in nocturnalWorkPresets"
+            :key="preset.id"
+            class="wb-pipe-item"
+            @click="emit('breed-with-passives', { speciesId: preset.speciesId, passiveIds: preset.passiveIds })"
+          >
             <PalAvatar :species="speciesMap.get(preset.speciesId)" :species-id="preset.speciesId" :size="36" />
             <div style="flex: 1; min-width: 0;">
-              <strong style="font-size: 13px; color: #f8fafc;">{{ preset.label }}</strong>
-              <div style="font-size: 11px; color: #5eead4;">{{ preset.roleTag }}</div>
+              <div style="display: flex; align-items: center; gap: 5px;">
+                <img v-if="WORK_PRESET_ICONS[preset.id]" :src="WORK_PRESET_ICONS[preset.id]" alt="" style="width: 14px; height: 14px;" />
+                <strong style="font-size: 12.5px; color: #f8fafc;">{{ preset.label }}</strong>
+              </div>
+              <div style="font-size: 11px; color: #5eead4; margin-top: 2px;">{{ preset.roleTag }}</div>
             </div>
-            <n-button
-              size="tiny"
-              quaternary
-              type="primary"
-              @click="emit('breed-with-passives', { speciesId: preset.speciesId, passiveIds: preset.passiveIds })"
-            >
-              配种
-            </n-button>
+            <span class="wb-action-jump">配种 ↗</span>
           </div>
         </div>
       </section>
 
       <section class="wb-card" style="display: flex; flex-direction: column; gap: 10px;">
-        <strong style="font-size: 14.5px; color: #f8fafc;">二、应用技能书（工作适应性 +1）五大刷法</strong>
-        <div class="wb-card-grid-3">
-          <div v-for="ch in WORK_BOOK_ACQUISITION_CHANNELS" :key="ch.titleZh" class="wb-acq-mini-card">
-            <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 4px;">
-              <strong style="font-size: 12.5px; color: #eef2f4;">{{ ch.titleZh }}</strong>
-              <n-tag size="tiny" :bordered="false" style="background: rgba(45,212,191,0.12); color: #5eead4;">{{ ch.tagZh }}</n-tag>
-            </div>
-            <div class="wb-muted" style="font-size: 11.5px; line-height: 1.5;">{{ ch.summaryZh }}</div>
-            <div style="font-size: 11px; color: #6ee7b7; margin-top: 5px;">技巧：{{ ch.tipZh }}</div>
-          </div>
-        </div>
-      </section>
-
-      <section class="wb-card" style="display: flex; flex-direction: column; gap: 10px;">
-        <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
-          <strong style="font-size: 14.5px; color: #f8fafc;">三、据点挂机种「技能果实农园」3 号位突变速查</strong>
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+          <strong style="font-size: 14px; color: #f8fafc;">二、应用技能书（工作适应性 +1）五大刷法</strong>
           <n-button size="tiny" quaternary type="info" @click="emit('navigate', 'atlas')">
             <template #icon><Compass :size="12" /></template>
-            去地图看野外果实树
+            去地图看点位
           </n-button>
         </div>
         <div class="wb-card-grid-3">
-          <div v-for="row in FRUIT_ORCHARD_HIGHLIGHTS" :key="row.element" class="wb-acq-mini-card">
-            <div style="display: flex; align-items: center; gap: 6px; margin-bottom: 4px;">
-              <img :src="getElementIcon(row.element)" alt="" style="width: 14px; height: 14px;" />
-              <strong style="font-size: 12.5px; color: #eef2f4;">{{ getElementLabel(row.element, lang) }}系农园</strong>
+          <div v-for="(ch, idx) in WORK_BOOK_ACQUISITION_CHANNELS" :key="ch.titleZh" class="wb-book-card">
+            <div style="display: flex; align-items: center; gap: 8px;">
+              <img :src="WORK_BOOK_CHANNEL_ICONS[idx] || './icons/map/treasure_chest.webp'" alt="" style="width: 24px; height: 24px; object-fit: contain;" />
+              <div style="flex: 1; min-width: 0;">
+                <strong style="font-size: 12.5px; color: #f8fafc;">{{ ch.titleZh }}</strong>
+                <div style="font-size: 10.5px; color: #5eead4;">{{ ch.tagZh }}</div>
+              </div>
             </div>
-            <div class="wb-muted" style="font-size: 11.5px;">{{ row.seedHintZh }}</div>
-            <div style="font-size: 11.5px; color: #6ee7b7; margin-top: 4px; font-weight: 600;">
-              → {{ row.targets.map((t) => t.nameZh).join(' / ') }}
-            </div>
+            <div class="wb-muted" style="font-size: 11.5px; line-height: 1.45; margin-top: 6px;">{{ ch.summaryZh }}</div>
+            <div style="font-size: 11px; color: #6ee7b7; margin-top: 4px;">技巧：{{ ch.tipZh }}</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="wb-card" style="display: flex; flex-direction: column; gap: 8px;">
+        <strong style="font-size: 14px; color: #f8fafc;">三、技能果实农园 · 第 3 槽同系突变速查</strong>
+        <div class="wb-el-matrix">
+          <div v-for="row in FRUIT_ORCHARD_HIGHLIGHTS" :key="row.element" class="wb-el-matrix-item">
+            <img :src="getElementIcon(row.element)" alt="" style="width: 15px; height: 15px;" />
+            <strong style="font-size: 12px; color: #eef2f4;">{{ getElementLabel(row.element, lang) }}系</strong>
+            <ArrowRight :size="12" class="wb-muted" />
+            <span style="font-size: 12px; color: #6ee7b7; font-weight: 600;">{{ row.targets.map((t) => t.nameZh).join(' / ') }}</span>
           </div>
         </div>
       </section>

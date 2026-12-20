@@ -21,8 +21,8 @@ const QUEST_PARTNER_PAL: Record<string, string> = {
   Sub_TowerBossAwaken_DesertBoss: 'Horus',
   Sub_TowerBossAwaken_SnowBoss: 'BlackGriffon',
   Sub_TowerBossAwaken_SakurajimaBoss: 'MoonQueen',
-  Sub_TowerBossAwaken_VikingBoss: 'WhiteTiger',
-  Sub_TowerBossAwaken_SorajimaBoss: 'IceHorse',
+  Sub_TowerBossAwaken_VikingBoss: 'SnowTigerBeastMan',
+  Sub_TowerBossAwaken_SorajimaBoss: 'BlueSkyDragon',
   WorldTree_Main_LostMemory: 'WorldTreeDragon',
 };
 
@@ -135,8 +135,8 @@ function shortTowerTitle(qc: { id: string; titleZh: string; titleEn: string }): 
     Sub_TowerBossAwaken_DesertBoss: '马库斯 · 荷鲁斯',
     Sub_TowerBossAwaken_SnowBoss: '维克多 · 异构格里芬',
     Sub_TowerBossAwaken_SakurajimaBoss: '纱夜 · 辉月伊',
-    Sub_TowerBossAwaken_VikingBoss: '比约恩 · 冰棘兽',
-    Sub_TowerBossAwaken_SorajimaBoss: '空岛塔主 · 终局高塔',
+    Sub_TowerBossAwaken_VikingBoss: '比约恩 · 霜牙王',
+    Sub_TowerBossAwaken_SorajimaBoss: '奥莉 · 霄龙',
   };
   return map[qc.id] ?? qc.titleZh;
 }
