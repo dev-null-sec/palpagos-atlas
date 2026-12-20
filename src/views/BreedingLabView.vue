@@ -23,7 +23,7 @@ import {
   type BreedingPreset,
   type BreedingPresetCategory,
 } from '@/data/breeding-presets';
-import { TEAM_PRESETS, TEAM_TRACK_META, type TeamMemberPreset, type TeamPreset, type TeamTrack } from '@/data/team-presets';
+import { TEAM_PRESETS, TEAM_TRACK_META, type TeamFlexOption, type TeamMemberPreset, type TeamPreset, type TeamTrack } from '@/data/team-presets';
 import { useToast } from '@/utils/toast';
 import PassiveBadge from '@/components/PassiveBadge.vue';
 import PalAvatar from '@/components/PalAvatar.vue';
@@ -51,6 +51,7 @@ const emit = defineEmits<{
 const toast = useToast();
 const activeSubTab = ref<'breeding' | 'lookup' | 'supreme' | 'teams'>(props.initialSubTab || 'breeding');
 const selectedTeamId = ref<string>(TEAM_PRESETS[0]?.id ?? '');
+const selectedFlexBySlot = ref<Record<string, string>>({});
 const targetSpeciesId = ref(props.initialTargetSpeciesId || 'Anubis');
 const requiredPassiveIds = ref<string[]>(['CraftSpeed_up2', 'CraftSpeed_up3']);
 const inventoryOnly = ref(true);
@@ -212,21 +213,68 @@ const ownedPalsByCanonical = computed(() => {
   return map;
 });
 
+function resolveActiveMember(teamId: string, index: number, member: TeamMemberPreset) {
+  const flexKey = `${teamId}:${index}`;
+  const chosenId = selectedFlexBySlot.value[flexKey];
+  const flexList = member.flexOptions ?? [];
+  const chosenFlex: TeamFlexOption | undefined =
+    flexList.length > 0
+      ? flexList.find((o) => o.speciesId === chosenId) ?? flexList[0]
+      : undefined;
+  return {
+    flexKey,
+    flexOptions: flexList,
+    chosenFlex,
+    speciesId: chosenFlex?.speciesId ?? member.speciesId,
+    passiveIds: chosenFlex?.passiveIds ?? member.passiveIds,
+    activeSkillIds: chosenFlex?.activeSkillIds ?? member.activeSkillIds,
+    whyZh: chosenFlex?.whyZh ?? member.whyZh,
+    mustCondenseStar: chosenFlex?.mustCondenseStar ?? member.mustCondenseStar ?? 4,
+  };
+}
+
+function selectFlexOption(flexKey: string, speciesId: string) {
+  selectedFlexBySlot.value = {
+    ...selectedFlexBySlot.value,
+    [flexKey]: speciesId,
+  };
+}
+
 function resolveTeamOwnership(team: TeamPreset) {
   const cursor = new Map<string, number>();
   let readySlots = 0;
   let fourStarSlots = 0;
+  let coreSlots = 0;
+  let coreReady = 0;
   const slots = team.members.map((member, index) => {
-    const list = ownedPalsByCanonical.value.get(member.speciesId) ?? [];
-    const idx = cursor.get(member.speciesId) ?? 0;
-    cursor.set(member.speciesId, idx + 1);
+    const resolved = resolveActiveMember(team.id, index, member);
+    const isFlex = resolved.flexOptions.length > 0;
+    const list = ownedPalsByCanonical.value.get(resolved.speciesId) ?? [];
+    const idx = cursor.get(resolved.speciesId) ?? 0;
+    cursor.set(resolved.speciesId, idx + 1);
     const assigned = list[idx] ?? null;
     if (assigned) readySlots += 1;
-    if (assigned && assigned.condensationStar >= (member.mustCondenseStar ?? 4)) fourStarSlots += 1;
+    if (assigned && assigned.condensationStar >= resolved.mustCondenseStar) fourStarSlots += 1;
+    if (!isFlex) {
+      coreSlots += 1;
+      if (assigned) coreReady += 1;
+    }
     return {
       index,
       member,
-      species: speciesMap.value.get(member.speciesId),
+      isFlex,
+      flexKey: resolved.flexKey,
+      flexOptions: resolved.flexOptions.map((opt) => ({
+        ...opt,
+        species: speciesMap.value.get(opt.speciesId),
+        ownedCount: (ownedPalsByCanonical.value.get(opt.speciesId) ?? []).length,
+      })),
+      activeSpeciesId: resolved.speciesId,
+      activePassiveIds: resolved.passiveIds,
+      activeSkillIds: resolved.activeSkillIds,
+      activeWhyZh: resolved.whyZh,
+      mustCondenseStar: resolved.mustCondenseStar,
+      species: speciesMap.value.get(resolved.speciesId),
       assignedPal: assigned,
       totalOwnedOfSpecies: list.length,
     };
@@ -236,6 +284,9 @@ function resolveTeamOwnership(team: TeamPreset) {
     slots,
     readySlots,
     fourStarSlots,
+    coreSlots,
+    coreReady,
+    flexSlotCount: team.members.length - coreSlots,
     totalSlots: team.members.length,
   };
 }
@@ -252,16 +303,16 @@ const activeTeamEval = computed(
   () => teamEvaluations.value.find((e) => e.team.id === selectedTeamId.value) ?? teamEvaluations.value[0]
 );
 
-function breedTeamMember(member: TeamMemberPreset) {
-  targetSpeciesId.value = member.speciesId;
-  requiredPassiveIds.value = member.passiveIds.slice(0, 4);
+function breedTeamSlot(speciesId: string, passiveIds: string[]) {
+  targetSpeciesId.value = speciesId;
+  requiredPassiveIds.value = passiveIds.slice(0, 4);
   activeSubTab.value = 'breeding';
-  const name = formatSpeciesDisplayName(member.speciesId, speciesMap.value, props.lang);
-  toast.info(`已填入「${name}」与 4 条推荐词条`);
+  const name = formatSpeciesDisplayName(speciesId, speciesMap.value, props.lang);
+  toast.info(`已填入「${name}」与 ${Math.min(4, passiveIds.length)} 条推荐词条`);
 }
 
-function lookupTeamMember(member: TeamMemberPreset) {
-  comboTarget.value = member.speciesId;
+function lookupTeamSpecies(speciesId: string) {
+  comboTarget.value = speciesId;
   reverseRequiredParentId.value = '';
   lookupMode.value = 'reverse';
   activeSubTab.value = 'lookup';
@@ -1793,7 +1844,7 @@ function formatLocation(pal: ParsedPalInstance): string {
                 :status="activeTeamEval.readySlots === activeTeamEval.totalSlots ? 'success' : 'info'"
               />
               <span class="wb-muted tabular-nums" style="font-size: 11px;">
-                其中已满 4 星 {{ activeTeamEval.fourStarSlots }} / {{ activeTeamEval.totalSlots }} 槽位
+                核心 {{ activeTeamEval.coreReady }}/{{ activeTeamEval.coreSlots }} · 灵活 {{ activeTeamEval.flexSlotCount }} 槽 · 满 4★ {{ activeTeamEval.fourStarSlots }}/{{ activeTeamEval.totalSlots }}
               </span>
             </div>
           </div>
@@ -1814,19 +1865,29 @@ function formatLocation(pal: ParsedPalInstance): string {
           </div>
         </section>
 
-        <!-- 5 帕协同槽位网格 -->
+        <!-- 5 帕协同槽位网格（核心位 + 可点选切换的灵活替补位） -->
         <div class="wb-team-grid">
           <article
             v-for="slot in activeTeamEval.slots"
             :key="`${activeTeamEval.team.id}-${slot.index}`"
             class="wb-card wb-team-card"
-            :class="{ 'is-owned': Boolean(slot.assignedPal) }"
+            :class="{
+              'is-owned': Boolean(slot.assignedPal),
+              'is-flex': slot.isFlex,
+            }"
           >
             <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
-              <span class="wb-muted tabular-nums" style="font-size: 11.5px; font-weight: 600;">
-                {{ slot.index + 1 }} · {{ slot.member.roleLabel }}
+              <span class="wb-muted tabular-nums" style="font-size: 11.5px; font-weight: 600; display: inline-flex; align-items: center; gap: 5px; min-width: 0;">
+                <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{{ slot.index + 1 }} · {{ slot.member.roleLabel }}</span>
               </span>
               <span
+                v-if="slot.isFlex"
+                class="wb-slot-badge is-flex"
+              >
+                灵活 {{ slot.flexOptions.length }}选1
+              </span>
+              <span
+                v-else
                 style="display: inline-flex; align-items: center; gap: 4px; font-size: 11px; flex-shrink: 0;"
                 :style="{ color: slot.assignedPal ? 'var(--wb-emerald)' : 'var(--wb-muted)' }"
               >
@@ -1836,12 +1897,12 @@ function formatLocation(pal: ParsedPalInstance): string {
             </div>
 
             <div style="display: flex; align-items: center; gap: 10px;">
-              <PalAvatar :species="slot.species" :species-id="slot.member.speciesId" :size="44" />
+              <PalAvatar :species="slot.species" :species-id="slot.activeSpeciesId" :size="44" />
               <div style="flex: 1; min-width: 0;">
                 <span class="wb-pal-name-row">
                   <PalElementIcons :elements="slot.species?.elements" :size="14" :lang="lang" />
                   <strong style="font-size: 14px; color: #f8fafc; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
-                    {{ formatSpeciesDisplayName(slot.member.speciesId, speciesMap, lang) }}
+                    {{ formatSpeciesDisplayName(slot.activeSpeciesId, speciesMap, lang) }}
                   </strong>
                 </span>
                 <div class="wb-muted tabular-nums" style="font-size: 11px; margin-top: 2px;">
@@ -1853,21 +1914,21 @@ function formatLocation(pal: ParsedPalInstance): string {
                     <template v-if="slot.totalOwnedOfSpecies > 1"> · 库{{ slot.totalOwnedOfSpecies }}</template>
                   </template>
                   <template v-else>
-                    建议 {{ slot.member.mustCondenseStar ?? 4 }}★ · 库{{ slot.totalOwnedOfSpecies }}
+                    建议 {{ slot.mustCondenseStar }}★ · 库{{ slot.totalOwnedOfSpecies }}
                   </template>
                 </div>
               </div>
             </div>
 
             <p style="margin: 0; font-size: 11.5px; color: var(--wb-muted); line-height: 1.5;">
-              {{ slot.member.whyZh }}
+              {{ slot.activeWhyZh }}
             </p>
 
             <div style="display: flex; flex-direction: column; gap: 5px;">
               <span class="wb-muted" style="font-size: 11px;">推荐词条</span>
               <div style="display: flex; flex-wrap: wrap; gap: 4px;">
                 <PassiveBadge
-                  v-for="pid in slot.member.passiveIds"
+                  v-for="pid in slot.activePassiveIds"
                   :key="pid"
                   :skill-id="pid"
                   :skill-map="passiveMap"
@@ -1880,7 +1941,7 @@ function formatLocation(pal: ParsedPalInstance): string {
               <span class="wb-muted" style="font-size: 11px;">推荐主动技</span>
               <div style="display: flex; flex-wrap: wrap; gap: 4px;">
                 <span
-                  v-for="skId in slot.member.activeSkillIds"
+                  v-for="skId in slot.activeSkillIds"
                   :key="skId"
                   class="wb-team-skill-pill"
                 >
@@ -1892,6 +1953,29 @@ function formatLocation(pal: ParsedPalInstance): string {
                   />
                   <span>{{ formatActiveSkillName(skId) }}</span>
                 </span>
+              </div>
+            </div>
+
+            <!-- 灵活替补位切换条（点选实时更换物种、技能、库存判定与配种目标） -->
+            <div v-if="slot.isFlex" class="wb-flex-box">
+              <div class="wb-flex-head">
+                <span>{{ slot.member.flexTitle || '可选替补' }}</span>
+                <span class="wb-muted">点选切换</span>
+              </div>
+              <div class="wb-flex-strip">
+                <button
+                  v-for="opt in slot.flexOptions"
+                  :key="opt.speciesId"
+                  type="button"
+                  class="wb-flex-chip"
+                  :class="{ 'is-active': slot.activeSpeciesId === opt.speciesId }"
+                  :title="`${formatSpeciesDisplayName(opt.speciesId, speciesMap, lang)}：${opt.whyZh}`"
+                  @click="selectFlexOption(slot.flexKey, opt.speciesId)"
+                >
+                  <PalAvatar :species="opt.species" :species-id="opt.speciesId" :size="18" />
+                  <span>{{ opt.tagZh }}</span>
+                  <span v-if="opt.ownedCount > 0" class="wb-flex-owned-dot" />
+                </button>
               </div>
             </div>
 
@@ -1909,7 +1993,7 @@ function formatLocation(pal: ParsedPalInstance): string {
                 v-else
                 size="tiny"
                 quaternary
-                @click="lookupTeamMember(slot.member)"
+                @click="lookupTeamSpecies(slot.activeSpeciesId)"
               >
                 查配方
               </n-button>
@@ -1918,7 +2002,7 @@ function formatLocation(pal: ParsedPalInstance): string {
                   v-if="slot.assignedPal"
                   size="tiny"
                   quaternary
-                  @click="lookupTeamMember(slot.member)"
+                  @click="lookupTeamSpecies(slot.activeSpeciesId)"
                 >
                   配方
                 </n-button>
@@ -1926,7 +2010,7 @@ function formatLocation(pal: ParsedPalInstance): string {
                   size="tiny"
                   secondary
                   type="primary"
-                  @click="breedTeamMember(slot.member)"
+                  @click="breedTeamSlot(slot.activeSpeciesId, slot.activePassiveIds)"
                 >
                   按此配种
                 </n-button>

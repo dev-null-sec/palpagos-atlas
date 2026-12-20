@@ -1424,6 +1424,90 @@ body,
   border: 1px solid var(--wb-border);
 }
 
+.wb-team-card.is-flex {
+  border-style: dashed;
+  border-color: rgba(56, 189, 248, 0.34);
+}
+
+.wb-team-card.is-flex.is-owned {
+  border-style: solid;
+  border-color: rgba(52, 211, 153, 0.38);
+}
+
+.wb-slot-badge.is-flex {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.14);
+  color: #7dd3fc;
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.wb-flex-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 7px 8px;
+  border-radius: 8px;
+  background: rgba(8, 13, 16, 0.56);
+  border: 1px solid rgba(56, 189, 248, 0.18);
+}
+
+.wb-flex-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 10.5px;
+  color: #7dd3fc;
+  font-weight: 600;
+}
+
+.wb-flex-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.wb-flex-chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px 2px 2px;
+  border-radius: 999px;
+  border: 1px solid var(--wb-border);
+  background: rgba(255, 255, 255, 0.035);
+  color: var(--wb-text-soft);
+  font-size: 10.5px;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease;
+}
+
+.wb-flex-chip:hover:not(.is-active) {
+  border-color: rgba(56, 189, 248, 0.45);
+  color: #f8fafc;
+  background: rgba(56, 189, 248, 0.08);
+}
+
+.wb-flex-chip.is-active {
+  border-color: rgba(45, 212, 191, 0.72);
+  background: rgba(45, 212, 191, 0.18);
+  color: #f8fafc;
+  font-weight: 600;
+}
+
+.wb-flex-owned-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--wb-emerald);
+  flex-shrink: 0;
+}
+
 .wb-layer-util-btn {
   display: inline-flex;
   align-items: center;

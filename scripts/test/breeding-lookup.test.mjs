@@ -159,8 +159,37 @@ test('TEAM_PRESETS: 所有 5 帕毕业配队的物种、词条、主动技与异
       for (const sk of m.activeSkillIds) {
         assert.ok(activeSkillIds.has(sk), `配队 ${team.id}/${m.speciesId} 主动技不存在: ${sk}`);
       }
+      if (m.flexOptions) {
+        assert.ok(m.flexOptions.length >= 2, `灵活位 ${team.id}/${m.speciesId} 至少应有 2 个替补选项`);
+        for (const opt of m.flexOptions) {
+          assert.ok(speciesIds.has(opt.speciesId), `灵活位 ${team.id} 替补物种不存在: ${opt.speciesId}`);
+          assert.ok(opt.activeSkillIds.length >= 1 && opt.activeSkillIds.length <= 3, `灵活位 ${team.id}/${opt.speciesId} 主动技数量越界`);
+          for (const sk of opt.activeSkillIds) {
+            assert.ok(activeSkillIds.has(sk), `灵活位 ${team.id}/${opt.speciesId} 主动技不存在: ${sk}`);
+          }
+          for (const pid of opt.passiveIds ?? []) {
+            assert.ok(passiveIds.has(pid), `灵活位 ${team.id}/${opt.speciesId} 词条不存在: ${pid}`);
+            if (team.track === 'human') {
+              assert.ok(!palOnlyDpsPassives.has(pid), `人形帕鲁灵活位 ${team.id}/${opt.speciesId} 不应混入纯帕鲁输出词条 ${pid}`);
+            }
+            if (team.track === 'pal') {
+              assert.ok(!playerOnlyDpsPassives.has(pid), `帕鲁体系灵活位 ${team.id}/${opt.speciesId} 不应混入玩家输出词条 ${pid}`);
+            }
+          }
+        }
+      }
     }
   }
+  const farmTeam = TEAM_PRESETS.find((t) => t.id === 'explore_world_tree_farm');
+  assert.ok(farmTeam, '应包含世界树刷材料队');
+  assert.ok(
+    farmTeam.members.some((m) => m.passiveIds.some((pid) => pid.startsWith('WorldTree_'))),
+    '世界树刷材料队应携带至少 1 个世界树词条以防树/矿接近消失'
+  );
+  assert.ok(
+    farmTeam.members.filter((m) => (m.flexOptions?.length ?? 0) >= 2).length >= 3,
+    '世界树刷材料队应提供 >= 3 个灵活位避免锁死 5 人'
+  );
 });
 
 test('PalAvatar & filters: 移除头像角标与 OR 任一满足切换', () => {
