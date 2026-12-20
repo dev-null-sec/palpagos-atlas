@@ -9,11 +9,11 @@ export const WORK_META: Record<WorkSuitabilityType, { labelZh: string; labelEn: 
   Collection: { labelZh: '采集', labelEn: 'Gathering', icon: './icons/ui/T_icon_palwork_05.webp' },
   Deforest: { labelZh: '伐木', labelEn: 'Lumbering', icon: './icons/ui/T_icon_palwork_06.webp' },
   Mining: { labelZh: '采矿', labelEn: 'Mining', icon: './icons/ui/T_icon_palwork_07.webp' },
-  Transport: { labelZh: '搬运', labelEn: 'Transport', icon: './icons/ui/T_icon_palwork_08.webp' },
-  MonsterFarm: { labelZh: '牧场', labelEn: 'Ranching', icon: './icons/ui/T_icon_palwork_09.webp' },
-  ProductMedicine: { labelZh: '制药', labelEn: 'Medicine', icon: './icons/ui/T_icon_palwork_10.webp' },
-  OilExtraction: { labelZh: '采油', labelEn: 'Oil', icon: './icons/ui/T_icon_palwork_11.webp' },
-  Cool: { labelZh: '冷却', labelEn: 'Cooling', icon: './icons/ui/T_icon_palwork_12.webp' },
+  ProductMedicine: { labelZh: '制药', labelEn: 'Medicine', icon: './icons/ui/T_icon_palwork_08.webp' },
+  OilExtraction: { labelZh: '采油', labelEn: 'Oil', icon: './icons/ui/T_icon_palwork_09.webp' },
+  Cool: { labelZh: '冷却', labelEn: 'Cooling', icon: './icons/ui/T_icon_palwork_10.webp' },
+  Transport: { labelZh: '搬运', labelEn: 'Transport', icon: './icons/ui/T_icon_palwork_11.webp' },
+  MonsterFarm: { labelZh: '牧场', labelEn: 'Ranching', icon: './icons/ui/T_icon_palwork_12.webp' },
 };
 
 export const ELEMENT_META: Record<
@@ -25,10 +25,10 @@ export const ELEMENT_META: Record<
   Water: { labelZh: '水', labelEn: 'Water', color: '#38bdf8', icon: './icons/elements/T_Icon_element_s_02.webp' },
   Electricity: { labelZh: '雷', labelEn: 'Electric', color: '#facc15', icon: './icons/elements/T_Icon_element_s_03.webp' },
   Leaf: { labelZh: '草', labelEn: 'Grass', color: '#34d399', icon: './icons/elements/T_Icon_element_s_04.webp' },
-  Ice: { labelZh: '冰', labelEn: 'Ice', color: '#67e8f9', icon: './icons/elements/T_Icon_element_s_05.webp' },
+  Ice: { labelZh: '冰', labelEn: 'Ice', color: '#67e8f9', icon: './icons/elements/T_Icon_element_s_08.webp' },
   Dragon: { labelZh: '龙', labelEn: 'Dragon', color: '#c084fc', icon: './icons/elements/T_Icon_element_s_06.webp' },
   Earth: { labelZh: '地', labelEn: 'Ground', color: '#d97706', icon: './icons/elements/T_Icon_element_s_07.webp' },
-  Dark: { labelZh: '暗', labelEn: 'Dark', color: '#a78bfa', icon: './icons/elements/T_Icon_element_s_08.webp' },
+  Dark: { labelZh: '暗', labelEn: 'Dark', color: '#a78bfa', icon: './icons/elements/T_Icon_element_s_05.webp' },
 };
 
 export function getElementIcon(el: PalElementType): string {

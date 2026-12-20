@@ -13,6 +13,7 @@ import {
   predictBreedingChild,
 } from '../../src/utils/breeding-lookup.ts';
 import { BREEDING_PRESETS } from '../../src/data/breeding-presets.ts';
+import { ELEMENT_META, WORK_META } from '../../src/utils/work-icons.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '../..');
@@ -87,4 +88,24 @@ test('BREEDING_PRESETS: 所有毕业预设物种与词条均为 game_data.json �
       assert.ok(passiveIds.has(pid), `预设 ${preset.id} 词条 ID 不存在于原版库（会误判 MOD）: ${pid}`);
     }
   }
+});
+
+test('ELEMENT_META & WORK_META: 9 属性图标与 13 工种图标严格匹配实机贴图序号（防冰暗/搬运制药等错位）', () => {
+  // 像素核验：s_05 为暗紫漩涡（暗），s_08 为青蓝雪花（冰）
+  assert.equal(ELEMENT_META.Normal.icon, './icons/elements/T_Icon_element_s_00.webp');
+  assert.equal(ELEMENT_META.Fire.icon, './icons/elements/T_Icon_element_s_01.webp');
+  assert.equal(ELEMENT_META.Water.icon, './icons/elements/T_Icon_element_s_02.webp');
+  assert.equal(ELEMENT_META.Electricity.icon, './icons/elements/T_Icon_element_s_03.webp');
+  assert.equal(ELEMENT_META.Leaf.icon, './icons/elements/T_Icon_element_s_04.webp');
+  assert.equal(ELEMENT_META.Dark.icon, './icons/elements/T_Icon_element_s_05.webp');
+  assert.equal(ELEMENT_META.Dragon.icon, './icons/elements/T_Icon_element_s_06.webp');
+  assert.equal(ELEMENT_META.Earth.icon, './icons/elements/T_Icon_element_s_07.webp');
+  assert.equal(ELEMENT_META.Ice.icon, './icons/elements/T_Icon_element_s_08.webp');
+
+  // 像素核验：08=药水瓶(制药), 09=油桶(采油), 10=雪花(冷却), 11=纸箱(搬运), 12=栅栏(牧场)
+  assert.equal(WORK_META.ProductMedicine.icon, './icons/ui/T_icon_palwork_08.webp');
+  assert.equal(WORK_META.OilExtraction.icon, './icons/ui/T_icon_palwork_09.webp');
+  assert.equal(WORK_META.Cool.icon, './icons/ui/T_icon_palwork_10.webp');
+  assert.equal(WORK_META.Transport.icon, './icons/ui/T_icon_palwork_11.webp');
+  assert.equal(WORK_META.MonsterFarm.icon, './icons/ui/T_icon_palwork_12.webp');
 });
