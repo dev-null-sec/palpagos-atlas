@@ -115,7 +115,18 @@ test('TEAM_PRESETS: 所有 5 帕毕业配队的物种、词条、主动技与异
   const speciesIds = new Set(gameData.species.map((s) => s.id));
   const passiveIds = new Set(gameData.passives.map((p) => p.id));
   const activeSkillIds = new Set(gameData.activeSkills.map((a) => a.id));
-  assert.ok(TEAM_PRESETS.length >= 5, `配队预设数量应 >= 5，实际=${TEAM_PRESETS.length}`);
+  assert.ok(TEAM_PRESETS.length >= 6, `配队预设数量应 >= 6，实际=${TEAM_PRESETS.length}`);
+  assert.ok(TEAM_PRESETS.some((t) => t.id === 'pal_wing_golem_fire'), '应包含丹烽铁血火队');
+  assert.ok(
+    TEAM_PRESETS.some(
+      (t) =>
+        t.track === 'human' &&
+        t.members.some((m) => m.speciesId === 'MonochromeQueen') &&
+        t.members.some((m) => m.speciesId === 'SharkKid') &&
+        t.members.some((m) => m.speciesId === 'SharkKid_Fire')
+    ),
+    '人形帕鲁队应包含 墨罗娜 + 蓝小鲨 + 红小鲨 独立物种叠伤核心'
+  );
 
   const palOnlyDpsPassives = new Set(['WorldTree_ATK', 'WorldTree_ATK_DEF', 'PAL_ALLAttack_up3', 'Noukin']);
   const playerOnlyDpsPassives = new Set(['TrainerATK_UP_1', 'ReloadSpeedUp_Passive']);

@@ -1328,13 +1328,13 @@ body,
 
 .wb-team-hero-meta {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
   padding-top: 10px;
   border-top: 1px solid var(--wb-border);
 }
 
-@media (max-width: 780px) {
+@media (max-width: 1080px) {
   .wb-team-hero-meta {
     grid-template-columns: 1fr;
   }
@@ -1356,6 +1356,10 @@ body,
   color: var(--wb-accent);
   margin-bottom: 3px;
   letter-spacing: 0.02em;
+}
+
+.wb-team-meta-label.is-math {
+  color: #7dd3fc;
 }
 
 .wb-team-meta-label.is-warn {

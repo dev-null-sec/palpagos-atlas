@@ -1760,6 +1760,13 @@ function formatLocation(pal: ParsedPalInstance): string {
                 >
                   {{ activeTeamEval.team.requireUniqueSpecies ? '5 异种' : '允许同种叠加' }}
                 </n-tag>
+                <n-tag
+                  size="tiny"
+                  :bordered="false"
+                  style="background: rgba(245, 185, 66, 0.14); color: #fcd34d;"
+                >
+                  {{ activeTeamEval.team.mathTag }}
+                </n-tag>
               </div>
               <p style="margin: 6px 0 0; font-size: 13px; color: var(--wb-text-soft); line-height: 1.55;">
                 {{ activeTeamEval.team.summaryZh }}
@@ -1793,11 +1800,15 @@ function formatLocation(pal: ParsedPalInstance): string {
 
           <div class="wb-team-hero-meta">
             <div class="wb-team-meta-box">
+              <div class="wb-team-meta-label is-math">强度与乘区测算</div>
+              <div>{{ activeTeamEval.team.mathSummaryZh }}</div>
+            </div>
+            <div class="wb-team-meta-box">
               <div class="wb-team-meta-label">实战循环</div>
               <div>{{ activeTeamEval.team.rotationZh }}</div>
             </div>
             <div class="wb-team-meta-box">
-              <div class="wb-team-meta-label is-warn">叠加规则与避坑</div>
+              <div class="wb-team-meta-label is-warn">平替与避坑</div>
               <div>{{ activeTeamEval.team.caveatZh }}</div>
             </div>
           </div>
