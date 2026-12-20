@@ -1160,6 +1160,69 @@ body,
   border-color: rgba(45, 212, 191, 0.72);
 }
 
+.wb-preset-cats {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 7px;
+  background: var(--wb-bg);
+  border: 1px solid var(--wb-border);
+}
+
+.wb-preset-cat-btn {
+  padding: 3px 9px;
+  border-radius: 5px;
+  border: none;
+  background: transparent;
+  color: var(--wb-muted);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.wb-preset-cat-btn:hover:not(.is-active) {
+  color: #f8fafc;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.wb-preset-cat-btn.is-active {
+  background: rgba(45, 212, 191, 0.16);
+  color: #f0fdfa;
+  font-weight: 600;
+}
+
+.wb-preset-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+
+.wb-preset-chip {
+  padding: 4px 10px 4px 5px;
+  gap: 6px;
+}
+
+.wb-preset-chip-name {
+  font-size: 12px;
+  color: inherit;
+}
+
+.wb-preset-chip-tag {
+  font-size: 10.5px;
+  color: var(--wb-dim);
+  padding-left: 4px;
+  border-left: 1px solid var(--wb-border);
+}
+
+.wb-preset-chip.is-active .wb-preset-chip-tag,
+.wb-preset-chip:hover .wb-preset-chip-tag {
+  color: var(--wb-accent);
+}
+
 .wb-layer-util-btn {
   display: inline-flex;
   align-items: center;

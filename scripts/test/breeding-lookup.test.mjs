@@ -12,6 +12,7 @@ import {
   parseZukanSortKey,
   predictBreedingChild,
 } from '../../src/utils/breeding-lookup.ts';
+import { BREEDING_PRESETS } from '../../src/data/breeding-presets.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '../..');
@@ -68,4 +69,22 @@ test('findShortestBreedingChains: BFS 1~3 步快速找到 A -> B 最短跨代传
   assert.equal(chains[0].steps[0].parentA.id, 'JetDragon');
   assert.equal(chains[0].steps[chains[0].steps.length - 1].child.id, 'Anubis');
   assert.ok(elapsed < 500, `BFS 耗时应 < 500ms，实际=${elapsed}ms`);
+});
+
+test('BREEDING_PRESETS: 所有毕业预设物种与词条均为 game_data.json 原版真实 ID（杜绝 MOD 误报）', () => {
+  const speciesIds = new Set(gameData.species.map((s) => s.id));
+  const passiveIds = new Set(gameData.passives.map((p) => p.id));
+  assert.ok(BREEDING_PRESETS.length >= 12, `预设数量应 >= 12，实际=${BREEDING_PRESETS.length}`);
+
+  const seenPresetIds = new Set();
+  for (const preset of BREEDING_PRESETS) {
+    assert.ok(!seenPresetIds.has(preset.id), `重复预设 ID: ${preset.id}`);
+    seenPresetIds.add(preset.id);
+    assert.ok(speciesIds.has(preset.speciesId), `预设 ${preset.id} 物种 ID 不存在于原版库: ${preset.speciesId}`);
+    assert.ok(preset.passiveIds.length >= 1 && preset.passiveIds.length <= 4, `预设 ${preset.id} 词条数应为 1..4`);
+    assert.equal(new Set(preset.passiveIds).size, preset.passiveIds.length, `预设 ${preset.id} 存在重复词条`);
+    for (const pid of preset.passiveIds) {
+      assert.ok(passiveIds.has(pid), `预设 ${preset.id} 词条 ID 不存在于原版库（会误判 MOD）: ${pid}`);
+    }
+  }
 });

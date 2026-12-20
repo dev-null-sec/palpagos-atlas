@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { NAlert, NButton, NEmpty, NInput, NPagination, NProgress, NRadioButton, NRadioGroup, NSelect, NSwitch, NTag, NSpace } from 'naive-ui';
+import { NAlert, NButton, NEmpty, NInput, NPagination, NProgress, NRadioButton, NRadioGroup, NSelect, NSwitch, NTag, NTooltip, NSpace } from 'naive-ui';
 import { ArrowLeftRight, ArrowRight, ArrowUpDown, CheckCircle2, ChevronDown, Filter, GitFork, Plus, Search, ShieldAlert, SlidersHorizontal, Sparkles, X } from 'lucide-vue-next';
 import type { GameDataBundle, PalSpecies, WorkSuitabilityType } from '@/contracts/game-data';
 import type { ParsedPalInstance, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
@@ -17,6 +17,12 @@ import {
 } from '@/utils/breeding-lookup';
 import { formatSpeciesDisplayName } from '@/utils/display-names';
 import { WORK_META, getElementIcon, getElementLabel } from '@/utils/work-icons';
+import {
+  BREEDING_PRESET_CATEGORIES,
+  BREEDING_PRESETS,
+  type BreedingPreset,
+  type BreedingPresetCategory,
+} from '@/data/breeding-presets';
 import PassiveBadge from '@/components/PassiveBadge.vue';
 import PalAvatar from '@/components/PalAvatar.vue';
 import PalPickerModal from '@/components/PalPickerModal.vue';
@@ -106,10 +112,24 @@ watch(
 );
 
 const selectedBossId = ref(props.gameData.supremeBosses[0]?.id ?? '');
+const presetCategory = ref<BreedingPresetCategory>('hot');
 
-function applyPreset(speciesId: string, passives: string[]) {
-  targetSpeciesId.value = speciesId;
-  requiredPassiveIds.value = passives.slice(0, 4);
+const visiblePresets = computed(() => {
+  if (presetCategory.value === 'hot') {
+    return BREEDING_PRESETS.filter((p) => p.featured);
+  }
+  return BREEDING_PRESETS.filter((p) => p.category === presetCategory.value);
+});
+
+function isPresetActive(preset: BreedingPreset): boolean {
+  if (targetSpeciesId.value !== preset.speciesId) return false;
+  if (requiredPassiveIds.value.length !== preset.passiveIds.length) return false;
+  return preset.passiveIds.every((pid) => requiredPassiveIds.value.includes(pid));
+}
+
+function applyPreset(preset: BreedingPreset) {
+  targetSpeciesId.value = preset.speciesId;
+  requiredPassiveIds.value = preset.passiveIds.slice(0, 4);
 }
 
 const targetSpeciesObj = computed(() => speciesMap.value.get(targetSpeciesId.value));
@@ -521,36 +541,64 @@ function formatLocation(pal: ParsedPalInstance): string {
     <template v-if="activeSubTab === 'breeding'">
       <div style="display: flex; flex-direction: column; gap: 14px;">
         <section class="wb-card">
-          <!-- 快捷预设栏（带实机头像） -->
-          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 14px; padding-bottom: 10px; border-bottom: 1px solid var(--wb-border);">
-            <span class="wb-muted" style="font-size: 12px;">常用目标：</span>
-            <button
-              type="button"
-              class="wb-layer-chip"
-              :class="{ 'is-active': targetSpeciesId === 'Anubis' }"
-              @click="applyPreset('Anubis', ['CraftSpeed_up2', 'CraftSpeed_up3'])"
-            >
-              <PalAvatar :species="speciesMap.get('Anubis')" species-id="Anubis" :size="20" :show-element="false" />
-              <span>工匠阿努比斯</span>
-            </button>
-            <button
-              type="button"
-              class="wb-layer-chip"
-              :class="{ 'is-active': targetSpeciesId === 'JetDragon' }"
-              @click="applyPreset('JetDragon', ['MoveSpeed_up_3', 'Legend'])"
-            >
-              <PalAvatar :species="speciesMap.get('JetDragon')" species-id="JetDragon" :size="20" :show-element="false" />
-              <span>极速空涡龙</span>
-            </button>
-            <button
-              type="button"
-              class="wb-layer-chip"
-              :class="{ 'is-active': targetSpeciesId === 'KingWhale' }"
-              @click="applyPreset('KingWhale', ['PAL_ALLAttack_up2', 'Defense_up2'])"
-            >
-              <PalAvatar :species="speciesMap.get('KingWhale')" species-id="KingWhale" :size="20" :show-element="false" />
-              <span>「霸」备战奥沧鲸</span>
-            </button>
+          <!-- 1.1 毕业词条预设库（按用途分类切换，悬停看配招思路与 4 词条明细） -->
+          <div style="display: flex; flex-direction: column; gap: 9px; margin-bottom: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--wb-border);">
+            <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;">
+              <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                <span class="wb-muted" style="font-size: 12px;">毕业词条预设：</span>
+                <div class="wb-preset-cats" role="tablist" aria-label="毕业预设分类">
+                  <button
+                    v-for="cat in BREEDING_PRESET_CATEGORIES"
+                    :key="cat.key"
+                    type="button"
+                    role="tab"
+                    class="wb-preset-cat-btn"
+                    :class="{ 'is-active': presetCategory === cat.key }"
+                    :aria-selected="presetCategory === cat.key"
+                    @click="presetCategory = cat.key"
+                  >
+                    {{ cat.label }}
+                  </button>
+                </div>
+              </div>
+              <span class="wb-muted tabular-nums" style="font-size: 11.5px;">
+                共 {{ BREEDING_PRESETS.length }} 套 1.1 实机毕业方案 · 悬停看配招思路
+              </span>
+            </div>
+
+            <div class="wb-preset-strip">
+              <n-tooltip
+                v-for="preset in visiblePresets"
+                :key="preset.id"
+                trigger="hover"
+                placement="bottom"
+              >
+                <template #trigger>
+                  <button
+                    type="button"
+                    class="wb-layer-chip wb-preset-chip"
+                    :class="{ 'is-active': isPresetActive(preset) }"
+                    @click="applyPreset(preset)"
+                  >
+                    <PalAvatar
+                      :species="speciesMap.get(preset.speciesId)"
+                      :species-id="preset.speciesId"
+                      :size="22"
+                      :show-element="false"
+                    />
+                    <span class="wb-preset-chip-name">{{ preset.label }}</span>
+                    <span class="wb-preset-chip-tag">{{ preset.roleTag }}</span>
+                  </button>
+                </template>
+                <div style="max-width: 280px; display: flex; flex-direction: column; gap: 5px; font-size: 12px; line-height: 1.5;">
+                  <strong style="color: #f8fafc;">{{ preset.label }}（{{ preset.roleTag }}）</strong>
+                  <div style="color: #cbd5e1;">{{ preset.tip }}</div>
+                  <div style="color: #5eead4;">
+                    词条：{{ preset.passiveIds.map((pid) => passiveMap.get(pid)?.nameZh ?? pid).join(' · ') }}
+                  </div>
+                </div>
+              </n-tooltip>
+            </div>
           </div>
 
           <!-- 两列可视化触发器：左侧目标帕鲁弹窗卡 + 右侧 4 词条槽位面板（小屏自动单列） -->
