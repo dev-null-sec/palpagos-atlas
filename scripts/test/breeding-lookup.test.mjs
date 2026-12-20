@@ -182,14 +182,23 @@ test('TEAM_PRESETS: 所有 5 帕毕业配队的物种、词条、主动技与异
     }
   }
   const farmTeam = TEAM_PRESETS.find((t) => t.id === 'explore_world_tree_farm');
-  assert.ok(farmTeam, '应包含世界树刷材料队');
+  assert.ok(farmTeam, '应包含世界树爆率队');
   assert.ok(
-    farmTeam.members.some((m) => m.passiveIds.some((pid) => pid.startsWith('WorldTree_'))),
-    '世界树刷材料队应携带至少 1 个世界树词条以防树/矿接近消失'
+    !farmTeam.members.some((m) => m.speciesId === 'FlowerPrince' || m.speciesId === 'Mothman'),
+    '世界树爆率队不应塞入环境免疫宠浪费掉落格子'
   );
   assert.ok(
-    farmTeam.members.filter((m) => (m.flexOptions?.length ?? 0) >= 2).length >= 3,
-    '世界树刷材料队应提供 >= 3 个灵活位避免锁死 5 人'
+    farmTeam.members.some((m) => m.speciesId === 'CatMage') &&
+      farmTeam.members.some((m) => m.speciesId === 'Manticore_Dark'),
+    '世界树爆率队应包含无属性掉落双叠核心（暗巫猫 + 狱阎王）'
+  );
+  assert.ok(
+    farmTeam.members.some((m) => m.passiveIds.some((pid) => pid.startsWith('WorldTree_'))),
+    '世界树爆率队应携带至少 1 个世界树词条以防树/矿接近消失'
+  );
+  assert.ok(
+    farmTeam.members.filter((m) => (m.flexOptions?.length ?? 0) >= 2).length === 5,
+    '世界树爆率队应 5 槽全为灵活增爆位避免锁死'
   );
 
   // 严格锁定技能果实与陷阱技能防回归

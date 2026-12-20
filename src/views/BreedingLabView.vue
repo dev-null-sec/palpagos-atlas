@@ -1859,7 +1859,12 @@ function formatLocation(pal: ParsedPalInstance): string {
                 :status="activeTeamEval.readySlots === activeTeamEval.totalSlots ? 'success' : 'info'"
               />
               <span class="wb-muted tabular-nums" style="font-size: 11px;">
-                核心 {{ activeTeamEval.coreReady }}/{{ activeTeamEval.coreSlots }} · 灵活 {{ activeTeamEval.flexSlotCount }} 槽 · 满 4★ {{ activeTeamEval.fourStarSlots }}/{{ activeTeamEval.totalSlots }}
+                <template v-if="activeTeamEval.coreSlots > 0">
+                  核心 {{ activeTeamEval.coreReady }}/{{ activeTeamEval.coreSlots }} · 灵活 {{ activeTeamEval.flexSlotCount }} 槽 · 满 4★ {{ activeTeamEval.fourStarSlots }}/{{ activeTeamEval.totalSlots }}
+                </template>
+                <template v-else>
+                  5 槽全部可按需切换 · 满 4★ {{ activeTeamEval.fourStarSlots }}/{{ activeTeamEval.totalSlots }}
+                </template>
               </span>
             </div>
           </div>
