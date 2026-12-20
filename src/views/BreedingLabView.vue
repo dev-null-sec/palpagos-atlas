@@ -1,11 +1,11 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { NAlert, NButton, NEmpty, NInput, NPagination, NProgress, NRadioButton, NRadioGroup, NSelect, NSwitch, NTag, NTooltip, NSpace } from 'naive-ui';
-import { ArrowLeftRight, ArrowRight, ArrowUpDown, CheckCircle2, ChevronDown, Filter, GitFork, Plus, Search, ShieldAlert, SlidersHorizontal, Sparkles, X } from 'lucide-vue-next';
+import { NAlert, NButton, NEmpty, NInput, NPagination, NRadioButton, NRadioGroup, NSelect, NSwitch, NTag, NTooltip, NSpace } from 'naive-ui';
+import { ArrowLeftRight, ArrowRight, ArrowUpDown, ChevronDown, Filter, GitFork, Plus, Search, SlidersHorizontal, Sparkles, X } from 'lucide-vue-next';
 import type { GameDataBundle, PalSpecies, WorkSuitabilityType } from '@/contracts/game-data';
 import type { ParsedPalInstance, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
 import type { BreedingSolveResult, BreedingStepNode } from '@/contracts/workers';
-import { auditSupremeBossReadiness, solveBreedingPath } from '@/services/workbench-engine';
+import { solveBreedingPath } from '@/services/workbench-engine';
 import { buildSpeciesLookup } from '@/workers/base-audit.core';
 import {
   createBreedingIndex,
@@ -16,16 +16,13 @@ import {
   predictBreedingChild,
 } from '@/utils/breeding-lookup';
 import { formatSpeciesDisplayName } from '@/utils/display-names';
-import { WORK_META, getElementIcon, getElementLabel } from '@/utils/work-icons';
+import { WORK_META } from '@/utils/work-icons';
 import {
   BREEDING_PRESET_CATEGORIES,
   BREEDING_PRESETS,
   type BreedingPreset,
   type BreedingPresetCategory,
 } from '@/data/breeding-presets';
-import { TEAM_PRESETS, TEAM_TRACK_META, type TeamFlexOption, type TeamMemberPreset, type TeamPreset, type TeamTrack } from '@/data/team-presets';
-import { ACTIVE_SKILL_META_MAP, RECOMMENDED_FRUIT_LIST, TRAP_SKILL_LIST } from '@/data/skill-meta';
-import { useToast } from '@/utils/toast';
 import PassiveBadge from '@/components/PassiveBadge.vue';
 import PalAvatar from '@/components/PalAvatar.vue';
 import PalElementIcons from '@/components/PalElementIcons.vue';
@@ -38,7 +35,8 @@ const props = defineProps<{
   gameData: GameDataBundle;
   techFilterEnabled: boolean;
   initialTargetSpeciesId?: string;
-  initialSubTab?: 'breeding' | 'lookup' | 'supreme' | 'teams';
+  initialPassives?: string[];
+  initialSubTab?: 'breeding' | 'lookup';
   initialLookupMode?: 'reverse' | 'forward' | 'chain';
   initialLookupSpeciesId?: string;
   navigationTick?: number;
@@ -49,10 +47,7 @@ const emit = defineEmits<{
   (e: 'locate-pal', pal: ParsedPalInstance): void;
 }>();
 
-const toast = useToast();
-const activeSubTab = ref<'breeding' | 'lookup' | 'supreme' | 'teams'>(props.initialSubTab || 'breeding');
-const selectedTeamId = ref<string>(TEAM_PRESETS[0]?.id ?? '');
-const selectedFlexBySlot = ref<Record<string, string>>({});
+const activeSubTab = ref<'breeding' | 'lookup'>(props.initialSubTab || 'breeding');
 const targetSpeciesId = ref(props.initialTargetSpeciesId || 'Anubis');
 const requiredPassiveIds = ref<string[]>(['CraftSpeed_up2', 'CraftSpeed_up3']);
 const inventoryOnly = ref(true);
@@ -93,13 +88,16 @@ type LookupPickerField = 'A' | 'B' | 'T' | 'REQ' | 'CHAIN_SRC' | 'CHAIN_TGT' | n
 const lookupPickerField = ref<LookupPickerField>(null);
 
 watch(
-  () => [props.initialTargetSpeciesId, props.initialSubTab, props.initialLookupMode, props.initialLookupSpeciesId, props.navigationTick],
+  () => [props.initialTargetSpeciesId, props.initialPassives, props.initialSubTab, props.initialLookupMode, props.initialLookupSpeciesId, props.navigationTick],
   () => {
     if (props.initialSubTab) {
       activeSubTab.value = props.initialSubTab;
     }
     if (props.initialTargetSpeciesId && (!props.initialSubTab || props.initialSubTab === 'breeding')) {
       targetSpeciesId.value = props.initialTargetSpeciesId;
+      if (props.initialPassives && props.initialPassives.length > 0) {
+        requiredPassiveIds.value = Array.from(new Set(props.initialPassives)).slice(0, 4);
+      }
       if (!props.initialSubTab) activeSubTab.value = 'breeding';
     }
     if (props.initialLookupMode) {
@@ -118,7 +116,6 @@ watch(
   { immediate: true }
 );
 
-const selectedBossId = ref(props.gameData.supremeBosses[0]?.id ?? '');
 const presetCategory = ref<BreedingPresetCategory>('hot');
 
 const visiblePresets = computed(() => {
@@ -177,161 +174,6 @@ function updateRequiredPassives(nextIds: string[]) {
 
 const speciesMap = computed(() => buildSpeciesLookup(props.gameData.species));
 const passiveMap = computed(() => new Map(props.gameData.passives.map((p) => [p.id, p])));
-const activeSkillMap = computed(() => {
-  const map = new Map<
-    string,
-    { id: string; nameZh: string; nameEn: string; element: string; power: number; cooldown: number; hasSkillFruit?: boolean; isUnique?: boolean }
-  >();
-  for (const s of props.gameData.activeSkills ?? []) {
-    map.set(s.id, s);
-    map.set(s.id.toLowerCase(), s);
-  }
-  return map;
-});
-
-function skillSourceTag(skId: string): { code: string; label: string; cls: string } {
-  const sk = activeSkillMap.value.get(skId);
-  if (sk?.isUnique) return { code: '专', label: '专属技能（建议保留）', cls: 'is-uniq' };
-  if (sk?.hasSkillFruit) return { code: '果', label: '技能果实直学（无需配种遗传）', cls: 'is-fruit' };
-  return { code: '遗', label: '无对应果实（需自带或配种遗传）', cls: 'is-gen' };
-}
-
-function getSkillMetaVerdict(skId: string): string {
-  return ACTIVE_SKILL_META_MAP.get(skId)?.verdictZh ?? '';
-}
-
-function formatActiveSkillName(rawId: string): string {
-  const clean = rawId.replace(/^EPalWazaID::/i, '').trim();
-  const hit = activeSkillMap.value.get(clean) ?? activeSkillMap.value.get(clean.toLowerCase());
-  if (!hit) return clean;
-  return props.lang === 'zh' ? hit.nameZh : hit.nameEn;
-}
-
-// ==================== 毕业配队推荐（实档重复实例感知） ====================
-const ownedPalsByCanonical = computed(() => {
-  const map = new Map<string, ParsedPalInstance[]>();
-  for (const p of props.save.pals) {
-    const canon = speciesMap.value.get(p.speciesId)?.id ?? p.speciesId;
-    const arr = map.get(canon);
-    if (arr) arr.push(p);
-    else map.set(canon, [p]);
-  }
-  for (const arr of map.values()) {
-    arr.sort((a, b) => {
-      if (b.condensationStar !== a.condensationStar) return b.condensationStar - a.condensationStar;
-      if (b.level !== a.level) return b.level - a.level;
-      const ivA = a.ivs.hp + Math.max(a.ivs.shot, a.ivs.melee) + a.ivs.defense;
-      const ivB = b.ivs.hp + Math.max(b.ivs.shot, b.ivs.melee) + b.ivs.defense;
-      return ivB - ivA;
-    });
-  }
-  return map;
-});
-
-function resolveActiveMember(teamId: string, index: number, member: TeamMemberPreset) {
-  const flexKey = `${teamId}:${index}`;
-  const chosenId = selectedFlexBySlot.value[flexKey];
-  const flexList = member.flexOptions ?? [];
-  const chosenFlex: TeamFlexOption | undefined =
-    flexList.length > 0
-      ? flexList.find((o) => o.speciesId === chosenId) ?? flexList[0]
-      : undefined;
-  return {
-    flexKey,
-    flexOptions: flexList,
-    chosenFlex,
-    speciesId: chosenFlex?.speciesId ?? member.speciesId,
-    passiveIds: chosenFlex?.passiveIds ?? member.passiveIds,
-    activeSkillIds: chosenFlex?.activeSkillIds ?? member.activeSkillIds,
-    whyZh: chosenFlex?.whyZh ?? member.whyZh,
-    mustCondenseStar: chosenFlex?.mustCondenseStar ?? member.mustCondenseStar ?? 4,
-  };
-}
-
-function selectFlexOption(flexKey: string, speciesId: string) {
-  selectedFlexBySlot.value = {
-    ...selectedFlexBySlot.value,
-    [flexKey]: speciesId,
-  };
-}
-
-function resolveTeamOwnership(team: TeamPreset) {
-  const cursor = new Map<string, number>();
-  let readySlots = 0;
-  let fourStarSlots = 0;
-  let coreSlots = 0;
-  let coreReady = 0;
-  const slots = team.members.map((member, index) => {
-    const resolved = resolveActiveMember(team.id, index, member);
-    const isFlex = resolved.flexOptions.length > 0;
-    const list = ownedPalsByCanonical.value.get(resolved.speciesId) ?? [];
-    const idx = cursor.get(resolved.speciesId) ?? 0;
-    cursor.set(resolved.speciesId, idx + 1);
-    const assigned = list[idx] ?? null;
-    if (assigned) readySlots += 1;
-    if (assigned && assigned.condensationStar >= resolved.mustCondenseStar) fourStarSlots += 1;
-    if (!isFlex) {
-      coreSlots += 1;
-      if (assigned) coreReady += 1;
-    }
-    return {
-      index,
-      member,
-      isFlex,
-      flexKey: resolved.flexKey,
-      flexOptions: resolved.flexOptions.map((opt) => ({
-        ...opt,
-        species: speciesMap.value.get(opt.speciesId),
-        ownedCount: (ownedPalsByCanonical.value.get(opt.speciesId) ?? []).length,
-      })),
-      activeSpeciesId: resolved.speciesId,
-      activePassiveIds: resolved.passiveIds,
-      activeSkillIds: resolved.activeSkillIds,
-      activeWhyZh: resolved.whyZh,
-      mustCondenseStar: resolved.mustCondenseStar,
-      species: speciesMap.value.get(resolved.speciesId),
-      assignedPal: assigned,
-      totalOwnedOfSpecies: list.length,
-    };
-  });
-  return {
-    team,
-    slots,
-    readySlots,
-    fourStarSlots,
-    coreSlots,
-    coreReady,
-    flexSlotCount: team.members.length - coreSlots,
-    totalSlots: team.members.length,
-  };
-}
-
-const teamEvaluations = computed(() => TEAM_PRESETS.map((t) => resolveTeamOwnership(t)));
-const groupedTeamEvaluations = computed(() =>
-  (['human', 'pal', 'explore'] as TeamTrack[]).map((track) => ({
-    track,
-    meta: TEAM_TRACK_META[track],
-    items: teamEvaluations.value.filter((ev) => ev.team.track === track),
-  }))
-);
-const activeTeamEval = computed(
-  () => teamEvaluations.value.find((e) => e.team.id === selectedTeamId.value) ?? teamEvaluations.value[0]
-);
-
-function breedTeamSlot(speciesId: string, passiveIds: string[]) {
-  targetSpeciesId.value = speciesId;
-  requiredPassiveIds.value = passiveIds.slice(0, 4);
-  activeSubTab.value = 'breeding';
-  const name = formatSpeciesDisplayName(speciesId, speciesMap.value, props.lang);
-  toast.info(`已填入「${name}」与 ${Math.min(4, passiveIds.length)} 条推荐词条`);
-}
-
-function lookupTeamSpecies(speciesId: string) {
-  comboTarget.value = speciesId;
-  reverseRequiredParentId.value = '';
-  lookupMode.value = 'reverse';
-  activeSubTab.value = 'lookup';
-}
 
 // 三模式配种索引与计算（复用纯函数模块，无 40 条截断）
 const breedingIndex = computed(() =>
@@ -551,17 +393,6 @@ const passiveLabels = computed<Record<string, string>>(() => {
   return out;
 });
 
-const supremeAudit = computed(() => {
-  const boss =
-    props.gameData.supremeBosses.find((b) => b.id === selectedBossId.value) ??
-    props.gameData.supremeBosses[0];
-  if (!boss) return null;
-  return auditSupremeBossReadiness(boss, props.save.pals, {
-    species: props.gameData.species,
-    passives: props.gameData.passives,
-  });
-});
-
 let solveSeq = 0;
 
 async function runSolve() {
@@ -644,7 +475,7 @@ function formatLocation(pal: ParsedPalInstance): string {
 <template>
   <div style="display: flex; flex-direction: column; gap: 16px;">
     <div class="wb-page-header" style="margin-bottom: 0;">
-      <h1 class="wb-page-title">配种规划与「霸」备战</h1>
+      <h1 class="wb-page-title">配种计算器</h1>
       <div class="wb-inline-metrics">
         <span>仓库 <b>{{ save.pals.length }}</b> 只可配</span>
         <span class="wb-sep">·</span>
@@ -672,26 +503,6 @@ function formatLocation(pal: ParsedPalInstance): string {
         @click="activeSubTab = 'lookup'"
       >
         <span>配种公式正反查</span>
-      </button>
-      <button
-        type="button"
-        role="tab"
-        class="wb-subtab"
-        :class="{ 'is-active': activeSubTab === 'supreme' }"
-        @click="activeSubTab = 'supreme'"
-      >
-        <span>「霸」与团本备战</span>
-        <span v-if="supremeAudit" class="wb-subtab-count tabular-nums">{{ supremeAudit.readyCount }} 达标</span>
-      </button>
-      <button
-        type="button"
-        role="tab"
-        class="wb-subtab"
-        :class="{ 'is-active': activeSubTab === 'teams' }"
-        @click="activeSubTab = 'teams'"
-      >
-        <span>毕业配队推荐</span>
-        <span class="wb-subtab-count tabular-nums">{{ TEAM_PRESETS.length }} 套</span>
       </button>
     </div>
 
@@ -1651,479 +1462,6 @@ function formatLocation(pal: ParsedPalInstance): string {
         @select="onLookupPickerSelect"
         @clear="onLookupPickerClear"
       />
-    </template>
-
-    <template v-else-if="activeSubTab === 'supreme'">
-      <div v-if="supremeAudit" style="display: flex; flex-direction: column; gap: 14px;">
-        <div class="wb-hero-strip">
-          <div style="display: flex; flex-direction: column; gap: 12px; flex: 1; min-width: min(280px, 100%);">
-            <div>
-              <div class="wb-muted" style="margin-bottom: 8px;">选择挑战目标（对比 Lv.80 / 觉醒 / 突变 / 克制）</div>
-              <div style="display: flex; flex-wrap: wrap; gap: 8px;">
-                <button
-                  v-for="boss in gameData.supremeBosses"
-                  :key="boss.id"
-                  type="button"
-                  class="wb-layer-chip"
-                  :class="{ 'is-active': selectedBossId === boss.id }"
-                  @click="selectedBossId = boss.id"
-                >
-                  <span
-                    v-if="boss.bossElements.length > 0"
-                    style="display: inline-flex; align-items: center; gap: 2px;"
-                  >
-                    <img
-                      v-for="el in boss.bossElements"
-                      :key="el"
-                      :src="getElementIcon(el)"
-                      :title="getElementLabel(el, lang)"
-                      alt=""
-                      style="width: 14px; height: 14px; object-fit: contain;"
-                    />
-                  </span>
-                  <span>{{ lang === 'zh' ? boss.nameZh : boss.nameEn }}</span>
-                </button>
-              </div>
-            </div>
-            <div style="display: flex; flex-direction: column; gap: 6px;">
-              <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-                <span class="wb-muted">Boss 属性：</span>
-                <span
-                  v-for="el in supremeAudit.boss.bossElements"
-                  :key="el"
-                  class="wb-pill-stat"
-                  style="padding: 2px 8px;"
-                >
-                  <img :src="getElementIcon(el)" alt="" style="width: 13px; height: 13px;" />
-                  {{ getElementLabel(el, lang) }}
-                </span>
-                <span class="wb-muted" style="margin-left: 6px;">推荐克制输出：</span>
-                <span
-                  v-for="el in supremeAudit.boss.counterElements"
-                  :key="`cnt-${el}`"
-                  class="wb-pill-stat"
-                  style="padding: 2px 8px; border-color: rgba(52,211,153,0.35); color: #6ee7b7;"
-                >
-                  <img :src="getElementIcon(el)" alt="" style="width: 13px; height: 13px;" />
-                  {{ getElementLabel(el, lang) }}
-                </span>
-              </div>
-              <div class="wb-muted">机制要点：{{ supremeAudit.boss.keyMechanicsTipZh }}</div>
-            </div>
-          </div>
-
-          <n-tag :type="supremeAudit.overallReady ? 'success' : 'warning'" size="large" :bordered="false">
-            <template #icon>
-              <component :is="supremeAudit.overallReady ? CheckCircle2 : ShieldAlert" :size="15" />
-            </template>
-            {{ supremeAudit.overallReady ? `备战就绪（${supremeAudit.readyCount} 只达标主力）` : `尚需打磨（仅 ${supremeAudit.readyCount} 只达标主力）` }}
-          </n-tag>
-        </div>
-
-        <div class="wb-card-grid-3">
-          <div v-for="cand in supremeAudit.candidates" :key="cand.pal.instanceId" class="wb-card wb-card-interactive">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; gap: 10px;">
-              <div style="display: flex; align-items: center; gap: 10px;">
-                <PalAvatar
-                  :species="speciesMap.get(cand.pal.speciesId)"
-                  :species-id="cand.pal.speciesId"
-                  :size="42"
-                />
-                <div>
-                  <span class="wb-pal-name-row">
-                    <PalElementIcons :elements="speciesMap.get(cand.pal.speciesId)?.elements" :size="14" :lang="lang" />
-                    <strong style="font-size: 14.5px;">{{ formatSpeciesDisplayName(cand.pal.speciesId, speciesMap, lang) }}</strong>
-                  </span>
-                  <div class="wb-muted">
-                    Lv.{{ cand.pal.level }} · 觉醒 +{{ cand.pal.awakeningTier }} ·
-                    <span style="color: var(--wb-gold); letter-spacing: 0.5px;">
-                      {{ '★'.repeat(cand.pal.condensationStar) }}{{ '☆'.repeat(4 - cand.pal.condensationStar) }}
-                    </span>
-                  </div>
-                </div>
-              </div>
-              <n-button size="tiny" secondary type="info" @click="emit('locate-pal', cand.pal)">定位 ↗</n-button>
-            </div>
-
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
-              <span class="wb-muted">战备匹配度</span>
-              <b class="tabular-nums" :style="{ color: cand.score >= 70 ? 'var(--wb-emerald)' : 'var(--wb-gold)' }">
-                {{ cand.score }}%
-              </b>
-            </div>
-            <n-progress
-              type="line"
-              :percentage="cand.score"
-              :show-indicator="false"
-              :status="cand.score >= 70 ? 'success' : 'warning'"
-              style="margin-bottom: 10px;"
-            />
-
-            <n-space size="small" style="margin-bottom: 10px;">
-              <n-tag v-for="ok in cand.passedChecks" :key="ok" size="tiny" type="success" :bordered="false">✓ {{ ok }}</n-tag>
-              <n-tag v-for="gap in cand.gaps" :key="gap" size="tiny" type="error" :bordered="false">! {{ gap }}</n-tag>
-            </n-space>
-
-            <div style="padding-top: 8px; border-top: 1px solid var(--wb-border); display: flex; flex-wrap: wrap; gap: 6px; align-items: center;">
-              <span class="wb-muted">配招：</span>
-              <n-tag
-                v-for="sk in cand.pal.equippedActiveSkills"
-                :key="sk"
-                size="tiny"
-                :bordered="false"
-                style="background: rgba(45,212,191,0.12); color: #99f6e4;"
-              >
-                {{ formatActiveSkillName(sk) }}
-              </n-tag>
-              <span v-if="cand.pal.equippedActiveSkills.length === 0" class="wb-muted">未读取主动技</span>
-            </div>
-          </div>
-        </div>
-      </div>
-    </template>
-
-    <!-- ==================== TAB 4: 毕业配队推荐（1.1 实机核验 5 帕协同阵容） ==================== -->
-    <template v-else>
-      <div v-if="activeTeamEval" style="display: flex; flex-direction: column; gap: 14px;">
-        <!-- 顶部三体系分组切换条（人形帕鲁 / 帕鲁体系 / 功能探图，绝不混搭） -->
-        <div class="wb-team-track-row" role="tablist" aria-label="1.1 毕业配队方案">
-          <div
-            v-for="grp in groupedTeamEvaluations"
-            :key="grp.track"
-            class="wb-team-track-group"
-            :title="grp.meta.desc"
-          >
-            <span class="wb-team-track-label">{{ grp.meta.label }}</span>
-            <button
-              v-for="ev in grp.items"
-              :key="ev.team.id"
-              type="button"
-              role="tab"
-              class="wb-team-pill"
-              :class="{ 'is-active': selectedTeamId === ev.team.id }"
-              :aria-selected="selectedTeamId === ev.team.id"
-              @click="selectedTeamId = ev.team.id"
-            >
-              <span>{{ ev.team.shortLabel }}</span>
-              <span class="wb-team-pill-count tabular-nums">{{ ev.readySlots }}/{{ ev.totalSlots }}</span>
-            </button>
-          </div>
-        </div>
-
-        <!-- 阵容机制概览卡 + 实档集齐度 -->
-        <section class="wb-card wb-team-hero">
-          <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap;">
-            <div style="flex: 1; min-width: min(280px, 100%);">
-              <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-                <strong style="font-size: 16px; color: #f8fafc;">{{ activeTeamEval.team.title }}</strong>
-                <n-tag size="tiny" :bordered="false" style="background: rgba(45, 212, 191, 0.14); color: #5eead4;">
-                  {{ activeTeamEval.team.archetypeTag }}
-                </n-tag>
-                <n-tag
-                  size="tiny"
-                  :bordered="false"
-                  :type="activeTeamEval.team.requireUniqueSpecies ? 'info' : 'warning'"
-                >
-                  {{ activeTeamEval.team.requireUniqueSpecies ? '5 异种' : '允许同种叠加' }}
-                </n-tag>
-                <n-tag
-                  size="tiny"
-                  :bordered="false"
-                  style="background: rgba(245, 185, 66, 0.14); color: #fcd34d;"
-                >
-                  {{ activeTeamEval.team.mathTag }}
-                </n-tag>
-              </div>
-              <p style="margin: 6px 0 0; font-size: 13px; color: var(--wb-text-soft); line-height: 1.55;">
-                {{ activeTeamEval.team.summaryZh }}
-              </p>
-            </div>
-
-            <div style="min-width: 190px; display: flex; flex-direction: column; gap: 5px;">
-              <div style="display: flex; justify-content: space-between; align-items: baseline; font-size: 12px;">
-                <span class="wb-muted">存档凑齐度</span>
-                <b
-                  class="tabular-nums"
-                  :style="{
-                    fontSize: '15px',
-                    color: activeTeamEval.readySlots === activeTeamEval.totalSlots ? 'var(--wb-emerald)' : '#f8fafc',
-                  }"
-                >
-                  {{ activeTeamEval.readySlots }} / {{ activeTeamEval.totalSlots }}
-                </b>
-              </div>
-              <n-progress
-                type="line"
-                :percentage="Math.round((activeTeamEval.readySlots / activeTeamEval.totalSlots) * 100)"
-                :show-indicator="false"
-                :status="activeTeamEval.readySlots === activeTeamEval.totalSlots ? 'success' : 'info'"
-              />
-              <span class="wb-muted tabular-nums" style="font-size: 11px;">
-                <template v-if="activeTeamEval.coreSlots > 0">
-                  核心 {{ activeTeamEval.coreReady }}/{{ activeTeamEval.coreSlots }} · 灵活 {{ activeTeamEval.flexSlotCount }} 槽 · 满 4★ {{ activeTeamEval.fourStarSlots }}/{{ activeTeamEval.totalSlots }}
-                </template>
-                <template v-else>
-                  5 槽全部可按需切换 · 满 4★ {{ activeTeamEval.fourStarSlots }}/{{ activeTeamEval.totalSlots }}
-                </template>
-              </span>
-            </div>
-          </div>
-
-          <div class="wb-team-hero-meta">
-            <div class="wb-team-meta-box">
-              <div class="wb-team-meta-label is-math">强度与乘区测算</div>
-              <div>{{ activeTeamEval.team.mathSummaryZh }}</div>
-            </div>
-            <div class="wb-team-meta-box">
-              <div class="wb-team-meta-label">实战循环</div>
-              <div>{{ activeTeamEval.team.rotationZh }}</div>
-            </div>
-            <div class="wb-team-meta-box">
-              <div class="wb-team-meta-label is-warn">平替与避坑</div>
-              <div>{{ activeTeamEval.team.caveatZh }}</div>
-            </div>
-          </div>
-        </section>
-
-        <!-- 5 帕协同槽位网格（核心位 + 可点选切换的灵活替补位） -->
-        <div class="wb-team-grid">
-          <article
-            v-for="slot in activeTeamEval.slots"
-            :key="`${activeTeamEval.team.id}-${slot.index}`"
-            class="wb-card wb-team-card"
-            :class="{
-              'is-owned': Boolean(slot.assignedPal),
-              'is-flex': slot.isFlex,
-            }"
-          >
-            <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
-              <span class="wb-muted tabular-nums" style="font-size: 11.5px; font-weight: 600; display: inline-flex; align-items: center; gap: 5px; min-width: 0;">
-                <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{{ slot.index + 1 }} · {{ slot.member.roleLabel }}</span>
-              </span>
-              <span
-                v-if="slot.isFlex"
-                class="wb-slot-badge is-flex"
-              >
-                灵活 {{ slot.flexOptions.length }}选1
-              </span>
-              <span
-                v-else
-                style="display: inline-flex; align-items: center; gap: 4px; font-size: 11px; flex-shrink: 0;"
-                :style="{ color: slot.assignedPal ? 'var(--wb-emerald)' : 'var(--wb-muted)' }"
-              >
-                <span class="wb-status-dot" :class="slot.assignedPal ? 'is-ok' : 'is-idle'" />
-                {{ slot.assignedPal ? '已拥有' : '待获取' }}
-              </span>
-            </div>
-
-            <div style="display: flex; align-items: center; gap: 10px;">
-              <PalAvatar :species="slot.species" :species-id="slot.activeSpeciesId" :size="44" />
-              <div style="flex: 1; min-width: 0;">
-                <span class="wb-pal-name-row">
-                  <PalElementIcons :elements="slot.species?.elements" :size="14" :lang="lang" />
-                  <strong style="font-size: 14px; color: #f8fafc; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
-                    {{ formatSpeciesDisplayName(slot.activeSpeciesId, speciesMap, lang) }}
-                  </strong>
-                </span>
-                <div class="wb-muted tabular-nums" style="font-size: 11px; margin-top: 2px;">
-                  <template v-if="slot.assignedPal">
-                    Lv.{{ slot.assignedPal.level }} ·
-                    <span style="color: var(--wb-gold);">
-                      {{ '★'.repeat(slot.assignedPal.condensationStar) }}{{ '☆'.repeat(4 - slot.assignedPal.condensationStar) }}
-                    </span>
-                    <template v-if="slot.totalOwnedOfSpecies > 1"> · 库{{ slot.totalOwnedOfSpecies }}</template>
-                  </template>
-                  <template v-else>
-                    建议 {{ slot.mustCondenseStar }}★ · 库{{ slot.totalOwnedOfSpecies }}
-                  </template>
-                </div>
-              </div>
-            </div>
-
-            <p style="margin: 0; font-size: 11.5px; color: var(--wb-muted); line-height: 1.5;">
-              {{ slot.activeWhyZh }}
-            </p>
-
-            <div style="display: flex; flex-direction: column; gap: 5px;">
-              <span class="wb-muted" style="font-size: 11px;">推荐词条</span>
-              <div style="display: flex; flex-wrap: wrap; gap: 4px;">
-                <PassiveBadge
-                  v-for="pid in slot.activePassiveIds"
-                  :key="pid"
-                  :skill-id="pid"
-                  :skill-map="passiveMap"
-                  :lang="lang"
-                />
-              </div>
-            </div>
-
-            <div style="display: flex; flex-direction: column; gap: 5px;">
-              <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
-                <span class="wb-muted" style="font-size: 11px;">
-                  {{ slot.member.isBacklineSlot ? '可选主动技（后台位）' : '推荐主动技' }}
-                </span>
-                <span class="wb-muted" style="font-size: 10px;">
-                  <b style="color: #fcd34d;">专</b>专属 · <b style="color: #34d399;">果</b>果实
-                </span>
-              </div>
-              <div style="display: flex; flex-wrap: wrap; gap: 4px;">
-                <n-tooltip v-for="skId in slot.activeSkillIds" :key="skId" trigger="hover" placement="top">
-                  <template #trigger>
-                    <span class="wb-team-skill-pill is-interactive">
-                      <img
-                        v-if="activeSkillMap.get(skId)?.element && activeSkillMap.get(skId)?.element !== 'None'"
-                        :src="getElementIcon(activeSkillMap.get(skId)!.element as any)"
-                        :alt="getElementLabel(activeSkillMap.get(skId)!.element as any, lang)"
-                        style="width: 12px; height: 12px; object-fit: contain;"
-                      />
-                      <span>{{ formatActiveSkillName(skId) }}</span>
-                      <span class="wb-sk-src-tag" :class="skillSourceTag(skId).cls">{{ skillSourceTag(skId).code }}</span>
-                    </span>
-                  </template>
-                  <div style="max-width: 240px; font-size: 11.5px; line-height: 1.5;">
-                    <div style="font-weight: 600; color: #f8fafc;">
-                      {{ formatActiveSkillName(skId) }}
-                      <span v-if="activeSkillMap.get(skId)" style="color: #94a3b8; font-weight: 400;">
-                        · P{{ activeSkillMap.get(skId)!.power }} / CT {{ activeSkillMap.get(skId)!.cooldown }}s
-                      </span>
-                    </div>
-                    <div style="color: #5eead4; margin-top: 2px;">{{ skillSourceTag(skId).label }}</div>
-                    <div v-if="getSkillMetaVerdict(skId)" style="color: #cbd5e1; margin-top: 3px;">
-                      {{ getSkillMetaVerdict(skId) }}
-                    </div>
-                  </div>
-                </n-tooltip>
-              </div>
-            </div>
-
-            <!-- 灵活替补位切换条（点选实时更换物种、技能、库存判定与配种目标） -->
-            <div v-if="slot.isFlex" class="wb-flex-box">
-              <div class="wb-flex-head">
-                <span>{{ slot.member.flexTitle || '可选替补' }}</span>
-                <span class="wb-muted">点选切换</span>
-              </div>
-              <div class="wb-flex-strip">
-                <button
-                  v-for="opt in slot.flexOptions"
-                  :key="opt.speciesId"
-                  type="button"
-                  class="wb-flex-chip"
-                  :class="{ 'is-active': slot.activeSpeciesId === opt.speciesId }"
-                  :title="`${formatSpeciesDisplayName(opt.speciesId, speciesMap, lang)}：${opt.whyZh}`"
-                  @click="selectFlexOption(slot.flexKey, opt.speciesId)"
-                >
-                  <PalAvatar :species="opt.species" :species-id="opt.speciesId" :size="18" />
-                  <span>{{ opt.tagZh }}</span>
-                  <span v-if="opt.ownedCount > 0" class="wb-flex-owned-dot" />
-                </button>
-              </div>
-            </div>
-
-            <div class="wb-team-card-foot">
-              <n-button
-                v-if="slot.assignedPal"
-                size="tiny"
-                quaternary
-                type="info"
-                @click="emit('locate-pal', slot.assignedPal)"
-              >
-                定位
-              </n-button>
-              <n-button
-                v-else
-                size="tiny"
-                quaternary
-                @click="lookupTeamSpecies(slot.activeSpeciesId)"
-              >
-                查配方
-              </n-button>
-              <div style="display: flex; gap: 4px; margin-left: auto;">
-                <n-button
-                  v-if="slot.assignedPal"
-                  size="tiny"
-                  quaternary
-                  @click="lookupTeamSpecies(slot.activeSpeciesId)"
-                >
-                  配方
-                </n-button>
-                <n-button
-                  size="tiny"
-                  secondary
-                  type="primary"
-                  @click="breedTeamSlot(slot.activeSpeciesId, slot.activePassiveIds)"
-                >
-                  按此配种
-                </n-button>
-              </div>
-            </div>
-          </article>
-        </div>
-
-        <!-- 技能果实速查 & 陷阱技能避坑（跨物种通用，不再盲目照抄原生表） -->
-        <section class="wb-card wb-skill-guide-grid">
-          <div class="wb-skill-guide-col">
-            <div class="wb-skill-guide-head">
-              <strong style="color: #34d399;">必刷技能果实（不限原生表 · 脱手/多段/短 CD）</strong>
-              <span class="wb-muted" style="font-size: 11px;">帕鲁无需死守原生技能</span>
-            </div>
-            <div class="wb-skill-guide-list">
-              <div
-                v-for="meta in RECOMMENDED_FRUIT_LIST.slice(0, 8)"
-                :key="meta.id"
-                class="wb-skill-guide-row"
-              >
-                <div style="display: flex; align-items: center; gap: 6px; min-width: 0;">
-                  <img
-                    v-if="activeSkillMap.get(meta.id)?.element && activeSkillMap.get(meta.id)?.element !== 'None'"
-                    :src="getElementIcon(activeSkillMap.get(meta.id)!.element as any)"
-                    style="width: 13px; height: 13px; object-fit: contain; flex-shrink: 0;"
-                  />
-                  <strong style="font-size: 12px; color: #f8fafc; white-space: nowrap;">
-                    {{ formatActiveSkillName(meta.id) }}
-                  </strong>
-                  <span class="wb-sk-tier-pill" :class="meta.tier === 't0_fruit' ? 'is-t0' : 'is-t1'">
-                    {{ meta.badgeZh }}
-                  </span>
-                  <span v-if="activeSkillMap.get(meta.id)" class="wb-muted tabular-nums" style="font-size: 10.5px; margin-left: auto; white-space: nowrap;">
-                    P{{ activeSkillMap.get(meta.id)!.power }} · {{ activeSkillMap.get(meta.id)!.cooldown }}s
-                  </span>
-                </div>
-                <div class="wb-muted" style="font-size: 11px; line-height: 1.4;">{{ meta.verdictZh }}</div>
-              </div>
-            </div>
-          </div>
-
-          <div class="wb-skill-guide-col">
-            <div class="wb-skill-guide-head">
-              <strong style="color: #fca5a5;">常见陷阱技能（面板 DPS 虚高 · 实战慎带）</strong>
-              <span class="wb-muted" style="font-size: 11px;">已在所有推荐配队中剔除</span>
-            </div>
-            <div class="wb-skill-guide-list">
-              <div
-                v-for="meta in TRAP_SKILL_LIST"
-                :key="meta.id"
-                class="wb-skill-guide-row is-trap"
-              >
-                <div style="display: flex; align-items: center; gap: 6px; min-width: 0;">
-                  <img
-                    v-if="activeSkillMap.get(meta.id)?.element && activeSkillMap.get(meta.id)?.element !== 'None'"
-                    :src="getElementIcon(activeSkillMap.get(meta.id)!.element as any)"
-                    style="width: 13px; height: 13px; object-fit: contain; flex-shrink: 0;"
-                  />
-                  <strong style="font-size: 12px; color: #fecaca; white-space: nowrap;">
-                    {{ formatActiveSkillName(meta.id) }}
-                  </strong>
-                  <span class="wb-sk-tier-pill is-trap">{{ meta.badgeZh }}</span>
-                  <span v-if="activeSkillMap.get(meta.id)" class="wb-muted tabular-nums" style="font-size: 10.5px; margin-left: auto; white-space: nowrap;">
-                    P{{ activeSkillMap.get(meta.id)!.power }} · {{ activeSkillMap.get(meta.id)!.cooldown }}s
-                  </span>
-                </div>
-                <div class="wb-muted" style="font-size: 11px; line-height: 1.4;">{{ meta.verdictZh }}</div>
-              </div>
-            </div>
-          </div>
-        </section>
-      </div>
     </template>
   </div>
 </template>

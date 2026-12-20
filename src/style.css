@@ -1626,6 +1626,129 @@ body,
   border-color: rgba(248, 113, 113, 0.22);
 }
 
+/* ==================== 极简同系双叠 / 属性掉落速查条 ==================== */
+.wb-drop-strip-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 13px 15px;
+}
+
+.wb-drop-strip-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.wb-drop-double-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (max-width: 1080px) {
+  .wb-drop-double-row {
+    grid-template-columns: 1fr;
+  }
+}
+
+.wb-drop-pair-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 11px;
+  border-radius: 9px;
+  background: rgba(8, 13, 16, 0.56);
+  border: 1px solid rgba(52, 211, 153, 0.2);
+}
+
+.wb-drop-el-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: #f8fafc;
+}
+
+.wb-drop-pct {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 600;
+  color: #34d399;
+}
+
+.wb-drop-pals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.wb-drop-pal-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px 3px 3px;
+  border-radius: 999px;
+  border: 1px solid var(--wb-border);
+  background: rgba(255, 255, 255, 0.04);
+  color: #f8fafc;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.wb-drop-pal-chip:hover {
+  border-color: rgba(45, 212, 191, 0.6);
+  background: rgba(45, 212, 191, 0.14);
+}
+
+.wb-drop-single-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.wb-drop-single-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px 3px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--wb-border);
+  background: rgba(255, 255, 255, 0.025);
+  color: var(--wb-text-soft);
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease;
+}
+
+.wb-drop-single-chip:hover {
+  border-color: rgba(45, 212, 191, 0.52);
+  color: #f8fafc;
+  background: rgba(45, 212, 191, 0.1);
+}
+
+.wb-drop-pct-mini {
+  font-size: 10.5px;
+  color: #5eead4;
+  font-weight: 600;
+}
+
+.wb-inline-guide-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 9px 14px;
+  border-radius: 9px;
+  background: rgba(14, 21, 26, 0.72);
+  border: 1px solid var(--wb-border);
+}
+
 .wb-layer-util-btn {
   display: inline-flex;
   align-items: center;
@@ -3142,6 +3265,9 @@ body,
     border-color: transparent !important;
     background: transparent !important;
     box-shadow: none !important;
+  }
+  .wb-nav-btn.is-hide-mobile {
+    display: none;
   }
   .wb-nav-btn.is-active {
     color: #5eead4;

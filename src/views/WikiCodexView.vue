@@ -33,6 +33,7 @@ const props = defineProps<{
   player: PlayerProgressSummary;
   gameData: GameDataBundle;
   initialSpeciesId?: string;
+  initialSubTab?: 'paldex' | 'passive' | 'active';
   navigationTick?: number;
   lang: 'zh' | 'en';
 }>();
@@ -144,8 +145,11 @@ watch(showPalDetailModal, (open) => {
 }, { immediate: true });
 
 watch(
-  () => [props.initialSpeciesId, props.navigationTick],
-  ([id]) => {
+  () => [props.initialSpeciesId, props.initialSubTab, props.navigationTick],
+  ([id, nextTab]) => {
+    if (nextTab === 'paldex' || nextTab === 'passive' || nextTab === 'active') {
+      subTab.value = nextTab;
+    }
     if (!id || typeof id !== 'string') return;
     const hit = speciesMap.value.get(id);
     if (hit) {

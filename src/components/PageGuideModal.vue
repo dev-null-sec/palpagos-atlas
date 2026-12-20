@@ -163,7 +163,7 @@ function seekByBarClick(e: MouseEvent) {
           style="padding: 4px 10px; font-size: 12px;"
           @click="selectGuide(pid)"
         >
-          {{ PAGE_GUIDES[pid].shortTitle }}
+          {{ PAGE_GUIDES[pid]?.shortTitle ?? pid }}
         </button>
       </div>
 

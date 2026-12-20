@@ -24,6 +24,7 @@ import {
   MoreHorizontal,
   Radio,
   RefreshCw,
+  Swords,
   Upload,
   Users,
 } from 'lucide-vue-next';
@@ -51,6 +52,7 @@ import type { ParsedPalInstance, ParsedSaveContract } from '@/contracts/save-sch
 import type { SaveInputFileBundle } from '@/contracts/workers';
 import OverviewView, { type WorkbenchTab } from '@/views/OverviewView.vue';
 import BreedingLabView from '@/views/BreedingLabView.vue';
+import TeamsReadinessView from '@/views/TeamsReadinessView.vue';
 import BaseOpsView from '@/views/BaseOpsView.vue';
 import AtlasRadarView from '@/views/AtlasRadarView.vue';
 import PalboxProgressView from '@/views/PalboxProgressView.vue';
@@ -58,6 +60,8 @@ import WikiCodexView from '@/views/WikiCodexView.vue';
 import PosterExportModal from '@/components/PosterExportModal.vue';
 import ChangelogModal, { type VersionManifest } from '@/components/ChangelogModal.vue';
 import ToastHost from '@/components/ToastHost.vue';
+import { BREEDING_PRESETS } from '@/data/breeding-presets';
+import { TEAM_PRESETS } from '@/data/team-presets';
 import { useToast } from '@/utils/toast';
 
 const APP_VERSION = '1.0.0';
@@ -138,10 +142,13 @@ const activeTab = ref<WorkbenchTab>('overview');
 const backTabStack = ref<WorkbenchTab[]>([]);
 const highlightedPalId = ref<string | undefined>(undefined);
 const breedingPresetSpeciesId = ref<string | undefined>(undefined);
-const breedingSubTab = ref<'breeding' | 'lookup' | 'supreme' | undefined>(undefined);
+const breedingPresetPassives = ref<string[] | undefined>(undefined);
+const breedingSubTab = ref<'breeding' | 'lookup' | undefined>(undefined);
 const breedingLookupMode = ref<'reverse' | 'forward' | 'chain' | undefined>(undefined);
 const breedingLookupSpeciesId = ref<string | undefined>(undefined);
+const teamsSubTab = ref<'teams' | 'supreme' | undefined>(undefined);
 const codexInitialSpeciesId = ref<string | undefined>(undefined);
+const codexSubTab = ref<'paldex' | 'passive' | 'active' | undefined>(undefined);
 const crossNavTick = ref(0);
 const atlasFocusMarkerGuid = ref<string | undefined>(undefined);
 const showPosterModal = ref(false);
@@ -731,14 +738,24 @@ const playerOptions = computed(() =>
 );
 
 const coreNavItems = computed(() => [
-  { id: 'overview' as WorkbenchTab, labelZh: '牧场总览', shortZh: '总览', labelEn: 'Overview', icon: LayoutDashboard, badge: undefined },
+  { id: 'overview' as WorkbenchTab, labelZh: '牧场总览', shortZh: '总览', labelEn: 'Overview', icon: LayoutDashboard, badge: undefined, hideMobile: false },
   {
     id: 'breeding' as WorkbenchTab,
-    labelZh: '配种与「霸」',
+    labelZh: '配种计算器',
     shortZh: '配种',
-    labelEn: 'Breeding & Supreme',
+    labelEn: 'Breeding',
     icon: GitFork,
     badge: `${gameData.value.uniqueCombos.length}`,
+    hideMobile: false,
+  },
+  {
+    id: 'teams' as WorkbenchTab,
+    labelZh: '配队与备战',
+    shortZh: '配队',
+    labelEn: 'Teams & Prep',
+    icon: Swords,
+    badge: `${TEAM_PRESETS.length}`,
+    hideMobile: false,
   },
   {
     id: 'base' as WorkbenchTab,
@@ -747,6 +764,7 @@ const coreNavItems = computed(() => [
     labelEn: 'Base Check',
     icon: Factory,
     badge: `${scopedSave.value.baseCamps.length}`,
+    hideMobile: false,
   },
 ]);
 
@@ -758,6 +776,7 @@ const atlasNavItems = computed(() => [
     labelEn: 'World Map',
     icon: Compass,
     badge: `${gameData.value.markers.length}`,
+    hideMobile: false,
   },
   {
     id: 'palbox' as WorkbenchTab,
@@ -766,6 +785,7 @@ const atlasNavItems = computed(() => [
     labelEn: 'Palbox & Schematics',
     icon: Database,
     badge: `${gameData.value.schematics.length}`,
+    hideMobile: true,
   },
   {
     id: 'codex' as WorkbenchTab,
@@ -774,6 +794,7 @@ const atlasNavItems = computed(() => [
     labelEn: 'Wiki & Codex',
     icon: BookOpen,
     badge: `${gameData.value.species.length}`,
+    hideMobile: true,
   },
 ]);
 
@@ -785,9 +806,12 @@ function switchTab(next: WorkbenchTab, pushBack = false) {
     highlightedPalId.value = undefined;
     atlasFocusMarkerGuid.value = undefined;
     codexInitialSpeciesId.value = undefined;
+    codexSubTab.value = undefined;
+    breedingPresetPassives.value = undefined;
     breedingSubTab.value = undefined;
     breedingLookupMode.value = undefined;
     breedingLookupSpeciesId.value = undefined;
+    teamsSubTab.value = undefined;
   }
   activeTab.value = next;
   if (typeof window !== 'undefined' && window.innerWidth <= 900) {
@@ -818,20 +842,39 @@ function handleLocatePal(pal: ParsedPalInstance) {
 }
 
 function handleOpenCodexSpecies(speciesId: string) {
+  codexSubTab.value = 'paldex';
   codexInitialSpeciesId.value = speciesId;
   crossNavTick.value++;
   switchTab('codex', true);
 }
 
-function handleCodexBreedTarget(speciesId: string) {
+function handleOpenSkillGuide() {
+  codexInitialSpeciesId.value = undefined;
+  codexSubTab.value = 'active';
+  crossNavTick.value++;
+  switchTab('codex', true);
+}
+
+function handleCodexBreedTarget(speciesId: string, passives?: string[]) {
   breedingSubTab.value = 'breeding';
   breedingPresetSpeciesId.value = speciesId;
+  breedingPresetPassives.value = passives && passives.length > 0 ? passives.slice(0, 4) : undefined;
   breedingLookupMode.value = undefined;
   breedingLookupSpeciesId.value = undefined;
   crossNavTick.value++;
   switchTab('breeding', true);
   const name = gameData.value.species.find((s) => s.id.toLowerCase() === speciesId.toLowerCase())?.nameZh ?? speciesId;
-  toast.info(`已将「${name}」设为多代词条配种目标`);
+  toast.info(
+    passives && passives.length > 0
+      ? `已填入「${name}」与 ${Math.min(4, passives.length)} 条推荐词条`
+      : `已将「${name}」设为多代词条配种目标`
+  );
+}
+
+function handleBreedUtilityPreset(speciesId: string) {
+  const hit = BREEDING_PRESETS.find((p) => p.speciesId === speciesId && p.category === 'utility')
+    ?? BREEDING_PRESETS.find((p) => p.speciesId === speciesId);
+  handleCodexBreedTarget(speciesId, hit?.passiveIds);
 }
 
 function handleOpenBreedingLookup(speciesId: string, mode: 'reverse' | 'forward' | 'chain' = 'reverse') {
@@ -946,6 +989,9 @@ const hasMobileCmdbarControls = computed(
 
 const moreToolsOptions = computed<DropdownOption[]>(() => {
   const opts: DropdownOption[] = [
+    { label: '帕鲁箱与图纸', key: 'nav-palbox' },
+    { label: '帕鲁百科图鉴', key: 'nav-codex' },
+    { type: 'divider', key: 'div-nav' },
     { label: '生成一图流名片', key: 'poster' },
     { label: `版本公告与在线更新 (v${APP_VERSION})`, key: 'changelog' },
     { label: '导出排查日志（不含隐私路径）', key: 'diagnostic' },
@@ -960,6 +1006,14 @@ const moreToolsOptions = computed<DropdownOption[]>(() => {
 });
 
 function onMoreToolsSelect(key: string) {
+  if (key === 'nav-palbox') {
+    switchTab('palbox');
+    return;
+  }
+  if (key === 'nav-codex') {
+    switchTab('codex');
+    return;
+  }
   if (key === 'poster') {
     showPosterModal.value = true;
     return;
@@ -1446,7 +1500,7 @@ onBeforeUnmount(() => {
                   :key="item.id"
                   type="button"
                   class="wb-nav-btn"
-                  :class="{ 'is-active': activeTab === item.id }"
+                  :class="{ 'is-active': activeTab === item.id, 'is-hide-mobile': item.hideMobile }"
                   @click="switchTab(item.id)"
                 >
                   <span class="wb-nav-inner">
@@ -1547,12 +1601,26 @@ onBeforeUnmount(() => {
             :game-data="gameData"
             :tech-filter-enabled="techFilterEnabled"
             :initial-target-species-id="breedingPresetSpeciesId"
+            :initial-passives="breedingPresetPassives"
             :initial-sub-tab="breedingSubTab"
             :initial-lookup-mode="breedingLookupMode"
             :initial-lookup-species-id="breedingLookupSpeciesId"
             :navigation-tick="crossNavTick"
             :lang="lang"
             @locate-pal="handleLocatePal"
+          />
+          <TeamsReadinessView
+            v-else-if="activeTab === 'teams'"
+            :save="scopedSave"
+            :game-data="gameData"
+            :initial-sub-tab="teamsSubTab"
+            :navigation-tick="crossNavTick"
+            :lang="lang"
+            @locate-pal="handleLocatePal"
+            @breed-with-passives="(p) => handleCodexBreedTarget(p.speciesId, p.passiveIds)"
+            @breed-utility-preset="handleBreedUtilityPreset"
+            @lookup-species="(id) => handleOpenBreedingLookup(id, 'reverse')"
+            @open-skill-guide="handleOpenSkillGuide"
           />
           <BaseOpsView
             v-else-if="activeTab === 'base'"
@@ -1594,6 +1662,7 @@ onBeforeUnmount(() => {
             :player="activePlayer"
             :game-data="gameData"
             :initial-species-id="codexInitialSpeciesId"
+            :initial-sub-tab="codexSubTab"
             :navigation-tick="crossNavTick"
             :lang="lang"
             @breed-target="handleCodexBreedTarget"

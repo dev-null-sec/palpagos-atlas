@@ -13,7 +13,7 @@ import {
   predictBreedingChild,
 } from '../../src/utils/breeding-lookup.ts';
 import { BREEDING_PRESETS } from '../../src/data/breeding-presets.ts';
-import { TEAM_PRESETS } from '../../src/data/team-presets.ts';
+import { DROP_BOOST_STRIP, TEAM_PRESETS } from '../../src/data/team-presets.ts';
 import { ACTIVE_SKILL_META, TRAP_SKILL_LIST } from '../../src/data/skill-meta.ts';
 import { ELEMENT_META, WORK_META } from '../../src/utils/work-icons.ts';
 
@@ -181,24 +181,22 @@ test('TEAM_PRESETS: 所有 5 帕毕业配队的物种、词条、主动技与异
       }
     }
   }
-  const farmTeam = TEAM_PRESETS.find((t) => t.id === 'explore_world_tree_farm');
-  assert.ok(farmTeam, '应包含世界树爆率队');
+  const farmPresets = BREEDING_PRESETS.filter((p) => p.category === 'utility');
+  assert.ok(farmPresets.length >= 10, `工具与掉落单宠预设应 >= 10，实际=${farmPresets.length}`);
   assert.ok(
-    !farmTeam.members.some((m) => m.speciesId === 'FlowerPrince' || m.speciesId === 'Mothman'),
-    '世界树爆率队不应塞入环境免疫宠浪费掉落格子'
+    DROP_BOOST_STRIP.length === 9 &&
+      DROP_BOOST_STRIP.filter((d) => d.isDoubleStack).length === 3,
+    '同系双叠/属性掉落速查条应完整覆盖 9 属性且含 3 组异种双叠'
   );
+  for (const entry of DROP_BOOST_STRIP) {
+    for (const sid of entry.speciesIds) {
+      assert.ok(speciesIds.has(sid), `掉落速查物种不存在: ${sid}`);
+    }
+  }
+  assert.equal(TEAM_PRESETS.length, 6, '配队页应纯净保留 6 套成套战斗体系（2 人形 + 4 帕鲁）');
   assert.ok(
-    farmTeam.members.some((m) => m.speciesId === 'CatMage') &&
-      farmTeam.members.some((m) => m.speciesId === 'Manticore_Dark'),
-    '世界树爆率队应包含无属性掉落双叠核心（暗巫猫 + 狱阎王）'
-  );
-  assert.ok(
-    farmTeam.members.some((m) => m.passiveIds.some((pid) => pid.startsWith('WorldTree_'))),
-    '世界树爆率队应携带至少 1 个世界树词条以防树/矿接近消失'
-  );
-  assert.ok(
-    farmTeam.members.filter((m) => (m.flexOptions?.length ?? 0) >= 2).length === 5,
-    '世界树爆率队应 5 槽全为灵活增爆位避免锁死'
+    TEAM_PRESETS.every((t) => t.track === 'human' || t.track === 'pal'),
+    '配队页不应混入非战斗体系的凑数伪队伍'
   );
 
   // 严格锁定技能果实与陷阱技能防回归

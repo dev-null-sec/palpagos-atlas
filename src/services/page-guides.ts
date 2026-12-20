@@ -28,7 +28,7 @@ export interface PageGuideConfig {
   steps: GuideStepItem[];
 }
 
-export const PAGE_GUIDES: Record<WorkbenchTab, PageGuideConfig> = {
+export const PAGE_GUIDES: Partial<Record<WorkbenchTab, PageGuideConfig>> & Record<Exclude<WorkbenchTab, 'teams'>, PageGuideConfig> = {
   overview: {
     id: 'overview',
     shortTitle: '牧场总览',
