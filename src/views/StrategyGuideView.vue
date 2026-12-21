@@ -699,13 +699,13 @@ const COMBAT_ARCHETYPES = [
             <div class="wb-surgery-col">
               <div class="wb-surgery-col-head is-ok">{{ isZh ? '手术台常驻（金币直打）' : 'Default Implants (Gold)' }}</div>
               <div class="wb-tag-cloud">
-                <span v-for="t in (isZh ? ['社畜', '不眠', '博爱主义者', '凶猛', '认真', '工作狂', '手下留情', '游泳健将', '矿山/采伐'] : SURGERY_CHIPS_EN.default)" :key="t" class="wb-kw-pill">{{ t }}</span>
+                <span v-for="t in (isZh ? ['社畜', '不眠', '博爱主义者', '凶猛', '认真', '工作狂', '手下留情', '悠然泳姿', '矿山/采伐', '贵族'] : SURGERY_CHIPS_EN.default)" :key="t" class="wb-kw-pill">{{ t }}</span>
               </div>
             </div>
             <div class="wb-surgery-col">
               <div class="wb-surgery-col-head is-teal">{{ isZh ? '永久芯片（买一次无限打）' : 'Permanent Chips (Unlimited)' }}</div>
               <div class="wb-tag-cloud">
-                <span v-for="t in (isZh ? ['悬赏：工匠精神', '悬赏：顽强肉体', '悬赏：脑筋', '竞技场：沉着冷静', '竞技场：运动健将', '竞技场：无限精力'] : SURGERY_CHIPS_EN.chips)" :key="t" class="wb-kw-pill is-teal">{{ t }}</span>
+                <span v-for="t in (isZh ? ['悬赏：工匠精神', '悬赏：顽强肉体', '悬赏：脑筋', '悬赏：突袭/铁壁/啦啦队', '竞技场：沉着冷静', '竞技场：运动健将', '竞技场：无限精力', '竞技场：游泳健将', '竞技场：高贵/装填大师'] : SURGERY_CHIPS_EN.chips)" :key="t" class="wb-kw-pill is-teal">{{ t }}</span>
               </div>
             </div>
             <div class="wb-surgery-col">

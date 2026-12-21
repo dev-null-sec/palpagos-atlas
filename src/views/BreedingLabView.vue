@@ -331,10 +331,7 @@ const nonSurgerySelectedCount = computed(
 
 function stripSurgeryPassivesForBreeding() {
   const surgeryIds = new Set(surgeryDirectSelected.value.map((x) => x.id));
-  const kept = requiredPassiveIds.value.filter((id) => !surgeryIds.has(id));
-  if (kept.length > 0) {
-    requiredPassiveIds.value = kept;
-  }
+  requiredPassiveIds.value = requiredPassiveIds.value.filter((id) => !surgeryIds.has(id));
 }
 
 // 三模式配种索引与计算（复用纯函数模块，无 40 条截断）
@@ -947,14 +944,17 @@ const isPartialPassiveResult = computed(() =>
               </span>
             </div>
             <n-button
-              v-if="nonSurgerySelectedCount > 0"
               size="tiny"
               secondary
               type="primary"
               style="flex-shrink: 0;"
               @click="stripSurgeryPassivesForBreeding"
             >
-              {{ isZh ? `仅配其余 ${nonSurgerySelectedCount} 条（省蛋糕）` : `Breed ${nonSurgerySelectedCount} Only` }}
+              {{
+                nonSurgerySelectedCount > 0
+                  ? (isZh ? `仅配其余 ${nonSurgerySelectedCount} 条（省蛋糕）` : `Breed ${nonSurgerySelectedCount} Only`)
+                  : (isZh ? '仅配物种（省蛋糕）' : 'Breed Species Only')
+              }}
             </n-button>
           </div>
 
