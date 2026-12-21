@@ -23,6 +23,14 @@ import {
   selectPartyOrFallback,
   stripRichMarkup,
 } from '../../src/utils/poster-scoring.ts';
+import {
+  buildNavHash,
+  createInitialNavSnapshot,
+  formatNavLocationLabel,
+  isAppNavSnapshot,
+  isSameNavTarget,
+  parseNavHash,
+} from '../../src/utils/navigation-history.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '../..');
@@ -1208,4 +1216,53 @@ test('poster-scoring separates Combat/Work/Mount aces, deduplicates species, and
   // IV 评级与 UE 富文本清洗
   assert.equal(getPalIvGrade(combatFrost).grade, 'S+');
   assert.equal(stripRichMarkup('减少SAN值下降速度<NumBlue_13>+20.0%</> <Status_Up>免疫</>爆破'), '减少SAN值下降速度+20.0% 免疫爆破');
+});
+
+test('navigation-history serializes/parses tabs, sub-tabs, and in-place modal overlays cleanly', () => {
+  const init = createInitialNavSnapshot('#guide/resource_plan?item=AncientParts2');
+  assert.equal(isAppNavSnapshot(init), true);
+  assert.equal(init.idx, 0);
+  assert.equal(init.tab, 'guide');
+  assert.equal(init.subTab, 'resource_plan');
+  assert.deepEqual(init.overlay, { kind: 'item', itemId: 'AncientParts2' });
+  assert.equal(init.overlayDepth, 1);
+  assert.equal(buildNavHash(init), '#guide/resource_plan?item=AncientParts2');
+
+  const palHash = buildNavHash({ tab: 'teams', subTab: 'supreme', overlay: { kind: 'pal', speciesId: 'JetDragon' } });
+  assert.equal(palHash, '#teams/supreme?pal=JetDragon');
+  const parsedPal = parseNavHash(palHash);
+  assert.equal(parsedPal.tab, 'teams');
+  assert.equal(parsedPal.subTab, 'supreme');
+  assert.deepEqual(parsedPal.overlay, { kind: 'pal', speciesId: 'JetDragon' });
+
+  const detailHash = buildNavHash({ tab: 'codex', subTab: 'paldex', overlay: { kind: 'codex_pal', speciesId: 'SheepBall' } });
+  assert.equal(detailHash, '#codex/paldex?detail=SheepBall');
+  assert.deepEqual(parseNavHash(detailHash).overlay, { kind: 'codex_pal', speciesId: 'SheepBall' });
+
+  const skillHash = buildNavHash({ tab: 'codex', subTab: 'paldex', overlay: { kind: 'codex_skill', skillId: 'Unique_SheepBall_Roll' } });
+  assert.equal(skillHash, '#codex/paldex?skill=Unique_SheepBall_Roll');
+  assert.deepEqual(parseNavHash(skillHash).overlay, { kind: 'codex_skill', skillId: 'Unique_SheepBall_Roll' });
+
+  // Invalid hashes fall back safely to overview
+  assert.equal(parseNavHash('#unknown_xyz').tab, 'overview');
+  assert.equal(parseNavHash('').tab, 'overview');
+
+  // Same-target deduplication prevents duplicate history stack entries
+  assert.equal(
+    isSameNavTarget(
+      { tab: 'guide', subTab: 'resource_plan', overlay: { kind: 'item', itemId: 'Money' } },
+      { tab: 'guide', subTab: 'resource_plan', overlay: { kind: 'item', itemId: 'Money' } }
+    ),
+    true
+  );
+  assert.equal(
+    isSameNavTarget(
+      { tab: 'guide', subTab: 'resource_plan', overlay: { kind: 'item', itemId: 'Money' } },
+      { tab: 'guide', subTab: 'resource_plan', overlay: { kind: 'pal', speciesId: 'Anubis' } }
+    ),
+    false
+  );
+
+  assert.equal(formatNavLocationLabel('guide', 'resource_plan', 'zh'), '游玩攻略 · 资源与肉猪');
+  assert.equal(formatNavLocationLabel('codex', 'items', 'en'), 'Codex · Items');
 });

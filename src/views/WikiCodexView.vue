@@ -46,11 +46,13 @@ import PassiveBadge from '@/components/PassiveBadge.vue';
 import PalHabitatMap, { type HabitatDataset, type SpeciesHabitatRecord } from '@/components/PalHabitatMap.vue';
 import ItemCodexTab from '@/components/ItemCodexTab.vue';
 import {
+  getCachedEncyclopediaExtra,
   loadEncyclopediaExtra,
   type EncyclopediaExtraBundle,
   type ItemCodexEntry,
   type PalExtraInfo,
 } from '@/contracts/encyclopedia';
+import type { NavOverlayState } from '@/utils/navigation-history';
 
 const props = defineProps<{
   save: ParsedSaveContract;
@@ -61,6 +63,9 @@ const props = defineProps<{
   initialItemId?: string;
   initialSubTab?: 'paldex' | 'items' | 'passive' | 'active';
   navigationTick?: number;
+  activeOverlay?: NavOverlayState | null;
+  canStepBack?: boolean;
+  backLabel?: string;
   lang: 'zh' | 'en';
 }>();
 
@@ -69,11 +74,39 @@ const emit = defineEmits<{
   (e: 'lookup-species', speciesId: string): void;
   (e: 'locate-boss', speciesId: string): void;
   (e: 'locate-pal', pal: ParsedPalInstance): void;
+  (e: 'update:sub-tab', tab: 'paldex' | 'items' | 'passive' | 'active'): void;
+  (e: 'open-pal-modal', speciesId: string): void;
+  (e: 'open-skill-modal', skillId: string): void;
+  (e: 'open-item-quick', itemId: string): void;
+  (e: 'close-modal'): void;
+  (e: 'step-back'): void;
 }>();
 
 const isZh = computed(() => props.lang === 'zh');
-const subTab = ref<'paldex' | 'items' | 'passive' | 'active'>('paldex');
-const extraData = ref<EncyclopediaExtraBundle | null>(null);
+const subTab = ref<'paldex' | 'items' | 'passive' | 'active'>(props.initialSubTab || 'paldex');
+let syncingSubTabProp = false;
+
+watch(
+  () => props.initialSubTab,
+  (next) => {
+    if (next && next !== subTab.value) {
+      syncingSubTabProp = true;
+      subTab.value = next;
+      syncingSubTabProp = false;
+    }
+  }
+);
+
+watch(
+  subTab,
+  (next, prev) => {
+    if (!syncingSubTabProp && next !== prev) {
+      emit('update:sub-tab', next);
+    }
+  },
+  { flush: 'sync' }
+);
+const extraData = ref<EncyclopediaExtraBundle | null>(getCachedEncyclopediaExtra());
 const extraLoading = ref(false);
 const focusedItemTargetId = ref<string | undefined>(undefined);
 const itemNavTick = ref(0);
@@ -103,11 +136,7 @@ const selectedSpeciesExtra = computed<PalExtraInfo | null>(() => {
 });
 
 function jumpToItemCodex(itemId: string) {
-  showPalDetailModal.value = false;
-  focusedItemTargetId.value = itemId;
-  itemNavTick.value++;
-  subTab.value = 'items';
-  void ensureExtraLoaded();
+  emit('open-item-quick', itemId);
 }
 
 function openPalById(speciesId: string) {
@@ -285,22 +314,26 @@ watch(subTab, (tab) => {
 watch(
   () => [props.initialSpeciesId, props.initialItemId, props.initialSubTab, props.navigationTick] as const,
   ([id, itemId, nextTab]) => {
-    if (nextTab === 'paldex' || nextTab === 'items' || nextTab === 'passive' || nextTab === 'active') {
-      subTab.value = nextTab;
-    }
-    if (itemId && typeof itemId === 'string') {
-      subTab.value = 'items';
-      focusedItemTargetId.value = itemId;
-      itemNavTick.value++;
-      void ensureExtraLoaded();
-      return;
-    }
-    if (!id || typeof id !== 'string') return;
-    const hit = speciesMap.value.get(id);
-    if (hit) {
-      subTab.value = 'paldex';
-      selectedSpecies.value = hit;
-      showPalDetailModal.value = true;
+    syncingSubTabProp = true;
+    try {
+      if (nextTab === 'paldex' || nextTab === 'items' || nextTab === 'passive' || nextTab === 'active') {
+        subTab.value = nextTab;
+      }
+      if (itemId && typeof itemId === 'string') {
+        subTab.value = 'items';
+        focusedItemTargetId.value = itemId;
+        itemNavTick.value++;
+        void ensureExtraLoaded();
+        return;
+      }
+      if (!id || typeof id !== 'string') return;
+      const hit = speciesMap.value.get(id);
+      if (hit) {
+        subTab.value = 'paldex';
+        selectedSpecies.value = hit;
+      }
+    } finally {
+      syncingSubTabProp = false;
     }
   },
   { immediate: true }
@@ -467,34 +500,31 @@ const pagedSpecies = computed(() => {
 });
 
 function openPalDetail(sp: PalSpecies) {
-  showActiveSkillModal.value = false;
   selectedSpecies.value = sp;
-  showPalDetailModal.value = true;
+  emit('open-pal-modal', sp.id);
 }
 
 function openActiveSkillModal(sk: ActiveSkillDef, fromPal = false) {
   skillModalOpenedFromPal.value = fromPal;
   selectedActiveSkill.value = sk;
-  showActiveSkillModal.value = true;
+  emit('open-skill-modal', sk.id);
 }
 
 function openSkillFromDetail(skillId: string) {
   const sk = activeSkillMap.value.get(skillId);
   if (!sk) return;
-  showPalDetailModal.value = false;
   skillModalOpenedFromPal.value = true;
   selectedActiveSkill.value = sk;
-  window.setTimeout(() => {
-    showActiveSkillModal.value = true;
-  }, 60);
+  emit('open-skill-modal', sk.id);
 }
 
 function backToPalDetailFromSkill() {
-  showActiveSkillModal.value = false;
+  if (props.canStepBack) {
+    emit('step-back');
+    return;
+  }
   if (selectedSpecies.value) {
-    window.setTimeout(() => {
-      showPalDetailModal.value = true;
-    }, 60);
+    emit('open-pal-modal', selectedSpecies.value.id);
   }
 }
 
@@ -604,6 +634,33 @@ const ACTIVE_PAGE_SIZE = 36;
 const selectedActiveSkill = ref<ActiveSkillDef | null>(null);
 const showActiveSkillModal = ref(false);
 const skillModalOpenedFromPal = ref(false);
+
+watch(
+  () => props.activeOverlay,
+  (ov) => {
+    if (ov?.kind === 'codex_pal') {
+      const hit = speciesMap.value.get(ov.speciesId);
+      if (hit) {
+        selectedSpecies.value = hit;
+        showActiveSkillModal.value = false;
+        showPalDetailModal.value = true;
+      }
+      return;
+    }
+    if (ov?.kind === 'codex_skill') {
+      const sk = activeSkillMap.value.get(ov.skillId);
+      if (sk) {
+        selectedActiveSkill.value = sk;
+        showPalDetailModal.value = false;
+        showActiveSkillModal.value = true;
+      }
+      return;
+    }
+    showPalDetailModal.value = false;
+    showActiveSkillModal.value = false;
+  },
+  { immediate: true }
+);
 
 const filteredActiveSkills = computed<ActiveSkillDef[]>(() => {
   const kw = activeSearch.value.trim();
@@ -1264,12 +1321,20 @@ const learnersOfSelectedSkill = computed(() => {
 
     <!-- 帕鲁全图鉴详情弹窗 -->
     <n-modal
-      v-model:show="showPalDetailModal"
+      v-if="showPalDetailModal"
+      :show="showPalDetailModal"
       preset="card"
+      transform-origin="center"
       :auto-focus="false"
       style="width: min(820px, 95vw);"
       :title="selectedSpecies ? `#${selectedSpecies.zukanIndex} ${isZh ? selectedSpecies.nameZh : selectedSpecies.nameEn}` : ''"
+      @update:show="(v) => { if (!v) emit('close-modal'); }"
     >
+      <template v-if="canStepBack" #header-extra>
+        <n-button size="tiny" secondary style="margin-right: 8px;" @click="emit('step-back')">
+          ← {{ backLabel || (isZh ? '返回上一项' : 'Back') }}
+        </n-button>
+      </template>
       <div v-if="selectedSpecies" style="display: flex; flex-direction: column; gap: 14px;">
         <div style="display: flex; gap: 14px; align-items: center; flex-wrap: wrap;">
           <PalAvatar :species="selectedSpecies" :species-id="selectedSpecies.id" :size="68" :lang="lang" />
@@ -1556,11 +1621,14 @@ const learnersOfSelectedSkill = computed(() => {
 
     <!-- 主动技能可学帕鲁反查弹窗（置于图鉴弹窗之后并独立状态，支持双向平滑切换） -->
     <n-modal
-      v-model:show="showActiveSkillModal"
+      v-if="showActiveSkillModal"
+      :show="showActiveSkillModal"
       preset="card"
+      transform-origin="center"
       :z-index="2200"
       style="width: min(640px, 94vw);"
       :title="selectedActiveSkill ? (isZh ? `${selectedActiveSkill.nameZh} · 升级习得物种` : `${selectedActiveSkill.nameEn} · Learned By`) : ''"
+      @update:show="(v) => { if (!v) emit('close-modal'); }"
     >
       <div v-if="selectedActiveSkill" style="display: flex; flex-direction: column; gap: 12px;">
         <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
@@ -1573,12 +1641,18 @@ const learnersOfSelectedSkill = computed(() => {
             }}
           </div>
           <n-button
-            v-if="skillModalOpenedFromPal && selectedSpecies"
+            v-if="canStepBack || (skillModalOpenedFromPal && selectedSpecies)"
             size="tiny"
             secondary
             @click="backToPalDetailFromSkill"
           >
-            {{ isZh ? `← 返回 ${selectedSpecies.nameZh}` : `← Back to ${selectedSpecies.nameEn}` }}
+            {{
+              canStepBack && backLabel
+                ? `← ${backLabel}`
+                : isZh
+                  ? `← 返回 ${selectedSpecies?.nameZh ?? ''}`
+                  : `← Back to ${selectedSpecies?.nameEn ?? ''}`
+            }}
           </n-button>
         </div>
         <div class="wb-muted" style="font-size: 12.5px; line-height: 1.55;">{{ stripUeRichText(isZh ? selectedActiveSkill.descZh : (selectedActiveSkill.descEn || selectedActiveSkill.descZh)) }}</div>

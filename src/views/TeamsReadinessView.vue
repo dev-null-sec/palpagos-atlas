@@ -69,9 +69,21 @@ const emit = defineEmits<{
   (e: 'open-codex', speciesId: string): void;
   (e: 'lookup-species', speciesId: string): void;
   (e: 'open-skill-guide'): void;
+  (e: 'update:sub-tab', tab: 'teams' | 'supreme'): void;
 }>();
 
 const activeSubTab = ref<'teams' | 'supreme'>(props.initialSubTab || 'teams');
+let syncingSubTabProp = false;
+
+watch(
+  activeSubTab,
+  (next, prev) => {
+    if (!syncingSubTabProp && next !== prev) {
+      emit('update:sub-tab', next);
+    }
+  },
+  { flush: 'sync' }
+);
 const selectedTeamId = ref<string>(TEAM_PRESETS[0]?.id ?? '');
 const selectedFlexBySlot = ref<Record<string, string>>({});
 
@@ -110,7 +122,11 @@ function selectEndgameBoss(bossId: string, tierOverride?: EndgameDifficultyKey) 
 watch(
   () => [props.initialSubTab, props.initialBossId, props.initialTierKey, props.navigationTick],
   () => {
-    if (props.initialSubTab) activeSubTab.value = props.initialSubTab;
+    if (props.initialSubTab && props.initialSubTab !== activeSubTab.value) {
+      syncingSubTabProp = true;
+      activeSubTab.value = props.initialSubTab;
+      syncingSubTabProp = false;
+    }
     if (props.initialBossId) {
       selectEndgameBoss(props.initialBossId, props.initialTierKey);
     }
@@ -761,7 +777,14 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
                 </span>
               </div>
 
-              <div style="display: flex; align-items: center; gap: 10px;">
+              <div
+                role="button"
+                tabindex="0"
+                style="display: flex; align-items: center; gap: 10px; cursor: pointer; border-radius: 8px; padding: 3px 4px; margin: -3px -4px; transition: background 0.14s ease;"
+                :title="isZh ? '点击原地查看图鉴、掉落与栖息地' : 'Click to preview stats, drops & habitat in place'"
+                @click="emit('open-codex', slot.activeSpeciesId)"
+                @keydown.enter.prevent="emit('open-codex', slot.activeSpeciesId)"
+              >
                 <PalAvatar :species="slot.species" :species-id="slot.activeSpeciesId" :size="44" :lang="lang" />
                 <div style="flex: 1; min-width: 0;">
                   <span class="wb-pal-name-row">

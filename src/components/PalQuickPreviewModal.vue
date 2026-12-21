@@ -1,0 +1,467 @@
+<script lang="ts">
+import type { HabitatDataset } from '@/components/PalHabitatMap.vue';
+
+let cachedHabitatsPromise: Promise<HabitatDataset | null> | null = null;
+function loadHabitatsCached(): Promise<HabitatDataset | null> {
+  if (!cachedHabitatsPromise) {
+    cachedHabitatsPromise = fetch('./data/game/habitats.json')
+      .then((r) => (r.ok ? (r.json() as Promise<HabitatDataset>) : null))
+      .catch(() => null);
+  }
+  return cachedHabitatsPromise;
+}
+</script>
+
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue';
+import { NButton, NModal, NTag } from 'naive-ui';
+import {
+  ArrowLeft,
+  BookOpen,
+  Compass,
+  ExternalLink,
+  GitFork,
+  Image as ImageIcon,
+  LocateFixed,
+} from 'lucide-vue-next';
+import type { GameDataBundle, PalSpecies, WorkSuitabilityType } from '@/contracts/game-data';
+import type { ParsedPalInstance, ParsedSaveContract } from '@/contracts/save-schema';
+import {
+  getCachedEncyclopediaExtra,
+  loadEncyclopediaExtra,
+  type EncyclopediaExtraBundle,
+  type ItemCodexEntry,
+  type PalExtraInfo,
+} from '@/contracts/encyclopedia';
+import { buildSpeciesLookup } from '@/workers/base-audit.core';
+import { formatPalContainerLabel, stripUeRichText } from '@/utils/display-names';
+import { getWorkIcon, getWorkLabel } from '@/utils/work-icons';
+import PalAvatar from '@/components/PalAvatar.vue';
+import PalElementIcons from '@/components/PalElementIcons.vue';
+import PassiveBadge from '@/components/PassiveBadge.vue';
+import PalHabitatMap, { type SpeciesHabitatRecord } from '@/components/PalHabitatMap.vue';
+
+const props = defineProps<{
+  show: boolean;
+  speciesId: string | null;
+  save: ParsedSaveContract;
+  gameData: GameDataBundle;
+  lang: 'zh' | 'en';
+  canStepBack?: boolean;
+  backLabel?: string;
+}>();
+
+const emit = defineEmits<{
+  (e: 'close'): void;
+  (e: 'step-back'): void;
+  (e: 'open-item', itemId: string): void;
+  (e: 'breed-target', speciesId: string): void;
+  (e: 'breed-lookup', speciesId: string): void;
+  (e: 'locate-boss', speciesId: string): void;
+  (e: 'locate-pal', pal: ParsedPalInstance): void;
+  (e: 'export-pal-card', pal: ParsedPalInstance): void;
+  (e: 'open-full-codex', speciesId: string): void;
+}>();
+
+const isZh = computed(() => props.lang === 'zh');
+const speciesMap = computed(() => buildSpeciesLookup(props.gameData.species));
+const passiveMap = computed(() => new Map(props.gameData.passives.map((p) => [p.id, p])));
+
+const extraData = ref<EncyclopediaExtraBundle | null>(getCachedEncyclopediaExtra());
+const habitatDataset = ref<HabitatDataset | null>(null);
+const habitatLoading = ref(false);
+const showSpecialDrops = ref(false);
+
+const cachedSpeciesId = ref<string | null>(props.speciesId);
+watch(
+  () => props.speciesId,
+  (next) => {
+    if (next) cachedSpeciesId.value = next;
+  }
+);
+
+const species = computed<PalSpecies | null>(() => {
+  const id = props.speciesId ?? cachedSpeciesId.value;
+  if (!id) return null;
+  return speciesMap.value.get(id) ?? null;
+});
+
+const extraItemMap = computed(() => {
+  const m = new Map<string, ItemCodexEntry>();
+  for (const it of extraData.value?.items ?? []) m.set(it.id, it);
+  return m;
+});
+
+const palExtra = computed<PalExtraInfo | null>(() => {
+  const sp = species.value;
+  if (!sp || !extraData.value) return null;
+  return extraData.value.palExtra[sp.id] ?? null;
+});
+
+const habitatRecord = computed<SpeciesHabitatRecord | null>(() => {
+  const sp = species.value;
+  const ds = habitatDataset.value;
+  if (!sp || !ds) return null;
+  return ds.species[sp.id] ?? ds.species[sp.id.toLowerCase()] ?? null;
+});
+
+const hasFieldBoss = computed(() => {
+  const sp = species.value;
+  if (!sp) return false;
+  const low = sp.id.toLowerCase();
+  return props.gameData.markers.some(
+    (m) => m.type === 'field_boss' && m.speciesId?.toLowerCase() === low
+  );
+});
+
+const workEntries = computed(() => {
+  const sp = species.value;
+  if (!sp) return [];
+  return Object.entries(sp.workSuitability)
+    .filter(([, lv]) => (lv ?? 0) > 0)
+    .sort((a, b) => (b[1] ?? 0) - (a[1] ?? 0))
+    .map(([work, lv]) => ({ work: work as WorkSuitabilityType, lv: lv ?? 1 }));
+});
+
+const ownedInstances = computed(() => {
+  const sp = species.value;
+  if (!sp) return [];
+  const low = sp.id.toLowerCase();
+  return props.save.pals
+    .filter((p) => p.speciesId.toLowerCase() === low)
+    .sort(
+      (a, b) =>
+        b.condensationStar - a.condensationStar ||
+        b.ivs.hp + b.ivs.shot + b.ivs.defense - (a.ivs.hp + a.ivs.shot + a.ivs.defense) ||
+        b.level - a.level
+    );
+});
+
+watch(
+  [() => props.show, () => props.speciesId],
+  async ([open]) => {
+    if (!open) return;
+    showSpecialDrops.value = false;
+    if (!extraData.value) {
+      extraData.value = await loadEncyclopediaExtra();
+    }
+    if (!habitatDataset.value) {
+      habitatLoading.value = true;
+      try {
+        habitatDataset.value = await loadHabitatsCached();
+      } finally {
+        habitatLoading.value = false;
+      }
+    }
+  },
+  { immediate: true }
+);
+
+function formatDropQty(minQty: number, maxQty: number): string {
+  return minQty === maxQty ? `×${minQty}` : `${minQty}–${maxQty}`;
+}
+
+function formatDropCond(cond?: string): string {
+  if (cond === 'awakening') return isZh.value ? '觉醒/头目' : 'Awakening';
+  if (cond === 'world_tree_70') return isZh.value ? '世界树 Lv.70+' : 'World Tree 70+';
+  return isZh.value ? '头目额外' : 'Alpha';
+}
+
+function formatLoc(pal: ParsedPalInstance): string {
+  return formatPalContainerLabel(pal.location, props.lang);
+}
+</script>
+
+<template>
+  <n-modal
+    v-if="show && Boolean(species)"
+    :show="show && Boolean(species)"
+    preset="card"
+    transform-origin="center"
+    :bordered="false"
+    style="width: min(760px, 95vw); background: #0d1518; border: 1px solid rgba(148,179,174,0.25);"
+    @update:show="(v) => { if (!v) emit('close'); }"
+  >
+    <template v-if="species" #header>
+      <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+        <n-button
+          v-if="canStepBack"
+          size="tiny"
+          secondary
+          @click="emit('step-back')"
+        >
+          <template #icon><ArrowLeft :size="12" /></template>
+          {{ backLabel || (isZh ? '返回上一项' : 'Back') }}
+        </n-button>
+        <PalAvatar :species="species" :species-id="species.id" :size="36" :lang="lang" />
+        <div style="min-width: 0;">
+          <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+            <PalElementIcons :elements="species.elements" :size="14" :lang="lang" />
+            <strong style="font-size: 16px; color: #f8fafc;">
+              {{ isZh ? species.nameZh : species.nameEn }}
+            </strong>
+            <span class="wb-muted tabular-nums" style="font-size: 12px;">#{{ species.zukanIndex }}</span>
+            <n-tag v-if="species.isNocturnal" size="tiny" type="info" :bordered="false">
+              {{ isZh ? '🌙 原生夜行' : '🌙 Nocturnal' }}
+            </n-tag>
+          </div>
+          <div class="wb-muted" style="font-size: 11.5px;">
+            {{ isZh ? species.nameEn : species.nameZh }} ·
+            {{ isZh ? `配种值 ${species.combiRank}` : `Breeding Power ${species.combiRank}` }} ·
+            {{ isZh ? `食量 ${species.foodAmount}` : `Food ${species.foodAmount}` }}
+          </div>
+        </div>
+      </div>
+    </template>
+
+    <div
+      v-if="species"
+      style="display: flex; flex-direction: column; gap: 12px; max-height: 74vh; overflow-y: auto; padding-right: 2px;"
+    >
+      <!-- 1. 基础面板与工作适应性 -->
+      <div
+        style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; padding: 10px 12px; border-radius: 10px; background: var(--wb-surface-2); border: 1px solid var(--wb-border);"
+      >
+        <div style="display: flex; flex-direction: column; gap: 6px;">
+          <span class="wb-muted" style="font-size: 11.5px; font-weight: 600;">
+            {{ isZh ? '种族面板与机动' : 'Base Stats & Mobility' }}
+          </span>
+          <div class="tabular-nums" style="display: flex; gap: 12px; flex-wrap: wrap; font-size: 12.5px; color: #e2e8f0;">
+            <span>HP <b>{{ species.baseHp ?? '-' }}</b></span>
+            <span>{{ isZh ? '攻' : 'ATK' }} <b>{{ species.baseAttack ?? '-' }}</b></span>
+            <span>{{ isZh ? '防' : 'DEF' }} <b>{{ species.baseDefense ?? '-' }}</b></span>
+            <span v-if="palExtra?.rideSprintSpeed">
+              {{ isZh ? '冲刺' : 'Sprint' }} <b style="color: #7dd3fc;">{{ palExtra.rideSprintSpeed }}</b>
+            </span>
+            <span v-else-if="palExtra?.runSpeed">
+              {{ isZh ? '跑速' : 'Run' }} <b style="color: #7dd3fc;">{{ palExtra.runSpeed }}</b>
+            </span>
+            <span v-if="palExtra?.stamina">
+              {{ isZh ? '耐力' : 'Stamina' }} <b style="color: #6ee7b7;">{{ palExtra.stamina }}</b>
+            </span>
+          </div>
+        </div>
+
+        <div style="display: flex; flex-direction: column; gap: 6px;">
+          <span class="wb-muted" style="font-size: 11.5px; font-weight: 600;">
+            {{ isZh ? '工作适应性' : 'Work Suitability' }}
+          </span>
+          <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+            <span
+              v-for="w in workEntries"
+              :key="w.work"
+              class="wb-pill-stat"
+              style="display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px;"
+            >
+              <img :src="getWorkIcon(w.work)" alt="" style="width: 15px; height: 15px; object-fit: contain;" />
+              <span>{{ getWorkLabel(w.work, lang) }}</span>
+              <b class="tabular-nums" style="color: #5eead4;">Lv.{{ w.lv }}</b>
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 2. 伙伴技能 -->
+      <div
+        v-if="species.partnerSkillNameZh || species.partnerSkillDescZh"
+        style="padding: 10px 12px; border-radius: 10px; background: rgba(234, 182, 77, 0.06); border: 1px solid rgba(234, 182, 77, 0.22);"
+      >
+        <div style="font-size: 12.5px; font-weight: 600; color: #fcd34d; margin-bottom: 4px;">
+          {{ isZh ? '伙伴技能' : 'Partner Skill' }} ·
+          {{ isZh ? species.partnerSkillNameZh : (species.partnerSkillNameEn || species.partnerSkillNameZh) }}
+        </div>
+        <div class="wb-muted" style="font-size: 12px; line-height: 1.55;">
+          {{ stripUeRichText(isZh ? species.partnerSkillDescZh : (species.partnerSkillDescEn || species.partnerSkillDescZh)) }}
+        </div>
+      </div>
+
+      <!-- 3. 掉落 / 解体 / 牧场（带实机雪碧图，点击原地切换至物品快查） -->
+      <div
+        v-if="palExtra && ((palExtra.drops?.length ?? 0) > 0 || (palExtra.ranchDrops?.length ?? 0) > 0 || (palExtra.specialDrops?.length ?? 0) > 0)"
+        style="padding: 10px 12px; border-radius: 10px; background: var(--wb-surface-2); border: 1px solid var(--wb-border); display: flex; flex-direction: column; gap: 8px;"
+      >
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
+          <strong style="font-size: 12.5px; color: #eef2f4;">
+            {{ isZh ? '击杀 / 解体掉落与牧场产出' : 'Drops, Butcher Yields & Ranch' }}
+          </strong>
+          <span class="wb-muted" style="font-size: 11px;">
+            {{ isZh ? '点击物品原地查看配方与库存' : 'Click item to inspect in place' }}
+          </span>
+        </div>
+
+        <div v-if="palExtra.drops.length > 0" style="display: flex; flex-wrap: wrap; gap: 6px;">
+          <button
+            v-for="(d, idx) in palExtra.drops"
+            :key="`${d.itemId}-${idx}`"
+            type="button"
+            class="wb-mat-chip"
+            @click="emit('open-item', d.itemId)"
+          >
+            <img
+              v-if="extraItemMap.get(d.itemId)?.iconPath"
+              :src="extraItemMap.get(d.itemId)!.iconPath"
+              alt=""
+              style="width: 16px; height: 16px; object-fit: contain; flex-shrink: 0;"
+            />
+            <span>{{ extraItemMap.get(d.itemId) ? (isZh ? extraItemMap.get(d.itemId)!.nameZh : extraItemMap.get(d.itemId)!.nameEn) : d.itemId }}</span>
+            <b class="tabular-nums" :style="{ color: d.rate >= 100 ? '#34d399' : '#fcd34d' }">
+              {{ formatDropQty(d.minQty, d.maxQty) }} · {{ d.rate }}%
+            </b>
+          </button>
+        </div>
+
+        <div
+          v-if="palExtra.ranchDrops && palExtra.ranchDrops.length > 0"
+          style="display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding-top: 6px; border-top: 1px solid rgba(255,255,255,0.06);"
+        >
+          <span class="wb-item-micro-tag is-ranch" style="font-size: 11px; padding: 2px 7px;">
+            {{ isZh ? '家畜牧场产出' : 'Ranch Output' }}
+          </span>
+          <button
+            v-for="rid in palExtra.ranchDrops"
+            :key="rid"
+            type="button"
+            class="wb-mat-chip"
+            @click="emit('open-item', rid)"
+          >
+            <img
+              v-if="extraItemMap.get(rid)?.iconPath"
+              :src="extraItemMap.get(rid)!.iconPath"
+              alt=""
+              style="width: 16px; height: 16px; object-fit: contain; flex-shrink: 0;"
+            />
+            <span>{{ extraItemMap.get(rid) ? (isZh ? extraItemMap.get(rid)!.nameZh : extraItemMap.get(rid)!.nameEn) : rid }}</span>
+          </button>
+        </div>
+
+        <div
+          v-if="palExtra.specialDrops && palExtra.specialDrops.length > 0"
+          style="padding-top: 6px; border-top: 1px solid rgba(255,255,255,0.06);"
+        >
+          <div style="display: flex; align-items: center; justify-content: space-between;">
+            <span class="wb-muted" style="font-size: 11.5px;">
+              {{ isZh ? `头目 / 觉醒 / 世界树 Lv.70+ 追加掉落（${palExtra.specialDrops.length} 项）` : `Alpha / Awakening / Tree 70+ Extra Drops (${palExtra.specialDrops.length})` }}
+            </span>
+            <n-button size="tiny" quaternary type="info" @click="showSpecialDrops = !showSpecialDrops">
+              {{ showSpecialDrops ? (isZh ? '收起' : 'Hide') : (isZh ? '展开' : 'Show') }}
+            </n-button>
+          </div>
+          <div v-if="showSpecialDrops" style="display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px;">
+            <button
+              v-for="(d, sIdx) in palExtra.specialDrops"
+              :key="`sp-${d.itemId}-${sIdx}`"
+              type="button"
+              class="wb-mat-chip"
+              @click="emit('open-item', d.itemId)"
+            >
+              <img
+                v-if="extraItemMap.get(d.itemId)?.iconPath"
+                :src="extraItemMap.get(d.itemId)!.iconPath"
+                alt=""
+                style="width: 16px; height: 16px; object-fit: contain; flex-shrink: 0;"
+              />
+              <span class="wb-muted" style="font-size: 10.5px;">[{{ formatDropCond(d.condition) }}]</span>
+              <span>{{ extraItemMap.get(d.itemId) ? (isZh ? extraItemMap.get(d.itemId)!.nameZh : extraItemMap.get(d.itemId)!.nameEn) : d.itemId }}</span>
+              <b class="tabular-nums" style="color: #fcd34d;">{{ formatDropQty(d.minQty, d.maxQty) }} · {{ d.rate }}%</b>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 4. 栖息地分布地图 -->
+      <PalHabitatMap
+        :species-id="species.id"
+        :species-name="isZh ? species.nameZh : species.nameEn"
+        :species-icon="species.iconPath"
+        :habitat="habitatRecord"
+        :loading="habitatLoading"
+        :has-field-boss="hasFieldBoss"
+        :lang="lang"
+        @locate-boss="emit('locate-boss', species.id)"
+        @breed-lookup="emit('breed-lookup', species.id)"
+      />
+
+      <!-- 5. 当前存档持宠一览 -->
+      <div
+        style="padding: 10px 12px; border-radius: 10px; background: var(--wb-surface-2); border: 1px solid var(--wb-border);"
+      >
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+          <strong style="font-size: 12.5px; color: #eef2f4;">
+            {{ isZh ? `当前存档已有（${ownedInstances.length} 只）` : `Owned in Current Save (${ownedInstances.length})` }}
+          </strong>
+          <span v-if="ownedInstances.length > 6" class="wb-muted" style="font-size: 11px;">
+            {{ isZh ? '仅展示综合最高的 6 只' : 'Showing top 6' }}
+          </span>
+        </div>
+
+        <div v-if="ownedInstances.length === 0" class="wb-muted" style="font-size: 12px;">
+          {{ isZh ? '当前存档仓库暂未拥有该物种。' : 'Not yet owned in this save.' }}
+        </div>
+        <div v-else style="display: flex; flex-direction: column; gap: 6px;">
+          <div
+            v-for="pal in ownedInstances.slice(0, 6)"
+            :key="pal.instanceId"
+            style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding: 7px 9px; border-radius: 8px; background: rgba(7, 15, 18, 0.72); border: 1px solid rgba(148,179,174,0.14);"
+          >
+            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+              <span class="tabular-nums" style="font-size: 12px; color: #f1f5f9; font-weight: 600;">
+                {{ pal.gender === 'Male' ? '♂' : pal.gender === 'Female' ? '♀' : '' }} Lv.{{ pal.level }}
+              </span>
+              <span style="font-size: 11px; color: var(--wb-gold);">
+                {{ '★'.repeat(pal.condensationStar) }}{{ '☆'.repeat(4 - pal.condensationStar) }}
+              </span>
+              <span class="wb-muted tabular-nums" style="font-size: 11px;">
+                IV {{ pal.ivs.hp }}/{{ pal.ivs.shot }}/{{ pal.ivs.defense }}
+              </span>
+              <span class="wb-muted" style="font-size: 11px;">{{ formatLoc(pal) }}</span>
+              <div style="display: flex; gap: 4px; flex-wrap: wrap;">
+                <PassiveBadge
+                  v-for="pid in pal.passiveIds"
+                  :key="pid"
+                  :skill-id="pid"
+                  :skill-map="passiveMap"
+                  :lang="lang"
+                />
+              </div>
+            </div>
+            <div style="display: flex; gap: 4px;">
+              <n-button size="tiny" quaternary @click="emit('export-pal-card', pal)">
+                <template #icon><ImageIcon :size="11" /></template>
+                {{ isZh ? '晒卡' : 'Card' }}
+              </n-button>
+              <n-button size="tiny" secondary type="info" @click="emit('locate-pal', pal)">
+                <template #icon><LocateFixed :size="11" /></template>
+                {{ isZh ? '帕鲁箱定位' : 'Locate' }}
+              </n-button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 6. 底部快捷动作栏 -->
+      <div
+        style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; padding-top: 8px; border-top: 1px solid var(--wb-border);"
+      >
+        <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+          <n-button size="small" type="primary" secondary @click="emit('breed-target', species.id)">
+            <template #icon><GitFork :size="13" /></template>
+            {{ isZh ? '按此配种' : 'Breed Target' }}
+          </n-button>
+          <n-button size="small" secondary @click="emit('breed-lookup', species.id)">
+            <template #icon><BookOpen :size="13" /></template>
+            {{ isZh ? '正反查公式' : 'Formulas' }}
+          </n-button>
+          <n-button v-if="hasFieldBoss" size="small" secondary type="info" @click="emit('locate-boss', species.id)">
+            <template #icon><Compass :size="13" /></template>
+            {{ isZh ? '定位头目地图' : 'Boss Map' }}
+          </n-button>
+        </div>
+
+        <n-button size="small" quaternary @click="emit('open-full-codex', species.id)">
+          <template #icon><ExternalLink :size="12" /></template>
+          {{ isZh ? '在完整图鉴打开' : 'Open in Codex' }}
+        </n-button>
+      </div>
+    </div>
+  </n-modal>
+</template>

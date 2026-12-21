@@ -20,6 +20,7 @@ const props = defineProps<{
   guild?: GuildSummary;
   gameData: GameDataBundle;
   highlightedPalId?: string;
+  initialSubTab?: 'palbox' | 'schematics';
   techFilterEnabled?: boolean;
   lang: 'zh' | 'en';
 }>();
@@ -30,10 +31,33 @@ const emit = defineEmits<{
   (e: 'breed-as-parent', speciesId: string): void;
   (e: 'locate-marker', guid: string): void;
   (e: 'export-pal-card', pal: ParsedPalInstance): void;
+  (e: 'update:sub-tab', tab: 'palbox' | 'schematics'): void;
 }>();
 
 const isZh = computed(() => props.lang === 'zh');
-const activeSubTab = ref<'palbox' | 'schematics'>('palbox');
+const activeSubTab = ref<'palbox' | 'schematics'>(props.initialSubTab || 'palbox');
+let syncingSubTabProp = false;
+
+watch(
+  () => props.initialSubTab,
+  (next) => {
+    if (next && next !== activeSubTab.value) {
+      syncingSubTabProp = true;
+      activeSubTab.value = next;
+      syncingSubTabProp = false;
+    }
+  }
+);
+
+watch(
+  activeSubTab,
+  (next, prev) => {
+    if (!syncingSubTabProp && next !== prev) {
+      emit('update:sub-tab', next);
+    }
+  },
+  { flush: 'sync' }
+);
 
 const toast = useToast();
 const keyword = ref('');

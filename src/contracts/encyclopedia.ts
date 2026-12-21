@@ -81,6 +81,10 @@ export interface EncyclopediaExtraBundle {
 let cachedBundle: EncyclopediaExtraBundle | null = null;
 let inflightPromise: Promise<EncyclopediaExtraBundle | null> | null = null;
 
+export function getCachedEncyclopediaExtra(): EncyclopediaExtraBundle | null {
+  return cachedBundle;
+}
+
 export async function loadEncyclopediaExtra(): Promise<EncyclopediaExtraBundle | null> {
   if (cachedBundle) return cachedBundle;
   if (inflightPromise) return inflightPromise;

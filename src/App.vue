@@ -55,9 +55,11 @@ import {
   WasmSaveParseError,
 } from '@/services/wasm-save-parser';
 import type { GameDataBundle, MapMarkerType } from '@/contracts/game-data';
+import { getCachedEncyclopediaExtra } from '@/contracts/encyclopedia';
 import type { ParsedPalInstance, ParsedSaveContract } from '@/contracts/save-schema';
 import type { SaveInputFileBundle } from '@/contracts/workers';
 import type { EndgameDifficultyKey } from '@/data/endgame-bosses';
+import type { GuideChapterId } from '@/data/strategy-guide';
 import OverviewView, { type WorkbenchTab } from '@/views/OverviewView.vue';
 import BreedingLabView from '@/views/BreedingLabView.vue';
 import TeamsReadinessView from '@/views/TeamsReadinessView.vue';
@@ -67,10 +69,22 @@ import StrategyGuideView from '@/views/StrategyGuideView.vue';
 import PalboxProgressView from '@/views/PalboxProgressView.vue';
 import WikiCodexView from '@/views/WikiCodexView.vue';
 import PosterExportModal from '@/components/PosterExportModal.vue';
+import PalQuickPreviewModal from '@/components/PalQuickPreviewModal.vue';
+import ItemQuickPreviewModal from '@/components/ItemQuickPreviewModal.vue';
 import ChangelogModal, { type VersionManifest } from '@/components/ChangelogModal.vue';
 import ToastHost from '@/components/ToastHost.vue';
 import { TEAM_PRESETS } from '@/data/team-presets';
 import { useToast } from '@/utils/toast';
+import {
+  buildNavHash,
+  createInitialNavSnapshot,
+  formatNavLocationLabel,
+  isAppNavSnapshot,
+  isSameNavTarget,
+  type AppNavSnapshot,
+  type NavOverlayState,
+  type NavTabId,
+} from '@/utils/navigation-history';
 
 const APP_VERSION = '1.0.0';
 const REMOTE_VERSION_ENDPOINTS: Array<{ label: string; url: string }> = [
@@ -147,7 +161,6 @@ const themeOverrides: GlobalThemeOverrides = {
 };
 
 const activeTab = ref<WorkbenchTab>('overview');
-const backTabStack = ref<WorkbenchTab[]>([]);
 const highlightedPalId = ref<string | undefined>(undefined);
 const breedingPresetSpeciesId = ref<string | undefined>(undefined);
 const breedingPresetPassives = ref<string[] | undefined>(undefined);
@@ -157,6 +170,8 @@ const breedingLookupSpeciesId = ref<string | undefined>(undefined);
 const teamsSubTab = ref<'teams' | 'supreme' | undefined>(undefined);
 const teamsInitialBossId = ref<string | undefined>(undefined);
 const teamsInitialTierKey = ref<EndgameDifficultyKey | undefined>(undefined);
+const guideSubTab = ref<GuideChapterId | undefined>(undefined);
+const palboxSubTab = ref<'palbox' | 'schematics' | undefined>(undefined);
 const codexInitialSpeciesId = ref<string | undefined>(undefined);
 const codexInitialItemId = ref<string | undefined>(undefined);
 const codexSubTab = ref<'paldex' | 'items' | 'passive' | 'active' | undefined>(undefined);
@@ -165,17 +180,393 @@ const atlasFocusMarkerGuid = ref<string | undefined>(undefined);
 const atlasFocusLayer = ref<MapMarkerType | undefined>(undefined);
 const showPosterModal = ref(false);
 const posterTargetPal = ref<ParsedPalInstance | null>(null);
+const showChangelogModal = ref(false);
+const activeOverlay = ref<NavOverlayState | null>(null);
+const navHistoryIdx = ref(0);
+const navOverlayDepth = ref(0);
+const navIsCrossJump = ref(false);
+const navPrevLabelZh = ref<string | undefined>(undefined);
+const navPrevLabelEn = ref<string | undefined>(undefined);
+let currentNavSnap: AppNavSnapshot = createInitialNavSnapshot('');
+let isApplyingPopState = false;
+let isRestoringScroll = false;
+let restoreScrollSeq = 0;
+const navScrollByIdx = new Map<number, number>();
+
+function getPageScrollTop(): number {
+  if (typeof window === 'undefined') return 0;
+  const main = document.querySelector<HTMLElement>('.wb-main');
+  if (main && main.scrollTop > 0) return main.scrollTop;
+  return window.scrollY || document.documentElement.scrollTop || document.body.scrollTop || 0;
+}
+
+function applyScrollTopNow(y: number) {
+  if (typeof window === 'undefined') return;
+  const target = Math.max(0, Math.round(y));
+  const main = document.querySelector<HTMLElement>('.wb-main');
+  if (main && main.scrollHeight > main.clientHeight + 2) {
+    main.scrollTop = target;
+  }
+  document.documentElement.scrollTop = target;
+  window.scrollTo({ top: target, behavior: 'instant' as ScrollBehavior });
+}
+
+function scheduleScrollRestore(y: number) {
+  if (typeof window === 'undefined') return;
+  const target = Math.max(0, Math.round(y));
+  const seq = ++restoreScrollSeq;
+  isRestoringScroll = true;
+  const finish = () => {
+    if (seq === restoreScrollSeq) isRestoringScroll = false;
+  };
+  void nextTick(() => {
+    if (seq !== restoreScrollSeq) return;
+    applyScrollTopNow(target);
+    requestAnimationFrame(() => {
+      if (seq !== restoreScrollSeq) return;
+      applyScrollTopNow(target);
+      if (target <= 0) {
+        finish();
+        return;
+      }
+      // 懒加载子视图（如资源规划/图鉴）可能晚 1~2 帧撑开高度，二次落位确保精准还原
+      requestAnimationFrame(() => {
+        if (seq !== restoreScrollSeq) return;
+        applyScrollTopNow(target);
+        window.setTimeout(() => {
+          if (seq !== restoreScrollSeq) return;
+          if (Math.abs(getPageScrollTop() - target) > 8) {
+            applyScrollTopNow(target);
+          }
+          finish();
+        }, 120);
+      });
+    });
+  });
+}
+
+function cancelScrollRestoreOnUserInput() {
+  if (isRestoringScroll) {
+    restoreScrollSeq++;
+    isRestoringScroll = false;
+  }
+}
+
+function onWindowScrollRecord() {
+  if (isApplyingPopState || isRestoringScroll || currentNavSnap.overlay) return;
+  navScrollByIdx.set(currentNavSnap.idx, getPageScrollTop());
+}
+
+function getActiveSubTabFor(tab: NavTabId): string | undefined {
+  switch (tab) {
+    case 'breeding':
+      return breedingSubTab.value ?? 'breeding';
+    case 'teams':
+      return teamsSubTab.value ?? 'teams';
+    case 'guide':
+      return guideSubTab.value ?? 'roadmap';
+    case 'palbox':
+      return palboxSubTab.value ?? 'palbox';
+    case 'codex':
+      return codexSubTab.value ?? 'paldex';
+    default:
+      return undefined;
+  }
+}
+
+function setSubTabRefFor(tab: NavTabId, subTab: string | undefined) {
+  if (tab === 'breeding') {
+    breedingSubTab.value = subTab === 'lookup' ? 'lookup' : 'breeding';
+  } else if (tab === 'teams') {
+    teamsSubTab.value = subTab === 'supreme' ? 'supreme' : 'teams';
+  } else if (tab === 'guide') {
+    const valid: GuideChapterId[] = ['roadmap', 'resource_plan', 'breeding_pipeline', 'combat_matrix', 'base_books'];
+    guideSubTab.value = valid.includes(subTab as GuideChapterId) ? (subTab as GuideChapterId) : 'roadmap';
+  } else if (tab === 'palbox') {
+    palboxSubTab.value = subTab === 'schematics' ? 'schematics' : 'palbox';
+  } else if (tab === 'codex') {
+    const valid = ['paldex', 'items', 'passive', 'active'] as const;
+    codexSubTab.value = (valid as readonly string[]).includes(subTab ?? '')
+      ? (subTab as 'paldex' | 'items' | 'passive' | 'active')
+      : 'paldex';
+  }
+}
+
+function formatOverlayLabel(ov: NavOverlayState | null | undefined, langVal: 'zh' | 'en'): string | undefined {
+  if (!ov) return undefined;
+  if (ov.kind === 'pal' || ov.kind === 'codex_pal') {
+    const sp = gameData.value.species.find((s) => s.id.toLowerCase() === ov.speciesId.toLowerCase());
+    return sp ? (langVal === 'zh' ? sp.nameZh : sp.nameEn) : ov.speciesId;
+  }
+  if (ov.kind === 'item') {
+    const ex = getCachedEncyclopediaExtra();
+    const it = ex?.items.find((x) => x.id === ov.itemId || x.id.toLowerCase() === ov.itemId.toLowerCase());
+    if (it) return langVal === 'zh' ? it.nameZh : it.nameEn;
+    return langVal === 'zh' ? '上一物品' : 'Previous Item';
+  }
+  if (ov.kind === 'codex_skill') {
+    const sk = (gameData.value.activeSkills ?? []).find((s) => s.id === ov.skillId);
+    return sk ? (langVal === 'zh' ? sk.nameZh : sk.nameEn) : ov.skillId;
+  }
+  if (ov.kind === 'poster') return langVal === 'zh' ? '一图流名片' : 'Poster';
+  return langVal === 'zh' ? '版本公告' : 'Changelog';
+}
+
+function syncOverlayRefs(ov: NavOverlayState | null | undefined) {
+  activeOverlay.value = ov ?? null;
+  if (ov?.kind === 'poster') {
+    posterTargetPal.value = ov.palInstanceId
+      ? scopedSave.value.pals.find((p) => p.instanceId === ov.palInstanceId) ?? null
+      : null;
+    showPosterModal.value = true;
+    showChangelogModal.value = false;
+  } else if (ov?.kind === 'changelog') {
+    showPosterModal.value = false;
+    showChangelogModal.value = true;
+  } else {
+    showPosterModal.value = false;
+    showChangelogModal.value = false;
+  }
+}
+
+function applySnapshotToVue(snap: AppNavSnapshot, opts: { restoreScroll: boolean }) {
+  const tabChanged = activeTab.value !== snap.tab;
+  const subTabChanged = (currentNavSnap.subTab ?? '') !== (snap.subTab ?? '');
+  const hadOverlay = Boolean(currentNavSnap.overlay);
+  const hasOverlayNow = Boolean(snap.overlay);
+
+  activeTab.value = snap.tab;
+  setSubTabRefFor(snap.tab, snap.subTab);
+
+  highlightedPalId.value = snap.highlightedPalId;
+  atlasFocusMarkerGuid.value = snap.atlasFocusMarkerGuid;
+  atlasFocusLayer.value = snap.atlasFocusLayer;
+  teamsInitialBossId.value = snap.teamsInitialBossId;
+  teamsInitialTierKey.value = snap.teamsInitialTierKey;
+  breedingPresetSpeciesId.value = snap.breedingPresetSpeciesId;
+  breedingPresetPassives.value = snap.breedingPresetPassives;
+  breedingLookupMode.value = snap.breedingLookupMode;
+  breedingLookupSpeciesId.value = snap.breedingLookupSpeciesId;
+  codexInitialSpeciesId.value = snap.codexInitialSpeciesId;
+  codexInitialItemId.value = snap.codexInitialItemId;
+
+  if (
+    snap.highlightedPalId ||
+    snap.atlasFocusMarkerGuid ||
+    snap.atlasFocusLayer ||
+    snap.teamsInitialBossId ||
+    snap.breedingPresetSpeciesId ||
+    snap.breedingLookupSpeciesId ||
+    snap.codexInitialSpeciesId ||
+    snap.codexInitialItemId
+  ) {
+    crossNavTick.value++;
+  }
+
+  syncOverlayRefs(snap.overlay);
+
+  navHistoryIdx.value = snap.idx;
+  navOverlayDepth.value = snap.overlayDepth ?? (snap.overlay ? 1 : 0);
+  navIsCrossJump.value = Boolean(snap.isCrossJump);
+  navPrevLabelZh.value = snap.prevLabelZh;
+  navPrevLabelEn.value = snap.prevLabelEn;
+  currentNavSnap = snap;
+
+  if (typeof window !== 'undefined' && tabChanged && window.innerWidth <= 900) {
+    void nextTick(() => {
+      document.querySelector('.wb-rail .wb-nav-btn.is-active')?.scrollIntoView({
+        behavior: 'smooth',
+        inline: 'center',
+        block: 'nearest',
+      });
+    });
+  }
+
+  if (opts.restoreScroll && !hasOverlayNow && (tabChanged || subTabChanged || !hadOverlay)) {
+    const targetY = navScrollByIdx.get(snap.idx) ?? snap.scrollY ?? 0;
+    scheduleScrollRestore(targetY);
+  }
+}
+
+function commitNav(
+  nextPartial: Partial<AppNavSnapshot> & { tab: NavTabId },
+  opts?: { replace?: boolean; isCrossJump?: boolean; resetScroll?: boolean }
+) {
+  if (isApplyingPopState) return;
+  const replace = Boolean(opts?.replace);
+  const outgoingScroll = getPageScrollTop();
+
+  // 先把离开前页面的实时滚动位置写回内存表与当前 history.state，确保按浏览器后退/前进都能精准还原
+  if (typeof window !== 'undefined' && !currentNavSnap.overlay) {
+    navScrollByIdx.set(currentNavSnap.idx, outgoingScroll);
+    currentNavSnap = { ...currentNavSnap, scrollY: outgoingScroll };
+    try {
+      window.history.replaceState(
+        JSON.parse(JSON.stringify(currentNavSnap)),
+        '',
+        buildNavHash(currentNavSnap)
+      );
+    } catch {
+      // 忽略沙盒/非标准协议环境下的 history 限制
+    }
+  }
+
+  const nextOverlay = nextPartial.overlay !== undefined ? nextPartial.overlay : null;
+  const nextSubTab =
+    nextPartial.subTab !== undefined
+      ? nextPartial.subTab
+      : nextPartial.tab === currentNavSnap.tab
+        ? getActiveSubTabFor(nextPartial.tab)
+        : getActiveSubTabFor(nextPartial.tab);
+
+  const sameBasePage = nextPartial.tab === currentNavSnap.tab && nextSubTab === currentNavSnap.subTab;
+  const nextOverlayDepth = nextOverlay
+    ? currentNavSnap.overlay && sameBasePage
+      ? replace
+        ? Math.max(1, currentNavSnap.overlayDepth)
+        : currentNavSnap.overlayDepth + 1
+      : 1
+    : 0;
+
+  const prevLabelZh =
+    !replace && currentNavSnap.overlay
+      ? formatOverlayLabel(currentNavSnap.overlay, 'zh')
+      : replace && currentNavSnap.prevLabelZh
+        ? currentNavSnap.prevLabelZh
+        : formatNavLocationLabel(currentNavSnap.tab, currentNavSnap.subTab, 'zh');
+  const prevLabelEn =
+    !replace && currentNavSnap.overlay
+      ? formatOverlayLabel(currentNavSnap.overlay, 'en')
+      : replace && currentNavSnap.prevLabelEn
+        ? currentNavSnap.prevLabelEn
+        : formatNavLocationLabel(currentNavSnap.tab, currentNavSnap.subTab, 'en');
+
+  const candidate: AppNavSnapshot = {
+    __palpagosNav: 1,
+    idx: replace ? currentNavSnap.idx : currentNavSnap.idx + 1,
+    tab: nextPartial.tab,
+    subTab: nextSubTab,
+    overlay: nextOverlay,
+    overlayDepth: nextOverlayDepth,
+    isCrossJump: opts?.isCrossJump ?? false,
+    prevLabelZh,
+    prevLabelEn,
+    scrollY: nextOverlay ? outgoingScroll : 0,
+    highlightedPalId: nextPartial.highlightedPalId,
+    atlasFocusMarkerGuid: nextPartial.atlasFocusMarkerGuid,
+    atlasFocusLayer: nextPartial.atlasFocusLayer,
+    teamsInitialBossId: nextPartial.teamsInitialBossId,
+    teamsInitialTierKey: nextPartial.teamsInitialTierKey,
+    breedingPresetSpeciesId: nextPartial.breedingPresetSpeciesId,
+    breedingPresetPassives: nextPartial.breedingPresetPassives,
+    breedingLookupMode: nextPartial.breedingLookupMode,
+    breedingLookupSpeciesId: nextPartial.breedingLookupSpeciesId,
+    codexInitialSpeciesId: nextPartial.codexInitialSpeciesId,
+    codexInitialItemId: nextPartial.codexInitialItemId,
+  };
+
+  if (!replace && isSameNavTarget(currentNavSnap, candidate)) {
+    return;
+  }
+
+  applySnapshotToVue(candidate, { restoreScroll: false });
+
+  if (typeof window !== 'undefined') {
+    const plain = JSON.parse(JSON.stringify(candidate));
+    const hash = buildNavHash(candidate);
+    try {
+      if (replace) {
+        window.history.replaceState(plain, '', hash);
+      } else {
+        window.history.pushState(plain, '', hash);
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  if (opts?.resetScroll && !nextOverlay) {
+    navScrollByIdx.set(candidate.idx, 0);
+    scheduleScrollRestore(0);
+  }
+}
+
+function handlePopState(ev: PopStateEvent) {
+  isApplyingPopState = true;
+  try {
+    const snap = isAppNavSnapshot(ev.state)
+      ? ev.state
+      : createInitialNavSnapshot(typeof window !== 'undefined' ? window.location.hash : '');
+    applySnapshotToVue(snap, { restoreScroll: true });
+  } finally {
+    isApplyingPopState = false;
+  }
+}
+
+function stepBackHistory() {
+  if (typeof window !== 'undefined' && navHistoryIdx.value > 0) {
+    window.history.back();
+  }
+}
+
+function closeAllOverlays() {
+  if (!activeOverlay.value && !showPosterModal.value && !showChangelogModal.value) return;
+  const depth = navOverlayDepth.value;
+  if (typeof window !== 'undefined' && depth > 0 && navHistoryIdx.value >= depth) {
+    window.history.go(-depth);
+    return;
+  }
+  commitNav(
+    {
+      ...currentNavSnap,
+      overlay: null,
+    },
+    { replace: true }
+  );
+}
+
+function closeSingleOverlay() {
+  if (!activeOverlay.value && !showPosterModal.value && !showChangelogModal.value) return;
+  if (typeof window !== 'undefined' && navOverlayDepth.value > 0 && navHistoryIdx.value > 0) {
+    window.history.back();
+    return;
+  }
+  closeAllOverlays();
+}
 
 function openRanchPoster() {
-  posterTargetPal.value = null;
-  showPosterModal.value = true;
+  commitNav({
+    ...currentNavSnap,
+    overlay: { kind: 'poster' },
+  });
 }
 
 function openSinglePalCard(pal: ParsedPalInstance) {
-  posterTargetPal.value = pal;
-  showPosterModal.value = true;
+  commitNav({
+    ...currentNavSnap,
+    overlay: { kind: 'poster', palInstanceId: pal.instanceId },
+  });
 }
-const showChangelogModal = ref(false);
+
+function openChangelogModal() {
+  commitNav({
+    ...currentNavSnap,
+    overlay: { kind: 'changelog' },
+  });
+}
+
+function handleSubTabChange(tab: NavTabId, subTab: string) {
+  if (isApplyingPopState || activeTab.value !== tab) return;
+  setSubTabRefFor(tab, subTab);
+  commitNav(
+    {
+      tab,
+      subTab,
+      overlay: null,
+    },
+    { isCrossJump: false, resetScroll: true }
+  );
+}
 const remoteManifest = ref<VersionManifest | null>(null);
 const checkingUpdate = ref(false);
 const NOTICE_DISMISS_STORAGE_KEY = `palpagos_notice_dismissed_${APP_VERSION}`;
@@ -301,7 +692,7 @@ function applyParsedSaveContract(
   }
   if (!preserveContext) {
     highlightedPalId.value = undefined;
-    backTabStack.value = [];
+    navIsCrossJump.value = false;
   }
   const hasPrevPlayer =
     preserveContext && parsed.players.some((p) => p.playerUid === selectedPlayerUid.value);
@@ -728,7 +1119,7 @@ async function waitBridgeHotRestartAndReload(runSeq: number, prevPid: number | n
 
 async function startBridgeOnlineUpdate(force = false) {
   if (updateApplying.value) return;
-  showChangelogModal.value = true;
+  openChangelogModal();
   if (!bridgeConnected.value || !bridgeSupportsSelfUpdate.value) {
     updateError.value = isZh.value
       ? '当前未连接到支持一键热更新的本机服务，请先下载最新便携包或运行「一键更新工作台.bat」。'
@@ -832,6 +1223,30 @@ function sanitizeIdleNaiveSuffixA11y(root: ParentNode = document) {
 }
 
 onMounted(async () => {
+  if (typeof window !== 'undefined') {
+    if ('scrollRestoration' in window.history) {
+      try {
+        window.history.scrollRestoration = 'manual';
+      } catch {
+        // ignore
+      }
+    }
+    const initSnap = isAppNavSnapshot(window.history.state)
+      ? window.history.state
+      : createInitialNavSnapshot(window.location.hash);
+    isApplyingPopState = true;
+    applySnapshotToVue(initSnap, { restoreScroll: false });
+    isApplyingPopState = false;
+    try {
+      window.history.replaceState(JSON.parse(JSON.stringify(initSnap)), '', buildNavHash(initSnap));
+    } catch {
+      // ignore
+    }
+    window.addEventListener('popstate', handlePopState);
+    window.addEventListener('scroll', onWindowScrollRecord, { passive: true });
+    window.addEventListener('wheel', cancelScrollRestoreOnUserInput, { passive: true });
+    window.addEventListener('touchstart', cancelScrollRestoreOnUserInput, { passive: true });
+  }
   sanitizeIdleNaiveSuffixA11y();
   if (typeof MutationObserver !== 'undefined') {
     a11ySuffixObserver = new MutationObserver(() => sanitizeIdleNaiveSuffixA11y());
@@ -972,99 +1387,160 @@ const atlasNavItems = computed(() => [
 ]);
 
 function switchTab(next: WorkbenchTab, pushBack = false) {
-  if (pushBack && activeTab.value !== next) {
-    backTabStack.value = [...backTabStack.value, activeTab.value];
-  } else if (!pushBack) {
-    backTabStack.value = [];
-    highlightedPalId.value = undefined;
-    atlasFocusMarkerGuid.value = undefined;
-    atlasFocusLayer.value = undefined;
-    codexInitialSpeciesId.value = undefined;
-    codexInitialItemId.value = undefined;
-    codexSubTab.value = undefined;
-    breedingPresetPassives.value = undefined;
-    breedingSubTab.value = undefined;
-    breedingLookupMode.value = undefined;
-    breedingLookupSpeciesId.value = undefined;
-    teamsSubTab.value = undefined;
-    teamsInitialBossId.value = undefined;
-    teamsInitialTierKey.value = undefined;
-  }
-  activeTab.value = next;
-  if (typeof window !== 'undefined' && window.innerWidth <= 900) {
-    void nextTick(() => {
-      document.querySelector('.wb-rail .wb-nav-btn.is-active')?.scrollIntoView({
-        behavior: 'smooth',
-        inline: 'center',
-        block: 'nearest',
-      });
-    });
-  }
+  const fromOverlay = Boolean(currentNavSnap.overlay);
+  commitNav(
+    {
+      tab: next,
+      subTab: getActiveSubTabFor(next),
+      overlay: null,
+    },
+    {
+      replace: fromOverlay && navOverlayDepth.value === 1,
+      isCrossJump: pushBack,
+      resetScroll: true,
+    }
+  );
 }
 
 function goBack() {
-  const prev = backTabStack.value[backTabStack.value.length - 1];
-  if (!prev) return;
-  backTabStack.value = backTabStack.value.slice(0, -1);
-  highlightedPalId.value = undefined;
-  atlasFocusMarkerGuid.value = undefined;
-  codexInitialSpeciesId.value = undefined;
-  activeTab.value = prev;
+  stepBackHistory();
 }
 
 function handleLocatePal(pal: ParsedPalInstance) {
-  highlightedPalId.value = pal.instanceId;
-  switchTab('palbox', true);
+  const fromOverlay = Boolean(currentNavSnap.overlay);
+  commitNav(
+    {
+      tab: 'palbox',
+      subTab: 'palbox',
+      highlightedPalId: pal.instanceId,
+      overlay: null,
+    },
+    {
+      replace: fromOverlay && navOverlayDepth.value === 1,
+      isCrossJump: true,
+      resetScroll: true,
+    }
+  );
   toast.info(isZh.value ? '已在帕鲁箱高亮定位该帕鲁' : 'Highlighted Pal in Palbox');
 }
 
 function handleOpenCodexSpecies(speciesId: string) {
-  codexSubTab.value = 'paldex';
-  codexInitialItemId.value = undefined;
-  codexInitialSpeciesId.value = speciesId;
-  crossNavTick.value++;
-  switchTab('codex', true);
+  commitNav({
+    ...currentNavSnap,
+    overlay: { kind: 'pal', speciesId },
+  });
 }
 
 function handleOpenCodexItem(itemId: string) {
-  codexSubTab.value = 'items';
-  codexInitialSpeciesId.value = undefined;
-  codexInitialItemId.value = itemId;
-  crossNavTick.value++;
-  switchTab('codex', true);
+  commitNav({
+    ...currentNavSnap,
+    overlay: { kind: 'item', itemId },
+  });
+}
+
+function handleOpenWikiPalModal(speciesId: string) {
+  commitNav({
+    ...currentNavSnap,
+    overlay: { kind: 'codex_pal', speciesId },
+  });
+}
+
+function handleOpenWikiSkillModal(skillId: string) {
+  commitNav({
+    ...currentNavSnap,
+    overlay: { kind: 'codex_skill', skillId },
+  });
+}
+
+function handleOpenFullCodexSpecies(speciesId: string) {
+  const fromOverlay = Boolean(currentNavSnap.overlay);
+  commitNav(
+    {
+      tab: 'codex',
+      subTab: 'paldex',
+      codexInitialSpeciesId: speciesId,
+      overlay: null,
+    },
+    {
+      replace: fromOverlay && navOverlayDepth.value === 1,
+      isCrossJump: true,
+      resetScroll: true,
+    }
+  );
+  commitNav({
+    ...currentNavSnap,
+    overlay: { kind: 'codex_pal', speciesId },
+  });
+}
+
+function handleOpenFullCodexItem(itemId: string) {
+  const fromOverlay = Boolean(currentNavSnap.overlay);
+  commitNav(
+    {
+      tab: 'codex',
+      subTab: 'items',
+      codexInitialItemId: itemId,
+      overlay: null,
+    },
+    {
+      replace: fromOverlay && navOverlayDepth.value === 1,
+      isCrossJump: true,
+      resetScroll: true,
+    }
+  );
 }
 
 function handleOpenMapLayer(layer: MapMarkerType) {
-  atlasFocusMarkerGuid.value = undefined;
-  atlasFocusLayer.value = layer;
-  crossNavTick.value++;
-  switchTab('atlas', true);
+  commitNav(
+    {
+      tab: 'atlas',
+      atlasFocusLayer: layer,
+      overlay: null,
+    },
+    { isCrossJump: true, resetScroll: true }
+  );
 }
 
 function handleOpenSkillGuide() {
-  codexInitialSpeciesId.value = undefined;
-  codexInitialItemId.value = undefined;
-  codexSubTab.value = 'active';
-  crossNavTick.value++;
-  switchTab('codex', true);
+  commitNav(
+    {
+      tab: 'codex',
+      subTab: 'active',
+      overlay: null,
+    },
+    { isCrossJump: true, resetScroll: true }
+  );
 }
 
 function handleOpenBossAudit(payload: { bossId: string; tierKey?: EndgameDifficultyKey }) {
-  teamsSubTab.value = 'supreme';
-  teamsInitialBossId.value = payload.bossId;
-  teamsInitialTierKey.value = payload.tierKey;
-  crossNavTick.value++;
-  switchTab('teams', true);
+  commitNav(
+    {
+      tab: 'teams',
+      subTab: 'supreme',
+      teamsInitialBossId: payload.bossId,
+      teamsInitialTierKey: payload.tierKey,
+      overlay: null,
+    },
+    { isCrossJump: true, resetScroll: true }
+  );
 }
 
 function handleCodexBreedTarget(speciesId: string, passives?: string[]) {
-  breedingSubTab.value = 'breeding';
-  breedingPresetSpeciesId.value = speciesId;
-  breedingPresetPassives.value = passives && passives.length > 0 ? passives.slice(0, 4) : undefined;
-  breedingLookupMode.value = undefined;
-  breedingLookupSpeciesId.value = undefined;
-  crossNavTick.value++;
-  switchTab('breeding', true);
+  const fromOverlay = Boolean(currentNavSnap.overlay);
+  commitNav(
+    {
+      tab: 'breeding',
+      subTab: 'breeding',
+      breedingPresetSpeciesId: speciesId,
+      breedingPresetPassives: passives && passives.length > 0 ? passives.slice(0, 4) : undefined,
+      overlay: null,
+    },
+    {
+      replace: fromOverlay && navOverlayDepth.value === 1,
+      isCrossJump: true,
+      resetScroll: true,
+    }
+  );
   const hit = gameData.value.species.find((s) => s.id.toLowerCase() === speciesId.toLowerCase());
   const name = hit ? (isZh.value ? hit.nameZh : hit.nameEn) : speciesId;
   toast.info(
@@ -1079,11 +1555,21 @@ function handleCodexBreedTarget(speciesId: string, passives?: string[]) {
 }
 
 function handleOpenBreedingLookup(speciesId: string, mode: 'reverse' | 'forward' | 'chain' = 'reverse') {
-  breedingSubTab.value = 'lookup';
-  breedingLookupMode.value = mode;
-  breedingLookupSpeciesId.value = speciesId;
-  crossNavTick.value++;
-  switchTab('breeding', true);
+  const fromOverlay = Boolean(currentNavSnap.overlay);
+  commitNav(
+    {
+      tab: 'breeding',
+      subTab: 'lookup',
+      breedingLookupMode: mode,
+      breedingLookupSpeciesId: speciesId,
+      overlay: null,
+    },
+    {
+      replace: fromOverlay && navOverlayDepth.value === 1,
+      isCrossJump: true,
+      resetScroll: true,
+    }
+  );
   const hit = gameData.value.species.find((s) => s.id.toLowerCase() === speciesId.toLowerCase());
   const name = hit ? (isZh.value ? hit.nameZh : hit.nameEn) : speciesId;
   toast.info(
@@ -1139,13 +1625,22 @@ function exportSanitizedDiagnostic() {
 }
 
 function handleCodexLocateBoss(speciesId: string) {
+  const fromOverlay = Boolean(currentNavSnap.overlay);
   const bossMarker = gameData.value.markers.find(
     (m) => m.type === 'field_boss' && m.speciesId?.toLowerCase() === speciesId.toLowerCase()
   );
-  if (bossMarker?.guid) {
-    atlasFocusMarkerGuid.value = bossMarker.guid;
-  }
-  switchTab('atlas', true);
+  commitNav(
+    {
+      tab: 'atlas',
+      atlasFocusMarkerGuid: bossMarker?.guid,
+      overlay: null,
+    },
+    {
+      replace: fromOverlay && navOverlayDepth.value === 1,
+      isCrossJump: true,
+      resetScroll: true,
+    }
+  );
 }
 
 function triggerFileSelect() {
@@ -1188,7 +1683,7 @@ function onSnapshotWorldChange(sid: string) {
   selectedPlayerUid.value =
     found.contract.defaultPlayerUid || found.contract.players[0]?.playerUid || DEMO_SAVE_SNAPSHOT.defaultPlayerUid;
   highlightedPalId.value = undefined;
-  backTabStack.value = [];
+  navIsCrossJump.value = false;
   uploadHint.value = null;
 }
 
@@ -1260,7 +1755,7 @@ function onMoreToolsSelect(key: string) {
     return;
   }
   if (key === 'changelog') {
-    showChangelogModal.value = true;
+    openChangelogModal();
     return;
   }
   if (key === 'diagnostic') {
@@ -1378,7 +1873,7 @@ function resetToDemoSave() {
     defaultDemoSave.value.players[0]?.playerUid ||
     DEMO_SAVE_SNAPSHOT.defaultPlayerUid;
   highlightedPalId.value = undefined;
-  backTabStack.value = [];
+  navIsCrossJump.value = false;
   isRealSaveLoaded.value = false;
   parsingSave.value = false;
   uploadHintType.value = 'info';
@@ -1475,6 +1970,12 @@ async function onGlobalDrop(e: DragEvent) {
 }
 
 onBeforeUnmount(() => {
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('popstate', handlePopState);
+    window.removeEventListener('scroll', onWindowScrollRecord);
+    window.removeEventListener('wheel', cancelScrollRestoreOnUserInput);
+    window.removeEventListener('touchstart', cancelScrollRestoreOnUserInput);
+  }
   a11ySuffixObserver?.disconnect();
   a11ySuffixObserver = null;
   updateRunSeq++;
@@ -1534,7 +2035,7 @@ onBeforeUnmount(() => {
               type="button"
               class="wb-ver-pill"
               :title="isZh ? '查看版本公告与在线更新' : 'Changelog & Updates'"
-              @click="showChangelogModal = true"
+              @click="openChangelogModal"
             >
               <span>v{{ APP_VERSION }}</span>
               <span v-if="hasAppUpdate || hasCliUpdate" class="wb-ver-dot" />
@@ -1848,7 +2349,7 @@ onBeforeUnmount(() => {
               >
                 {{ updateApplying ? (isZh ? '正在更新…' : 'Updating…') : (isZh ? '立即在线更新' : 'Update Now') }}
               </button>
-              <button type="button" class="wb-notice-btn" @click="showChangelogModal = true">
+              <button type="button" class="wb-notice-btn" @click="openChangelogModal">
                 {{ isZh ? '查看完整公告' : 'Release Notes' }}
               </button>
               <button type="button" class="wb-notice-btn is-ghost" @click="dismissNoticeBar">
@@ -1866,10 +2367,14 @@ onBeforeUnmount(() => {
             </template>
           </n-alert>
 
-          <div v-if="backTabStack.length > 0" style="margin-bottom: 12px;">
+          <div v-if="navHistoryIdx > 0 && navIsCrossJump" style="margin-bottom: 12px;">
             <n-button size="small" secondary @click="goBack">
               <template #icon><ArrowLeft :size="14" /></template>
-              {{ isZh ? '返回上一页' : 'Back' }}
+              {{
+                isZh
+                  ? (navPrevLabelZh ? `返回 ${navPrevLabelZh}` : '返回上一页')
+                  : (navPrevLabelEn ? `Back to ${navPrevLabelEn}` : 'Back')
+              }}
             </n-button>
           </div>
 
@@ -1891,7 +2396,7 @@ onBeforeUnmount(() => {
             :game-data="gameData"
             :tech-filter-enabled="techFilterEnabled"
             :lang="lang"
-            @navigate="(tab) => switchTab(tab)"
+            @navigate="(tab) => switchTab(tab, true)"
             @export-poster="openRanchPoster"
             @open-codex="handleOpenCodexSpecies"
           />
@@ -1910,6 +2415,7 @@ onBeforeUnmount(() => {
             :navigation-tick="crossNavTick"
             :lang="lang"
             @locate-pal="handleLocatePal"
+            @update:sub-tab="(sub) => handleSubTabChange('breeding', sub)"
           />
           <TeamsReadinessView
             v-else-if="activeTab === 'teams'"
@@ -1925,6 +2431,7 @@ onBeforeUnmount(() => {
             @open-codex="handleOpenCodexSpecies"
             @lookup-species="(id) => handleOpenBreedingLookup(id, 'reverse')"
             @open-skill-guide="handleOpenSkillGuide"
+            @update:sub-tab="(sub) => handleSubTabChange('teams', sub)"
           />
           <BaseOpsView
             v-else-if="activeTab === 'base'"
@@ -1934,7 +2441,7 @@ onBeforeUnmount(() => {
             :tech-filter-enabled="techFilterEnabled"
             :player-level="activePlayer.level"
             :lang="lang"
-            @locate-camp="(camp) => { atlasFocusMarkerGuid = `camp:${camp.baseCampId}`; switchTab('atlas', true); }"
+            @locate-camp="(camp) => commitNav({ tab: 'atlas', atlasFocusMarkerGuid: `camp:${camp.baseCampId}`, overlay: null }, { isCrossJump: true, resetScroll: true })"
             @locate-pal="handleLocatePal"
           />
           <AtlasRadarView
@@ -1955,6 +2462,7 @@ onBeforeUnmount(() => {
             :player="activePlayer"
             :guild="activeGuild"
             :game-data="gameData"
+            :initial-sub-tab="guideSubTab"
             :lang="lang"
             @navigate="(tab) => switchTab(tab, true)"
             @open-codex="handleOpenCodexSpecies"
@@ -1963,6 +2471,7 @@ onBeforeUnmount(() => {
             @open-skill-guide="handleOpenSkillGuide"
             @open-boss-audit="handleOpenBossAudit"
             @breed-with-passives="(p) => handleCodexBreedTarget(p.speciesId, p.passiveIds)"
+            @update:sub-tab="(sub) => handleSubTabChange('guide', sub)"
           />
           <PalboxProgressView
             v-else-if="activeTab === 'palbox'"
@@ -1971,13 +2480,15 @@ onBeforeUnmount(() => {
             :guild="activeGuild"
             :game-data="gameData"
             :highlighted-pal-id="highlightedPalId"
+            :initial-sub-tab="palboxSubTab"
             :tech-filter-enabled="techFilterEnabled"
             :lang="lang"
             @open-codex="handleOpenCodexSpecies"
             @breed-target="handleCodexBreedTarget"
             @breed-as-parent="(id) => handleOpenBreedingLookup(id, 'forward')"
-            @locate-marker="(guid) => { atlasFocusMarkerGuid = guid; crossNavTick++; switchTab('atlas', true); }"
+            @locate-marker="(guid) => commitNav({ tab: 'atlas', atlasFocusMarkerGuid: guid, overlay: null }, { isCrossJump: true, resetScroll: true })"
             @export-pal-card="openSinglePalCard"
+            @update:sub-tab="(sub) => handleSubTabChange('palbox', sub)"
           />
           <WikiCodexView
             v-else-if="activeTab === 'codex'"
@@ -1989,18 +2500,64 @@ onBeforeUnmount(() => {
             :initial-item-id="codexInitialItemId"
             :initial-sub-tab="codexSubTab"
             :navigation-tick="crossNavTick"
+            :active-overlay="activeOverlay"
+            :can-step-back="navOverlayDepth > 1 && navHistoryIdx > 0"
+            :back-label="isZh ? (navPrevLabelZh ? `返回 ${navPrevLabelZh}` : '返回上一项') : (navPrevLabelEn ? `Back to ${navPrevLabelEn}` : 'Back')"
             :lang="lang"
             @breed-target="handleCodexBreedTarget"
             @lookup-species="(id) => handleOpenBreedingLookup(id, 'reverse')"
             @locate-boss="handleCodexLocateBoss"
             @locate-pal="handleLocatePal"
+            @open-pal-modal="handleOpenWikiPalModal"
+            @open-skill-modal="handleOpenWikiSkillModal"
+            @open-item-quick="handleOpenCodexItem"
+            @close-modal="closeAllOverlays"
+            @step-back="stepBackHistory"
+            @update:sub-tab="(sub) => handleSubTabChange('codex', sub)"
           />
           </div>
         </main>
       </div>
 
+      <PalQuickPreviewModal
+        :show="activeOverlay?.kind === 'pal'"
+        :species-id="activeOverlay?.kind === 'pal' ? activeOverlay.speciesId : null"
+        :save="scopedSave"
+        :game-data="gameData"
+        :lang="lang"
+        :can-step-back="navOverlayDepth > 1 && navHistoryIdx > 0"
+        :back-label="isZh ? (navPrevLabelZh ? `返回 ${navPrevLabelZh}` : '返回上一项') : (navPrevLabelEn ? `Back to ${navPrevLabelEn}` : 'Back')"
+        @close="closeAllOverlays"
+        @step-back="stepBackHistory"
+        @open-item="handleOpenCodexItem"
+        @breed-target="(id) => handleCodexBreedTarget(id)"
+        @breed-lookup="(id) => handleOpenBreedingLookup(id, 'reverse')"
+        @locate-boss="handleCodexLocateBoss"
+        @locate-pal="handleLocatePal"
+        @export-pal-card="openSinglePalCard"
+        @open-full-codex="handleOpenFullCodexSpecies"
+      />
+
+      <ItemQuickPreviewModal
+        :show="activeOverlay?.kind === 'item'"
+        :item-id="activeOverlay?.kind === 'item' ? activeOverlay.itemId : null"
+        :save="scopedSave"
+        :player="activePlayer"
+        :guild="activeGuild"
+        :game-data="gameData"
+        :lang="lang"
+        :can-step-back="navOverlayDepth > 1 && navHistoryIdx > 0"
+        :back-label="isZh ? (navPrevLabelZh ? `返回 ${navPrevLabelZh}` : '返回上一项') : (navPrevLabelEn ? `Back to ${navPrevLabelEn}` : 'Back')"
+        @close="closeAllOverlays"
+        @step-back="stepBackHistory"
+        @open-item="handleOpenCodexItem"
+        @open-pal="handleOpenCodexSpecies"
+        @breed-target="(id) => handleCodexBreedTarget(id)"
+        @open-full-codex-item="handleOpenFullCodexItem"
+      />
+
       <PosterExportModal
-        v-model:show="showPosterModal"
+        :show="showPosterModal"
         :save="scopedSave"
         :player="activePlayer"
         :guild="activeGuild"
@@ -2008,10 +2565,11 @@ onBeforeUnmount(() => {
         :lang="lang"
         :pal="posterTargetPal"
         :app-version="APP_VERSION"
+        @update:show="(v) => { if (!v) closeSingleOverlay(); }"
       />
 
       <ChangelogModal
-        v-model:show="showChangelogModal"
+        :show="showChangelogModal"
         :app-version="APP_VERSION"
         :lang="lang"
         :bridge-connected="bridgeConnected"
@@ -2025,6 +2583,7 @@ onBeforeUnmount(() => {
         :update-applying="updateApplying"
         :update-status="updateStatus"
         :update-error="updateError"
+        @update:show="(v) => { if (!v) closeSingleOverlay(); }"
         @check-update="checkRemoteVersion(true)"
         @apply-online-update="startBridgeOnlineUpdate"
         @export-diagnostic="exportSanitizedDiagnostic"

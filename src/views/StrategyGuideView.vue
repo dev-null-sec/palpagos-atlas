@@ -54,6 +54,7 @@ const props = defineProps<{
   player: PlayerProgressSummary;
   guild?: GuildSummary;
   gameData: GameDataBundle;
+  initialSubTab?: GuideChapterId;
   lang: 'zh' | 'en';
 }>();
 
@@ -65,10 +66,39 @@ const emit = defineEmits<{
   (e: 'open-skill-guide'): void;
   (e: 'open-boss-audit', payload: { bossId: string; tierKey?: EndgameDifficultyKey }): void;
   (e: 'breed-with-passives', payload: { speciesId: string; passiveIds: string[] }): void;
+  (e: 'update:sub-tab', tab: GuideChapterId): void;
 }>();
 
 const isZh = computed(() => props.lang === 'zh');
 const activeChapter = persistedGuideChapter;
+let syncingSubTabProp = false;
+
+if (props.initialSubTab && props.initialSubTab !== activeChapter.value) {
+  syncingSubTabProp = true;
+  activeChapter.value = props.initialSubTab;
+  syncingSubTabProp = false;
+}
+
+watch(
+  () => props.initialSubTab,
+  (next) => {
+    if (next && next !== activeChapter.value) {
+      syncingSubTabProp = true;
+      activeChapter.value = next;
+      syncingSubTabProp = false;
+    }
+  }
+);
+
+watch(
+  activeChapter,
+  (next, prev) => {
+    if (!syncingSubTabProp && next !== prev) {
+      emit('update:sub-tab', next);
+    }
+  },
+  { flush: 'sync' }
+);
 
 function stageEn(id: string) {
   return GUIDE_STAGE_EN[id];

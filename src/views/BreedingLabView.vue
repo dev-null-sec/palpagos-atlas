@@ -55,6 +55,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'locate-pal', pal: ParsedPalInstance): void;
+  (e: 'update:sub-tab', tab: 'breeding' | 'lookup'): void;
 }>();
 
 const isZh = computed(() => props.lang === 'zh');
@@ -88,6 +89,28 @@ function presetTip(p: BreedingPreset): string {
 }
 
 const activeSubTab = ref<'breeding' | 'lookup'>(props.initialSubTab || 'breeding');
+let syncingSubTabProp = false;
+
+watch(
+  () => props.initialSubTab,
+  (next) => {
+    if (next && next !== activeSubTab.value) {
+      syncingSubTabProp = true;
+      activeSubTab.value = next;
+      syncingSubTabProp = false;
+    }
+  }
+);
+
+watch(
+  activeSubTab,
+  (next, prev) => {
+    if (!syncingSubTabProp && next !== prev) {
+      emit('update:sub-tab', next);
+    }
+  },
+  { flush: 'sync' }
+);
 const targetSpeciesId = ref(props.initialTargetSpeciesId || 'Anubis');
 const requiredPassiveIds = ref<string[]>(['CraftSpeed_up2', 'CraftSpeed_up3']);
 const inventoryOnly = ref(true);

@@ -172,8 +172,10 @@ function openExternal(url: string) {
 
 <template>
   <n-modal
+    v-if="show"
     :show="show"
     preset="card"
+    transform-origin="center"
     :mask-closable="!updateApplying"
     style="width: min(680px, 94vw); background: #0e1619; border: 1px solid rgba(148,179,174,0.24);"
     :bordered="false"

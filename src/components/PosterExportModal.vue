@@ -163,8 +163,10 @@ async function copyPoster() {
 
 <template>
   <n-modal
+    v-if="show"
     :show="show"
     preset="card"
+    transform-origin="center"
     :style="modalStyle"
     :title="modalTitle"
     @update:show="(v) => emit('update:show', v)"

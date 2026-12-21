@@ -1,0 +1,475 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue';
+import { NButton, NModal, NTag } from 'naive-ui';
+import {
+  ArrowLeft,
+  Coins,
+  ExternalLink,
+  GitFork,
+  Hammer,
+  Package,
+  Sparkles,
+  Store,
+  Utensils,
+} from 'lucide-vue-next';
+import type { GameDataBundle, PalSpecies } from '@/contracts/game-data';
+import type { GuildSummary, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
+import {
+  getCachedEncyclopediaExtra,
+  loadEncyclopediaExtra,
+  type EncyclopediaExtraBundle,
+  type ItemCodexEntry,
+  type MerchantSourceType,
+} from '@/contracts/encyclopedia';
+import { buildSpeciesLookup } from '@/workers/base-audit.core';
+import { buildInventoryCountsMap, formatCompactStock } from '@/utils/save-inventory';
+import PalAvatar from '@/components/PalAvatar.vue';
+import PalElementIcons from '@/components/PalElementIcons.vue';
+
+const props = defineProps<{
+  show: boolean;
+  itemId: string | null;
+  save: ParsedSaveContract;
+  player: PlayerProgressSummary;
+  guild?: GuildSummary;
+  gameData: GameDataBundle;
+  lang: 'zh' | 'en';
+  canStepBack?: boolean;
+  backLabel?: string;
+}>();
+
+const emit = defineEmits<{
+  (e: 'close'): void;
+  (e: 'step-back'): void;
+  (e: 'open-item', itemId: string): void;
+  (e: 'open-pal', speciesId: string): void;
+  (e: 'breed-target', speciesId: string): void;
+  (e: 'open-full-codex-item', itemId: string): void;
+}>();
+
+const isZh = computed(() => props.lang === 'zh');
+const extraData = ref<EncyclopediaExtraBundle | null>(getCachedEncyclopediaExtra());
+const showSpecialSources = ref(false);
+
+const speciesMap = computed(() => buildSpeciesLookup(props.gameData.species));
+const inventoryIndex = computed(() => buildInventoryCountsMap(props.save, props.player, props.guild));
+
+const itemMap = computed(() => {
+  const m = new Map<string, ItemCodexEntry>();
+  for (const it of extraData.value?.items ?? []) {
+    m.set(it.id, it);
+    m.set(it.id.toLowerCase(), it);
+  }
+  return m;
+});
+
+const cachedItemId = ref<string | null>(props.itemId);
+watch(
+  () => props.itemId,
+  (next) => {
+    if (next) cachedItemId.value = next;
+  }
+);
+
+const item = computed<ItemCodexEntry | null>(() => {
+  const id = props.itemId ?? cachedItemId.value;
+  if (!id) return null;
+  return itemMap.value.get(id) ?? itemMap.value.get(id.toLowerCase()) ?? null;
+});
+
+const RARITY_META: Record<number, { zh: string; en: string; color: string; bg: string; border: string }> = {
+  0: { zh: '普通', en: 'Common', color: '#cbd5e1', bg: 'rgba(148,163,184,0.12)', border: 'rgba(148,163,184,0.25)' },
+  1: { zh: '罕见', en: 'Uncommon', color: '#6ee7b7', bg: 'rgba(52,211,153,0.12)', border: 'rgba(52,211,153,0.32)' },
+  2: { zh: '稀有', en: 'Rare', color: '#7dd3fc', bg: 'rgba(56,189,248,0.12)', border: 'rgba(56,189,248,0.34)' },
+  3: { zh: '史诗', en: 'Epic', color: '#d8b4fe', bg: 'rgba(192,132,252,0.14)', border: 'rgba(192,132,252,0.36)' },
+  4: { zh: '传奇', en: 'Legendary', color: '#fde047', bg: 'rgba(234,179,8,0.16)', border: 'rgba(234,179,8,0.44)' },
+};
+
+const MERCHANT_META: Record<MerchantSourceType, { zh: string; en: string; color: string }> = {
+  wandering: { zh: '流浪商人', en: 'Wandering Merchant', color: '#5eead4' },
+  caravan: { zh: '商队 / 渔村商人', en: 'Caravan Merchant', color: '#7dd3fc' },
+  bounty: { zh: '悬赏官（悬赏令牌）', en: 'Vigilante Bounty Officer', color: '#fcd34d' },
+  medal: { zh: '奖牌商人（汪汪币）', en: 'Medal Merchant (Dog Coin)', color: '#c084fc' },
+};
+
+interface PalDropSource {
+  sp: PalSpecies;
+  minQty: number;
+  maxQty: number;
+  rate: number;
+  condition?: string;
+}
+
+const itemReverse = computed(() => {
+  const normalDrops: PalDropSource[] = [];
+  const specialDrops: PalDropSource[] = [];
+  const ranchPals: PalSpecies[] = [];
+  const usedIn: Array<{ product: ItemCodexEntry; count: number }> = [];
+  const cur = item.value;
+  const ex = extraData.value;
+  if (!cur || !ex) return { normalDrops, specialDrops, ranchPals, usedIn };
+
+  for (const [spId, info] of Object.entries(ex.palExtra)) {
+    const sp = speciesMap.value.get(spId);
+    if (!sp) continue;
+    for (const d of info.drops ?? []) {
+      if (d.itemId === cur.id) {
+        normalDrops.push({ sp, minQty: d.minQty, maxQty: d.maxQty, rate: d.rate });
+      }
+    }
+    for (const d of info.specialDrops ?? []) {
+      if (d.itemId === cur.id) {
+        specialDrops.push({ sp, minQty: d.minQty, maxQty: d.maxQty, rate: d.rate, condition: d.condition });
+      }
+    }
+    if ((info.ranchDrops ?? []).includes(cur.id)) {
+      ranchPals.push(sp);
+    }
+  }
+  normalDrops.sort((a, b) => b.maxQty - a.maxQty || b.rate - a.rate);
+  specialDrops.sort((a, b) => b.maxQty - a.maxQty || b.rate - a.rate);
+
+  for (const prod of ex.items) {
+    if (!prod.recipes?.length) continue;
+    for (const rec of prod.recipes) {
+      const mat = rec.materials.find((m) => m.itemId === cur.id);
+      if (mat) {
+        usedIn.push({ product: prod, count: mat.count });
+        break;
+      }
+    }
+  }
+  return { normalDrops, specialDrops, ranchPals, usedIn };
+});
+
+watch(
+  [() => props.show, () => props.itemId],
+  async ([open]) => {
+    if (!open) return;
+    showSpecialSources.value = false;
+    if (!extraData.value) {
+      extraData.value = await loadEncyclopediaExtra();
+    }
+  },
+  { immediate: true }
+);
+
+function rarityInfo(r: number) {
+  return RARITY_META[r] ?? RARITY_META[0]!;
+}
+
+function itemStock(id: string): number {
+  return inventoryIndex.value.getCount(id);
+}
+
+function formatQty(minQty: number, maxQty: number): string {
+  return minQty === maxQty ? `×${minQty}` : `${minQty}–${maxQty}`;
+}
+
+function formatDuration(sec: number): string {
+  const m = Math.round(sec / 60);
+  return isZh.value ? `${m} 分钟` : `${m} min`;
+}
+
+function formatBuffEffect(type: string, value: number): string {
+  const map: Record<string, { zh: string; en: string; suffix?: string }> = {
+    WorkSpeed: { zh: '工作速度', en: 'Work Speed', suffix: '%' },
+    Attack: { zh: '攻击力', en: 'Attack', suffix: '%' },
+    Defense: { zh: '防御力', en: 'Defense', suffix: '%' },
+    SanityReduction: { zh: 'SAN 消耗减缓', en: 'SAN Drain', suffix: '%' },
+    HungerReduction: { zh: '饱食消耗减缓', en: 'Hunger Drain', suffix: '%' },
+    MaxHP: { zh: '生命上限', en: 'Max HP', suffix: '%' },
+    MoveSpeed: { zh: '移动速度', en: 'Move Speed', suffix: '%' },
+  };
+  const meta = map[type];
+  if (!meta) return `${type} ${value > 0 ? `+${value}` : value}`;
+  const sign = value > 0 ? '+' : '';
+  return `${isZh.value ? meta.zh : meta.en} ${sign}${value}${meta.suffix ?? ''}`;
+}
+
+function conditionLabel(cond?: string): string {
+  if (cond === 'awakening') return isZh.value ? '觉醒/头目' : 'Awakening';
+  if (cond === 'world_tree_70') return isZh.value ? '世界树 Lv.70+' : 'World Tree 70+';
+  return isZh.value ? '头目额外' : 'Alpha';
+}
+</script>
+
+<template>
+  <n-modal
+    v-if="show && Boolean(item)"
+    :show="show && Boolean(item)"
+    preset="card"
+    transform-origin="center"
+    :bordered="false"
+    style="width: min(720px, 95vw); background: #0d1518; border: 1px solid rgba(148,179,174,0.25);"
+    @update:show="(v) => { if (!v) emit('close'); }"
+  >
+    <template v-if="item" #header>
+      <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+        <n-button
+          v-if="canStepBack"
+          size="tiny"
+          secondary
+          @click="emit('step-back')"
+        >
+          <template #icon><ArrowLeft :size="12" /></template>
+          {{ backLabel || (isZh ? '返回上一项' : 'Back') }}
+        </n-button>
+        <div
+          class="wb-item-icon-box"
+          :style="{ borderColor: rarityInfo(item.rarity).border, background: rarityInfo(item.rarity).bg, width: '38px', height: '38px' }"
+        >
+          <img v-if="item.iconPath" :src="item.iconPath" alt="" style="width: 30px; height: 30px; object-fit: contain;" />
+          <Package v-else :size="20" :style="{ color: rarityInfo(item.rarity).color }" />
+        </div>
+        <div style="min-width: 0;">
+          <div style="display: flex; align-items: center; gap: 7px; flex-wrap: wrap;">
+            <strong style="font-size: 16px; color: #f8fafc;">{{ isZh ? item.nameZh : item.nameEn }}</strong>
+            <span
+              class="wb-rarity-pill"
+              :style="{ color: rarityInfo(item.rarity).color, background: rarityInfo(item.rarity).bg, borderColor: rarityInfo(item.rarity).border }"
+            >
+              {{ isZh ? rarityInfo(item.rarity).zh : rarityInfo(item.rarity).en }}
+            </span>
+            <span
+              v-if="inventoryIndex.hasAnyInventory"
+              class="wb-inline-stock tabular-nums"
+              :class="{ 'is-empty': itemStock(item.id) === 0 }"
+              style="padding: 1px 7px; font-size: 11.5px;"
+            >
+              {{
+                itemStock(item.id) > 0
+                  ? (isZh ? `存档现有 ${itemStock(item.id).toLocaleString()}` : `In Save: ${itemStock(item.id).toLocaleString()}`)
+                  : (isZh ? '存档暂缺' : 'Not in save')
+              }}
+            </span>
+          </div>
+          <div class="wb-muted tabular-nums" style="font-size: 11.5px; margin-top: 2px;">
+            {{ isZh ? item.nameEn : item.nameZh }} ·
+            {{ isZh ? '售价' : 'Price' }} {{ item.price.toLocaleString() }} G ·
+            {{ isZh ? '负重' : 'Wt' }} {{ item.weight }} ·
+            {{ isZh ? '堆叠' : 'Stack' }} {{ item.stack }}
+          </div>
+        </div>
+      </div>
+    </template>
+
+    <div
+      v-if="item"
+      style="display: flex; flex-direction: column; gap: 12px; max-height: 74vh; overflow-y: auto; padding-right: 2px;"
+    >
+      <div v-if="isZh ? item.descZh : item.descEn" class="wb-muted" style="font-size: 12.5px; line-height: 1.55;">
+        {{ isZh ? item.descZh : (item.descEn || item.descZh) }}
+      </div>
+
+      <!-- 装备数值 -->
+      <div
+        v-if="item.atk || item.def || item.hp || item.shield || item.durability"
+        class="wb-item-stat-strip"
+      >
+        <span v-if="item.atk">{{ isZh ? '攻击' : 'ATK' }} <b class="tabular-nums">{{ item.atk }}</b></span>
+        <span v-if="item.def">{{ isZh ? '防御' : 'DEF' }} <b class="tabular-nums">{{ item.def }}</b></span>
+        <span v-if="item.hp">{{ isZh ? '生命' : 'HP' }} <b class="tabular-nums">+{{ item.hp }}</b></span>
+        <span v-if="item.shield">{{ isZh ? '护盾' : 'Shield' }} <b class="tabular-nums">{{ item.shield }}</b></span>
+        <span v-if="item.durability">{{ isZh ? '耐久' : 'Durability' }} <b class="tabular-nums">{{ item.durability }}</b></span>
+      </div>
+
+      <!-- 料理与增益 -->
+      <div
+        v-if="item.nutrition || item.sanity || item.healHp || item.buffEffects?.length"
+        class="wb-item-section-box is-food"
+      >
+        <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
+          <strong style="font-size: 12.5px; color: #6ee7b7; display: inline-flex; align-items: center; gap: 5px;">
+            <Utensils :size="13" />
+            {{ isZh ? '饱食、SAN 与料理增益' : 'Nutrition, SAN & Buffs' }}
+          </strong>
+          <span v-if="item.buffDurationSec" class="wb-muted tabular-nums" style="font-size: 11.5px;">
+            {{ isZh ? '持续' : 'Duration' }} {{ formatDuration(item.buffDurationSec) }}
+          </span>
+        </div>
+        <div class="wb-muted tabular-nums" style="display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; margin-top: 6px;">
+          <span v-if="item.nutrition">{{ isZh ? '饱食度' : 'Nutrition' }} <b style="color: #f8fafc;">+{{ item.nutrition }}</b></span>
+          <span v-if="item.sanity">SAN <b style="color: #5eead4;">+{{ item.sanity }}</b></span>
+          <span v-if="item.healHp">{{ isZh ? '回复生命' : 'Heal HP' }} <b style="color: #6ee7b7;">+{{ item.healHp }}</b></span>
+        </div>
+        <div v-if="item.buffEffects?.length" style="display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px;">
+          <span v-for="(ef, i) in item.buffEffects" :key="i" class="wb-buff-chip">
+            <Sparkles :size="11" />
+            {{ formatBuffEffect(ef.type, ef.value) }}
+          </span>
+        </div>
+      </div>
+
+      <!-- 商人直买 -->
+      <div v-if="item.merchants?.length" class="wb-item-section-box">
+        <div style="font-size: 12.5px; font-weight: 600; color: #eef2f4; display: flex; align-items: center; gap: 6px; margin-bottom: 6px;">
+          <Store :size="13" style="color: #fcd34d;" />
+          {{ isZh ? '商人直买渠道' : 'Available from Merchants' }}
+        </div>
+        <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+          <span
+            v-for="m in item.merchants"
+            :key="m"
+            class="wb-pill-stat"
+            :style="{ color: MERCHANT_META[m]?.color ?? '#e2e8f0' }"
+          >
+            <Coins :size="11" />
+            {{ isZh ? MERCHANT_META[m]?.zh : MERCHANT_META[m]?.en }}
+          </span>
+        </div>
+      </div>
+
+      <!-- 合成配方 -->
+      <div v-if="item.recipes?.length" class="wb-item-section-box">
+        <div style="font-size: 12.5px; font-weight: 600; color: #eef2f4; display: flex; align-items: center; gap: 6px; margin-bottom: 8px;">
+          <Hammer :size="13" style="color: #5eead4;" />
+          {{ isZh ? '合成配方（点原料原地继续查）' : 'Crafting Recipes (Click ingredient to drill down)' }}
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 8px;">
+          <div v-for="(rec, rIdx) in item.recipes" :key="rIdx" class="wb-recipe-block">
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 11.5px;">
+              <span class="wb-muted">{{ isZh ? '设施：' : 'Station: ' }}<b style="color: #cbd5e1;">{{ isZh ? rec.stationZh : rec.stationEn }}</b></span>
+              <span class="tabular-nums" style="color: #5eead4; font-weight: 600;">{{ isZh ? `产出 ×${rec.count}` : `Yield ×${rec.count}` }}</span>
+            </div>
+            <div style="display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px;">
+              <button
+                v-for="mat in rec.materials"
+                :key="mat.itemId"
+                type="button"
+                class="wb-mat-chip"
+                @click="emit('open-item', mat.itemId)"
+              >
+                <img
+                  v-if="itemMap.get(mat.itemId)?.iconPath"
+                  :src="itemMap.get(mat.itemId)!.iconPath"
+                  alt=""
+                  style="width: 16px; height: 16px; object-fit: contain; flex-shrink: 0;"
+                />
+                <span>{{ itemMap.get(mat.itemId) ? (isZh ? itemMap.get(mat.itemId)!.nameZh : itemMap.get(mat.itemId)!.nameEn) : mat.itemId }}</span>
+                <b class="tabular-nums" style="color: #5eead4;">×{{ mat.count }}</b>
+                <span v-if="itemStock(mat.itemId) > 0" class="wb-inline-stock tabular-nums">
+                  {{ isZh ? `库 ${formatCompactStock(itemStock(mat.itemId), 'zh')}` : `×${formatCompactStock(itemStock(mat.itemId), 'en')}` }}
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 牧场产出帕鲁 -->
+      <div v-if="itemReverse.ranchPals.length > 0" class="wb-item-section-box">
+        <div style="font-size: 12.5px; font-weight: 600; color: #eef2f4; display: flex; align-items: center; gap: 6px; margin-bottom: 8px;">
+          <Sparkles :size="13" style="color: #34d399;" />
+          {{ isZh ? `家畜牧场产出帕鲁 (${itemReverse.ranchPals.length} 种)` : `Ranch Producing Pals (${itemReverse.ranchPals.length})` }}
+        </div>
+        <div style="display: flex; flex-wrap: wrap; gap: 6px;">
+          <button
+            v-for="sp in itemReverse.ranchPals"
+            :key="sp.id"
+            type="button"
+            class="wb-drop-pal-chip"
+            @click="emit('open-pal', sp.id)"
+          >
+            <PalAvatar :species="sp" :species-id="sp.id" :size="24" :lang="lang" />
+            <PalElementIcons :elements="sp.elements" :size="11" :gap="1" :lang="lang" />
+            <span>{{ isZh ? sp.nameZh : sp.nameEn }}</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 击杀 / 解体掉落帕鲁 -->
+      <div v-if="itemReverse.normalDrops.length > 0" class="wb-item-section-box">
+        <div style="font-size: 12.5px; font-weight: 600; color: #eef2f4; margin-bottom: 8px;">
+          {{ isZh ? `击杀 / 捕获 / 解体掉落帕鲁（共 ${itemReverse.normalDrops.length} 种 · 按产量排序）` : `Drop / Butcher Pals (${itemReverse.normalDrops.length})` }}
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 5px; max-height: 220px; overflow-y: auto;">
+          <div
+            v-for="(row, i) in itemReverse.normalDrops.slice(0, 24)"
+            :key="`${row.sp.id}-${i}`"
+            class="wb-drop-pal-row"
+          >
+            <button type="button" class="wb-drop-pal-main" @click="emit('open-pal', row.sp.id)">
+              <PalAvatar :species="row.sp" :species-id="row.sp.id" :size="24" :lang="lang" />
+              <PalElementIcons :elements="row.sp.elements" :size="11" :gap="1" :lang="lang" />
+              <strong style="font-size: 12.5px; color: #f8fafc;">{{ isZh ? row.sp.nameZh : row.sp.nameEn }}</strong>
+              <span class="wb-muted tabular-nums" style="font-size: 11px;">#{{ row.sp.zukanIndex }}</span>
+            </button>
+            <div style="display: flex; align-items: center; gap: 8px; flex-shrink: 0;">
+              <span class="tabular-nums" style="font-size: 12px; color: #34d399; font-weight: 600;">
+                {{ formatQty(row.minQty, row.maxQty) }} · {{ row.rate }}%
+              </span>
+              <n-button size="tiny" quaternary type="info" @click="emit('breed-target', row.sp.id)">
+                <template #icon><GitFork :size="11" /></template>
+                {{ isZh ? '配种' : 'Breed' }}
+              </n-button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 特殊掉落 -->
+      <div v-if="itemReverse.specialDrops.length > 0" class="wb-item-section-box">
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
+          <strong style="font-size: 12px; color: #cbd5e1;">
+            {{ isZh ? `头目 / 觉醒 / 世界树 Lv.70+ 特殊掉落 (${itemReverse.specialDrops.length} 条)` : `Alpha / Awakening / Tree 70+ Drops (${itemReverse.specialDrops.length})` }}
+          </strong>
+          <n-button size="tiny" quaternary type="info" @click="showSpecialSources = !showSpecialSources">
+            {{ showSpecialSources ? (isZh ? '收起' : 'Hide') : (isZh ? '展开' : 'Show') }}
+          </n-button>
+        </div>
+        <div v-if="showSpecialSources" style="display: flex; flex-direction: column; gap: 5px; margin-top: 8px; max-height: 180px; overflow-y: auto;">
+          <div
+            v-for="(row, i) in itemReverse.specialDrops.slice(0, 20)"
+            :key="`${row.sp.id}-${i}`"
+            class="wb-drop-pal-row"
+          >
+            <button type="button" class="wb-drop-pal-main" @click="emit('open-pal', row.sp.id)">
+              <PalAvatar :species="row.sp" :species-id="row.sp.id" :size="22" :lang="lang" />
+              <strong style="font-size: 12px; color: #f8fafc;">{{ isZh ? row.sp.nameZh : row.sp.nameEn }}</strong>
+              <n-tag size="tiny" :bordered="false" type="warning">{{ conditionLabel(row.condition) }}</n-tag>
+            </button>
+            <span class="tabular-nums" style="font-size: 11.5px; color: #fcd34d; flex-shrink: 0;">
+              {{ formatQty(row.minQty, row.maxQty) }} · {{ row.rate }}%
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 反向用途 -->
+      <div v-if="itemReverse.usedIn.length > 0" class="wb-item-section-box">
+        <div style="font-size: 12px; font-weight: 600; color: #cbd5e1; margin-bottom: 6px;">
+          {{ isZh ? `可作为原料用于合成（共 ${itemReverse.usedIn.length} 项）` : `Used to Craft (${itemReverse.usedIn.length} recipes)` }}
+        </div>
+        <div style="display: flex; flex-wrap: wrap; gap: 6px;">
+          <button
+            v-for="u in itemReverse.usedIn.slice(0, 16)"
+            :key="u.product.id"
+            type="button"
+            class="wb-mat-chip"
+            @click="emit('open-item', u.product.id)"
+          >
+            <img
+              v-if="u.product.iconPath"
+              :src="u.product.iconPath"
+              alt=""
+              style="width: 16px; height: 16px; object-fit: contain; flex-shrink: 0;"
+            />
+            <span>{{ isZh ? u.product.nameZh : u.product.nameEn }}</span>
+            <span class="wb-muted tabular-nums" style="font-size: 10.5px;">({{ isZh ? '需' : '×' }}{{ u.count }})</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 底部动作栏 -->
+      <div
+        style="display: flex; justify-content: flex-end; align-items: center; gap: 8px; padding-top: 8px; border-top: 1px solid var(--wb-border);"
+      >
+        <n-button size="small" quaternary @click="emit('open-full-codex-item', item.id)">
+          <template #icon><ExternalLink :size="12" /></template>
+          {{ isZh ? '在物品图鉴完整打开' : 'Open in Item Codex' }}
+        </n-button>
+      </div>
+    </div>
+  </n-modal>
+</template>
