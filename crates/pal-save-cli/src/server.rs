@@ -1,19 +1,22 @@
 use pal_save_core::{parse_save_bundle, LoadedSaveParts, PlayerSavInput, SaveBundleInput};
 use serde_json::{json, Value};
+use std::collections::hash_map::RandomState;
 use std::collections::HashMap;
 use std::env;
 use std::fs;
-use std::io::{BufRead, BufReader, Write};
+use std::hash::{BuildHasher, Hasher};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 #[cfg(test)]
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 #[cfg(test)]
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 #[cfg(target_os = "windows")]
 use std::os::windows::process::CommandExt;
 
@@ -36,17 +39,20 @@ fn lookup_embedded_asset(rel: &str) -> Option<&'static [u8]> {
 #[cfg(target_os = "windows")]
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 const UPDATE_CSRF_HEADER: &str = "x-pal-update-action";
+const UPDATE_TOKEN_HEADER: &str = "x-pal-update-token";
 
 pub const DEFAULT_BRIDGE_PORT: u16 = 17865;
 const MAX_REQUEST_HEADER_BYTES: usize = 16 * 1024;
+const MAX_CONCURRENT_CONNECTIONS: usize = 32;
 const MAX_CACHED_WORLDS: usize = 4;
+const MAX_CACHED_META: usize = 64;
+const MANIFEST_CACHE_TTL_SECS: u64 = 60;
 const PARSE_RETRY_ATTEMPTS: usize = 3;
 const PARSE_RETRY_DELAY_MS: u64 = 150;
 
 const DEFAULT_ALLOWED_HTTPS_ORIGINS: &[&str] = &[
     "https://dev-null-sec.github.io",
     "https://luo-5.github.io",
-    "https://cnb.cool",
 ];
 
 #[derive(Debug, Clone)]
@@ -105,10 +111,104 @@ struct CachedWorldParse {
     last_used: Instant,
 }
 
+struct CachedManifest {
+    fetched_at: Instant,
+    source: &'static str,
+    manifest: Value,
+}
+
 #[derive(Default)]
 struct BridgeCache {
     meta_by_stamp: HashMap<String, MetaPreview>,
     parsed_by_world: HashMap<String, CachedWorldParse>,
+    manifest: Option<CachedManifest>,
+}
+
+fn generate_session_token() -> String {
+    let mut out = String::with_capacity(64);
+    let nanos = now_unix_ms();
+    let pid = std::process::id();
+    for round in 0u64..4 {
+        let mut h = RandomState::new().build_hasher();
+        h.write_u64(nanos ^ round.wrapping_mul(0x9e37_79b9_7f4a_7c15));
+        h.write_u32(pid);
+        out.push_str(&format!("{:016x}", h.finish()));
+    }
+    out
+}
+
+fn constant_time_eq(a: &str, b: &str) -> bool {
+    let (ab, bb) = (a.as_bytes(), b.as_bytes());
+    if ab.len() != bb.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (&x, &y) in ab.iter().zip(bb.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+#[cfg(target_os = "windows")]
+fn resolve_windows_system_exe(rel_under_system32: &str, fallback_name: &str) -> PathBuf {
+    let sys_root = env::var_os("SystemRoot")
+        .or_else(|| env::var_os("WINDIR"))
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+    let full = sys_root.join("System32").join(rel_under_system32);
+    if full.is_file() {
+        full
+    } else {
+        PathBuf::from(fallback_name)
+    }
+}
+
+fn write_file_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let tmp_name = format!(
+        "{}.tmp.{}.{}",
+        path.file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("status"),
+        std::process::id(),
+        now_unix_ms()
+    );
+    let tmp_path = path.with_file_name(tmp_name);
+    fs::write(&tmp_path, bytes)?;
+    if fs::rename(&tmp_path, path).is_err() {
+        let _ = fs::remove_file(path);
+        if let Err(e) = fs::rename(&tmp_path, path) {
+            let _ = fs::remove_file(&tmp_path);
+            return Err(e);
+        }
+    }
+    Ok(())
+}
+
+struct ConnectionSlotGuard {
+    counter: Arc<AtomicUsize>,
+}
+
+impl Drop for ConnectionSlotGuard {
+    fn drop(&mut self) {
+        self.counter.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+fn try_acquire_connection_slot(counter: &Arc<AtomicUsize>) -> Option<ConnectionSlotGuard> {
+    let mut cur = counter.load(Ordering::SeqCst);
+    loop {
+        if cur >= MAX_CONCURRENT_CONNECTIONS {
+            return None;
+        }
+        match counter.compare_exchange(cur, cur + 1, Ordering::SeqCst, Ordering::SeqCst) {
+            Ok(_) => {
+                return Some(ConnectionSlotGuard {
+                    counter: Arc::clone(counter),
+                });
+            }
+            Err(actual) => cur = actual,
+        }
+    }
 }
 
 /// 探测可执行文件同级或上级目录的在线更新脚本（`scripts/update-workbench.ps1`）。
@@ -138,8 +238,11 @@ fn update_status_file_path(port: u16) -> PathBuf {
 struct BridgeRuntime {
     config: ServerConfig,
     listen_port: u16,
+    update_token: String,
     cache: Mutex<BridgeCache>,
     update_lock: Mutex<()>,
+    manifest_fetch_lock: Mutex<()>,
+    active_connections: Arc<AtomicUsize>,
 }
 
 #[cfg(test)]
@@ -213,8 +316,11 @@ pub fn start_bridge_server(config: ServerConfig) -> std::io::Result<RunningBridg
     let runtime = Arc::new(BridgeRuntime {
         config,
         listen_port: actual_addr.port(),
+        update_token: generate_session_token(),
         cache: Mutex::new(BridgeCache::default()),
         update_lock: Mutex::new(()),
+        manifest_fetch_lock: Mutex::new(()),
+        active_connections: Arc::new(AtomicUsize::new(0)),
     });
 
     let handle = thread::spawn(move || {
@@ -223,12 +329,28 @@ pub fn start_bridge_server(config: ServerConfig) -> std::io::Result<RunningBridg
                 break;
             }
             match incoming {
-                Ok(stream) => {
+                Ok(mut stream) => {
                     if shutdown_loop.load(Ordering::SeqCst) {
                         break;
                     }
+                    let Some(slot) = try_acquire_connection_slot(&runtime.active_connections)
+                    else {
+                        write_json(
+                            &mut stream,
+                            &ResponseOptions {
+                                status: 503,
+                                reason: "Service Unavailable",
+                                allowed_origin: None,
+                                include_pna: false,
+                                extra_headers: &[],
+                            },
+                            &json!({ "error": "TOO_MANY_CONNECTIONS", "message": "本地连接数达到上限，请稍后重试。" }),
+                        );
+                        continue;
+                    };
                     let rt = Arc::clone(&runtime);
                     thread::spawn(move || {
+                        let _slot = slot;
                         handle_client_connection(stream, &rt);
                     });
                 }
@@ -259,15 +381,18 @@ where
     let runtime = Arc::new(BridgeRuntime {
         config: config.clone(),
         listen_port: actual_addr.port(),
+        update_token: generate_session_token(),
         cache: Mutex::new(BridgeCache::default()),
         update_lock: Mutex::new(()),
+        manifest_fetch_lock: Mutex::new(()),
+        active_connections: Arc::new(AtomicUsize::new(0)),
     });
 
     let worlds = discover_worlds(&config.save_root);
     eprintln!("================================================================");
     eprintln!("《帕洛斯图志》本地只读伴侣微服务已启动（纯只读，绝不修改存档）");
     eprintln!("  监听地址: http://{actual_addr}（仅本机 127.0.0.1 可访问）");
-    eprintln!("  存档根目录: {}（已发现 {} 个世界）", config.save_root.display(), worlds.len());
+    eprintln!("  存档状态: 已自动挂载本机存档目录（发现 {} 个世界，路径已脱敏隐藏）", worlds.len());
     eprintln!("  只读接口: GET /api/health | /api/worlds | /api/status | /api/save");
     eprintln!("  按 Ctrl+C 或关闭本窗口即可停止服务");
     eprintln!("================================================================");
@@ -276,9 +401,24 @@ where
 
     for incoming in listener.incoming() {
         match incoming {
-            Ok(stream) => {
+            Ok(mut stream) => {
+                let Some(slot) = try_acquire_connection_slot(&runtime.active_connections) else {
+                    write_json(
+                        &mut stream,
+                        &ResponseOptions {
+                            status: 503,
+                            reason: "Service Unavailable",
+                            allowed_origin: None,
+                            include_pna: false,
+                            extra_headers: &[],
+                        },
+                        &json!({ "error": "TOO_MANY_CONNECTIONS", "message": "本地连接数达到上限，请稍后重试。" }),
+                    );
+                    continue;
+                };
                 let rt = Arc::clone(&runtime);
                 thread::spawn(move || {
+                    let _slot = slot;
                     handle_client_connection(stream, &rt);
                 });
             }
@@ -301,24 +441,53 @@ struct HttpRequest {
     headers: HashMap<String, String>,
 }
 
+fn read_bounded_line<R: BufRead>(
+    reader: &mut R,
+    total_bytes: &mut usize,
+    max_total_bytes: usize,
+) -> Result<Option<String>, (u16, &'static str)> {
+    let mut line_bytes = Vec::new();
+    loop {
+        let remaining = max_total_bytes.saturating_sub(*total_bytes);
+        if remaining == 0 {
+            return Err((431, "Request Header Fields Too Large"));
+        }
+        let chunk = reader
+            .fill_buf()
+            .map_err(|_| (400u16, "Bad Request"))?;
+        if chunk.is_empty() {
+            if line_bytes.is_empty() {
+                return Ok(None);
+            }
+            return Ok(Some(String::from_utf8_lossy(&line_bytes).into_owned()));
+        }
+        let scan_len = chunk.len().min(remaining);
+        if let Some(pos) = chunk[..scan_len].iter().position(|&b| b == b'\n') {
+            let take = pos + 1;
+            line_bytes.extend_from_slice(&chunk[..take]);
+            reader.consume(take);
+            *total_bytes += take;
+            return Ok(Some(String::from_utf8_lossy(&line_bytes).into_owned()));
+        }
+        line_bytes.extend_from_slice(&chunk[..scan_len]);
+        reader.consume(scan_len);
+        *total_bytes += scan_len;
+        if *total_bytes >= max_total_bytes {
+            return Err((431, "Request Header Fields Too Large"));
+        }
+    }
+}
+
 fn read_http_request(stream: &mut TcpStream) -> Result<HttpRequest, (u16, &'static str)> {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(15)));
 
     let mut reader = BufReader::new(stream);
-    let mut request_line = String::new();
     let mut total_bytes = 0usize;
 
-    let n = reader
-        .read_line(&mut request_line)
-        .map_err(|_| (400u16, "Bad Request"))?;
-    if n == 0 {
+    let Some(request_line) = read_bounded_line(&mut reader, &mut total_bytes, MAX_REQUEST_HEADER_BYTES)? else {
         return Err((400, "Empty Request"));
-    }
-    total_bytes += n;
-    if total_bytes > MAX_REQUEST_HEADER_BYTES {
-        return Err((431, "Request Header Fields Too Large"));
-    }
+    };
 
     let mut parts = request_line.split_whitespace();
     let method = parts
@@ -331,18 +500,7 @@ fn read_http_request(stream: &mut TcpStream) -> Result<HttpRequest, (u16, &'stat
     let (path, query) = split_path_and_query(raw_target);
 
     let mut headers = HashMap::new();
-    loop {
-        let mut line = String::new();
-        let bytes = reader
-            .read_line(&mut line)
-            .map_err(|_| (400u16, "Bad Request"))?;
-        if bytes == 0 {
-            break;
-        }
-        total_bytes += bytes;
-        if total_bytes > MAX_REQUEST_HEADER_BYTES {
-            return Err((431, "Request Header Fields Too Large"));
-        }
+    while let Some(line) = read_bounded_line(&mut reader, &mut total_bytes, MAX_REQUEST_HEADER_BYTES)? {
         let trimmed = line.trim_end_matches(['\r', '\n']);
         if trimmed.is_empty() {
             break;
@@ -490,19 +648,25 @@ fn write_http_response(
     content_type: Option<&str>,
     body: &[u8],
 ) {
+    let has_custom_cache_control = opts
+        .extra_headers
+        .iter()
+        .any(|(k, _)| k.eq_ignore_ascii_case("cache-control"));
     let mut head = format!(
         "HTTP/1.1 {} {}\r\n\
          Connection: close\r\n\
-         Cache-Control: no-store\r\n\
          X-Content-Type-Options: nosniff\r\n",
         opts.status, opts.reason
     );
+    if !has_custom_cache_control {
+        head.push_str("Cache-Control: no-store\r\n");
+    }
     if let Some(origin) = opts.allowed_origin {
         head.push_str(&format!(
             "Access-Control-Allow-Origin: {origin}\r\n\
              Vary: Origin\r\n\
              Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n\
-             Access-Control-Allow-Headers: If-None-Match, Content-Type, X-Pal-Update-Action\r\n\
+             Access-Control-Allow-Headers: If-None-Match, Content-Type, X-Pal-Update-Action, X-Pal-Update-Token\r\n\
              Access-Control-Expose-Headers: ETag, X-Pal-World-Id, X-Pal-Fingerprint\r\n"
         ));
         if opts.include_pna {
@@ -522,6 +686,7 @@ fn write_http_response(
         let _ = stream.write_all(body);
     }
     let _ = stream.flush();
+    let _ = stream.shutdown(std::net::Shutdown::Write);
 }
 
 fn write_json(stream: &mut TcpStream, opts: &ResponseOptions<'_>, value: &Value) {
@@ -548,8 +713,9 @@ fn handle_client_connection(mut stream: TcpStream, rt: &BridgeRuntime) {
         }
     };
 
-    if let Some(host) = req.headers.get("host").map(String::as_str) {
-        if !is_loopback_host_port(host.trim()) {
+    match req.headers.get("host").map(|s| s.trim()) {
+        Some(host) if is_loopback_host_port(host) => {}
+        _ => {
             write_json(
                 &mut stream,
                 &ResponseOptions {
@@ -561,7 +727,7 @@ fn handle_client_connection(mut stream: TcpStream, rt: &BridgeRuntime) {
                 },
                 &json!({
                     "error": "HOST_FORBIDDEN",
-                    "message": "拒绝非本机回环 Host 访问（防范 DNS Rebinding）。"
+                    "message": "拒绝缺失或非本机回环 Host 访问（防范 DNS Rebinding）。"
                 }),
             );
             return;
@@ -646,7 +812,7 @@ fn handle_client_connection(mut stream: TcpStream, rt: &BridgeRuntime) {
         "/api/status" => handle_status(&mut stream, rt, &req, allowed_origin),
         "/api/save" | "/api/save/latest" => handle_save(&mut stream, rt, &req, allowed_origin),
         "/api/update/status" => handle_update_status(&mut stream, rt, allowed_origin),
-        "/api/update/manifest" => handle_update_manifest(&mut stream, allowed_origin),
+        "/api/update/manifest" => handle_update_manifest(&mut stream, rt, allowed_origin),
         path if !path.starts_with("/api/") => {
             if let Some(ref web_dir) = rt.config.static_web_dir {
                 handle_static_file(&mut stream, web_dir, path, allowed_origin);
@@ -918,6 +1084,7 @@ fn handle_health(stream: &mut TcpStream, rt: &BridgeRuntime, allowed_origin: Opt
             "supportsSelfUpdate": detect_updater_script().is_some(),
             "port": rt.listen_port,
             "pid": std::process::id(),
+            "updateToken": rt.update_token,
             "worldCount": worlds.len(),
             "defaultWorldId": default_world_id,
         }),
@@ -951,11 +1118,10 @@ fn read_live_update_status(port: u16) -> Value {
     let Ok(mut val) = serde_json::from_str::<Value>(trimmed) else {
         return idle;
     };
-    // 超过 10 分钟未刷新的遗留状态视为已过期，重置为 idle
+    // 超过 10 分钟未刷新的遗留状态视为已过期，纯只读返回 idle（绝不在 GET 路径删文件）
     if let Some(ts) = val.get("updatedAtMs").and_then(Value::as_u64) {
         let now = now_unix_ms();
         if now > ts && now - ts > 10 * 60 * 1000 {
-            let _ = fs::remove_file(&path);
             return idle;
         }
     }
@@ -990,7 +1156,7 @@ const REMOTE_MANIFEST_SOURCES: &[(&str, &str)] = &[
 fn fetch_json_via_curl(url: &str) -> Option<Value> {
     #[cfg(target_os = "windows")]
     let mut cmd = {
-        let mut c = Command::new("curl.exe");
+        let mut c = Command::new(resolve_windows_system_exe("curl.exe", "curl.exe"));
         c.creation_flags(CREATE_NO_WINDOW);
         c
     };
@@ -1013,9 +1179,84 @@ fn fetch_json_via_curl(url: &str) -> Option<Value> {
     Some(val)
 }
 
-fn handle_update_manifest(stream: &mut TcpStream, allowed_origin: Option<&str>) {
+fn handle_update_manifest(
+    stream: &mut TcpStream,
+    rt: &BridgeRuntime,
+    allowed_origin: Option<&str>,
+) {
+    let cached_hit = {
+        let guard = rt.cache.lock().unwrap_or_else(|e| e.into_inner());
+        guard.manifest.as_ref().and_then(|c| {
+            if c.fetched_at.elapsed() < Duration::from_secs(MANIFEST_CACHE_TTL_SECS) {
+                Some((c.source, c.manifest.clone()))
+            } else {
+                None
+            }
+        })
+    };
+    if let Some((source, manifest)) = cached_hit {
+        write_json(
+            stream,
+            &ResponseOptions {
+                status: 200,
+                reason: "OK",
+                allowed_origin,
+                include_pna: false,
+                extra_headers: &[],
+            },
+            &json!({
+                "ok": true,
+                "source": source,
+                "manifest": manifest,
+            }),
+        );
+        return;
+    }
+
+    // 单飞锁防并发请求触发外网 curl 风暴
+    let _fetch_guard = rt
+        .manifest_fetch_lock
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let rechecked = {
+        let guard = rt.cache.lock().unwrap_or_else(|e| e.into_inner());
+        guard.manifest.as_ref().and_then(|c| {
+            if c.fetched_at.elapsed() < Duration::from_secs(MANIFEST_CACHE_TTL_SECS) {
+                Some((c.source, c.manifest.clone()))
+            } else {
+                None
+            }
+        })
+    };
+    if let Some((source, manifest)) = rechecked {
+        write_json(
+            stream,
+            &ResponseOptions {
+                status: 200,
+                reason: "OK",
+                allowed_origin,
+                include_pna: false,
+                extra_headers: &[],
+            },
+            &json!({
+                "ok": true,
+                "source": source,
+                "manifest": manifest,
+            }),
+        );
+        return;
+    }
+
     for (source, url) in REMOTE_MANIFEST_SOURCES {
         if let Some(manifest) = fetch_json_via_curl(url) {
+            {
+                let mut guard = rt.cache.lock().unwrap_or_else(|e| e.into_inner());
+                guard.manifest = Some(CachedManifest {
+                    fetched_at: Instant::now(),
+                    source,
+                    manifest: manifest.clone(),
+                });
+            }
             write_json(
                 stream,
                 &ResponseOptions {
@@ -1072,7 +1313,26 @@ fn handle_update_apply(
     req: &HttpRequest,
     allowed_origin: Option<&str>,
 ) {
-    // 强制校验防跨站自定义请求头，杜绝非白名单简单请求触发更新
+    // 1. 强制要求受信任浏览器 Origin，拒绝无 Origin 盲触发
+    if allowed_origin.is_none() {
+        write_json(
+            stream,
+            &ResponseOptions {
+                status: 403,
+                reason: "Forbidden",
+                allowed_origin: None,
+                include_pna: false,
+                extra_headers: &[],
+            },
+            &json!({
+                "error": "ORIGIN_REQUIRED",
+                "message": "触发在线更新必须来自受信任的浏览器来源（缺少 Origin 请求头）。"
+            }),
+        );
+        return;
+    }
+
+    // 2. 强制校验防跨站自定义请求头，杜绝非白名单简单请求触发更新
     let csrf_ok = req
         .headers
         .get(UPDATE_CSRF_HEADER)
@@ -1090,6 +1350,29 @@ fn handle_update_apply(
             &json!({
                 "error": "CSRF_GUARD_REQUIRED",
                 "message": "缺少合法的更新确认请求头（X-Pal-Update-Action: apply）。"
+            }),
+        );
+        return;
+    }
+
+    // 3. 强制校验进程一次性会话令牌，防范未读取 /api/health 的盲目触发
+    let token_ok = req
+        .headers
+        .get(UPDATE_TOKEN_HEADER)
+        .is_some_and(|v| constant_time_eq(v.trim(), &rt.update_token));
+    if !token_ok {
+        write_json(
+            stream,
+            &ResponseOptions {
+                status: 403,
+                reason: "Forbidden",
+                allowed_origin,
+                include_pna: false,
+                extra_headers: &[],
+            },
+            &json!({
+                "error": "UPDATE_TOKEN_INVALID",
+                "message": "更新会话令牌缺失或已失效，请刷新页面后重试。"
             }),
         );
         return;
@@ -1175,11 +1458,17 @@ fn handle_update_apply(
         "error": null,
         "updatedAtMs": now_unix_ms()
     });
-    let _ = fs::write(
+    let _ = write_file_atomic(
         &status_file,
-        serde_json::to_vec(&initial_status).unwrap_or_default(),
+        &serde_json::to_vec(&initial_status).unwrap_or_default(),
     );
 
+    #[cfg(target_os = "windows")]
+    let mut cmd = Command::new(resolve_windows_system_exe(
+        r"WindowsPowerShell\v1.0\powershell.exe",
+        "powershell.exe",
+    ));
+    #[cfg(not(target_os = "windows"))]
     let mut cmd = Command::new("powershell.exe");
     cmd.args([
         "-NoProfile",
@@ -1240,9 +1529,9 @@ fn handle_update_apply(
                 "error": format!("{e}"),
                 "updatedAtMs": now_unix_ms()
             });
-            let _ = fs::write(
+            let _ = write_file_atomic(
                 &status_file,
-                serde_json::to_vec(&err_status).unwrap_or_default(),
+                &serde_json::to_vec(&err_status).unwrap_or_default(),
             );
             write_json(
                 stream,
@@ -1684,6 +1973,40 @@ fn file_stamp(path: &Path) -> Option<(u64, u128)> {
     Some((meta.len(), nanos))
 }
 
+fn file_content_sample_hash(path: &Path, len: u64) -> u64 {
+    let Ok(mut file) = fs::File::open(path) else {
+        return 0;
+    };
+    let mut hash: u64 = 0xcbf29ce484222325;
+    let mut mix = |bytes: &[u8]| {
+        for &b in bytes {
+            hash ^= u64::from(b);
+            hash = hash.wrapping_mul(0x100000001b3);
+        }
+    };
+    let mut buf = [0u8; 4096];
+    if let Ok(n) = file.read(&mut buf) {
+        mix(&buf[..n]);
+    }
+    if len > 8192 {
+        let mid_offset = len / 2;
+        if file.seek(SeekFrom::Start(mid_offset)).is_ok() {
+            if let Ok(n) = file.read(&mut buf) {
+                mix(&buf[..n]);
+            }
+        }
+    }
+    if len > 4096 {
+        let tail_offset = len.saturating_sub(4096);
+        if file.seek(SeekFrom::Start(tail_offset)).is_ok() {
+            if let Ok(n) = file.read(&mut buf) {
+                mix(&buf[..n]);
+            }
+        }
+    }
+    hash
+}
+
 fn compute_world_fingerprint(
     level_sav: &Path,
     level_meta_sav: Option<&Path>,
@@ -1699,11 +2022,14 @@ fn compute_world_fingerprint(
             if count_for_world_mtime && nanos > world_own_max_nanos {
                 world_own_max_nanos = nanos;
             }
+            let sample = file_content_sample_hash(path, len);
             acc.push_str(tag);
             acc.push(':');
             acc.push_str(&len.to_string());
             acc.push(':');
             acc.push_str(&nanos.to_string());
+            acc.push(':');
+            acc.push_str(&format!("{sample:016x}"));
             acc.push(';');
         }
     };
@@ -1763,6 +2089,11 @@ fn resolve_world_preview(rt: &BridgeRuntime, world: &DiscoveredWorld, fallback_i
                     host_player_level: contract.world_meta.host_player_level,
                 };
                 let mut guard = rt.cache.lock().unwrap_or_else(|e| e.into_inner());
+                if guard.meta_by_stamp.len() >= MAX_CACHED_META
+                    && !guard.meta_by_stamp.contains_key(stamp)
+                {
+                    guard.meta_by_stamp.clear();
+                }
                 guard.meta_by_stamp.insert(stamp.to_string(), preview.clone());
                 return preview;
             }
@@ -1835,7 +2166,7 @@ fn parse_world_with_retry(world: &DiscoveredWorld) -> Result<CachedWorldParse, S
             match fs::read(path) {
                 Ok(b) => player_bufs.push((fname.clone(), b)),
                 Err(e) => {
-                    last_err = format!("读取个人存档 {fname} 失败: {e}");
+                    last_err = format!("读取玩家个人存档失败: {e}");
                     player_read_failed = true;
                     break;
                 }
@@ -1912,13 +2243,16 @@ mod tests {
     use super::*;
     use flate2::write::ZlibEncoder;
     use flate2::Compression;
-    use std::io::Read;
 
     fn send_raw_http(addr: SocketAddr, req_text: &str) -> (u16, HashMap<String, String>, String) {
         let mut stream = TcpStream::connect(addr).expect("connect bridge");
-        stream.write_all(req_text.as_bytes()).expect("write req");
+        let _ = stream.write_all(req_text.as_bytes());
         let mut buf = Vec::new();
-        stream.read_to_end(&mut buf).expect("read resp");
+        match stream.read_to_end(&mut buf) {
+            Ok(_) => {}
+            Err(e) if !buf.is_empty() && e.kind() == std::io::ErrorKind::ConnectionReset => {}
+            Err(e) => panic!("read resp: {e:?}"),
+        }
         let raw = String::from_utf8_lossy(&buf).into_owned();
         let (head, body) = raw.split_once("\r\n\r\n").expect("http split");
         let mut lines = head.split("\r\n");
@@ -1994,7 +2328,8 @@ mod tests {
         assert!(is_allowed_origin("https://dev-null-sec.github.io", &extra));
         assert!(is_allowed_origin("https://custom.example.com", &extra));
 
-        // 严防绕过攻击
+        // 严防绕过攻击与多租户裸域放行
+        assert!(!is_allowed_origin("https://cnb.cool", &extra));
         assert!(!is_allowed_origin("http://localhost.evil.com", &extra));
         assert!(!is_allowed_origin("http://127.0.0.1.evil.com", &extra));
         assert!(!is_allowed_origin("http://localhost@evil.com", &extra));
@@ -2133,6 +2468,92 @@ mod tests {
         );
         assert_eq!(st_new, 200);
         assert_ne!(hdrs_new.get("etag"), Some(&etag));
+
+        // 7. 缺失 Host 头必须 403；超长无换行请求头必须 431 限流拒绝
+        let (st_no_host, _, _) = send_raw_http(addr, "GET /api/health HTTP/1.1\r\n\r\n");
+        assert_eq!(st_no_host, 403);
+
+        let huge_hdr = format!(
+            "GET /api/health HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Pad: {}\r\n\r\n",
+            "A".repeat(MAX_REQUEST_HEADER_BYTES + 256)
+        );
+        let (st_431, _, _) = send_raw_http(addr, &huge_hdr);
+        assert_eq!(st_431, 431);
+
+        // 8. /api/update/apply 无 Origin 或缺少会话令牌必须 403；/api/health 返回会话令牌
+        let (st_no_orig, _, _) = send_raw_http(
+            addr,
+            "POST /api/update/apply HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Pal-Update-Action: apply\r\n\r\n",
+        );
+        assert_eq!(st_no_orig, 403);
+
+        let (st_no_tok, _, body_no_tok) = send_raw_http(
+            addr,
+            "POST /api/update/apply HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: http://localhost:5173\r\nX-Pal-Update-Action: apply\r\n\r\n",
+        );
+        assert_eq!(st_no_tok, 403);
+        assert!(body_no_tok.contains("UPDATE_TOKEN_INVALID"));
+
+        let (st_health, _, body_health) = send_raw_http(
+            addr,
+            "GET /api/health HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: http://localhost:5173\r\n\r\n",
+        );
+        assert_eq!(st_health, 200);
+        let health_json: Value = serde_json::from_str(&body_health).unwrap();
+        let tok = health_json["updateToken"].as_str().expect("updateToken");
+        assert_eq!(tok.len(), 64);
+
+        // 9. 同长度内容改动（即使不依赖 mtime 变化）也能改变内容采样指纹
+        let fp_sample_a = b"PAL_SAVE_SAME_LEN_PAYLOAD_AAAA";
+        let fp_sample_b = b"PAL_SAVE_SAME_LEN_PAYLOAD_BBBB";
+        assert_eq!(fp_sample_a.len(), fp_sample_b.len());
+        let p_a = tmp.join("sample_a.sav");
+        let p_b = tmp.join("sample_b.sav");
+        fs::write(&p_a, fp_sample_a).unwrap();
+        fs::write(&p_b, fp_sample_b).unwrap();
+        assert_ne!(
+            file_content_sample_hash(&p_a, fp_sample_a.len() as u64),
+            file_content_sample_hash(&p_b, fp_sample_b.len() as u64)
+        );
+
+        srv.shutdown();
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_static_file_single_cache_control_header() {
+        let tmp = env::temp_dir().join(format!(
+            "pal_static_hdr_test_{}_{}",
+            std::process::id(),
+            now_unix_ms()
+        ));
+        let web_dir = tmp.join("web");
+        fs::create_dir_all(&web_dir).unwrap();
+        fs::write(web_dir.join("index.html"), b"<!doctype html>ok").unwrap();
+
+        let srv = start_bridge_server(ServerConfig {
+            save_root: tmp.clone(),
+            port: 0,
+            extra_allowed_origins: Vec::new(),
+            static_web_dir: Some(web_dir),
+        })
+        .expect("start bridge server");
+        let addr = srv.local_addr();
+
+        let mut stream = TcpStream::connect(addr).expect("connect");
+        stream
+            .write_all(b"GET /index.html HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+            .unwrap();
+        let mut buf = Vec::new();
+        stream.read_to_end(&mut buf).unwrap();
+        let raw = String::from_utf8_lossy(&buf);
+        let head = raw.split("\r\n\r\n").next().unwrap_or("");
+        let cc_lines: Vec<&str> = head
+            .lines()
+            .filter(|l| l.to_ascii_lowercase().starts_with("cache-control:"))
+            .collect();
+        assert_eq!(cc_lines.len(), 1, "静态资源响应不得出现重复冲突的 Cache-Control 头: {cc_lines:?}");
+        assert!(cc_lines[0].to_ascii_lowercase().contains("no-cache"));
 
         srv.shutdown();
         let _ = fs::remove_dir_all(&tmp);

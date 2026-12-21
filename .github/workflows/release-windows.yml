@@ -87,6 +87,9 @@ jobs:
 
       - name: Stage Windows portable bundle + incremental patch packs + SHA-256
         shell: pwsh
+        env:
+          RELEASE_GITHUB_REF: ${{ github.ref }}
+          RELEASE_GITHUB_REPO: ${{ github.repository }}
         run: |
           $stage = "release-stage"
           New-Item -ItemType Directory -Force -Path "$stage/scripts" | Out-Null
@@ -102,8 +105,9 @@ jobs:
           $ver = if ($vJson.version) { [string]$vJson.version } else { "1.0.0" }
           $minCli = if ($vJson.minCliVersion) { [string]$vJson.minCliVersion } else { $ver }
           $relAt = if ($vJson.releasedAt) { [string]$vJson.releasedAt } else { [DateTime]::UtcNow.ToString("yyyy-MM-dd") }
-          $tag = if ("${{ github.ref }}".StartsWith("refs/tags/v")) {
-            "${{ github.ref }}".Substring("refs/tags/".Length)
+          $refStr = [string]$env:RELEASE_GITHUB_REF
+          $tag = if ($refStr.StartsWith("refs/tags/v")) {
+            $refStr.Substring("refs/tags/".Length)
           } else {
             "v$ver"
           }
@@ -119,7 +123,7 @@ jobs:
             -Tag $tag `
             -ReleasedAt $relAt `
             -MinCliVersion $minCli `
-            -RepoSlug "${{ github.repository }}" `
+            -RepoSlug ([string]$env:RELEASE_GITHUB_REPO) `
             -FeedBranch "update-feed" `
             -FeedPath "latest"
 
