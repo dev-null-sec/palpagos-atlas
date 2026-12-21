@@ -11,7 +11,9 @@ param(
     [string]$Tag = '',
     [string]$ReleasedAt = '',
     [string]$MinCliVersion = '1.0.0',
-    [string]$RepoSlug = 'dev-null-sec/palpagos-atlas'
+    [string]$RepoSlug = 'dev-null-sec/palpagos-atlas',
+    [string]$FeedBranch = 'update-feed',
+    [string]$FeedPath = 'latest'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -111,8 +113,10 @@ Get-ChildItem -LiteralPath $stageFull -Recurse -File | Sort-Object FullName | Fo
     }
 }
 
-$cnbBase = "https://cnb.cool/$RepoSlug/-/releases/download/$Tag"
-$ghBase = "https://github.com/$RepoSlug/releases/download/$Tag"
+$cnbReleaseBase = "https://cnb.cool/$RepoSlug/-/releases/download/$Tag"
+$ghReleaseBase = "https://github.com/$RepoSlug/releases/download/$Tag"
+$cnbFeedBase = "https://cnb.cool/$RepoSlug/-/git/raw/$FeedBranch/$FeedPath"
+$ghFeedBase = "https://raw.githubusercontent.com/$RepoSlug/$FeedBranch/$FeedPath"
 $packOrder = @('core', 'wasm', 'media', 'exe')
 $packsMeta = [ordered]@{}
 
@@ -133,8 +137,8 @@ foreach ($packKey in $packOrder) {
         sha256      = (Get-Sha256HexFile $packZipPath)
         contentHash = $contentHash
         fileCount   = $groupItems.Count
-        cnbUrl      = "$cnbBase/$packZipName"
-        githubUrl   = "$ghBase/$packZipName"
+        cnbUrl      = "$cnbFeedBase/$packZipName"
+        githubUrl   = "$ghFeedBase/$packZipName"
     }
 }
 
@@ -194,8 +198,8 @@ $remoteManifest = [ordered]@{
         name      = $fullZipName
         size      = [int64](Get-Item -LiteralPath $fullZipPath).Length
         sha256    = $fullHash
-        cnbUrl    = "$cnbBase/$fullZipName"
-        githubUrl = "$ghBase/$fullZipName"
+        cnbUrl    = "$cnbReleaseBase/$fullZipName"
+        githubUrl = "$ghReleaseBase/$fullZipName"
     }
     files            = $publicFilesList
 }

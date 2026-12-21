@@ -532,10 +532,14 @@ try {
         exit 0
     }
 
-    # 2. 尝试拉取增量文件清单 update-manifest.json（CNB Release 优先 -> GitHub Release）
+    # 2. 尝试拉取增量文件清单 update-manifest.json（独立 update-feed 通道优先，CNB 国内直连 -> GitHub Raw）
     $localPatchManifest = Get-LocalUpdateManifest
     $remotePatchManifest = $null
     $canTryIncremental = ($null -ne $localPatchManifest) -and (Test-Path -LiteralPath $webDir) -and (Test-Path -LiteralPath $exePath)
+    $defaultCnbFeedUrl = 'https://cnb.cool/dev-null-sec/palpagos-atlas/-/git/raw/update-feed/latest/update-manifest.json'
+    $defaultGhFeedUrl = 'https://raw.githubusercontent.com/dev-null-sec/palpagos-atlas/update-feed/latest/update-manifest.json'
+    $cnbFeedManifestUrl = if ($manifest.PSObject.Properties['cnbUpdateManifestUrl'] -and $manifest.cnbUpdateManifestUrl) { [string]$manifest.cnbUpdateManifestUrl } else { $defaultCnbFeedUrl }
+    $ghFeedManifestUrl = if ($manifest.PSObject.Properties['githubUpdateManifestUrl'] -and $manifest.githubUpdateManifestUrl) { [string]$manifest.githubUpdateManifestUrl } else { $defaultGhFeedUrl }
     if ($canTryIncremental) {
         Write-UpdateProgress -Stage 'checking' -Percent 12 -Running $true -Message '正在比对本地与远端增量清单…' -Source $manifestSourceName -TargetVersion $remoteVer
         if (-not [string]::IsNullOrWhiteSpace($LocalFeedDir)) {
@@ -545,17 +549,17 @@ try {
             }
         } else {
             $umUrls = @()
-            $cnbDir = Get-UrlDirectory ([string]$manifest.cnbZipUrl)
-            $ghDir = Get-UrlDirectory ([string]$manifest.githubZipUrl)
-            if ($cnbDir) { $umUrls += @{ Name = 'CNB 国内镜像'; Url = "$cnbDir/update-manifest.json" } }
-            if ($ghDir) { $umUrls += @{ Name = 'GitHub Releases'; Url = "$ghDir/update-manifest.json" } }
+            if ($cnbFeedManifestUrl) { $umUrls += @{ Name = 'CNB 增量通道'; Url = $cnbFeedManifestUrl } }
+            if ($ghFeedManifestUrl) { $umUrls += @{ Name = 'GitHub 增量通道'; Url = $ghFeedManifestUrl } }
             foreach ($u in $umUrls) {
                 try {
                     $umRaw = Invoke-HttpGetText -Url $u.Url -TimeoutMs 10000
                     $umObj = $umRaw | ConvertFrom-Json
                     if ($umObj -and $umObj.schemaVersion -eq 1 -and $umObj.packs -and $umObj.files -and $umObj.engineSourceHash) {
-                        $remotePatchManifest = $umObj
-                        break
+                        if ([string]$umObj.version -eq $remoteVer -or $Force) {
+                            $remotePatchManifest = $umObj
+                            break
+                        }
                     }
                 } catch {
                     Write-UiLog "  - 未从 $($u.Name) 获取到增量清单，尝试下一线路..." 'DarkYellow'
@@ -875,23 +879,36 @@ try {
 
         $actualHash = Get-Sha256HexFile $zipPath
         Write-UiLog "下载完成（来源：$downloadedFrom），本地 SHA-256：$($actualHash.Substring(0, 16))..." 'Green'
-        if ($downloadedUrl) {
-            $shaUrl = "$downloadedUrl.sha256"
-            try {
-                $shaText = Invoke-HttpGetText -Url $shaUrl -TimeoutMs 10000
-                $expectedHash = (($shaText.Trim() -split '\s+')[0]).ToLowerInvariant()
-                if ($expectedHash -match '^[0-9a-f]{64}$') {
-                    if ($expectedHash -ne $actualHash) {
-                        throw "SHA-256 校验失败！期望 $expectedHash，实际 $actualHash。已中止覆盖以保护文件安全。"
+        $expectedFullHash = ''
+        if ($remotePatchManifest -and $remotePatchManifest.fullZip -and $remotePatchManifest.fullZip.sha256) {
+            $expectedFullHash = ([string]$remotePatchManifest.fullZip.sha256).Trim().ToLowerInvariant()
+        }
+        if (-not ($expectedFullHash -match '^[0-9a-f]{64}$')) {
+            $shaFileName = "palpagos-atlas-v$remoteVer-windows-x64.zip.sha256"
+            $shaCandidates = @()
+            $cnbFeedDir = Get-UrlDirectory $cnbFeedManifestUrl
+            $ghFeedDir = Get-UrlDirectory $ghFeedManifestUrl
+            if ($cnbFeedDir) { $shaCandidates += "$cnbFeedDir/$shaFileName" }
+            if ($ghFeedDir) { $shaCandidates += "$ghFeedDir/$shaFileName" }
+            if ($downloadedUrl) { $shaCandidates += "$downloadedUrl.sha256" }
+            foreach ($shaUrl in $shaCandidates) {
+                try {
+                    $shaText = Invoke-HttpGetText -Url $shaUrl -TimeoutMs 8000
+                    $candHash = (($shaText.Trim() -split '\s+')[0]).ToLowerInvariant()
+                    if ($candHash -match '^[0-9a-f]{64}$') {
+                        $expectedFullHash = $candHash
+                        break
                     }
-                    Write-UiLog 'SHA-256 完整性核验通过！' 'Green'
-                }
-            } catch {
-                if ($_.Exception.Message -like '*SHA-256 校验失败*') {
-                    throw
-                }
-                Write-UiLog '（未找到 .sha256 伴生校验文件，继续按 ZIP 完整解压校验）' 'DarkGray'
+                } catch {}
             }
+        }
+        if ($expectedFullHash -match '^[0-9a-f]{64}$') {
+            if ($expectedFullHash -ne $actualHash) {
+                throw "SHA-256 校验失败！期望 $expectedFullHash，实际 $actualHash。已中止覆盖以保护文件安全。"
+            }
+            Write-UiLog 'SHA-256 完整性核验通过！' 'Green'
+        } else {
+            Write-UiLog '（未获取到伴生 SHA-256 校验值，继续按 ZIP 完整解压校验）' 'DarkGray'
         }
 
         Write-UpdateProgress -Stage 'extracting' -Percent 85 -Running $true `

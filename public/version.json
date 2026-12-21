@@ -14,6 +14,8 @@
   "cnbReleaseUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/releases/tag/v1.0.0",
   "githubZipUrl": "https://github.com/dev-null-sec/palpagos-atlas/releases/download/v1.0.0/palpagos-atlas-v1.0.0-windows-x64.zip",
   "cnbZipUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/releases/download/v1.0.0/palpagos-atlas-v1.0.0-windows-x64.zip",
+  "cnbUpdateManifestUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/git/raw/update-feed/latest/update-manifest.json",
+  "githubUpdateManifestUrl": "https://raw.githubusercontent.com/dev-null-sec/palpagos-atlas/update-feed/latest/update-manifest.json",
   "history": [
     {
       "version": "1.0.0",

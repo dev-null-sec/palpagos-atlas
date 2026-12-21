@@ -5,6 +5,9 @@ on:
     branches: [ main ]
   release:
     types: [ published, edited ]
+  workflow_run:
+    workflows: [ "Build Windows Offline Portable Bundle" ]
+    types: [ completed ]
   workflow_dispatch:
     inputs:
       tag:
@@ -60,9 +63,14 @@ jobs:
             echo "CNB main already up to date ($TARGET_MAIN)"
           fi
           git push --force "$CNB_REMOTE" --tags
+          if git ls-remote --exit-code origin refs/heads/update-feed >/dev/null 2>&1; then
+            git fetch origin refs/heads/update-feed:refs/remotes/origin/update-feed --force
+            git push --force "$CNB_REMOTE" refs/remotes/origin/update-feed:refs/heads/update-feed
+            echo "Synced orphan update-feed branch to CNB"
+          fi
 
       - name: Sync GitHub Release & assets to CNB Release
-        if: env.CNB_CONFIGURED == 'true' && (github.event_name == 'release' || github.event_name == 'workflow_dispatch')
+        if: env.CNB_CONFIGURED == 'true' && (github.event_name == 'release' || github.event_name == 'workflow_dispatch' || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success'))
         env:
           GH_TOKEN: ${{ github.token }}
           CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
@@ -83,11 +91,11 @@ jobs:
 
           ASSET_LIST=""
           for i in $(seq 1 18); do
-            ASSET_LIST="$(gh release view "$TAG" --repo "${{ github.repository }}" --json assets --jq '[.assets[] | select(((.name | endswith(".zip")) or (.name | endswith(".sha256")) or (.name == "update-manifest.json")) and (.state // "uploaded") == "uploaded") | .name] | join("\n")')"
-            if echo "$ASSET_LIST" | grep -q 'windows-x64\.zip$' && echo "$ASSET_LIST" | grep -q '^update-manifest\.json$'; then
+            ASSET_LIST="$(gh release view "$TAG" --repo "${{ github.repository }}" --json assets --jq '[.assets[] | select((.name | endswith("windows-x64.zip")) and (.state // "uploaded") == "uploaded") | .name] | join("\n")')"
+            if echo "$ASSET_LIST" | grep -q 'windows-x64\.zip$'; then
               break
             fi
-            echo "Waiting for uploaded .zip asset on $TAG (attempt $i/18)..."
+            echo "Waiting for uploaded windows-x64.zip asset on $TAG (attempt $i/18)..."
             sleep 10
           done
 
@@ -176,7 +184,25 @@ jobs:
           rel_id = str(rel_obj["id"])
           print(f"CNB release ready: tag={tag}, id={rel_id}")
 
-          for fname in sorted(os.listdir("./dist-cnb")):
+          expected_files = sorted(
+              f for f in os.listdir("./dist-cnb")
+              if os.path.isfile(os.path.join("./dist-cnb", f))
+          )
+          expected_set = set(expected_files)
+
+          # 先清理 CNB Release 上已淘汰的内部增量分包 / 校验附件，保持与 GitHub Release 一致（仅单一便携包 ZIP）
+          st_pre, pre_rel = api_req("GET", f"/{repo}/-/releases/tags/{encoded_tag}")
+          if st_pre == 200 and isinstance(pre_rel, dict):
+              for old_asset in (pre_rel.get("assets") or []):
+                  old_name = old_asset.get("name") or ""
+                  old_id = old_asset.get("id")
+                  if old_name and old_name not in expected_set and old_id is not None:
+                      st_del, res_del = api_req("DELETE", f"/{repo}/-/releases/{rel_id}/assets/{old_id}")
+                      print(f"Pruned stale CNB asset {old_name} (id={old_id}) -> HTTP {st_del}")
+                      if st_del not in (200, 204):
+                          print(f"  CNB asset delete detail: {res_del}")
+
+          for fname in expected_files:
               fpath = os.path.join("./dist-cnb", fname)
               if not os.path.isfile(fpath):
                   continue
