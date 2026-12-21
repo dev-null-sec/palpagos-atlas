@@ -1716,27 +1716,29 @@ const nearestFastTravelForSelected = computed(() => {
               </n-tag>
             </div>
             <div style="display: flex; flex-direction: column; gap: 3px;">
-              <div
+              <button
                 v-for="(stop, sIdx) in grp.stops"
                 :key="stop.marker.guid ?? sIdx"
+                type="button"
                 class="wb-radar-stop"
                 :class="{ 'is-selected': selectedMarker === stop.marker }"
+                :title="`${stop.marker.nameZh} (${stop.marker.gameX}, ${stop.marker.gameY})`"
                 @click="focusMarker(stop.marker)"
               >
-                <span style="display: inline-flex; align-items: center; gap: 6px; min-width: 0; flex: 1;">
+                <span style="display: inline-flex; align-items: flex-start; gap: 6px; min-width: 0; flex: 1; text-align: left;">
                   <img
                     :src="markerIconSrc(stop.marker)"
                     alt=""
-                    style="width: 17px; height: 17px; border-radius: 50%; object-fit: contain; flex-shrink: 0;"
+                    style="width: 17px; height: 17px; border-radius: 50%; object-fit: contain; flex-shrink: 0; margin-top: 1px;"
                   />
-                  <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                  <span style="line-height: 1.35; word-break: break-word;">
                     {{ stop.marker.nameZh }}
                   </span>
                 </span>
-                <span class="wb-muted tabular-nums" style="flex-shrink: 0; font-size: 11.5px;">
+                <span class="wb-muted tabular-nums" style="flex-shrink: 0; font-size: 11.5px; align-self: flex-start; margin-top: 1px;">
                   ({{ stop.marker.gameX }}, {{ stop.marker.gameY }})
                 </span>
-              </div>
+              </button>
             </div>
           </div>
         </div>

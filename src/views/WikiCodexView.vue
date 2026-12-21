@@ -651,9 +651,14 @@ const learnersOfSelectedSkill = computed(() => {
         <div
           v-for="sp in pagedSpecies"
           :key="sp.id"
+          role="button"
+          tabindex="0"
+          :aria-label="`查看 ${sp.nameZh} #${sp.zukanIndex} 图鉴详情`"
           class="wb-card wb-card-interactive"
           style="padding: 12px 13px;"
           @click="openPalDetail(sp)"
+          @keydown.enter.stop.prevent="(e) => { if (!e.repeat) openPalDetail(sp); }"
+          @keydown.space.stop.prevent="(e) => { if (!e.repeat) openPalDetail(sp); }"
         >
           <div style="display: flex; gap: 10px; align-items: center;">
             <PalAvatar :species="sp" :species-id="sp.id" :size="46" :show-element="false" />
@@ -753,9 +758,14 @@ const learnersOfSelectedSkill = computed(() => {
             <div
               v-for="p in filteredPassives"
               :key="p.id"
+              role="button"
+              tabindex="0"
+              :aria-pressed="focusedPassiveId === p.id"
               class="wb-list-item-interactive"
               :class="{ 'is-selected': focusedPassiveId === p.id }"
               @click="focusedPassiveId = p.id"
+              @keydown.enter.prevent="focusedPassiveId = p.id"
+              @keydown.space.prevent="focusedPassiveId = p.id"
             >
               <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
                 <span style="display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap;">
@@ -1021,6 +1031,7 @@ const learnersOfSelectedSkill = computed(() => {
     <n-modal
       v-model:show="showPalDetailModal"
       preset="card"
+      :auto-focus="false"
       style="width: min(820px, 95vw);"
       :title="selectedSpecies ? `#${selectedSpecies.zukanIndex} ${selectedSpecies.nameZh}` : ''"
     >

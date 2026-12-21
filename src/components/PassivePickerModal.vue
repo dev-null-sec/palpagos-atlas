@@ -315,7 +315,23 @@ function tierMeta(tier: PassiveRankTier): { label: string; type: 'info' | 'warni
             </div>
 
             <div style="display: flex; align-items: center; gap: 5px; flex-shrink: 0;">
-              <n-tag size="tiny" :type="tierMeta(p.tier).type" :bordered="false">{{ tierMeta(p.tier).label }}</n-tag>
+              <n-tag
+                size="tiny"
+                :type="tierMeta(p.tier).type"
+                :bordered="false"
+                class="wb-passive-badge"
+                :class="
+                  p.tier === 'rainbow'
+                    ? 'wb-passive-rainbow'
+                    : p.tier === 'gold'
+                      ? 'wb-passive-gold'
+                      : p.tier === 'negative'
+                        ? 'wb-passive-negative'
+                        : 'wb-passive-white'
+                "
+              >
+                {{ tierMeta(p.tier).label }}
+              </n-tag>
               <Check v-if="selectedIds.includes(p.id)" :size="14" style="color: var(--wb-accent);" />
               <Lock v-else-if="isFull" :size="13" style="color: var(--wb-dim);" />
             </div>

@@ -285,27 +285,39 @@ async function generatePoster() {
         const tw = ctx.measureText(label).width + 26;
         drawRoundedRect(ctx, pxOff, y + 162, tw, 36, 9);
         const tier = sk?.tier ?? 'white';
-        ctx.fillStyle =
-          tier === 'rainbow'
-            ? 'rgba(45, 212, 191, 0.22)'
-            : tier === 'gold'
-              ? 'rgba(234, 182, 77, 0.2)'
+        if (tier === 'rainbow') {
+          const bgGrad = ctx.createLinearGradient(pxOff, y + 162, pxOff + tw, y + 198);
+          bgGrad.addColorStop(0, 'rgba(66, 212, 164, 0.32)');
+          bgGrad.addColorStop(0.48, 'rgba(56, 189, 248, 0.28)');
+          bgGrad.addColorStop(1, 'rgba(98, 92, 224, 0.44)');
+          ctx.fillStyle = bgGrad;
+          ctx.fill();
+          ctx.strokeStyle = '#5cf1e2';
+          ctx.lineWidth = 1.4;
+          ctx.stroke();
+
+          ctx.fillStyle = '#68ffd8';
+          ctx.fillRect(pxOff + 1, y + 165, 3, 30);
+          ctx.fillStyle = '#86ffea';
+        } else {
+          ctx.fillStyle =
+            tier === 'gold'
+              ? 'rgba(255, 216, 63, 0.18)'
               : tier === 'negative'
                 ? 'rgba(248, 113, 113, 0.2)'
-                : 'rgba(148, 179, 174, 0.16)';
-        ctx.fill();
-        ctx.strokeStyle =
-          tier === 'rainbow'
-            ? '#2dd4bf'
-            : tier === 'gold'
-              ? '#eab64d'
+                : 'rgba(148, 179, 174, 0.14)';
+          ctx.fill();
+          ctx.strokeStyle =
+            tier === 'gold'
+              ? 'rgba(255, 216, 63, 0.65)'
               : tier === 'negative'
-                ? '#f87171'
-                : 'rgba(148,179,174,0.4)';
-        ctx.lineWidth = 1.2;
-        ctx.stroke();
+                ? 'rgba(248, 113, 113, 0.6)'
+                : 'rgba(148,179,174,0.36)';
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+          ctx.fillStyle = tier === 'gold' ? '#ffe169' : tier === 'negative' ? '#fca5a5' : '#f8fafc';
+        }
 
-        ctx.fillStyle = '#f8fafc';
         ctx.fillText(label, pxOff + 13, y + 186);
         pxOff += tw + 10;
       }

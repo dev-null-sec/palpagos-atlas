@@ -293,7 +293,7 @@ async function initOrRefreshBridge(manualProbe = false) {
       bridgeWatcher?.stop();
       bridgeWatcher = null;
       if (manualProbe) {
-        toast.warning('未检测到本机跟进服务：请双击便携包内 palpagos-atlas.exe，或直接拖入世界存档文件夹', 4500);
+        toast.warning('未检测到本机服务：请先双击运行 palpagos-atlas.exe，或直接拖入存档文件夹', 4500);
       }
       return;
     }
@@ -680,7 +680,28 @@ async function startBridgeOnlineUpdate(force = false) {
   }
 }
 
+let a11ySuffixObserver: MutationObserver | null = null;
+
+function sanitizeIdleNaiveSuffixA11y(root: ParentNode = document) {
+  const nodes = root.querySelectorAll('.n-base-suffix.n-base-loading');
+  nodes.forEach((el) => {
+    const isActivelySpinning = Boolean(el.querySelector('.n-base-loading__container'));
+    if (!isActivelySpinning) {
+      if (el.getAttribute('aria-label') === 'loading') el.removeAttribute('aria-label');
+      if (el.getAttribute('role') === 'img') el.removeAttribute('role');
+      el.setAttribute('aria-hidden', 'true');
+    } else {
+      el.removeAttribute('aria-hidden');
+    }
+  });
+}
+
 onMounted(async () => {
+  sanitizeIdleNaiveSuffixA11y();
+  if (typeof MutationObserver !== 'undefined') {
+    a11ySuffixObserver = new MutationObserver(() => sanitizeIdleNaiveSuffixA11y());
+    a11ySuffixObserver.observe(document.body, { childList: true, subtree: true });
+  }
   try {
     const [gameResp, demoResp] = await Promise.all([
       fetch('./data/game/game_data.json').catch(() => null),
@@ -1221,6 +1242,8 @@ async function onGlobalDrop(e: DragEvent) {
 }
 
 onBeforeUnmount(() => {
+  a11ySuffixObserver?.disconnect();
+  a11ySuffixObserver = null;
   updateRunSeq++;
   bridgeWatcher?.stop();
   bridgeWatcher = null;

@@ -1,6 +1,6 @@
 ﻿<script setup lang="ts">
-import { computed, ref, watch } from 'vue';
-import { NAlert, NButton, NEmpty, NInput, NPagination, NRadioButton, NRadioGroup, NSelect, NSwitch, NTag, NTooltip, NSpace } from 'naive-ui';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { NAlert, NButton, NEmpty, NInput, NPagination, NRadioButton, NRadioGroup, NSelect, NSwitch, NTag, NSpace } from 'naive-ui';
 import { ArrowLeftRight, ArrowRight, ArrowUpDown, ChevronDown, Filter, GitFork, Plus, Search, SlidersHorizontal, Sparkles, X } from 'lucide-vue-next';
 import type { GameDataBundle, PalSpecies, WorkSuitabilityType } from '@/contracts/game-data';
 import type { ParsedPalInstance, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
@@ -132,10 +132,78 @@ function isPresetActive(preset: BreedingPreset): boolean {
   return preset.passiveIds.every((pid) => requiredPassiveIds.value.includes(pid));
 }
 
+const hoveredPreset = ref<BreedingPreset | null>(null);
+const hoveredPresetPos = ref<{ left: number; top: number } | null>(null);
+const dismissedPresetId = ref<string | null>(null);
+let presetTooltipTimer: number | null = null;
+
+function clearPresetTooltipTimer() {
+  if (presetTooltipTimer !== null) {
+    window.clearTimeout(presetTooltipTimer);
+    presetTooltipTimer = null;
+  }
+}
+
+function hidePresetTooltip(dismissId: string | null = null) {
+  clearPresetTooltipTimer();
+  hoveredPreset.value = null;
+  hoveredPresetPos.value = null;
+  if (dismissId !== null) {
+    dismissedPresetId.value = dismissId;
+  }
+}
+
+function onPresetMouseEnter(e: MouseEvent, preset: BreedingPreset) {
+  clearPresetTooltipTimer();
+  if (dismissedPresetId.value === preset.id) return;
+  const el = e.currentTarget as HTMLElement | null;
+  if (!el) return;
+  const rect = el.getBoundingClientRect();
+  const cardWidth = Math.min(296, window.innerWidth - 24);
+  const left = Math.max(12, Math.min(rect.left + rect.width / 2 - cardWidth / 2, window.innerWidth - cardWidth - 12));
+  const top = Math.min(rect.bottom + 8, window.innerHeight - 130);
+  presetTooltipTimer = window.setTimeout(() => {
+    presetTooltipTimer = null;
+    if (dismissedPresetId.value !== preset.id) {
+      hoveredPreset.value = preset;
+      hoveredPresetPos.value = { left, top };
+    }
+  }, 110);
+}
+
+function onPresetMouseLeave(presetId: string) {
+  clearPresetTooltipTimer();
+  if (dismissedPresetId.value === presetId) {
+    dismissedPresetId.value = null;
+  }
+  if (hoveredPreset.value?.id === presetId) {
+    hoveredPreset.value = null;
+    hoveredPresetPos.value = null;
+  }
+}
+
 function applyPreset(preset: BreedingPreset) {
+  hidePresetTooltip(preset.id);
   targetSpeciesId.value = preset.speciesId;
   requiredPassiveIds.value = preset.passiveIds.slice(0, 4);
 }
+
+function onViewportChangeHideTooltip() {
+  if (hoveredPreset.value) {
+    hidePresetTooltip();
+  }
+}
+
+onMounted(() => {
+  window.addEventListener('scroll', onViewportChangeHideTooltip, true);
+  window.addEventListener('resize', onViewportChangeHideTooltip);
+});
+
+onBeforeUnmount(() => {
+  clearPresetTooltipTimer();
+  window.removeEventListener('scroll', onViewportChangeHideTooltip, true);
+  window.removeEventListener('resize', onViewportChangeHideTooltip);
+});
 
 const targetSpeciesObj = computed(() => speciesMap.value.get(targetSpeciesId.value));
 
@@ -548,7 +616,7 @@ function formatLocation(pal: ParsedPalInstance): string {
                     class="wb-preset-cat-btn"
                     :class="{ 'is-active': presetCategory === cat.key }"
                     :aria-selected="presetCategory === cat.key"
-                    @click="presetCategory = cat.key"
+                    @click="presetCategory = cat.key; hidePresetTooltip(); dismissedPresetId = null"
                   >
                     {{ cat.label }}
                   </button>
@@ -560,38 +628,41 @@ function formatLocation(pal: ParsedPalInstance): string {
             </div>
 
             <div class="wb-preset-strip">
-              <n-tooltip
+              <button
                 v-for="preset in visiblePresets"
                 :key="preset.id"
-                trigger="hover"
-                placement="bottom"
+                type="button"
+                class="wb-layer-chip wb-preset-chip"
+                :class="{ 'is-active': isPresetActive(preset) }"
+                @mouseenter="onPresetMouseEnter($event, preset)"
+                @mouseleave="onPresetMouseLeave(preset.id)"
+                @click="applyPreset(preset)"
               >
-                <template #trigger>
-                  <button
-                    type="button"
-                    class="wb-layer-chip wb-preset-chip"
-                    :class="{ 'is-active': isPresetActive(preset) }"
-                    @click="applyPreset(preset)"
-                  >
-                    <PalAvatar
-                      :species="speciesMap.get(preset.speciesId)"
-                      :species-id="preset.speciesId"
-                      :size="22"
-                      :show-element="false"
-                    />
-                    <span class="wb-preset-chip-name">{{ preset.label }}</span>
-                    <span class="wb-preset-chip-tag">{{ preset.roleTag }}</span>
-                  </button>
-                </template>
-                <div style="max-width: 280px; display: flex; flex-direction: column; gap: 5px; font-size: 12px; line-height: 1.5;">
-                  <strong style="color: #f8fafc;">{{ preset.label }}（{{ preset.roleTag }}）</strong>
-                  <div style="color: #cbd5e1;">{{ preset.tip }}</div>
-                  <div style="color: #5eead4;">
-                    词条：{{ preset.passiveIds.map((pid) => passiveMap.get(pid)?.nameZh ?? pid).join(' · ') }}
-                  </div>
-                </div>
-              </n-tooltip>
+                <PalAvatar
+                  :species="speciesMap.get(preset.speciesId)"
+                  :species-id="preset.speciesId"
+                  :size="22"
+                  :show-element="false"
+                />
+                <span class="wb-preset-chip-name">{{ preset.label }}</span>
+                <span class="wb-preset-chip-tag">{{ preset.roleTag }}</span>
+              </button>
             </div>
+
+            <Teleport to="body">
+              <div
+                v-if="hoveredPreset && hoveredPresetPos"
+                class="wb-preset-floating-tip"
+                role="tooltip"
+                :style="{ left: `${hoveredPresetPos.left}px`, top: `${hoveredPresetPos.top}px` }"
+              >
+                <strong style="color: #f8fafc;">{{ hoveredPreset.label }}（{{ hoveredPreset.roleTag }}）</strong>
+                <div style="color: #cbd5e1;">{{ hoveredPreset.tip }}</div>
+                <div style="color: #5eead4;">
+                  词条：{{ hoveredPreset.passiveIds.map((pid) => passiveMap.get(pid)?.nameZh ?? pid).join(' · ') }}
+                </div>
+              </div>
+            </Teleport>
           </div>
 
           <!-- 两列可视化触发器：左侧目标帕鲁弹窗卡 + 右侧 4 词条槽位面板（小屏自动单列） -->

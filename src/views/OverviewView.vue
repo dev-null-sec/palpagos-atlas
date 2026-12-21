@@ -472,21 +472,21 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
                 : ''
           "
         >
-          <div style="display: flex; align-items: center; gap: 9px;">
+          <div style="display: flex; align-items: flex-start; gap: 9px;">
             <PalAvatar
               :species="speciesMap.get(QUEST_PARTNER_PAL[qc.id] ?? '')"
               :species-id="QUEST_PARTNER_PAL[qc.id] ?? 'Anubis'"
               :size="36"
             />
-            <div style="flex: 1; min-width: 0; display: flex; justify-content: space-between; align-items: center; gap: 6px;">
-              <span class="wb-pal-name-row" style="flex: 1; min-width: 0;">
+            <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px;">
+              <span class="wb-pal-name-row" style="align-items: center;">
                 <PalElementIcons :elements="speciesMap.get(QUEST_PARTNER_PAL[qc.id] ?? '')?.elements" :size="13" :lang="lang" />
-                <strong style="font-size: 12.5px; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                <strong style="font-size: 12.5px; line-height: 1.3; word-break: keep-all;">
                   {{ shortTowerTitle(qc) }}
                 </strong>
               </span>
               <span
-                style="display: inline-flex; align-items: center; gap: 4px; font-size: 11px; flex-shrink: 0;"
+                style="display: inline-flex; align-items: center; gap: 4px; font-size: 11px;"
                 :style="{
                   color:
                     player.questProgress[qc.id]?.status === 'completed'

@@ -455,7 +455,7 @@ export const STAGE_PLANS: GuideStagePlan[] = [
     levelRange: 'Lv.52–68',
     minLv: 52,
     maxLv: 68,
-    shortTitle: '樱岛/天坠与解锁世界树',
+    shortTitle: '樱岛天坠 · 登树',
     titleZh: '世界树前 · 樱岛、天坠、天阳乡与登岛钥匙「奥沧鲸」',
     actions: [
       {
