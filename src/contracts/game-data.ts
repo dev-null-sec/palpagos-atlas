@@ -187,6 +187,8 @@ export type MapMarkerType =
   | 'schematic_drop'   // 传奇设计图高塔/宝箱/Boss 掉落点
   | 'note'             // 手记
   | 'field_boss'       // 野外头目
+  | 'predator_boss'    // 捕食者帕鲁（掉落捕食者核心）
+  | 'bounty_target'    // 通缉犯目标（掉落悬赏令牌）
   | 'tower_boss'       // 高塔头目
   | 'resource_cluster';// 高密资源矿点
 

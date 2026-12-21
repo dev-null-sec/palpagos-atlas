@@ -1285,6 +1285,7 @@ export const ENDGAME_BOSS_EN: Record<string, EndgameBossEnEntry> = {
 
 export const GUIDE_CHAPTER_EN: Record<GuideChapterId, string> = {
   roadmap: 'Progression & Boss Prep',
+  resource_plan: 'Resources & Butcher Pigs',
   breeding_pipeline: 'Breeding & Double-Egg Pipeline',
   combat_matrix: 'Elements & Meta Archetypes',
   base_books: 'Nocturnal Workers & Books',

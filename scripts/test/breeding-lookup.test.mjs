@@ -22,6 +22,13 @@ import {
   getPassiveAcquisition,
 } from '../../src/data/acquisition-meta.ts';
 import { CAKE_TYPES_1_1, STAGE_PLANS, WORK_BOOK_CHANNEL_ICONS } from '../../src/data/strategy-guide.ts';
+import {
+  BUTCHER_PARENT_PASSIVES,
+  TIER1_INFINITE_STATIONS,
+  TIER2_RANCH_ESSENTIALS,
+  TIER3_BUTCHER_PIGS,
+  TIER4_SCARCE_BOTTLENECKS,
+} from '../../src/data/resource-guide.ts';
 import { ENDGAME_BOSS_CATALOG } from '../../src/data/endgame-bosses.ts';
 import { auditEndgameBoss } from '../../src/utils/endgame-audit.ts';
 import { auditSupremeBossReadiness } from '../../src/utils/supreme-audit.ts';
@@ -479,4 +486,62 @@ test('PalAvatar & filters: 移除头像角标与 OR 任一满足切换', () => {
   const styleSrc = fs.readFileSync(path.join(repoRoot, 'src/style.css'), 'utf-8');
   assert.ok(!styleSrc.includes('.wb-avatar-el-cluster'), 'style.css 不应残留旧角标样式');
   assert.ok(!styleSrc.includes('.wb-match-mode-mini'), 'style.css 不应残留旧同时/任一切换样式');
+});
+
+test('Phase 1: encyclopedia_extra.json、资源规划肉猪指南与捕食者/通缉犯标点全量一致性校验', () => {
+  const extra = JSON.parse(
+    fs.readFileSync(path.join(repoRoot, 'public/data/game/encyclopedia_extra.json'), 'utf-8')
+  );
+  const speciesIds = new Set(gameData.species.map((s) => s.id));
+  const passiveIds = new Set(gameData.passives.map((p) => p.id));
+  const itemMap = new Map(extra.items.map((it) => [it.id, it]));
+
+  // 1. 290 帕鲁扩展信息 + 30 牧场帕鲁 + 关键 1.1 掉落校验
+  assert.equal(Object.keys(extra.palExtra).length, gameData.species.length);
+  const ranchSpeciesCount = Object.values(extra.palExtra).filter((e) => (e.ranchDrops?.length ?? 0) > 0).length;
+  assert.ok(ranchSpeciesCount >= 30, `牧场产出帕鲁应 >= 30，实际=${ranchSpeciesCount}`);
+  assert.ok(extra.palExtra.DomeArmorDragon.drops.some((d) => d.itemId === 'Thermal_Core' && d.rate === 100));
+  assert.ok(extra.palExtra.DomeArmorDragon.drops.some((d) => d.itemId === 'PalUpgradeStone4' && d.rate === 100));
+  assert.ok(extra.palExtra.Mothman.drops.some((d) => d.itemId === 'AncientParts2' && d.rate === 100));
+  assert.ok(extra.palExtra.PoseidonOrca.drops.some((d) => d.itemId === 'StainlessSteel' && d.minQty === 10));
+  assert.ok(extra.palExtra.MimicDog.drops.some((d) => d.itemId === 'DogCoin' && d.rate === 100));
+  assert.ok(extra.palExtra.JetDragon.rideSprintSpeed >= 3000, '空涡龙骑乘冲刺速应 >= 3000');
+
+  // 2. 物品配方与料理增益校验
+  assert.ok(extra.items.length >= 1000, `物品图鉴条数应 >= 1000，实际=${extra.items.length}`);
+  const salad = itemMap.get('Salad');
+  assert.ok(salad && salad.nutrition > 0 && salad.buffEffects?.some((e) => e.type === 'WorkSpeed'));
+  assert.ok(salad.recipes && salad.recipes.length >= 1);
+
+  // 3. resource-guide.ts 引用完整性校验
+  for (const pid of BUTCHER_PARENT_PASSIVES) {
+    assert.ok(passiveIds.has(pid), `肉猪标准亲代词条不存在: ${pid}`);
+  }
+  for (const st of TIER1_INFINITE_STATIONS) {
+    assert.ok(fs.existsSync(path.join(repoRoot, 'public', st.iconPath.replace(/^\.\//, ''))), `缺失设施图标: ${st.iconPath}`);
+    if (st.outputItemId) assert.ok(itemMap.has(st.outputItemId), `矿场产出物品不存在: ${st.outputItemId}`);
+  }
+  for (const r of TIER2_RANCH_ESSENTIALS) {
+    assert.ok(speciesIds.has(r.speciesId), `牧场物种不存在: ${r.speciesId}`);
+    assert.ok(itemMap.has(r.itemId), `牧场物品不存在: ${r.itemId}`);
+  }
+  for (const pig of TIER3_BUTCHER_PIGS) {
+    assert.ok(speciesIds.has(pig.speciesId), `肉猪物种不存在: ${pig.speciesId}`);
+    if (pig.altSpeciesId) assert.ok(speciesIds.has(pig.altSpeciesId), `肉猪备选物种不存在: ${pig.altSpeciesId}`);
+    for (const pid of pig.recommendedPassives) assert.ok(passiveIds.has(pid), `肉猪推荐词条不存在: ${pid}`);
+    for (const d of pig.drops) assert.ok(itemMap.has(d.itemId), `肉猪掉落物品不存在: ${d.itemId}`);
+  }
+  for (const sc of TIER4_SCARCE_BOTTLENECKS) {
+    assert.ok(fs.existsSync(path.join(repoRoot, 'public', sc.iconPath.replace(/^\.\//, ''))), `缺失瓶颈图标: ${sc.iconPath}`);
+    if (sc.itemId) assert.ok(itemMap.has(sc.itemId), `瓶颈物品不存在: ${sc.itemId}`);
+  }
+
+  // 4. 地图捕食者 (29) + 通缉犯 (33) 标点校验
+  const predators = gameData.markers.filter((m) => m.type === 'predator_boss');
+  const bounties = gameData.markers.filter((m) => m.type === 'bounty_target');
+  assert.equal(predators.length, 29, `捕食者标点应为 29，实际=${predators.length}`);
+  assert.equal(bounties.length, 33, `通缉犯标点应为 33，实际=${bounties.length}`);
+  for (const p of predators) {
+    assert.ok(speciesIds.has(p.speciesId), `捕食者物种不存在: ${p.speciesId}`);
+  }
 });

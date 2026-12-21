@@ -2,7 +2,7 @@ import type { PalElementType } from '@/contracts/game-data';
 import type { WorkbenchTab } from '@/views/OverviewView.vue';
 import type { EndgameDifficultyKey } from './endgame-bosses';
 
-export type GuideChapterId = 'roadmap' | 'breeding_pipeline' | 'combat_matrix' | 'base_books';
+export type GuideChapterId = 'roadmap' | 'resource_plan' | 'breeding_pipeline' | 'combat_matrix' | 'base_books';
 export type GuideEra = 'pre_world_tree' | 'post_world_tree';
 export type PalInvestmentTier = 'catch_use' | 'condense_4' | 'breed_4_passives';
 
@@ -93,6 +93,7 @@ export interface CakeTypeRow {
 
 export const GUIDE_CHAPTERS: Array<{ id: GuideChapterId; label: string }> = [
   { id: 'roadmap', label: '闯关路线与 Boss 备战' },
+  { id: 'resource_plan', label: '资源规划与肉猪流水线' },
   { id: 'breeding_pipeline', label: '配种与双蛋流水线' },
   { id: 'combat_matrix', label: '属性克制与三大流派' },
   { id: 'base_books', label: '暗系满书与技能书' },

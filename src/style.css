@@ -5314,3 +5314,332 @@ body,
     grid-template-columns: 1fr;
   }
 }
+
+/* ==================== 第一弹：物品配方双向百科 & 资源规划与肉猪流水线 ==================== */
+.wb-item-codex-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.25fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.wb-item-icon-box {
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.wb-item-icon-box.is-lg {
+  width: 52px;
+  height: 52px;
+  border-radius: 11px;
+}
+
+.wb-item-micro-tag {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 4px;
+  line-height: 1.4;
+}
+
+.wb-item-micro-tag.is-drop {
+  background: rgba(251, 113, 133, 0.14);
+  color: #fda4af;
+}
+
+.wb-item-micro-tag.is-ranch {
+  background: rgba(52, 211, 153, 0.15);
+  color: #6ee7b7;
+}
+
+.wb-item-micro-tag.is-buff {
+  background: rgba(45, 212, 191, 0.16);
+  color: #5eead4;
+}
+
+.wb-item-micro-tag.is-craft {
+  background: rgba(56, 189, 248, 0.14);
+  color: #7dd3fc;
+}
+
+.wb-item-micro-tag.is-shop {
+  background: rgba(245, 185, 66, 0.15);
+  color: #fcd34d;
+}
+
+.wb-rarity-pill {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 7px;
+  border-radius: 5px;
+  border: 1px solid;
+}
+
+.wb-item-stat-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 8px 11px;
+  border-radius: 8px;
+  background: var(--wb-surface-2);
+  border: 1px solid var(--wb-border);
+  font-size: 12px;
+  color: var(--wb-muted);
+}
+
+.wb-item-stat-strip b {
+  color: #f8fafc;
+  margin-left: 3px;
+}
+
+.wb-item-section-box {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--wb-surface-2);
+  border: 1px solid var(--wb-border);
+}
+
+.wb-item-section-box.is-food {
+  border-color: rgba(52, 211, 153, 0.28);
+  background: rgba(16, 42, 36, 0.26);
+}
+
+.wb-buff-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  background: rgba(45, 212, 191, 0.14);
+  border: 1px solid rgba(45, 212, 191, 0.34);
+  color: #99f6e4;
+}
+
+.wb-recipe-block {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(9, 14, 17, 0.7);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.wb-mat-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(148, 179, 174, 0.22);
+  background: rgba(16, 26, 30, 0.86);
+  color: #e2edea;
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.wb-mat-chip:hover {
+  border-color: rgba(45, 212, 191, 0.58);
+  background: rgba(45, 212, 191, 0.12);
+}
+
+.wb-mat-chip.is-highlight {
+  border-color: rgba(52, 211, 153, 0.35);
+  background: rgba(16, 40, 35, 0.6);
+}
+
+.wb-drop-pal-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px 4px 5px;
+  border-radius: 8px;
+  border: 1px solid var(--wb-border);
+  background: rgba(9, 15, 18, 0.78);
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.wb-drop-pal-chip:hover {
+  border-color: rgba(45, 212, 191, 0.52);
+  background: rgba(45, 212, 191, 0.1);
+}
+
+.wb-drop-pal-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: rgba(9, 14, 17, 0.65);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.wb-drop-pal-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.wb-drop-pal-main:hover strong {
+  color: #5eead4 !important;
+}
+
+/* 资源规划与肉猪流水线 */
+.wb-res-station-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.wb-res-station-card {
+  padding: 11px 12px;
+  border-radius: 10px;
+  background: var(--wb-surface-2);
+  border: 1px solid var(--wb-border);
+}
+
+.wb-res-station-card.is-built {
+  border-color: rgba(52, 211, 153, 0.32);
+  background: rgba(18, 36, 33, 0.34);
+}
+
+.wb-res-link-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 7px;
+  border-radius: 5px;
+  border: 1px solid rgba(45, 212, 191, 0.28);
+  background: rgba(45, 212, 191, 0.1);
+  color: #5eead4;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.wb-res-link-chip:hover {
+  border-color: rgba(45, 212, 191, 0.65);
+  background: rgba(45, 212, 191, 0.2);
+}
+
+.wb-res-ranch-row {
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: rgba(9, 15, 18, 0.68);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.wb-res-buy-row {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(9, 15, 18, 0.68);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.wb-butcher-setup-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 11px 13px;
+  border-radius: 10px;
+  background: rgba(14, 31, 33, 0.55);
+  border: 1px solid rgba(45, 212, 191, 0.26);
+}
+
+.wb-inline-text-btn {
+  border: none;
+  background: transparent;
+  padding: 0;
+  color: #5eead4;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.wb-inline-text-btn:hover {
+  color: #99f6e4;
+}
+
+.wb-butcher-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 11px;
+}
+
+.wb-butcher-card {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--wb-surface-2);
+  border: 1px solid var(--wb-border);
+  transition: border-color 0.15s ease;
+}
+
+.wb-butcher-card:hover {
+  border-color: rgba(45, 212, 191, 0.42);
+}
+
+.wb-butcher-tier-tag {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 1px 7px;
+  border-radius: 5px;
+  background: rgba(251, 113, 133, 0.15);
+  color: #fda4af;
+}
+
+.wb-scarce-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--wb-surface-2);
+  border: 1px solid var(--wb-border);
+}
+
+@media (max-width: 1280px) {
+  .wb-butcher-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 960px) {
+  .wb-item-codex-grid,
+  .wb-res-station-grid,
+  .wb-butcher-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.wb-atlas-layers-strip .wb-layer-chip {
+  padding: 3.5px 8px;
+  font-size: 12px;
+  gap: 5px;
+}
+
+.wb-atlas-layers-strip .wb-layer-util-btn {
+  padding: 3.5px 8px;
+  font-size: 11.5px;
+}

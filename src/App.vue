@@ -54,7 +54,7 @@ import {
   wasmSaveParser,
   WasmSaveParseError,
 } from '@/services/wasm-save-parser';
-import type { GameDataBundle } from '@/contracts/game-data';
+import type { GameDataBundle, MapMarkerType } from '@/contracts/game-data';
 import type { ParsedPalInstance, ParsedSaveContract } from '@/contracts/save-schema';
 import type { SaveInputFileBundle } from '@/contracts/workers';
 import type { EndgameDifficultyKey } from '@/data/endgame-bosses';
@@ -158,9 +158,11 @@ const teamsSubTab = ref<'teams' | 'supreme' | undefined>(undefined);
 const teamsInitialBossId = ref<string | undefined>(undefined);
 const teamsInitialTierKey = ref<EndgameDifficultyKey | undefined>(undefined);
 const codexInitialSpeciesId = ref<string | undefined>(undefined);
-const codexSubTab = ref<'paldex' | 'passive' | 'active' | undefined>(undefined);
+const codexInitialItemId = ref<string | undefined>(undefined);
+const codexSubTab = ref<'paldex' | 'items' | 'passive' | 'active' | undefined>(undefined);
 const crossNavTick = ref(0);
 const atlasFocusMarkerGuid = ref<string | undefined>(undefined);
+const atlasFocusLayer = ref<MapMarkerType | undefined>(undefined);
 const showPosterModal = ref(false);
 const showChangelogModal = ref(false);
 const remoteManifest = ref<VersionManifest | null>(null);
@@ -965,7 +967,9 @@ function switchTab(next: WorkbenchTab, pushBack = false) {
     backTabStack.value = [];
     highlightedPalId.value = undefined;
     atlasFocusMarkerGuid.value = undefined;
+    atlasFocusLayer.value = undefined;
     codexInitialSpeciesId.value = undefined;
+    codexInitialItemId.value = undefined;
     codexSubTab.value = undefined;
     breedingPresetPassives.value = undefined;
     breedingSubTab.value = undefined;
@@ -1005,13 +1009,30 @@ function handleLocatePal(pal: ParsedPalInstance) {
 
 function handleOpenCodexSpecies(speciesId: string) {
   codexSubTab.value = 'paldex';
+  codexInitialItemId.value = undefined;
   codexInitialSpeciesId.value = speciesId;
   crossNavTick.value++;
   switchTab('codex', true);
 }
 
+function handleOpenCodexItem(itemId: string) {
+  codexSubTab.value = 'items';
+  codexInitialSpeciesId.value = undefined;
+  codexInitialItemId.value = itemId;
+  crossNavTick.value++;
+  switchTab('codex', true);
+}
+
+function handleOpenMapLayer(layer: MapMarkerType) {
+  atlasFocusMarkerGuid.value = undefined;
+  atlasFocusLayer.value = layer;
+  crossNavTick.value++;
+  switchTab('atlas', true);
+}
+
 function handleOpenSkillGuide() {
   codexInitialSpeciesId.value = undefined;
+  codexInitialItemId.value = undefined;
   codexSubTab.value = 'active';
   crossNavTick.value++;
   switchTab('codex', true);
@@ -1911,6 +1932,8 @@ onBeforeUnmount(() => {
             :game-data="gameData"
             :tech-filter-enabled="techFilterEnabled"
             :focus-marker-guid="atlasFocusMarkerGuid"
+            :focus-layer="atlasFocusLayer"
+            :navigation-tick="crossNavTick"
             :lang="lang"
             @navigate-base="() => switchTab('base', true)"
           />
@@ -1922,6 +1945,8 @@ onBeforeUnmount(() => {
             :lang="lang"
             @navigate="(tab) => switchTab(tab, true)"
             @open-codex="handleOpenCodexSpecies"
+            @open-codex-item="handleOpenCodexItem"
+            @open-map-layer="handleOpenMapLayer"
             @open-skill-guide="handleOpenSkillGuide"
             @open-boss-audit="handleOpenBossAudit"
             @breed-with-passives="(p) => handleCodexBreedTarget(p.speciesId, p.passiveIds)"
@@ -1945,6 +1970,7 @@ onBeforeUnmount(() => {
             :player="activePlayer"
             :game-data="gameData"
             :initial-species-id="codexInitialSpeciesId"
+            :initial-item-id="codexInitialItemId"
             :initial-sub-tab="codexSubTab"
             :navigation-tick="crossNavTick"
             :lang="lang"

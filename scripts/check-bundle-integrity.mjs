@@ -40,7 +40,11 @@ assert(Array.isArray(bundle.passives) && bundle.passives.length >= 100 && bundle
 assert(!bundle.passives.some((p) => p.id.startsWith('AirDash_') || p.id.includes('_ACC_')), 'Found leaked non-Pal equipment/cut-content passives in bundle.passives');
 assert(Array.isArray(bundle.activeSkills) && bundle.activeSkills.length >= 250, `Expected >=250 activeSkills, got ${bundle.activeSkills?.length}`);
 assert(Array.isArray(bundle.schematics) && bundle.schematics.length >= 200, `Expected >=200 schematics, got ${bundle.schematics?.length}`);
-assert(Array.isArray(bundle.markers) && bundle.markers.length >= 400, `Expected >=400 markers, got ${bundle.markers?.length}`);
+assert(Array.isArray(bundle.markers) && bundle.markers.length >= 580, `Expected >=580 markers, got ${bundle.markers?.length}`);
+const predatorMarkers = bundle.markers.filter((m) => m.type === 'predator_boss');
+const bountyMarkers = bundle.markers.filter((m) => m.type === 'bounty_target');
+assert(predatorMarkers.length >= 25, `Expected >=25 predator markers, got ${predatorMarkers.length}`);
+assert(bountyMarkers.length >= 30, `Expected >=30 bounty markers, got ${bountyMarkers.length}`);
 const wtMarkers = bundle.markers.filter((m) => m.regionEn === 'World Tree');
 assert(wtMarkers.length >= 40, `Expected >=40 World Tree markers, got ${wtMarkers.length}`);
 assert(!wtMarkers.some((m) => m.pixelX <= 0 || m.pixelX >= 2048 || m.pixelY <= 0 || m.pixelY >= 2048), 'Found edge-clamped World Tree marker (check FootOfWorldTree)');
@@ -73,6 +77,23 @@ checkRelAsset(bundle.worldMap?.imagePath);
 checkRelAsset('./data/game/tree_map.webp');
 checkRelAsset('./data/game/demo_save.json');
 checkRelAsset('./data/game/habitats.json');
+checkRelAsset('./data/game/encyclopedia_extra.json');
+
+const extra = JSON.parse(fs.readFileSync(path.join(PUBLIC_DIR, 'data', 'game', 'encyclopedia_extra.json'), 'utf8'));
+assert(extra.palExtra && Object.keys(extra.palExtra).length >= 285, `Expected >=285 palExtra entries, got ${Object.keys(extra.palExtra || {}).length}`);
+assert(Array.isArray(extra.items) && extra.items.length >= 800, `Expected >=800 item codex entries, got ${extra.items?.length}`);
+const extraItemSet = new Set(extra.items.map((x) => x.id));
+for (const it of extra.items) {
+  if (it.iconPath) checkRelAsset(it.iconPath);
+}
+for (const [spId, info] of Object.entries(extra.palExtra)) {
+  for (const d of [...(info.drops || []), ...(info.specialDrops || [])]) {
+    assert(extraItemSet.has(d.itemId), `Drop itemId missing from encyclopedia_extra.items: ${spId} -> ${d.itemId}`);
+  }
+  for (const r of info.ranchDrops || []) {
+    assert(extraItemSet.has(r), `Ranch itemId missing from encyclopedia_extra.items: ${spId} -> ${r}`);
+  }
+}
 
 const demoSave = JSON.parse(fs.readFileSync(path.join(PUBLIC_DIR, 'data', 'game', 'demo_save.json'), 'utf8'));
 assert(Array.isArray(demoSave.pals) && demoSave.pals.length >= 100, `Expected real demo_save.json with >=100 pals, got ${demoSave.pals?.length}`);

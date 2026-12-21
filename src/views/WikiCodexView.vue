@@ -43,13 +43,21 @@ import PalAvatar from '@/components/PalAvatar.vue';
 import PalElementIcons from '@/components/PalElementIcons.vue';
 import PassiveBadge from '@/components/PassiveBadge.vue';
 import PalHabitatMap, { type HabitatDataset, type SpeciesHabitatRecord } from '@/components/PalHabitatMap.vue';
+import ItemCodexTab from '@/components/ItemCodexTab.vue';
+import {
+  loadEncyclopediaExtra,
+  type EncyclopediaExtraBundle,
+  type ItemCodexEntry,
+  type PalExtraInfo,
+} from '@/contracts/encyclopedia';
 
 const props = defineProps<{
   save: ParsedSaveContract;
   player: PlayerProgressSummary;
   gameData: GameDataBundle;
   initialSpeciesId?: string;
-  initialSubTab?: 'paldex' | 'passive' | 'active';
+  initialItemId?: string;
+  initialSubTab?: 'paldex' | 'items' | 'passive' | 'active';
   navigationTick?: number;
   lang: 'zh' | 'en';
 }>();
@@ -62,7 +70,59 @@ const emit = defineEmits<{
 }>();
 
 const isZh = computed(() => props.lang === 'zh');
-const subTab = ref<'paldex' | 'passive' | 'active'>('paldex');
+const subTab = ref<'paldex' | 'items' | 'passive' | 'active'>('paldex');
+const extraData = ref<EncyclopediaExtraBundle | null>(null);
+const extraLoading = ref(false);
+const focusedItemTargetId = ref<string | undefined>(undefined);
+const itemNavTick = ref(0);
+const showPalSpecialDrops = ref(false);
+
+async function ensureExtraLoaded() {
+  if (extraData.value || extraLoading.value) return;
+  extraLoading.value = true;
+  try {
+    extraData.value = await loadEncyclopediaExtra();
+  } finally {
+    extraLoading.value = false;
+  }
+}
+
+const extraItemMap = computed(() => {
+  const m = new Map<string, ItemCodexEntry>();
+  for (const it of extraData.value?.items ?? []) m.set(it.id, it);
+  return m;
+});
+
+const selectedSpeciesExtra = computed<PalExtraInfo | null>(() => {
+  const sp = selectedSpecies.value;
+  const ex = extraData.value;
+  if (!sp || !ex) return null;
+  return ex.palExtra[sp.id] ?? null;
+});
+
+function jumpToItemCodex(itemId: string) {
+  showPalDetailModal.value = false;
+  focusedItemTargetId.value = itemId;
+  itemNavTick.value++;
+  subTab.value = 'items';
+  void ensureExtraLoaded();
+}
+
+function openPalById(speciesId: string) {
+  const sp = speciesMap.value.get(speciesId);
+  if (!sp) return;
+  openPalDetail(sp);
+}
+
+function formatDropQty(minQty: number, maxQty: number): string {
+  return minQty === maxQty ? `×${minQty}` : `${minQty}–${maxQty}`;
+}
+
+function formatDropCond(cond?: string): string {
+  if (cond === 'awakening') return isZh.value ? '觉醒/头目' : 'Awakening';
+  if (cond === 'world_tree_70') return isZh.value ? '世界树 70+' : 'Tree 70+';
+  return isZh.value ? '头目' : 'Alpha';
+}
 
 function passiveAcqLabel(acq: ReturnType<typeof getPassiveAcquisition>): string {
   if (isZh.value) return acq.shortTagZh;
@@ -209,14 +269,29 @@ const selectedSpeciesHabitat = computed<SpeciesHabitatRecord | null>(() => {
 });
 
 watch(showPalDetailModal, (open) => {
-  if (open) void ensureHabitatsLoaded();
+  if (open) {
+    showPalSpecialDrops.value = false;
+    void ensureHabitatsLoaded();
+    void ensureExtraLoaded();
+  }
 }, { immediate: true });
 
+watch(subTab, (tab) => {
+  if (tab === 'items') void ensureExtraLoaded();
+});
+
 watch(
-  () => [props.initialSpeciesId, props.initialSubTab, props.navigationTick],
-  ([id, nextTab]) => {
-    if (nextTab === 'paldex' || nextTab === 'passive' || nextTab === 'active') {
+  () => [props.initialSpeciesId, props.initialItemId, props.initialSubTab, props.navigationTick] as const,
+  ([id, itemId, nextTab]) => {
+    if (nextTab === 'paldex' || nextTab === 'items' || nextTab === 'passive' || nextTab === 'active') {
       subTab.value = nextTab;
+    }
+    if (itemId && typeof itemId === 'string') {
+      subTab.value = 'items';
+      focusedItemTargetId.value = itemId;
+      itemNavTick.value++;
+      void ensureExtraLoaded();
+      return;
     }
     if (!id || typeof id !== 'string') return;
     const hit = speciesMap.value.get(id);
@@ -572,6 +647,8 @@ const learnersOfSelectedSkill = computed(() => {
       <div class="wb-inline-metrics">
         <span><b>{{ gameData.species.length }}</b> {{ isZh ? '物种' : 'Pals' }}</span>
         <span class="wb-sep">·</span>
+        <span><b>{{ extraData?.items.length ?? 1104 }}</b> {{ isZh ? '物品配方' : 'Items' }}</span>
+        <span class="wb-sep">·</span>
         <span><b>{{ gameData.passives.length }}</b> {{ isZh ? '被动词条' : 'Passives' }}</span>
         <span class="wb-sep">·</span>
         <span><b>{{ gameData.activeSkills?.length ?? 0 }}</b> {{ isZh ? '主动技能' : 'Skills' }}</span>
@@ -588,6 +665,16 @@ const learnersOfSelectedSkill = computed(() => {
       >
         <span>{{ isZh ? '帕鲁全图鉴' : 'Paldeck' }}</span>
         <span class="wb-subtab-count tabular-nums">{{ filteredSpecies.length }}</span>
+      </button>
+      <button
+        type="button"
+        role="tab"
+        class="wb-subtab"
+        :class="{ 'is-active': subTab === 'items' }"
+        @click="subTab = 'items'"
+      >
+        <span>{{ isZh ? '物品与配方' : 'Items & Recipes' }}</span>
+        <span class="wb-subtab-count tabular-nums">{{ extraData?.items.length ?? 1104 }}</span>
       </button>
       <button
         type="button"
@@ -809,7 +896,22 @@ const learnersOfSelectedSkill = computed(() => {
       </div>
     </template>
 
-    <!-- Tab 2: 被动词条与基因获取 + 仓库反查 -->
+    <!-- Tab 2: 物品与配方 / 料理双向百科 -->
+    <template v-else-if="subTab === 'items'">
+      <ItemCodexTab
+        :extra="extraData"
+        :loading="extraLoading"
+        :game-data="gameData"
+        :species-map="speciesMap"
+        :initial-item-id="focusedItemTargetId"
+        :navigation-tick="itemNavTick"
+        :lang="lang"
+        @open-pal="openPalById"
+        @breed-target="(id) => emit('breed-target', id)"
+      />
+    </template>
+
+    <!-- Tab 3: 被动词条与基因获取 + 仓库反查 -->
     <template v-else-if="subTab === 'passive'">
       <div class="wb-card-grid-2" style="align-items: start;">
         <section class="wb-card" style="display: flex; flex-direction: column; gap: 10px;">
@@ -1157,6 +1259,30 @@ const learnersOfSelectedSkill = computed(() => {
               {{ isZh ? `血量 ${selectedSpecies.baseHp ?? '--'} · 攻击 ${selectedSpecies.baseAttack ?? '--'} · 防御 ${selectedSpecies.baseDefense ?? '--'} · 食量 ${selectedSpecies.foodAmount}` : `HP ${selectedSpecies.baseHp ?? '--'} · ATK ${selectedSpecies.baseAttack ?? '--'} · DEF ${selectedSpecies.baseDefense ?? '--'} · Food ${selectedSpecies.foodAmount}` }}
             </div>
             <div
+              v-if="selectedSpeciesExtra && (selectedSpeciesExtra.runSpeed || selectedSpeciesExtra.rideSprintSpeed || selectedSpeciesExtra.stamina || selectedSpeciesExtra.size)"
+              class="wb-muted tabular-nums"
+              style="font-size: 11.5px; margin-top: 4px; display: flex; flex-wrap: wrap; gap: 8px;"
+            >
+              <span v-if="selectedSpeciesExtra.rideSprintSpeed">
+                {{ isZh ? '骑乘冲刺' : 'Sprint' }} <b style="color: #5eead4;">{{ selectedSpeciesExtra.rideSprintSpeed }}</b>
+              </span>
+              <span v-if="selectedSpeciesExtra.runSpeed">
+                {{ isZh ? '跑速' : 'Run' }} <b style="color: var(--wb-text-soft);">{{ selectedSpeciesExtra.runSpeed }}</b>
+              </span>
+              <span v-if="selectedSpeciesExtra.transportSpeed">
+                {{ isZh ? '搬运速' : 'Transport' }} <b style="color: var(--wb-text-soft);">{{ selectedSpeciesExtra.transportSpeed }}</b>
+              </span>
+              <span v-if="selectedSpeciesExtra.stamina">
+                {{ isZh ? '耐力' : 'Stamina' }} <b style="color: var(--wb-text-soft);">{{ selectedSpeciesExtra.stamina }}</b>
+              </span>
+              <span v-if="selectedSpeciesExtra.size">
+                {{ isZh ? '体格' : 'Size' }} <b style="color: var(--wb-text-soft);">{{ selectedSpeciesExtra.size }}</b>
+              </span>
+              <span v-if="selectedSpeciesExtra.maxFullStomach">
+                {{ isZh ? '饱食上限' : 'Stomach' }} <b style="color: var(--wb-text-soft);">{{ selectedSpeciesExtra.maxFullStomach }}</b>
+              </span>
+            </div>
+            <div
               v-if="Object.keys(selectedSpecies.workSuitability).length > 0"
               style="display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px;"
             >
@@ -1204,6 +1330,81 @@ const learnersOfSelectedSkill = computed(() => {
           @locate-boss="showPalDetailModal = false; emit('locate-boss', selectedSpecies.id)"
           @breed-lookup="showPalDetailModal = false; emit('lookup-species', selectedSpecies.id)"
         />
+
+        <!-- 1.1 常规/解体掉落 & 家畜牧场产出（点物品直跳物品与配方双向反查） -->
+        <div
+          v-if="selectedSpeciesExtra && ((selectedSpeciesExtra.drops?.length ?? 0) > 0 || (selectedSpeciesExtra.ranchDrops?.length ?? 0) > 0 || (selectedSpeciesExtra.specialDrops?.length ?? 0) > 0)"
+          style="padding: 10px 12px; border-radius: 10px; background: var(--wb-surface-2); border: 1px solid var(--wb-border); display: flex; flex-direction: column; gap: 8px;"
+        >
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <strong style="font-size: 12.5px; color: #eef2f4;">
+              {{ isZh ? '击杀 / 解体掉落与牧场产出' : 'Drops, Butcher Yields & Ranch' }}
+            </strong>
+            <span class="wb-muted" style="font-size: 11px;">
+              {{ isZh ? '点击物品直查用途、配方与全部产宠' : 'Click any item for recipes & all sources' }}
+            </span>
+          </div>
+
+          <div v-if="selectedSpeciesExtra.drops.length > 0" style="display: flex; flex-wrap: wrap; gap: 6px;">
+            <button
+              v-for="(d, dIdx) in selectedSpeciesExtra.drops"
+              :key="`${d.itemId}-${dIdx}`"
+              type="button"
+              class="wb-mat-chip"
+              @click="jumpToItemCodex(d.itemId)"
+            >
+              <span>{{ extraItemMap.get(d.itemId) ? (isZh ? extraItemMap.get(d.itemId)!.nameZh : extraItemMap.get(d.itemId)!.nameEn) : d.itemId }}</span>
+              <b class="tabular-nums" :style="{ color: d.rate >= 100 ? '#34d399' : '#fcd34d' }">
+                {{ formatDropQty(d.minQty, d.maxQty) }} · {{ d.rate }}%
+              </b>
+            </button>
+          </div>
+
+          <div
+            v-if="selectedSpeciesExtra.ranchDrops && selectedSpeciesExtra.ranchDrops.length > 0"
+            style="display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding-top: 6px; border-top: 1px solid rgba(255,255,255,0.06);"
+          >
+            <span class="wb-item-micro-tag is-ranch" style="font-size: 11px; padding: 2px 7px;">
+              {{ isZh ? '家畜牧场产出' : 'Ranch Output' }}
+            </span>
+            <button
+              v-for="rid in selectedSpeciesExtra.ranchDrops"
+              :key="rid"
+              type="button"
+              class="wb-mat-chip"
+              @click="jumpToItemCodex(rid)"
+            >
+              {{ extraItemMap.get(rid) ? (isZh ? extraItemMap.get(rid)!.nameZh : extraItemMap.get(rid)!.nameEn) : rid }}
+            </button>
+          </div>
+
+          <div
+            v-if="selectedSpeciesExtra.specialDrops && selectedSpeciesExtra.specialDrops.length > 0"
+            style="padding-top: 6px; border-top: 1px solid rgba(255,255,255,0.06);"
+          >
+            <div style="display: flex; align-items: center; justify-content: space-between;">
+              <span class="wb-muted" style="font-size: 11.5px;">
+                {{ isZh ? `头目 / 觉醒 / 世界树 Lv.70+ 追加掉落（${selectedSpeciesExtra.specialDrops.length} 项）` : `Alpha / Awakening / Tree 70+ Extra Drops (${selectedSpeciesExtra.specialDrops.length})` }}
+              </span>
+              <n-button size="tiny" quaternary type="info" @click="showPalSpecialDrops = !showPalSpecialDrops">
+                {{ showPalSpecialDrops ? (isZh ? '收起' : 'Hide') : (isZh ? '展开' : 'Show') }}
+              </n-button>
+            </div>
+            <div v-if="showPalSpecialDrops" style="display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px;">
+              <button
+                v-for="(d, sIdx) in selectedSpeciesExtra.specialDrops"
+                :key="`sp-${d.itemId}-${sIdx}`"
+                type="button"
+                class="wb-mat-chip"
+                @click="jumpToItemCodex(d.itemId)"
+              >
+                <span class="wb-muted" style="font-size: 10.5px;">[{{ formatDropCond(d.condition) }}]</span>
+                <span>{{ extraItemMap.get(d.itemId) ? (isZh ? extraItemMap.get(d.itemId)!.nameZh : extraItemMap.get(d.itemId)!.nameEn) : d.itemId }}</span>
+                <b class="tabular-nums" style="color: #fcd34d;">{{ formatDropQty(d.minQty, d.maxQty) }} · {{ d.rate }}%</b>
+              </button>
+            </div>
+          </div>
+        </div>
 
         <!-- 快捷配种双亲预览（点击直达全部公式） -->
         <div

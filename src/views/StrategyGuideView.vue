@@ -1,8 +1,16 @@
+<script lang="ts">
+import { ref as moduleRef } from 'vue';
+import type { GuideChapterId } from '@/data/strategy-guide';
+
+// 保留玩家上次查看的攻略子分页，从肉猪/地图跳回「返回上一页」时不重置到第一页
+const persistedGuideChapter = moduleRef<GuideChapterId>('roadmap');
+</script>
+
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { NButton, NTag } from 'naive-ui';
 import { ArrowRight, CheckCircle2, Compass, Factory, GitFork, Swords } from 'lucide-vue-next';
-import type { GameDataBundle } from '@/contracts/game-data';
+import type { GameDataBundle, MapMarkerType } from '@/contracts/game-data';
 import type { ParsedPalInstance, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
 import type { WorkbenchTab } from '@/views/OverviewView.vue';
 import { buildSpeciesLookup } from '@/workers/base-audit.core';
@@ -19,7 +27,6 @@ import {
   STAGE_PLANS,
   WORK_BOOK_CHANNEL_ICONS,
   type GuideBossPrepCard,
-  type GuideChapterId,
   type GuideStagePal,
   type GuideStagePlan,
 } from '@/data/strategy-guide';
@@ -38,6 +45,7 @@ import {
 } from '@/i18n/data-en';
 import PalAvatar from '@/components/PalAvatar.vue';
 import PalElementIcons from '@/components/PalElementIcons.vue';
+import ResourceStrategyTab from '@/components/ResourceStrategyTab.vue';
 
 import type { EndgameDifficultyKey } from '@/data/endgame-bosses';
 
@@ -51,13 +59,15 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'navigate', tab: WorkbenchTab): void;
   (e: 'open-codex', speciesId: string): void;
+  (e: 'open-codex-item', itemId: string): void;
+  (e: 'open-map-layer', layer: MapMarkerType): void;
   (e: 'open-skill-guide'): void;
   (e: 'open-boss-audit', payload: { bossId: string; tierKey?: EndgameDifficultyKey }): void;
   (e: 'breed-with-passives', payload: { speciesId: string; passiveIds: string[] }): void;
 }>();
 
 const isZh = computed(() => props.lang === 'zh');
-const activeChapter = ref<GuideChapterId>('roadmap');
+const activeChapter = persistedGuideChapter;
 
 function stageEn(id: string) {
   return GUIDE_STAGE_EN[id];
@@ -511,7 +521,22 @@ const COMBAT_ARCHETYPES = [
       </div>
     </template>
 
-    <!-- ==================== TAB 2: 配种与双蛋流水线（纯图标流程图） ==================== -->
+    <!-- ==================== TAB 2: 资源规划与肉猪流水线 ==================== -->
+    <template v-else-if="activeChapter === 'resource_plan'">
+      <ResourceStrategyTab
+        :save="save"
+        :game-data="gameData"
+        :species-map="speciesMap"
+        :lang="lang"
+        @navigate="(tab) => emit('navigate', tab)"
+        @open-codex="(id) => emit('open-codex', id)"
+        @open-codex-item="(id) => emit('open-codex-item', id)"
+        @open-map-layer="(layer) => emit('open-map-layer', layer)"
+        @breed-with-passives="(p) => emit('breed-with-passives', p)"
+      />
+    </template>
+
+    <!-- ==================== TAB 3: 配种与双蛋流水线（纯图标流程图） ==================== -->
     <template v-else-if="activeChapter === 'breeding_pipeline'">
       <section class="wb-card" style="display: flex; flex-direction: column; gap: 14px;">
         <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;">

@@ -30,6 +30,8 @@ const props = defineProps<{
   gameData: GameDataBundle;
   techFilterEnabled?: boolean;
   focusMarkerGuid?: string;
+  focusLayer?: MapMarkerType;
+  navigationTick?: number;
   lang: 'zh' | 'en';
 }>();
 
@@ -52,6 +54,8 @@ const LAYER_CONFIG: Array<{
   { type: 'schematic_drop', label: '传奇图纸点', labelEn: 'Chests/Rigs', color: '#f5b942', icon: './icons/map/treasure_chest.webp' },
   { type: 'fast_travel', label: '传送点', labelEn: 'Fast Travel', color: '#38bdf8', icon: './icons/map/fast_travel.webp' },
   { type: 'field_boss', label: '野外头目', labelEn: 'Field Bosses', color: '#fb7185', icon: './icons/pals/T_Anubis_icon_normal.webp' },
+  { type: 'predator_boss', label: '捕食者', labelEn: 'Predators', color: '#f97316', icon: './icons/pals/T_SifuDog_icon_normal.webp' },
+  { type: 'bounty_target', label: '通缉犯', labelEn: 'Bounties', color: '#eab308', icon: './icons/map/tower_boss.webp' },
   { type: 'note', label: '探索手记', labelEn: 'Journals', color: '#2dd4bf', icon: './icons/map/note_journal.webp' },
 ];
 
@@ -689,7 +693,7 @@ function soloType(t: MapMarkerType) {
 
 function selectAllTypes() {
   selectedTypes.value = LAYER_CONFIG.map((c) => c.type);
-  toast.info(isZh.value ? '已开启全部 6 类地图标点' : 'Enabled all 6 pin layers');
+  toast.info(isZh.value ? `已开启全部 ${LAYER_CONFIG.length} 类地图标点` : `Enabled all ${LAYER_CONFIG.length} pin layers`);
 }
 
 function clearAllTypes() {
@@ -808,6 +812,25 @@ const layerScopedMarkers = computed(() =>
 );
 
 watch(
+  () => [props.focusLayer, props.navigationTick] as const,
+  ([layer]) => {
+    if (!layer) return;
+    mapLayer.value = 'world';
+    selectedTypes.value = [layer, 'fast_travel'];
+    selectedMarker.value = null;
+    selectedBaseCamp.value = null;
+    resetViewport();
+    const label = markerTypeLabel(layer);
+    toast.info(
+      isZh.value
+        ? `已开启「${label}」与传送点图层，可按右侧最近传送点顺路扫荡`
+        : `Enabled "${label}" + Fast Travel layers — sweep via the checklist on the right`
+    );
+  },
+  { immediate: true }
+);
+
+watch(
   () => props.focusMarkerGuid,
   (guid) => {
     if (!guid) return;
@@ -915,8 +938,11 @@ function markerColor(t: MapMarkerType): string {
 }
 
 function markerIconSrc(m: MapMarker): string {
-  if (m.type === 'field_boss') {
+  if (m.type === 'field_boss' || m.type === 'predator_boss') {
     return m.iconPath || './icons/T_icon_unknown.webp';
+  }
+  if (m.type === 'bounty_target') {
+    return './icons/map/tower_boss.webp';
   }
   if (m.type === 'schematic_drop') {
     if (m.guid?.startsWith('SCHEMATIC_OILRIG')) {
@@ -996,11 +1022,11 @@ const clusteredRenderData = computed<{ singles: MapMarker[]; clusters: MapCluste
 });
 
 const renderedRegularMarkers = computed(() =>
-  clusteredRenderData.value.singles.filter((x) => x.type !== 'field_boss')
+  clusteredRenderData.value.singles.filter((x) => x.type !== 'field_boss' && x.type !== 'predator_boss')
 );
 
 const renderedBossMarkers = computed(() =>
-  clusteredRenderData.value.singles.filter((x) => x.type === 'field_boss')
+  clusteredRenderData.value.singles.filter((x) => x.type === 'field_boss' || x.type === 'predator_boss')
 );
 
 function onClusterClick(cluster: MapClusterNode) {
@@ -1047,7 +1073,7 @@ function baseCampPinRadius(): number {
 }
 
 function selectionRingProps(m: MapMarker) {
-  if (m.type === 'field_boss') {
+  if (m.type === 'field_boss' || m.type === 'predator_boss') {
     const r = (22 + 4 * zoomProgress.value) * svgUnitsPerCssPx.value;
     return { cx: m.pixelX, cy: m.pixelY, r, sw: 2.2 * svgUnitsPerCssPx.value };
   }
@@ -1094,6 +1120,26 @@ function markerStatusInfo(m: MapMarker): { text: string; color: string; hint?: s
       hint: isZh.value
         ? '1.0/1.1 存档不再单独写入单个野外头目击败状态，挑战后不会自动隐藏。'
         : '1.0/1.1 saves no longer flag individual field boss clears, so pins stay visible.',
+    };
+  }
+  if (m.type === 'predator_boss') {
+    return {
+      text: isZh.value ? '击杀掉落捕食者核心 · 周期刷新' : 'Drops Predator Core · Respawns',
+      color: '#fb923c',
+      hint: isZh.value
+        ? '捕食者帕鲁不可捕获，击败后必定掉落捕食者核心（用于制作大容量背包袋等高阶配件）。'
+        : 'Predator Pals cannot be captured; defeat to obtain Predator Cores for large inventory pouches.',
+    };
+  }
+  if (m.type === 'bounty_target') {
+    return {
+      text: isZh.value
+        ? `掉落通缉犯讨伐证明${m.recommendedLevel ? ` · Lv.${m.recommendedLevel}` : ''}`
+        : `Drops Bounty Token${m.recommendedLevel ? ` · Lv.${m.recommendedLevel}` : ''}`,
+      color: '#facc15',
+      hint: isZh.value
+        ? '击败或捕获后获得通缉犯讨伐证明，可交给小型聚落/渔村悬赏官兑换手术台永久词条芯片。'
+        : 'Defeat or capture for Bounty Tokens; exchange with Vigilante Bounty Officers for permanent Surgery Implants.',
     };
   }
   if (m.type === 'skill_fruit_tree') {
@@ -1525,7 +1571,7 @@ const nearestFastTravelForSelected = computed(() => {
               <title>{{ markerName(m) }} ({{ m.gameX }}, {{ m.gameY }})</title>
             </g>
 
-            <!-- 2. 野外头目：实机帕鲁圆形头像 Pin -->
+            <!-- 2. 野外头目 & 捕食者：实机帕鲁圆形头像 Pin（捕食者带双层炽橙光环区分） -->
             <g
               v-for="(m, idx) in renderedBossMarkers"
               :key="`boss-${m.guid ?? idx}`"
@@ -1535,10 +1581,18 @@ const nearestFastTravelForSelected = computed(() => {
               @click.stop="onMarkerClick(m)"
             >
               <circle
+                v-if="m.type === 'predator_boss'"
+                r="17.5"
+                fill="rgba(249, 115, 22, 0.24)"
+                stroke="#f97316"
+                stroke-width="1.4"
+                stroke-dasharray="4 2.5"
+              />
+              <circle
                 r="14"
                 fill="#0b1315"
-                :stroke="selectedMarker === m ? '#ffffff' : '#fb7185'"
-                :stroke-width="selectedMarker === m ? 2.8 : 2"
+                :stroke="selectedMarker === m ? '#ffffff' : m.type === 'predator_boss' ? '#ef4444' : '#fb7185'"
+                :stroke-width="selectedMarker === m ? 2.8 : 2.1"
               />
               <image
                 v-if="m.iconPath"
@@ -1549,7 +1603,7 @@ const nearestFastTravelForSelected = computed(() => {
                 height="24"
                 clip-path="url(#atlas-boss-avatar-clip)"
               />
-              <circle v-else r="8" fill="#fb7185" />
+              <circle v-else r="8" :fill="m.type === 'predator_boss' ? '#f97316' : '#fb7185'" />
               <title>{{ markerName(m) }} ({{ m.gameX }}, {{ m.gameY }})</title>
             </g>
 
@@ -1706,7 +1760,7 @@ const nearestFastTravelForSelected = computed(() => {
                   {{
                     isManuallyCollected(selectedMarker)
                       ? (isZh ? '已打勾' : 'Checked')
-                      : selectedMarker.type === 'field_boss' || selectedMarker.type === 'schematic_drop' || selectedMarker.type === 'skill_fruit_tree'
+                      : selectedMarker.type === 'field_boss' || selectedMarker.type === 'predator_boss' || selectedMarker.type === 'bounty_target' || selectedMarker.type === 'schematic_drop' || selectedMarker.type === 'skill_fruit_tree'
                         ? (isZh ? '标记已刷' : 'Mark Farmed')
                         : (isZh ? '标记已拿' : 'Mark Found')
                   }}

@@ -58,15 +58,15 @@ Open your local world save folder (with live auto-refresh on Windows) to plan br
 - **Owned-Inventory Breeding Planner**
   Reads both your current world Palbox and Global Pal Storage to plan 1–4 generation chains with exact box page/slot locations, paired with 32 common 1.1 build presets, forward/reverse formula lookup, chain transfer, and Surgery Table passive-implant hints.
 - **Interactive Palpagos & World Tree Maps**
-  High-resolution maps for Palpagos Islands (472 pins) and the World Tree (60 pins) with region quick-jumps and in-game icons for Lifmunk Effigies, Skill Fruit Trees, high-tier chests, fast travel points, field bosses, and journals; hides collected pins and groups remaining stops by nearest fast travel point (showing unlocked/locked status).
+  High-resolution maps for Palpagos Islands (534 pins, including toggleable 29 Predators and 33 Bounties) and the World Tree (60 pins) with region quick-jumps and in-game icons for Lifmunk Effigies, Skill Fruit Trees, high-tier chests, fast travel points, field bosses, predators, bounties, and journals; hides collected pins and groups remaining stops by nearest fast travel point (showing unlocked/locked status).
 - **Base Production & 24h Sustainability Check**
   Inspects each base's facilities and workers (including 4★ +1, 15 buff buildings, and base-wide aura Pals), toggles Monitoring Stand work speeds (1.0× / 1.25× / 1.5×), separates edible ranch food from crafting materials, breaks down every score deduction, and suggests idle box replacements.
 - **Ranch Overview & 1.1 Progression**
   Separately tracks Tower Boss clears and 1.1 recruit quests across all 8 towers, World Tree main story steps, Lifmunk Effigies, 280 Legendary/Epic schematics, and species short of 12 captures, with summary image export.
 - **Combat Teams & 14 Boss Readiness Checks**
   Includes 6 combat team archetypes, a drop-rate boost reference, and 14 save-based readiness checks (8 Hard Towers, 4 Raid Slabs, and 2 multi-tier Endgame Bosses), evaluating main DPS vs. support/aura slots by role and filtering out work-passive Pals.
-- **6-Stage Guide, 280 Schematics & Bilingual Codex**
-  Provides a 6-stage Pre-Tree / World Tree progression roadmap synced with your save, 280 high-tier schematic filters, a 290-species Codex with habitat maps, and instant EN / ZH switching.
+- **6-Stage & Resource Guide, Item Recipes & Bilingual Codex**
+  Provides a 6-stage Pre-Tree / World Tree roadmap plus a live-synced Resource & Butcher ("Meat Pig") Pipeline guide, 280 high-tier schematic filters, a 290-species Codex (with drops, ranch output, speed/stamina specs, and habitat maps), a 1,100+ Items/Recipes/Food Buffs bidirectional encyclopedia, and instant EN / ZH switching.
 - **Multiplayer Guild Isolation & Mod Compatibility**
   Isolates personal Palboxes and guild bases per player in co-op or dedicated server saves (with a full-server toggle), and keeps modded species, passives, and custom buildings visible while skipping them in vanilla breeding calculations.
 
