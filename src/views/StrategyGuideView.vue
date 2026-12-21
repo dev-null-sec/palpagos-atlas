@@ -26,6 +26,8 @@ import {
 import PalAvatar from '@/components/PalAvatar.vue';
 import PalElementIcons from '@/components/PalElementIcons.vue';
 
+import type { EndgameDifficultyKey } from '@/data/endgame-bosses';
+
 const props = defineProps<{
   save: ParsedSaveContract;
   player: PlayerProgressSummary;
@@ -37,6 +39,7 @@ const emit = defineEmits<{
   (e: 'navigate', tab: WorkbenchTab): void;
   (e: 'open-codex', speciesId: string): void;
   (e: 'open-skill-guide'): void;
+  (e: 'open-boss-audit', payload: { bossId: string; tierKey?: EndgameDifficultyKey }): void;
   (e: 'breed-with-passives', payload: { speciesId: string; passiveIds: string[] }): void;
 }>();
 
@@ -420,7 +423,15 @@ const COMBAT_ARCHETYPES = [
             <div class="wb-boss-reward-bar">
               <img :src="'./icons/items/T_itemicon_Material_Blueprint.webp'" alt="" style="width: 15px; height: 15px;" />
               <strong style="color: #fcd34d;">收益：</strong>
-              <span>{{ boss.rewardZh }}</span>
+              <span style="flex: 1; min-width: 0;">{{ boss.rewardZh }}</span>
+              <button
+                v-if="boss.auditBossId"
+                type="button"
+                class="wb-action-jump"
+                @click="emit('open-boss-audit', { bossId: boss.auditBossId, tierKey: boss.auditTierKey })"
+              >
+                备战体检 ↗
+              </button>
             </div>
           </article>
         </section>

@@ -136,7 +136,7 @@ function shortTowerTitle(qc: { id: string; titleZh: string; titleEn: string }): 
     Sub_TowerBossAwaken_SnowBoss: '维克多 · 异构格里芬',
     Sub_TowerBossAwaken_SakurajimaBoss: '纱夜 · 辉月伊',
     Sub_TowerBossAwaken_VikingBoss: '比约恩 · 霜牙王',
-    Sub_TowerBossAwaken_SorajimaBoss: '奥莉 · 霄龙',
+    Sub_TowerBossAwaken_SorajimaBoss: '苍璃 · 霄龙',
   };
   return map[qc.id] ?? qc.titleZh;
 }

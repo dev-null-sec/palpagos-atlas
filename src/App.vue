@@ -51,6 +51,7 @@ import {
 import type { GameDataBundle } from '@/contracts/game-data';
 import type { ParsedPalInstance, ParsedSaveContract } from '@/contracts/save-schema';
 import type { SaveInputFileBundle } from '@/contracts/workers';
+import type { EndgameDifficultyKey } from '@/data/endgame-bosses';
 import OverviewView, { type WorkbenchTab } from '@/views/OverviewView.vue';
 import BreedingLabView from '@/views/BreedingLabView.vue';
 import TeamsReadinessView from '@/views/TeamsReadinessView.vue';
@@ -148,6 +149,8 @@ const breedingSubTab = ref<'breeding' | 'lookup' | undefined>(undefined);
 const breedingLookupMode = ref<'reverse' | 'forward' | 'chain' | undefined>(undefined);
 const breedingLookupSpeciesId = ref<string | undefined>(undefined);
 const teamsSubTab = ref<'teams' | 'supreme' | undefined>(undefined);
+const teamsInitialBossId = ref<string | undefined>(undefined);
+const teamsInitialTierKey = ref<EndgameDifficultyKey | undefined>(undefined);
 const codexInitialSpeciesId = ref<string | undefined>(undefined);
 const codexSubTab = ref<'paldex' | 'passive' | 'active' | undefined>(undefined);
 const crossNavTick = ref(0);
@@ -843,6 +846,8 @@ function switchTab(next: WorkbenchTab, pushBack = false) {
     breedingLookupMode.value = undefined;
     breedingLookupSpeciesId.value = undefined;
     teamsSubTab.value = undefined;
+    teamsInitialBossId.value = undefined;
+    teamsInitialTierKey.value = undefined;
   }
   activeTab.value = next;
   if (typeof window !== 'undefined' && window.innerWidth <= 900) {
@@ -884,6 +889,14 @@ function handleOpenSkillGuide() {
   codexSubTab.value = 'active';
   crossNavTick.value++;
   switchTab('codex', true);
+}
+
+function handleOpenBossAudit(payload: { bossId: string; tierKey?: EndgameDifficultyKey }) {
+  teamsSubTab.value = 'supreme';
+  teamsInitialBossId.value = payload.bossId;
+  teamsInitialTierKey.value = payload.tierKey;
+  crossNavTick.value++;
+  switchTab('teams', true);
 }
 
 function handleCodexBreedTarget(speciesId: string, passives?: string[]) {
@@ -1646,6 +1659,8 @@ onBeforeUnmount(() => {
             :save="scopedSave"
             :game-data="gameData"
             :initial-sub-tab="teamsSubTab"
+            :initial-boss-id="teamsInitialBossId"
+            :initial-tier-key="teamsInitialTierKey"
             :navigation-tick="crossNavTick"
             :lang="lang"
             @locate-pal="handleLocatePal"
@@ -1684,6 +1699,7 @@ onBeforeUnmount(() => {
             @navigate="(tab) => switchTab(tab, true)"
             @open-codex="handleOpenCodexSpecies"
             @open-skill-guide="handleOpenSkillGuide"
+            @open-boss-audit="handleOpenBossAudit"
             @breed-with-passives="(p) => handleCodexBreedTarget(p.speciesId, p.passiveIds)"
           />
           <PalboxProgressView

@@ -22,6 +22,8 @@ import {
   getPassiveAcquisition,
 } from '../../src/data/acquisition-meta.ts';
 import { CAKE_TYPES_1_1, STAGE_PLANS, WORK_BOOK_CHANNEL_ICONS } from '../../src/data/strategy-guide.ts';
+import { ENDGAME_BOSS_CATALOG } from '../../src/data/endgame-bosses.ts';
+import { auditEndgameBoss } from '../../src/utils/endgame-audit.ts';
 import { auditSupremeBossReadiness } from '../../src/utils/supreme-audit.ts';
 import { ELEMENT_META, WORK_META } from '../../src/utils/work-icons.ts';
 
@@ -267,6 +269,103 @@ test('TEAM_PRESETS: 所有 5 帕毕业配队的物种、词条、主动技与异
       }
     }
   }
+  // 校验攻略页关联的 auditBossId / auditTierKey 均指向真实终局 Boss 梯度
+  const endgameMap = new Map(ENDGAME_BOSS_CATALOG.map((b) => [b.id, b]));
+  for (const st of STAGE_PLANS) {
+    for (const boss of st.bosses) {
+      if (boss.auditBossId) {
+        const eb = endgameMap.get(boss.auditBossId);
+        assert.ok(eb, `攻略 Boss ${boss.id} 指向未知 auditBossId: ${boss.auditBossId}`);
+        if (boss.auditTierKey) {
+          assert.ok(
+            eb.tiers.some((t) => t.key === boss.auditTierKey),
+            `攻略 Boss ${boss.id} 指向未知 tierKey: ${boss.auditTierKey}`
+          );
+        }
+      }
+    }
+  }
+
+  // 校验三大战场终局 Boss 梯度目录（高难塔主 8 + 石板团本 4×2 档 + 世界树与【霸】2 位多档）
+  assert.equal(ENDGAME_BOSS_CATALOG.filter((b) => b.category === 'tower_hard').length, 8, '应完整覆盖 8 位高难塔主');
+  assert.equal(ENDGAME_BOSS_CATALOG.filter((b) => b.category === 'raid_slab').length, 4, '应覆盖 4 大原生石板团本');
+  assert.equal(ENDGAME_BOSS_CATALOG.filter((b) => b.category === 'world_endgame').length, 2, '应覆盖奥沧鲸与枯星龙终局多档');
+
+  const wtd = endgameMap.get('endgame_world_tree_dragon');
+  assert.deepEqual(
+    wtd?.tiers.map((t) => `${t.key}:${t.bossLevel}`),
+    ['normal:80', 'hard:100', 'supreme:120'],
+    '枯星龙应严格区分普通(Lv.80)、高难(Lv.100)与【霸】(Lv.120)三档'
+  );
+  const whale = endgameMap.get('endgame_king_whale');
+  assert.deepEqual(
+    whale?.tiers.map((t) => `${t.key}:${t.bossLevel}`),
+    ['normal:70', 'supreme:80'],
+    '奥沧鲸应严格区分普通(Lv.70)与【霸】(Lv.80)两档'
+  );
+
+  for (const eb of ENDGAME_BOSS_CATALOG) {
+    assert.ok(speciesIds.has(eb.bossSpeciesId), `终局 Boss 头像物种不存在: ${eb.bossSpeciesId}`);
+    for (const t of eb.tiers) {
+      for (const comp of t.recommendedComps ?? []) {
+        assert.equal(comp.slots.length, 5, `体系 ${comp.id} 应为完整 5 帕`);
+        for (const sl of comp.slots) {
+          assert.ok(speciesIds.has(sl.speciesId), `体系 ${comp.id} 槽位物种不存在: ${sl.speciesId}`);
+          if (eb.id === 'endgame_king_whale') {
+            assert.notEqual(sl.speciesId, 'ThunderDragonMan', `奥沧鲸海空战体系不应推荐波鲁杰克斯 (${comp.id})`);
+          }
+          for (const alt of sl.altSpeciesIds ?? []) {
+            assert.ok(speciesIds.has(alt), `体系 ${comp.id} 替补物种不存在: ${alt}`);
+          }
+          for (const pid of sl.recommendedPassives) {
+            assert.ok(passiveIds.has(pid), `体系 ${comp.id} 推荐词条不存在: ${pid}`);
+          }
+        }
+      }
+      for (const rec of t.recommendedArmySpecies ?? []) {
+        assert.ok(speciesIds.has(rec.speciesId), `团本 ${eb.id} 推荐军团物种不存在: ${rec.speciesId}`);
+      }
+    }
+  }
+
+  // 校验分角色体系化备战引擎：人形拐看 4★+玩家增益词条（不误判属性），且 Lv.65 仓库打【霸】枯星龙不会被误报就绪
+  const perfectMonochrome = {
+    instanceId: 'MQ_1',
+    speciesId: 'MonochromeQueen',
+    level: 80,
+    gender: 'Female',
+    condensationStar: 4,
+    awakeningTier: 0,
+    isMutated: false,
+    isLucky: false,
+    isBoss: false,
+    ivs: { hp: 60, shot: 60, melee: 60, defense: 60 },
+    equippedActiveSkills: ['HolyBlast'],
+    passiveIds: ['TrainerATK_UP_1', 'TrainerDEF_UP_1', 'ReloadSpeedUp_Passive', 'MutationPal_Mutant'],
+    location: { kind: 'party' },
+  };
+  const whaleReport = auditEndgameBoss(whale, 'normal', [perfectMonochrome], gameData);
+  assert.equal(whaleReport.mode, 'party');
+  const mqSlot = whaleReport.comps[0].slots[0];
+  assert.equal(mqSlot.ready, true, '4★满玩家光环词条的墨罗娜在人形拐位应直接达标，不应误判缺克制属性');
+  assert.equal(mqSlot.gaps.length, 0);
+
+  const lv65Orserk = {
+    ...perfectMonochrome,
+    instanceId: 'OR_65',
+    speciesId: 'ThunderDragonMan',
+    level: 65,
+    passiveIds: ['PAL_ALLAttack_up3'],
+  };
+  const supremeDragonReport = auditEndgameBoss(wtd, 'supreme', [lv65Orserk], gameData);
+  assert.equal(supremeDragonReport.mode, 'party');
+  assert.equal(supremeDragonReport.verdictLevel, 'far', 'Lv.65 半成品面对 Lv.120 【霸】枯星龙应诚实判定为差距较大');
+
+  const ultraXeno = endgameMap.get('raid_xenolord');
+  const raidArmyReport = auditEndgameBoss(ultraXeno, 'ultra', [lv65Orserk], gameData);
+  assert.equal(raidArmyReport.mode, 'raid_army');
+  assert.equal(raidArmyReport.verdictLevel, 'far', '单只 Lv.65 打 91.5% 减伤【极】杰诺多兰应判定尚未组建军团');
+
   // 校验 game_data.json 中奥沧鲸与枯星龙 1.0/1.1 实机属性准确
   const kingWhaleBoss = gameData.supremeBosses.find((b) => b.id === 'Supreme_KingWhale');
   assert.deepEqual(kingWhaleBoss?.bossElements, ['Water'], '奥沧鲸实机应为纯水属性');
