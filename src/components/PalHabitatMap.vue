@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { NButton, NTag } from 'naive-ui';
 import { Compass, MapPin, Minus, Moon, Plus, RotateCcw, Sparkles, Sun, Sunrise } from 'lucide-vue-next';
+import { HABITAT_REGION_EN, HABITAT_SPECIAL_NOTE_EN } from '@/i18n/engine-en';
 
 export interface SpeciesHabitatRecord {
   dayWorld?: Array<[number, number, number]>;
@@ -28,7 +29,10 @@ const props = defineProps<{
   habitat: SpeciesHabitatRecord | null;
   loading?: boolean;
   hasFieldBoss?: boolean;
+  lang?: 'zh' | 'en';
 }>();
+
+const isZh = computed(() => props.lang !== 'en');
 
 const emit = defineEmits<{
   (e: 'locate-boss'): void;
@@ -113,11 +117,11 @@ const scheduleBadgeText = computed(() => {
     (props.habitat?.nightWorld?.length ?? 0) +
     (props.habitat?.dayTree?.length ?? 0) +
     (props.habitat?.nightTree?.length ?? 0);
-  if (wildCount === 0 && bossPoints.value.length > 0) return '仅固定野外头目';
-  if (isNightOnly.value) return '仅夜晚出没';
-  if (isDayOnly.value) return '仅白天出没';
-  if (isNightExpanded.value) return '全天出没 · 夜晚范围显著扩大';
-  return '全天均会出没';
+  if (wildCount === 0 && bossPoints.value.length > 0) return isZh.value ? '仅固定野外头目' : 'Fixed Alpha Boss Only';
+  if (isNightOnly.value) return isZh.value ? '仅夜晚出没' : 'Night Only';
+  if (isDayOnly.value) return isZh.value ? '仅白天出没' : 'Day Only';
+  if (isNightExpanded.value) return isZh.value ? '全天出没 · 夜晚范围显著扩大' : 'All Day · Wider at Night';
+  return isZh.value ? '全天均会出没' : 'All Day';
 });
 
 const mapImgSrc = computed(() =>
@@ -329,7 +333,7 @@ onMounted(() => {
     <div class="wb-habitat-head">
       <div style="display: flex; align-items: center; gap: 7px; flex-wrap: wrap;">
         <MapPin :size="14" style="color: var(--wb-gold);" />
-        <strong style="font-size: 13px; color: #f4faf8;">栖息区域分布云图</strong>
+        <strong style="font-size: 13px; color: #f4faf8;">{{ isZh ? '栖息区域分布云图' : 'Habitat Heatmap' }}</strong>
         <n-tag v-if="scheduleBadgeText" size="tiny" :bordered="false" :type="isNightOnly ? 'info' : 'warning'">
           {{ scheduleBadgeText }}
         </n-tag>
@@ -337,7 +341,7 @@ onMounted(() => {
 
       <div v-if="hasAnyMapData && (hasWildCloud || (hasWorldData && hasTreeData))" style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
         <!-- 昼/夜/同显开关（仅在存在野生分布云图时展示） -->
-        <div v-if="hasWildCloud" class="wb-hab-seg" role="group" aria-label="昼夜栖息切换">
+        <div v-if="hasWildCloud" class="wb-hab-seg" role="group" :aria-label="isZh ? '昼夜栖息切换' : 'Time of day'">
           <button
             type="button"
             class="wb-hab-seg-btn"
@@ -345,7 +349,7 @@ onMounted(() => {
             @click="timeMode = 'both'"
           >
             <Sunrise :size="12" />
-            <span>昼夜</span>
+            <span>{{ isZh ? '昼夜' : 'Both' }}</span>
           </button>
           <button
             type="button"
@@ -354,7 +358,7 @@ onMounted(() => {
             @click="timeMode = 'day'"
           >
             <Sun :size="12" />
-            <span>白天</span>
+            <span>{{ isZh ? '白天' : 'Day' }}</span>
           </button>
           <button
             type="button"
@@ -363,7 +367,7 @@ onMounted(() => {
             @click="timeMode = 'night'"
           >
             <Moon :size="12" />
-            <span>夜晚</span>
+            <span>{{ isZh ? '夜晚' : 'Night' }}</span>
           </button>
         </div>
 
@@ -375,7 +379,7 @@ onMounted(() => {
             :class="{ 'is-active': activeLayer === 'world' }"
             @click="activeLayer = 'world'; resetView(true)"
           >
-            主岛
+            {{ isZh ? '主岛' : 'Main' }}
           </button>
           <button
             type="button"
@@ -383,7 +387,7 @@ onMounted(() => {
             :class="{ 'is-active': activeLayer === 'tree' }"
             @click="activeLayer = 'tree'; resetView(true)"
           >
-            世界树
+            {{ isZh ? '世界树' : 'Tree' }}
           </button>
         </div>
       </div>
@@ -391,7 +395,7 @@ onMounted(() => {
 
     <!-- 加载态 -->
     <div v-if="loading" class="wb-muted" style="padding: 22px 0; text-align: center; font-size: 12px;">
-      正在加载 1.1 官方栖息分布云图数据…
+      {{ isZh ? '正在加载 1.1 官方栖息分布云图数据…' : 'Loading 1.1 habitat heatmap…' }}
     </div>
 
     <!-- 无野生栖息地（团本 / 陨石 / 地下城 / 特殊变体）优雅展示 -->
@@ -399,13 +403,17 @@ onMounted(() => {
       <div style="display: flex; align-items: flex-start; gap: 10px;">
         <Sparkles :size="16" style="color: var(--wb-gold); flex-shrink: 0; margin-top: 2px;" />
         <div style="flex: 1; min-width: 0;">
-          <div style="font-size: 13px; font-weight: 600; color: #f1f5f9;">无常规野外野生分布</div>
+          <div style="font-size: 13px; font-weight: 600; color: #f1f5f9;">{{ isZh ? '无常规野外野生分布' : 'No Wild Overworld Spawns' }}</div>
           <div class="wb-muted" style="font-size: 12px; margin-top: 3px; line-height: 1.5;">
-            {{ habitat?.specialNote || '该物种不在大世界常规刷怪区出没，可通过特殊配种公式、地下城或团本获取。' }}
+            {{
+              isZh
+                ? (habitat?.specialNote || '该物种不在大世界常规刷怪区出没，可通过特殊配种公式、地下城或团本获取。')
+                : ((habitat?.specialNote && HABITAT_SPECIAL_NOTE_EN[habitat.specialNote]) || 'Not found in regular overworld spawns. Obtain via breeding combos, dungeons, or raids.')
+            }}
           </div>
         </div>
         <n-button size="tiny" type="info" secondary @click="emit('breed-lookup')">
-          查双亲公式 ↗
+          {{ isZh ? '查双亲公式 ↗' : 'Breeding Pairs ↗' }}
         </n-button>
       </div>
     </div>
@@ -428,7 +436,7 @@ onMounted(() => {
         >
           <img
             :src="mapImgSrc"
-            :alt="`${speciesName} 栖息地图`"
+            :alt="isZh ? `${speciesName} 栖息地图` : `${speciesName} habitat map`"
             class="wb-habitat-base-img"
             draggable="false"
           />
@@ -451,7 +459,7 @@ onMounted(() => {
               top: `${(bp[1] / 1024) * 100}%`,
               transform: `translate(-50%, -50%) scale(${(1 / Math.sqrt(zoom)).toFixed(3)})`,
             }"
-            :title="`野外头目 ${speciesName}${bp[4] ? ` Lv.${bp[4]}` : ''} (${bp[2]}, ${bp[3]})`"
+            :title="`${isZh ? '野外头目' : 'Alpha Boss'} ${speciesName}${bp[4] ? ` Lv.${bp[4]}` : ''} (${bp[2]}, ${bp[3]})`"
             @mouseenter="hoveredBoss = bp"
             @mouseleave="hoveredBoss = null"
             @click.stop="hasFieldBoss ? emit('locate-boss') : (hoveredBoss = bp)"
@@ -471,33 +479,33 @@ onMounted(() => {
         <!-- 左上角图例浮层 -->
         <div class="wb-hab-legend" data-hab-ui>
           <span v-if="dayPoints.length > 0 && timeMode !== 'night'" class="wb-hab-leg-item">
-            <i class="wb-hab-dot is-day" />白天栖息
+            <i class="wb-hab-dot is-day" />{{ isZh ? '白天栖息' : 'Day' }}
           </span>
           <span v-if="nightPoints.length > 0 && timeMode !== 'day'" class="wb-hab-leg-item">
-            <i class="wb-hab-dot is-night" />夜晚栖息
+            <i class="wb-hab-dot is-night" />{{ isZh ? '夜晚栖息' : 'Night' }}
           </span>
           <span v-if="bossPoints.length > 0" class="wb-hab-leg-item">
-            <i class="wb-hab-dot is-boss" />野外头目
+            <i class="wb-hab-dot is-boss" />{{ isZh ? '野外头目' : 'Alpha Boss' }}
           </span>
         </div>
 
         <!-- 右上角缩放按钮 -->
         <div class="wb-hab-zoombar" data-hab-ui>
-          <button type="button" class="wb-hab-zbtn" aria-label="缩小栖息图" @click.stop="setZoom(zoom / 1.4)">
+          <button type="button" class="wb-hab-zbtn" :aria-label="isZh ? '缩小栖息图' : 'Zoom out'" @click.stop="setZoom(zoom / 1.4)">
             <Minus :size="12" />
           </button>
           <span class="tabular-nums" style="font-size: 11px; min-width: 34px; text-align: center; color: #dbe7e4;">
             {{ Math.round(zoom * 100) }}%
           </span>
-          <button type="button" class="wb-hab-zbtn" aria-label="放大栖息图" @click.stop="setZoom(zoom * 1.4)">
+          <button type="button" class="wb-hab-zbtn" :aria-label="isZh ? '放大栖息图' : 'Zoom in'" @click.stop="setZoom(zoom * 1.4)">
             <Plus :size="12" />
           </button>
           <button
             v-if="zoom > 1.05"
             type="button"
             class="wb-hab-zbtn"
-            title="重框栖息区"
-            aria-label="重置视图"
+            :title="isZh ? '重框栖息区' : 'Reset View'"
+            :aria-label="isZh ? '重置视图' : 'Reset View'"
             @click.stop="resetView(false)"
           >
             <RotateCcw :size="11" />
@@ -506,23 +514,23 @@ onMounted(() => {
 
         <!-- 左下角头目悬浮坐标胶囊 -->
         <div v-if="hoveredBoss" class="wb-hab-boss-tip tabular-nums" data-hab-ui>
-          野外头目{{ hoveredBoss[4] ? ` Lv.${hoveredBoss[4]}` : '' }} · 坐标 ({{ hoveredBoss[2] }}, {{ hoveredBoss[3] }})
+          {{ isZh ? '野外头目' : 'Alpha Boss' }}{{ hoveredBoss[4] ? ` Lv.${hoveredBoss[4]}` : '' }} · ({{ hoveredBoss[2] }}, {{ hoveredBoss[3] }})
         </div>
       </div>
 
       <!-- 底部主要栖息区域摘要 + 跳转全岛地图 -->
       <div class="wb-habitat-foot">
         <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-          <span class="wb-muted" style="font-size: 11.5px;">主要出没：</span>
+          <span class="wb-muted" style="font-size: 11.5px;">{{ isZh ? '主要出没：' : 'Regions:' }}</span>
           <span
             v-for="reg in habitat?.regions ?? []"
             :key="reg"
             class="wb-hab-region-tag"
           >
-            {{ reg }}
+            {{ isZh ? reg : (HABITAT_REGION_EN[reg] ?? reg) }}
           </span>
           <span v-if="!(habitat?.regions?.length)" class="wb-muted" style="font-size: 11.5px;">
-            {{ activeLayer === 'tree' ? '世界树区域' : '帕洛斯主岛' }}
+            {{ activeLayer === 'tree' ? (isZh ? '世界树区域' : 'World Tree') : (isZh ? '帕洛斯主岛' : 'Palpagos Islands') }}
           </span>
         </div>
         <n-button
@@ -533,7 +541,7 @@ onMounted(() => {
           @click="emit('locate-boss')"
         >
           <template #icon><Compass :size="12" /></template>
-          在大地图定位头目 ↗
+          {{ isZh ? '在大地图定位头目 ↗' : 'Locate on Map ↗' }}
         </n-button>
       </div>
     </template>

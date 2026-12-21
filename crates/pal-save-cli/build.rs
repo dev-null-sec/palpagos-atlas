@@ -10,15 +10,6 @@ fn collect_files(root: &Path, dir: &Path, out: &mut Vec<(String, PathBuf)>) {
     for entry in entries.flatten() {
         let path = entry.path();
         if path.is_dir() {
-            // 跳过未使用的旧版演示视频目录，避免无谓增大单文件 exe 体积
-            if dir == root
-                && path
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .is_some_and(|n| n.eq_ignore_ascii_case("guides"))
-            {
-                continue;
-            }
             collect_files(root, &path, out);
         } else if path.is_file() {
             let Ok(rel) = path.strip_prefix(root) else {

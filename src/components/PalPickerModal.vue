@@ -57,7 +57,7 @@ function toggleElement(el: PalElementType) {
     elementFilters.value = elementFilters.value.filter((x) => x !== el);
   } else {
     if (elementFilters.value.length >= 2) {
-      toast.info('帕鲁最多具备 2 种属性，请先取消一项');
+      toast.info(props.lang === 'zh' ? '帕鲁最多具备 2 种属性，请先取消一项' : 'Pals have at most 2 elements—deselect one first');
       return;
     }
     elementFilters.value = [...elementFilters.value, el];
@@ -79,22 +79,26 @@ const workEntries = (
   Object.entries(WORK_META) as Array<[WorkSuitabilityType, (typeof WORK_META)[WorkSuitabilityType]]>
 ).filter(([k]) => k !== 'OilExtraction');
 
+const isZh = computed(() => props.lang === 'zh');
+
 const sortOptions = computed(() => [
-  { label: '图鉴编号（升序）', value: 'dex_asc' },
-  { label: '图鉴编号（降序）', value: 'dex_desc' },
-  { label: '仓库已有最多优先', value: 'owned_desc' },
-  { label: '配种值升序（高阶强宠在前）', value: 'rank_asc' },
-  { label: '配种值降序（低阶常见在前）', value: 'rank_desc' },
+  { label: isZh.value ? '图鉴编号（升序）' : 'Paldeck # (Asc)', value: 'dex_asc' },
+  { label: isZh.value ? '图鉴编号（降序）' : 'Paldeck # (Desc)', value: 'dex_desc' },
+  { label: isZh.value ? '仓库已有最多优先' : 'Most Owned First', value: 'owned_desc' },
+  { label: isZh.value ? '配种值升序（高阶强宠在前）' : 'Breeding Power (High First)', value: 'rank_asc' },
+  { label: isZh.value ? '配种值降序（低阶常见在前）' : 'Breeding Power (Low First)', value: 'rank_desc' },
   {
     label:
       workFilters.value.length === 1
-        ? `按「${WORK_META[workFilters.value[0]].labelZh}」等级最高`
+        ? isZh.value
+          ? `按「${WORK_META[workFilters.value[0]].labelZh}」等级最高`
+          : `Highest ${WORK_META[workFilters.value[0]].labelEn} Lv`
         : workFilters.value.length > 1
-          ? '按所选工种合计等级最高'
-          : '最高单项工种等级',
+          ? (isZh.value ? '按所选工种合计等级最高' : 'Highest Combined Work Lv')
+          : (isZh.value ? '最高单项工种等级' : 'Highest Work Lv'),
     value: 'work_desc',
   },
-  { label: '稀有度从高到低', value: 'rarity_desc' },
+  { label: isZh.value ? '稀有度从高到低' : 'Rarity (High First)', value: 'rarity_desc' },
 ]);
 
 const hasActiveFilters = computed(
@@ -257,7 +261,7 @@ function topWorks(sp: PalSpecies): Array<{ type: WorkSuitabilityType; level: num
           v-model:value="keyword"
           clearable
           size="small"
-          placeholder="搜名称 / 编号 / 英文名（支持空格多词，如 阿努比斯、100）"
+          :placeholder="isZh ? '搜名称 / 编号 / 英文名（支持空格多词，如 阿努比斯、100）' : 'Search name, #No., or skill (e.g. Anubis 100)'"
           style="flex: 1; min-width: min(220px, 100%);"
         >
           <template #prefix><Search :size="14" style="color: var(--wb-muted);" /></template>
@@ -275,27 +279,27 @@ function topWorks(sp: PalSpecies): Array<{ type: WorkSuitabilityType; level: num
 
         <label style="display: inline-flex; align-items: center; gap: 5px; cursor: pointer; user-select: none;">
           <n-switch v-model:value="ownedOnly" size="small" />
-          <span class="wb-muted">仅仓库已有</span>
+          <span class="wb-muted">{{ isZh ? '仅仓库已有' : 'Owned Only' }}</span>
         </label>
 
         <label style="display: inline-flex; align-items: center; gap: 5px; cursor: pointer; user-select: none;">
           <n-switch v-model:value="regularOnly" size="small" />
-          <span class="wb-muted">仅常规可出</span>
+          <span class="wb-muted">{{ isZh ? '仅常规可出' : 'Regular Only' }}</span>
         </label>
 
         <n-button v-if="hasActiveFilters" size="tiny" quaternary type="info" @click="resetFilters">
           <template #icon><RotateCcw :size="12" /></template>
-          重置
+          {{ isZh ? '重置' : 'Reset' }}
         </n-button>
         <n-button v-if="allowClear && selectedId" size="tiny" secondary type="warning" @click="clearSelection">
           <template #icon><X :size="12" /></template>
-          不限/清除
+          {{ isZh ? '不限/清除' : 'Clear' }}
         </n-button>
       </div>
 
       <!-- 属性筛选栏（严格交集 AND，最多选 2 项） -->
       <div style="display: flex; align-items: center; gap: 8px;">
-        <span class="wb-muted" style="font-size: 12px; min-width: 38px; flex-shrink: 0;">属性：</span>
+        <span class="wb-muted" style="font-size: 12px; min-width: 38px; flex-shrink: 0;">{{ isZh ? '属性：' : 'Type:' }}</span>
         <div class="wb-chip-strip" style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 1; min-width: 0;">
           <button
             type="button"
@@ -303,7 +307,7 @@ function topWorks(sp: PalSpecies): Array<{ type: WorkSuitabilityType; level: num
             :class="{ 'is-active': elementFilters.length === 0 }"
             @click="elementFilters = []"
           >
-            全部
+            {{ isZh ? '全部' : 'All' }}
           </button>
           <button
             v-for="[elKey, meta] in elementEntries"
@@ -318,14 +322,14 @@ function topWorks(sp: PalSpecies): Array<{ type: WorkSuitabilityType; level: num
             <span>{{ lang === 'zh' ? meta.labelZh : meta.labelEn }}</span>
           </button>
           <span v-if="elementFilters.length >= 1" class="wb-muted" style="font-size: 11px; white-space: nowrap;">
-            同时具备 · 最多 2 项
+            {{ isZh ? '同时具备 · 最多 2 项' : 'Match ALL · max 2' }}
           </span>
         </div>
       </div>
 
       <!-- 工种筛选栏（严格交集 AND） -->
       <div style="display: flex; align-items: center; gap: 8px;">
-        <span class="wb-muted" style="font-size: 12px; min-width: 38px; flex-shrink: 0;">工种：</span>
+        <span class="wb-muted" style="font-size: 12px; min-width: 38px; flex-shrink: 0;">{{ isZh ? '工种：' : 'Work:' }}</span>
         <div class="wb-chip-strip" style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 1; min-width: 0;">
           <button
             type="button"
@@ -333,7 +337,7 @@ function topWorks(sp: PalSpecies): Array<{ type: WorkSuitabilityType; level: num
             :class="{ 'is-active': workFilters.length === 0 }"
             @click="workFilters = []"
           >
-            不限
+            {{ isZh ? '不限' : 'All' }}
           </button>
           <button
             v-for="[wKey, wMeta] in workEntries"
@@ -347,7 +351,7 @@ function topWorks(sp: PalSpecies): Array<{ type: WorkSuitabilityType; level: num
             <span>{{ lang === 'zh' ? wMeta.labelZh : wMeta.labelEn }}</span>
           </button>
           <span v-if="workFilters.length >= 1" class="wb-muted" style="font-size: 11px; white-space: nowrap;">
-            同时具备
+            {{ isZh ? '同时具备' : 'Match ALL' }}
           </span>
         </div>
       </div>
@@ -355,7 +359,8 @@ function topWorks(sp: PalSpecies): Array<{ type: WorkSuitabilityType; level: num
       <!-- 统计与分页头 -->
       <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; padding-top: 2px;">
         <span class="wb-muted" style="font-size: 12px;">
-          命中 <b class="tabular-nums" style="color: var(--wb-text);">{{ filteredSpecies.length }}</b> 种帕鲁（点击卡片立即选定）
+          <template v-if="isZh">命中 <b class="tabular-nums" style="color: var(--wb-text);">{{ filteredSpecies.length }}</b> 种帕鲁（点击卡片立即选定）</template>
+          <template v-else><b class="tabular-nums" style="color: var(--wb-text);">{{ filteredSpecies.length }}</b> Pals matched (click to select)</template>
         </span>
         <n-pagination
           v-if="filteredSpecies.length > pageSize"
@@ -369,10 +374,10 @@ function topWorks(sp: PalSpecies): Array<{ type: WorkSuitabilityType; level: num
 
       <!-- 4 列带头像与属性/工种帕鲁卡片网格 -->
       <div v-if="pagedSpecies.length === 0" class="wb-muted" style="padding: 36px 0; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 8px;">
-        <span>没有同时满足当前全部筛选条件的帕鲁。</span>
+        <span>{{ isZh ? '没有同时满足当前全部筛选条件的帕鲁。' : 'No Pals match all active filters.' }}</span>
         <n-button size="tiny" quaternary type="info" @click="resetFilters">
           <template #icon><RotateCcw :size="12" /></template>
-          重置筛选
+          {{ isZh ? '重置筛选' : 'Reset Filters' }}
         </n-button>
       </div>
 
@@ -394,7 +399,7 @@ function topWorks(sp: PalSpecies): Array<{ type: WorkSuitabilityType; level: num
           @click="pickSpecies(sp.id)"
         >
           <div style="display: flex; align-items: center; gap: 10px;">
-            <PalAvatar :species="sp" :species-id="sp.id" :size="44" :show-element="false" />
+            <PalAvatar :species="sp" :species-id="sp.id" :size="44" :show-element="false" :lang="lang" />
             <div style="flex: 1; min-width: 0;">
               <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px;">
                 <span class="wb-pal-name-row" style="flex: 1; min-width: 0;">
@@ -406,9 +411,9 @@ function topWorks(sp: PalSpecies): Array<{ type: WorkSuitabilityType; level: num
                 <span class="wb-muted tabular-nums" style="font-size: 11px; flex-shrink: 0;">#{{ sp.zukanIndex }}</span>
               </div>
               <div class="wb-muted" style="font-size: 11.5px; margin-top: 2px;">
-                配种值 <b class="tabular-nums">{{ sp.combiRank < 9000 ? sp.combiRank : '--' }}</b>
+                {{ isZh ? '配种值' : 'Power' }} <b class="tabular-nums">{{ sp.combiRank < 9000 ? sp.combiRank : '--' }}</b>
                 <template v-if="(ownedCounts[sp.id] ?? 0) > 0">
-                  · <span style="color: var(--wb-emerald);">库存 {{ ownedCounts[sp.id] }} 只</span>
+                  · <span style="color: var(--wb-emerald);">{{ isZh ? `库存 ${ownedCounts[sp.id]} 只` : `Box ×${ownedCounts[sp.id]}` }}</span>
                 </template>
               </div>
             </div>
@@ -427,7 +432,7 @@ function topWorks(sp: PalSpecies): Array<{ type: WorkSuitabilityType; level: num
                 <span class="tabular-nums">{{ wk.level }}</span>
               </span>
             </div>
-            <n-tag v-if="!sp.allowRegularBreeding" size="tiny" type="warning" :bordered="false">固定/同种</n-tag>
+            <n-tag v-if="!sp.allowRegularBreeding" size="tiny" type="warning" :bordered="false">{{ isZh ? '固定/同种' : 'Fixed/Self' }}</n-tag>
           </div>
         </button>
       </div>

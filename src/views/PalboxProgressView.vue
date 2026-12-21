@@ -51,23 +51,23 @@ const schematicSlot = ref<'all' | 'weapon' | 'armor' | 'helm' | 'accessory'>('al
 const schematicSourceGroup = ref<'all' | 'oilrig' | 'worldtree' | 'boss' | 'chest'>('all');
 const schematicSortBy = ref<'missing_first' | 'rarity_desc' | 'stat_desc' | 'tech_desc' | 'name_asc'>('missing_first');
 
-const elementOptions = (
-  Object.entries(ELEMENT_META) as Array<[PalElementType, (typeof ELEMENT_META)[PalElementType]]>
-).map(([k, m]) => ({
-  label: m.labelZh,
-  value: k,
-  icon: m.icon,
-}));
-
-const workOptions = (
-  Object.entries(WORK_META) as Array<[WorkSuitabilityType, (typeof WORK_META)[WorkSuitabilityType]]>
-)
-  .filter(([k]) => k !== 'OilExtraction')
-  .map(([k, m]) => ({
-    label: m.labelZh,
+const elementOptions = computed(() =>
+  (Object.entries(ELEMENT_META) as Array<[PalElementType, (typeof ELEMENT_META)[PalElementType]]>).map(([k, m]) => ({
+    label: isZh.value ? m.labelZh : m.labelEn,
     value: k,
     icon: m.icon,
-  }));
+  }))
+);
+
+const workOptions = computed(() =>
+  (Object.entries(WORK_META) as Array<[WorkSuitabilityType, (typeof WORK_META)[WorkSuitabilityType]]>)
+    .filter(([k]) => k !== 'OilExtraction')
+    .map(([k, m]) => ({
+      label: isZh.value ? m.labelZh : m.labelEn,
+      value: k,
+      icon: m.icon,
+    }))
+);
 
 function renderIconOptionLabel(option: { label?: string; icon?: string }) {
   return h(
@@ -88,7 +88,7 @@ function renderIconOptionLabel(option: { label?: string; icon?: string }) {
 
 function onElementFiltersUpdate(next: PalElementType[]) {
   if (next.length > 2) {
-    toast.info('帕鲁最多具备 2 种属性，请先取消一项');
+    toast.info(isZh.value ? '帕鲁最多具备 2 种属性，请先取消一项' : 'Pals can have at most 2 elements — remove one first');
     elementFilters.value = next.slice(0, 2);
     return;
   }
@@ -171,7 +171,10 @@ const filteredPals = computed(() => {
     }
     if (tokens.length === 0) return true;
     const displayName = formatSpeciesDisplayName(p.speciesId, speciesMap.value, props.lang);
-    const passiveNames = p.passiveIds.map((pid) => passiveMap.value.get(pid)?.nameZh ?? pid).join(' ');
+    const passiveNames = p.passiveIds.map((pid) => {
+      const def = passiveMap.value.get(pid);
+      return def ? `${def.nameZh} ${def.nameEn}` : pid;
+    }).join(' ');
     const hay = `${displayName} ${sp?.nameEn ?? ''} #${sp?.zukanIndex ?? ''} ${p.speciesId} ${p.nickname ?? ''} ${p.mutationTag ?? ''} ${passiveNames} ${formatLoc(p)}`.toLowerCase();
     return tokens.every((t) => hay.includes(t));
   });
@@ -260,7 +263,7 @@ const filteredSchematics = computed(() => {
     if (schematicSlot.value !== 'all' && sc.slotType !== schematicSlot.value) return false;
     if (!matchesSchematicSourceGroup(sc, schematicSourceGroup.value)) return false;
     if (tokens.length === 0) return true;
-    const hay = `${sc.nameZh} ${sc.nameEn} ${sc.itemId} ${sc.dropSourceZh}`.toLowerCase();
+    const hay = `${sc.nameZh} ${sc.nameEn} ${sc.itemId} ${sc.dropSourceZh} ${sc.dropSourceEn ?? ''}`.toLowerCase();
     return tokens.every((t) => hay.includes(t));
   });
 
@@ -280,7 +283,7 @@ const filteredSchematics = computed(() => {
       return (b.unlockTechLevel ?? 0) - (a.unlockTechLevel ?? 0) || rarityScore(b.rarity) - rarityScore(a.rarity);
     }
     if (schematicSortBy.value === 'name_asc') {
-      return a.nameZh.localeCompare(b.nameZh, 'zh-Hans-CN');
+      return isZh.value ? a.nameZh.localeCompare(b.nameZh, 'zh-Hans-CN') : a.nameEn.localeCompare(b.nameEn, 'en');
     }
     return ownedA - ownedB || rarityScore(b.rarity) - rarityScore(a.rarity) || (b.unlockTechLevel ?? 0) - (a.unlockTechLevel ?? 0);
   });
@@ -298,26 +301,34 @@ watch([schematicKeyword, schematicFilter, schematicRarity, schematicSlot, schema
 function slotLabel(slot: SchematicDef['slotType']): string {
   switch (slot) {
     case 'weapon':
-      return '武器';
+      return isZh.value ? '武器' : 'Weapon';
     case 'armor':
-      return '防具';
+      return isZh.value ? '防具' : 'Armor';
     case 'helm':
-      return '头盔';
+      return isZh.value ? '头盔' : 'Headgear';
     case 'shield':
-      return '护盾';
+      return isZh.value ? '护盾' : 'Shield';
     case 'accessory':
-      return '饰品';
+      return isZh.value ? '饰品' : 'Accessory';
     default:
-      return '装备';
+      return isZh.value ? '装备' : 'Gear';
   }
 }
 
 function formatLoc(p: ParsedPalInstance): string {
-  if (p.location.kind === 'palbox') return `帕鲁箱 P${p.location.boxPage ?? '?'}-${p.location.boxSlot ?? '?'}`;
-  if (p.location.kind === 'global_storage') return `全局箱 P${p.location.boxPage ?? '?'}-${p.location.boxSlot ?? '?'}`;
-  if (p.location.kind === 'base') return '据点在岗';
-  if (p.location.kind === 'party') return '随身队伍';
-  return '其他';
+  if (p.location.kind === 'palbox') {
+    return isZh.value
+      ? `帕鲁箱 P${p.location.boxPage ?? '?'}-${p.location.boxSlot ?? '?'}`
+      : `Palbox P${p.location.boxPage ?? '?'}-${p.location.boxSlot ?? '?'}`;
+  }
+  if (p.location.kind === 'global_storage') {
+    return isZh.value
+      ? `全局箱 P${p.location.boxPage ?? '?'}-${p.location.boxSlot ?? '?'}`
+      : `Global P${p.location.boxPage ?? '?'}-${p.location.boxSlot ?? '?'}`;
+  }
+  if (p.location.kind === 'base') return isZh.value ? '据点在岗' : 'Base';
+  if (p.location.kind === 'party') return isZh.value ? '随身队伍' : 'Party';
+  return isZh.value ? '其他' : 'Other';
 }
 
 function ivColor(v: number): string {
@@ -347,13 +358,13 @@ const condensationSummary = computed(() => {
     <div class="wb-page-header" style="margin-bottom: 0;">
       <h1 class="wb-page-title">{{ isZh ? '帕鲁箱与设计图查漏' : 'Palbox & Schematics' }}</h1>
       <div class="wb-inline-metrics">
-        <span>共 <b>{{ palStats.total }}</b> 只</span>
+        <span>{{ isZh ? '共' : 'Total' }} <b>{{ palStats.total }}</b>{{ isZh ? ' 只' : '' }}</span>
         <span class="wb-sep">·</span>
-        <span>全局箱 <b style="color: var(--wb-accent);">{{ palStats.globalCount }}</b></span>
+        <span>{{ isZh ? '全局箱' : 'Global' }} <b style="color: var(--wb-accent);">{{ palStats.globalCount }}</b></span>
         <span class="wb-sep">·</span>
-        <span>满 4 星 <b style="color: var(--wb-gold);">{{ palStats.fourStar }}</b></span>
+        <span>{{ isZh ? '满 4 星' : '4★ Max' }} <b style="color: var(--wb-gold);">{{ palStats.fourStar }}</b></span>
         <span class="wb-sep">·</span>
-        <span>觉醒/突变 <b style="color: var(--wb-emerald);">{{ palStats.awakened }}</b></span>
+        <span>{{ isZh ? '觉醒/突变' : 'Awakened/Mut' }} <b style="color: var(--wb-emerald);">{{ palStats.awakened }}</b></span>
       </div>
     </div>
 
@@ -387,18 +398,18 @@ const condensationSummary = computed(() => {
             <n-input
               v-model:value="keyword"
               size="small"
-              placeholder="多词空格搜（如 阿努比斯 工匠 认真）"
+              :placeholder="isZh ? '多词空格搜（如 阿努比斯 工匠 认真）' : 'Multi-keyword (e.g. Anubis Artisan Serious)'"
               clearable
-              style="width: 245px;"
+              style="width: 295px;"
             >
               <template #prefix><Search :size="13" /></template>
             </n-input>
             <n-radio-group v-model:value="locationFilter" size="small">
-              <n-radio-button value="all">全部</n-radio-button>
-              <n-radio-button value="palbox">帕鲁箱</n-radio-button>
-              <n-radio-button value="global_storage">全局箱</n-radio-button>
-              <n-radio-button value="base">据点</n-radio-button>
-              <n-radio-button value="party">队伍</n-radio-button>
+              <n-radio-button value="all">{{ isZh ? '全部' : 'All' }}</n-radio-button>
+              <n-radio-button value="palbox">{{ isZh ? '帕鲁箱' : 'Palbox' }}</n-radio-button>
+              <n-radio-button value="global_storage">{{ isZh ? '全局箱' : 'Global' }}</n-radio-button>
+              <n-radio-button value="base">{{ isZh ? '据点' : 'Base' }}</n-radio-button>
+              <n-radio-button value="party">{{ isZh ? '队伍' : 'Party' }}</n-radio-button>
             </n-radio-group>
           </div>
 
@@ -408,20 +419,27 @@ const condensationSummary = computed(() => {
               <n-select
                 v-model:value="palSortBy"
                 size="small"
-                style="width: 152px;"
-                :options="[
+                style="width: 158px;"
+                :options="isZh ? [
                   { label: '按总 IV 降序', value: 'iv' },
                   { label: '按箱子页格顺序', value: 'slot' },
                   { label: '按等级降序', value: 'level' },
                   { label: '按浓缩星级降序', value: 'star' },
                   { label: '按觉醒阶数降序', value: 'awakening' },
                   { label: '按图鉴编号升序', value: 'dex' },
+                ] : [
+                  { label: 'Total IV Desc', value: 'iv' },
+                  { label: 'Box Slot Order', value: 'slot' },
+                  { label: 'Level Desc', value: 'level' },
+                  { label: 'Condense Stars Desc', value: 'star' },
+                  { label: 'Awakening Tier Desc', value: 'awakening' },
+                  { label: 'Paldeck # Asc', value: 'dex' },
                 ]"
               />
             </div>
             <n-button v-if="hasPalFilters" size="tiny" quaternary type="info" @click="resetPalFilters">
               <template #icon><RotateCcw :size="12" /></template>
-              重置
+              {{ isZh ? '重置' : 'Reset' }}
             </n-button>
           </div>
         </div>
@@ -430,11 +448,15 @@ const condensationSummary = computed(() => {
           <n-select
             v-model:value="genderFilter"
             size="small"
-            style="width: 96px;"
-            :options="[
+            style="width: 124px;"
+            :options="isZh ? [
               { label: '全部性别', value: 'all' },
               { label: '雄性 ♂', value: 'Male' },
               { label: '雌性 ♀', value: 'Female' },
+            ] : [
+              { label: 'All Genders', value: 'all' },
+              { label: 'Male ♂', value: 'Male' },
+              { label: 'Female ♀', value: 'Female' },
             ]"
           />
           <n-select
@@ -443,8 +465,8 @@ const condensationSummary = computed(() => {
             multiple
             clearable
             max-tag-count="responsive"
-            placeholder="属性（同时具备·最多2）"
-            style="min-width: 176px; max-width: 240px;"
+            :placeholder="isZh ? '属性（同时具备·最多2）' : 'Elements (match all, max 2)'"
+            style="min-width: 190px; max-width: 245px;"
             :options="elementOptions"
             :render-label="renderIconOptionLabel"
             @update:value="onElementFiltersUpdate"
@@ -455,22 +477,22 @@ const condensationSummary = computed(() => {
             multiple
             clearable
             max-tag-count="responsive"
-            placeholder="工种（同时具备）"
+            :placeholder="isZh ? '工种（同时具备）' : 'Work (match all)'"
             style="min-width: 158px; max-width: 220px;"
             :options="workOptions"
             :render-label="renderIconOptionLabel"
           />
           <button type="button" class="wb-layer-chip" :class="{ 'is-active': luckyOnly }" style="padding: 3px 9px; font-size: 11.5px;" @click="luckyOnly = !luckyOnly">
-            <Sparkles :size="12" /> 仅闪光
+            <Sparkles :size="12" /> {{ isZh ? '仅闪光' : 'Lucky Only' }}
           </button>
           <button type="button" class="wb-layer-chip" :class="{ 'is-active': fourStarOnly }" style="padding: 3px 9px; font-size: 11.5px;" @click="fourStarOnly = !fourStarOnly">
-            仅满 4 星
+            {{ isZh ? '仅满 4 星' : '4★ Only' }}
           </button>
           <button type="button" class="wb-layer-chip" :class="{ 'is-active': highIvOnly }" style="padding: 3px 9px; font-size: 11.5px;" @click="highIvOnly = !highIvOnly">
-            高 IV (≥90)
+            {{ isZh ? '高 IV (≥90)' : 'High IV (≥90)' }}
           </button>
           <button type="button" class="wb-layer-chip" :class="{ 'is-active': endgameOnly }" style="padding: 3px 9px; font-size: 11.5px;" @click="endgameOnly = !endgameOnly">
-            仅觉醒/突变
+            {{ isZh ? '仅觉醒/突变' : 'Awakened/Mut' }}
           </button>
         </div>
       </div>
@@ -480,7 +502,8 @@ const condensationSummary = computed(() => {
         style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;"
       >
         <span class="wb-muted" style="font-size: 12px;">
-          筛选 <b class="tabular-nums" style="color: var(--wb-text);">{{ filteredPals.length }}</b> 只 · 第 {{ (palPage - 1) * palPageSize + 1 }}–{{ Math.min(palPage * palPageSize, filteredPals.length) }} 只
+          <template v-if="isZh">筛选 <b class="tabular-nums" style="color: var(--wb-text);">{{ filteredPals.length }}</b> 只 · 第 {{ (palPage - 1) * palPageSize + 1 }}–{{ Math.min(palPage * palPageSize, filteredPals.length) }} 只</template>
+          <template v-else>Showing {{ (palPage - 1) * palPageSize + 1 }}–{{ Math.min(palPage * palPageSize, filteredPals.length) }} of <b class="tabular-nums" style="color: var(--wb-text);">{{ filteredPals.length }}</b></template>
         </span>
         <n-pagination
           v-model:page="palPage"
@@ -504,6 +527,7 @@ const condensationSummary = computed(() => {
                 :species="speciesMap.get(pal.speciesId)"
                 :species-id="pal.speciesId"
                 :size="42"
+                :lang="lang"
               />
               <div style="min-width: 0; flex: 1;">
                 <span
@@ -527,30 +551,30 @@ const condensationSummary = computed(() => {
           </div>
 
           <div v-if="pal.awakeningTier > 0 || pal.isMutated || pal.isLucky" style="display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px;">
-            <n-tag v-if="pal.awakeningTier > 0" size="tiny" type="warning" :bordered="false">觉醒 +{{ pal.awakeningTier }}</n-tag>
-            <n-tag v-if="pal.isMutated" size="tiny" type="success" :bordered="false">突变{{ pal.mutationTag ? `·${pal.mutationTag}` : '' }}</n-tag>
-            <n-tag v-if="pal.isLucky" size="tiny" type="warning" :bordered="false">✨闪光</n-tag>
+            <n-tag v-if="pal.awakeningTier > 0" size="tiny" type="warning" :bordered="false">{{ isZh ? `觉醒 +${pal.awakeningTier}` : `Awaken +${pal.awakeningTier}` }}</n-tag>
+            <n-tag v-if="pal.isMutated" size="tiny" type="success" :bordered="false">{{ isZh ? '突变' : 'Mutated' }}{{ pal.mutationTag ? `·${pal.mutationTag}` : '' }}</n-tag>
+            <n-tag v-if="pal.isLucky" size="tiny" type="warning" :bordered="false">{{ isZh ? '✨闪光' : '✨ Lucky' }}</n-tag>
           </div>
 
           <!-- 迷你三项 IV 进度条 -->
           <div class="wb-iv-bar" style="margin-bottom: 10px;">
             <div class="wb-iv-cell">
               <div style="display: flex; justify-content: space-between; font-size: 11px;">
-                <span class="wb-muted">血量</span>
+                <span class="wb-muted">{{ isZh ? '血量' : 'HP' }}</span>
                 <b class="tabular-nums">{{ pal.ivs.hp }}</b>
               </div>
               <div class="wb-iv-track"><div class="wb-iv-fill" :style="{ width: `${pal.ivs.hp}%`, background: ivColor(pal.ivs.hp) }" /></div>
             </div>
             <div class="wb-iv-cell">
               <div style="display: flex; justify-content: space-between; font-size: 11px;">
-                <span class="wb-muted">攻击</span>
+                <span class="wb-muted">{{ isZh ? '攻击' : 'ATK' }}</span>
                 <b class="tabular-nums">{{ pal.ivs.shot }}</b>
               </div>
               <div class="wb-iv-track"><div class="wb-iv-fill" :style="{ width: `${pal.ivs.shot}%`, background: ivColor(pal.ivs.shot) }" /></div>
             </div>
             <div class="wb-iv-cell">
               <div style="display: flex; justify-content: space-between; font-size: 11px;">
-                <span class="wb-muted">防御</span>
+                <span class="wb-muted">{{ isZh ? '防御' : 'DEF' }}</span>
                 <b class="tabular-nums">{{ pal.ivs.defense }}</b>
               </div>
               <div class="wb-iv-track"><div class="wb-iv-fill" :style="{ width: `${pal.ivs.defense}%`, background: ivColor(pal.ivs.defense) }" /></div>
@@ -566,14 +590,14 @@ const condensationSummary = computed(() => {
           >
             <n-button size="tiny" quaternary @click="emit('open-codex', speciesMap.get(pal.speciesId)?.id ?? pal.speciesId)">
               <template #icon><BookOpen :size="11" /></template>
-              图鉴
+              {{ isZh ? '图鉴' : 'Codex' }}
             </n-button>
             <n-button size="tiny" quaternary type="info" @click="emit('breed-as-parent', speciesMap.get(pal.speciesId)?.id ?? pal.speciesId)">
               <template #icon><GitFork :size="11" /></template>
-              当亲代
+              {{ isZh ? '当亲代' : 'Parent' }}
             </n-button>
             <n-button size="tiny" secondary type="primary" @click="emit('breed-target', speciesMap.get(pal.speciesId)?.id ?? pal.speciesId)">
-              做目标
+              {{ isZh ? '做目标' : 'Target' }}
             </n-button>
           </div>
         </div>
@@ -596,65 +620,83 @@ const condensationSummary = computed(() => {
       <div class="wb-toolbar" style="flex-direction: column; align-items: stretch; gap: 10px;">
         <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px;">
           <div class="wb-inline-metrics">
-            <span>已持有 <b style="color: var(--wb-gold);">{{ ownedSchematicCount }}</b> / {{ gameData.schematics.length }}</span>
+            <span>{{ isZh ? '已持有' : 'Owned' }} <b style="color: var(--wb-gold);">{{ ownedSchematicCount }}</b> / {{ gameData.schematics.length }}</span>
             <span class="wb-sep">·</span>
-            <span>合并「个人背包 + {{ (!guild?.guildName || guild.guildName === '无名公会' || guild.guildName === 'Unnamed Guild') ? '个人默认公会' : guild.guildName }}储物箱」</span>
+            <span>{{ isZh ? `合并「个人背包 + ${(!guild?.guildName || guild.guildName === '无名公会' || guild.guildName === 'Unnamed Guild') ? '个人默认公会' : guild.guildName}储物箱」` : `Bag + ${(!guild?.guildName || guild.guildName === '无名公会' || guild.guildName === 'Unnamed Guild') ? 'Solo Guild' : guild.guildName} chests` }}</span>
             <span class="wb-sep">·</span>
-            <span>命中 <b>{{ filteredSchematics.length }}</b> 张</span>
+            <span>{{ isZh ? '命中' : 'Matched' }} <b>{{ filteredSchematics.length }}</b>{{ isZh ? ' 张' : '' }}</span>
           </div>
           <div style="display: inline-flex; align-items: center; gap: 6px;">
             <ArrowUpDown :size="13" style="color: var(--wb-muted);" />
             <n-select
               v-model:value="schematicSortBy"
               size="small"
-              style="width: 158px;"
-              :options="[
+              style="width: 162px;"
+              :options="isZh ? [
                 { label: '未获得优先', value: 'missing_first' },
                 { label: '传奇品质优先', value: 'rarity_desc' },
                 { label: '攻防数值从高到低', value: 'stat_desc' },
                 { label: '科技等级从高到低', value: 'tech_desc' },
                 { label: '按图纸名称排序', value: 'name_asc' },
+              ] : [
+                { label: 'Missing First', value: 'missing_first' },
+                { label: 'Legendary First', value: 'rarity_desc' },
+                { label: 'ATK/DEF Desc', value: 'stat_desc' },
+                { label: 'Tech Level Desc', value: 'tech_desc' },
+                { label: 'Name A–Z', value: 'name_asc' },
               ]"
             />
           </div>
         </div>
 
         <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
-          <n-input v-model:value="schematicKeyword" size="small" placeholder="搜图纸名 / 掉落来源" clearable style="width: 190px;">
+          <n-input v-model:value="schematicKeyword" size="small" :placeholder="isZh ? '搜图纸名 / 掉落来源' : 'Search schematic / drop…'" clearable style="width: 196px;">
             <template #prefix><Search :size="13" /></template>
           </n-input>
           <n-radio-group v-model:value="schematicFilter" size="small">
-            <n-radio-button value="all">全部</n-radio-button>
-            <n-radio-button value="missing">未获得</n-radio-button>
-            <n-radio-button value="owned">已持有</n-radio-button>
+            <n-radio-button value="all">{{ isZh ? '全部' : 'All' }}</n-radio-button>
+            <n-radio-button value="missing">{{ isZh ? '未获得' : 'Missing' }}</n-radio-button>
+            <n-radio-button value="owned">{{ isZh ? '已持有' : 'Owned' }}</n-radio-button>
           </n-radio-group>
           <n-radio-group v-model:value="schematicRarity" size="small">
-            <n-radio-button value="all">全品质</n-radio-button>
-            <n-radio-button value="legendary">传奇</n-radio-button>
-            <n-radio-button value="epic">史诗</n-radio-button>
+            <n-radio-button value="all">{{ isZh ? '全品质' : 'All Tiers' }}</n-radio-button>
+            <n-radio-button value="legendary">{{ isZh ? '传奇' : 'Legendary' }}</n-radio-button>
+            <n-radio-button value="epic">{{ isZh ? '史诗' : 'Epic' }}</n-radio-button>
           </n-radio-group>
           <n-select
             v-model:value="schematicSlot"
             size="small"
-            style="width: 102px;"
-            :options="[
+            style="width: 112px;"
+            :options="isZh ? [
               { label: '全部部位', value: 'all' },
               { label: '武器', value: 'weapon' },
               { label: '防具', value: 'armor' },
               { label: '头盔', value: 'helm' },
               { label: '饰品', value: 'accessory' },
+            ] : [
+              { label: 'All Slots', value: 'all' },
+              { label: 'Weapon', value: 'weapon' },
+              { label: 'Armor', value: 'armor' },
+              { label: 'Headgear', value: 'helm' },
+              { label: 'Accessory', value: 'accessory' },
             ]"
           />
           <n-select
             v-model:value="schematicSourceGroup"
             size="small"
-            style="width: 148px;"
-            :options="[
+            style="width: 158px;"
+            :options="isZh ? [
               { label: '全部掉落区', value: 'all' },
               { label: '石油钻井平台', value: 'oilrig' },
               { label: '世界树 / 天坠', value: 'worldtree' },
               { label: '头目 / 高塔', value: 'boss' },
               { label: '宝箱 / 地下城', value: 'chest' },
+            ] : [
+              { label: 'All Drop Sources', value: 'all' },
+              { label: 'Oil Rigs', value: 'oilrig' },
+              { label: 'World Tree / Feybreak', value: 'worldtree' },
+              { label: 'Alpha / Tower Bosses', value: 'boss' },
+              { label: 'Chests / Dungeons', value: 'chest' },
             ]"
           />
         </div>
@@ -665,7 +707,8 @@ const condensationSummary = computed(() => {
         style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;"
       >
         <span class="wb-muted" style="font-size: 12px;">
-          第 {{ (schematicPage - 1) * schematicPageSize + 1 }}–{{ Math.min(schematicPage * schematicPageSize, filteredSchematics.length) }} 张 / 共 {{ filteredSchematics.length }} 张
+          <template v-if="isZh">第 {{ (schematicPage - 1) * schematicPageSize + 1 }}–{{ Math.min(schematicPage * schematicPageSize, filteredSchematics.length) }} 张 / 共 {{ filteredSchematics.length }} 张</template>
+          <template v-else>{{ (schematicPage - 1) * schematicPageSize + 1 }}–{{ Math.min(schematicPage * schematicPageSize, filteredSchematics.length) }} of {{ filteredSchematics.length }}</template>
         </span>
         <n-pagination
           v-model:page="schematicPage"
@@ -694,7 +737,7 @@ const condensationSummary = computed(() => {
             <img
               v-if="sc.iconPath"
               :src="sc.iconPath"
-              :alt="sc.nameZh"
+              :alt="isZh ? sc.nameZh : sc.nameEn"
               decoding="sync"
               style="width: 100%; height: 100%; object-fit: contain;"
             />
@@ -718,7 +761,7 @@ const condensationSummary = computed(() => {
                 :style="{ color: ownedSchematicSet.has(sc.itemId) ? 'var(--wb-emerald)' : 'var(--wb-muted)' }"
               >
                 <span class="wb-status-dot" :class="ownedSchematicSet.has(sc.itemId) ? 'is-ok' : 'is-idle'" />
-                {{ ownedSchematicSet.has(sc.itemId) ? '已持有' : '未获得' }}
+                {{ ownedSchematicSet.has(sc.itemId) ? (isZh ? '已持有' : 'Owned') : (isZh ? '未获得' : 'Missing') }}
               </span>
             </div>
             <div class="wb-muted tabular-nums" style="font-size: 11.5px; margin-bottom: 5px; display: flex; flex-wrap: wrap; gap: 5px;">
@@ -731,7 +774,7 @@ const condensationSummary = computed(() => {
               <span v-else-if="sc.physicalDef" style="color: #93c5fd;">· DEF {{ sc.physicalDef }}</span>
             </div>
             <div class="wb-muted" style="font-size: 11.5px; line-height: 1.45;">
-              {{ sc.dropSourceZh }}
+              {{ isZh ? sc.dropSourceZh : (sc.dropSourceEn || sc.dropSourceZh) }}
             </div>
           </div>
         </div>
@@ -742,7 +785,8 @@ const condensationSummary = computed(() => {
         style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; padding-top: 4px;"
       >
         <span class="wb-muted" style="font-size: 12px;">
-          第 {{ (schematicPage - 1) * schematicPageSize + 1 }}–{{ Math.min(schematicPage * schematicPageSize, filteredSchematics.length) }} 张 / 共 {{ filteredSchematics.length }} 张
+          <template v-if="isZh">第 {{ (schematicPage - 1) * schematicPageSize + 1 }}–{{ Math.min(schematicPage * schematicPageSize, filteredSchematics.length) }} 张 / 共 {{ filteredSchematics.length }} 张</template>
+          <template v-else>{{ (schematicPage - 1) * schematicPageSize + 1 }}–{{ Math.min(schematicPage * schematicPageSize, filteredSchematics.length) }} of {{ filteredSchematics.length }}</template>
         </span>
         <n-pagination
           v-model:page="schematicPage"
@@ -753,14 +797,14 @@ const condensationSummary = computed(() => {
       </div>
 
       <n-collapse>
-        <n-collapse-item title="次要账本：12 捕奖励与 4 星浓缩（116 只）狗粮统计" name="condense">
+        <n-collapse-item :title="isZh ? '次要账本：12 捕奖励与 4 星浓缩（116 只）狗粮统计' : 'Condensation Ledger: 12-Capture & 4★ Fodder (116 Pals)'" name="condense">
           <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px;">
             <div
               v-for="row in condensationSummary"
               :key="row.species.id"
               style="padding: 10px; border-radius: 10px; background: var(--wb-surface-2); border: 1px solid var(--wb-border); display: flex; align-items: center; gap: 10px;"
             >
-              <PalAvatar :species="row.species" :species-id="row.species.id" :size="34" :show-element="false" />
+              <PalAvatar :species="row.species" :species-id="row.species.id" :size="34" :show-element="false" :lang="lang" />
               <div style="flex: 1; min-width: 0;">
                 <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
                   <span class="wb-pal-name-row" style="min-width: 0;">
@@ -772,7 +816,7 @@ const condensationSummary = computed(() => {
                   </span>
                 </div>
                 <div class="wb-muted" style="margin-top: 3px;">
-                  现存 {{ row.owned }} 只 · 差 {{ Math.max(0, 116 - row.owned) }} 只满 4 星
+                  {{ isZh ? `现存 ${row.owned} 只 · 差 ${Math.max(0, 116 - row.owned)} 只满 4 星` : `${row.owned} owned · ${Math.max(0, 116 - row.owned)} left for 4★` }}
                 </div>
               </div>
             </div>

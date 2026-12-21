@@ -57,21 +57,30 @@ const LAYER_CONFIG: Array<{
 
 const WORLD_REGIONS: Array<{
   label: string;
+  labelEn: string;
   levelText: string;
   pixelX: number;
   pixelY: number;
   zoom: number;
 }> = [
-  { label: '全岛', levelText: '', pixelX: 1024, pixelY: 1024, zoom: 1 },
-  { label: '初始台地', levelText: 'Lv.1-18', pixelX: 1350, pixelY: 940, zoom: 4.4 },
-  { label: '黑曜火山', levelText: 'Lv.35-55', pixelX: 885, pixelY: 960, zoom: 3.8 },
-  { label: '干燥沙漠', levelText: 'Lv.40-60', pixelX: 1565, pixelY: 445, zoom: 3.6 },
-  { label: '白银灵峰', levelText: 'Lv.48-60', pixelX: 1185, pixelY: 360, zoom: 3.8 },
-  { label: '樱岛', levelText: 'Lv.45-55', pixelX: 900, pixelY: 530, zoom: 4.8 },
-  { label: '天坠之地', levelText: 'Lv.58-70', pixelX: 470, pixelY: 1545, zoom: 3.2 },
-  { label: '天屿浮岛', levelText: 'Lv.65-70', pixelX: 975, pixelY: 1600, zoom: 4.2 },
+  { label: '全岛', labelEn: 'All', levelText: '', pixelX: 1024, pixelY: 1024, zoom: 1 },
+  { label: '初始台地', labelEn: 'Windswept Hills', levelText: 'Lv.1-18', pixelX: 1350, pixelY: 940, zoom: 4.4 },
+  { label: '黑曜火山', labelEn: 'Mt. Obsidian', levelText: 'Lv.35-55', pixelX: 885, pixelY: 960, zoom: 3.8 },
+  { label: '干燥沙漠', labelEn: 'Desiccated Desert', levelText: 'Lv.40-60', pixelX: 1565, pixelY: 445, zoom: 3.6 },
+  { label: '白银灵峰', labelEn: 'Astral Mts', levelText: 'Lv.48-60', pixelX: 1185, pixelY: 360, zoom: 3.8 },
+  { label: '樱岛', labelEn: 'Sakurajima', levelText: 'Lv.45-55', pixelX: 900, pixelY: 530, zoom: 4.8 },
+  { label: '天坠之地', labelEn: 'Feybreak', levelText: 'Lv.58-70', pixelX: 470, pixelY: 1545, zoom: 3.2 },
+  { label: '天屿浮岛', labelEn: 'Sunlit Isles', levelText: 'Lv.65-70', pixelX: 975, pixelY: 1600, zoom: 4.2 },
 ];
 const activeRegionLabel = ref<string>('全岛');
+
+function markerName(m: MapMarker): string {
+  return isZh.value ? m.nameZh : (m.nameEn || m.nameZh);
+}
+
+function markerRegion(m: MapMarker): string {
+  return isZh.value ? m.regionZh : (m.regionEn || m.regionZh);
+}
 
 function loadStoredTypes(): MapMarkerType[] {
   const fallback: MapMarkerType[] = ['lifmunk_effigy', 'skill_fruit_tree', 'schematic_drop', 'fast_travel', 'field_boss'];
@@ -146,17 +155,17 @@ function toggleManualCollected(m: MapMarker) {
   const key = markerManualKey(m);
   if (manualCollectedSet.value.has(key)) {
     manualCollectedList.value = manualCollectedList.value.filter((k) => k !== key);
-    toast.info(`已取消「${m.nameZh}」的手动打勾`);
+    toast.info(isZh.value ? `已取消「${m.nameZh}」的手动打勾` : `Unchecked "${markerName(m)}"`);
   } else {
     manualCollectedList.value = [...manualCollectedList.value, key];
-    toast.success(`已手动打勾「${m.nameZh}」（本地自动保存）`);
+    toast.success(isZh.value ? `已手动打勾「${m.nameZh}」（本地自动保存）` : `Checked "${markerName(m)}" (saved locally)`);
   }
 }
 
 function clearManualCollected() {
   const n = manualCollectedList.value.length;
   manualCollectedList.value = [];
-  toast.info(`已清空 ${n} 条手动打勾记录`);
+  toast.info(isZh.value ? `已清空 ${n} 条手动打勾记录` : `Cleared ${n} manual check(s)`);
 }
 
 // 流畅平移、滚轮缩放与移动端双指捏合缩放状态（基于 2048px 逻辑坐标系 + 8192px 4×4 按需高清瓦片）
@@ -204,7 +213,7 @@ function onFullscreenKeydown(e: KeyboardEvent) {
 const DECODED_MAP_CACHE = new Map<string, string>();
 const mapLoadState = ref<'loading' | 'ready' | 'error'>('loading');
 const mapLoadPercent = ref(0);
-const mapLoadDetail = ref('正在准备地图资源…');
+const mapLoadDetail = ref(props.lang === 'zh' ? '正在准备地图资源…' : 'Preparing map assets…');
 const resolvedMapHref = ref('');
 const hdTilesPending = ref(0);
 let mapLoadSeq = 0;
@@ -242,8 +251,10 @@ async function loadMapLayerWithProgress(layer: 'world' | 'tree', rawSrc: string)
 
   mapLoadState.value = 'loading';
   mapLoadPercent.value = 6;
-  const layerName = layer === 'tree' ? '世界树区域地图' : '帕洛斯群岛地图';
-  mapLoadDetail.value = `正在加载${layerName}…`;
+  const layerName = layer === 'tree'
+    ? (isZh.value ? '世界树区域地图' : 'World Tree map')
+    : (isZh.value ? '帕洛斯群岛地图' : 'Palpagos Islands map');
+  mapLoadDetail.value = isZh.value ? `正在加载${layerName}…` : `Loading ${layerName}…`;
 
   try {
     const resp = await fetch(rawSrc);
@@ -265,10 +276,14 @@ async function loadMapLayerWithProgress(layer: 'world' | 'tree', rawSrc: string)
           if (totalBytes > 0) {
             const pct = Math.min(88, Math.max(10, Math.round((received / totalBytes) * 88)));
             mapLoadPercent.value = pct;
-            mapLoadDetail.value = `正在下载${layerName}（${formatByteSize(received)} / ${formatByteSize(totalBytes)}）`;
+            mapLoadDetail.value = isZh.value
+              ? `正在下载${layerName}（${formatByteSize(received)} / ${formatByteSize(totalBytes)}）`
+              : `Downloading ${layerName} (${formatByteSize(received)} / ${formatByteSize(totalBytes)})`;
           } else {
             mapLoadPercent.value = Math.min(84, mapLoadPercent.value + 12);
-            mapLoadDetail.value = `正在下载${layerName}（已下载 ${formatByteSize(received)}）`;
+            mapLoadDetail.value = isZh.value
+              ? `正在下载${layerName}（已下载 ${formatByteSize(received)}）`
+              : `Downloading ${layerName} (${formatByteSize(received)})`;
           }
         }
       }
@@ -281,7 +296,7 @@ async function loadMapLayerWithProgress(layer: 'world' | 'tree', rawSrc: string)
     if (seq !== mapLoadSeq) return;
     const blobUrl = URL.createObjectURL(blob);
     mapLoadPercent.value = 92;
-    mapLoadDetail.value = `正在解码高清底图与标点图标…`;
+    mapLoadDetail.value = isZh.value ? `正在解码高清底图与标点图标…` : 'Decoding map tiles & marker icons…';
 
     // 同步解码底图与基础图例图标，确保界面出现瞬间即完整清晰
     await Promise.all([
@@ -293,13 +308,13 @@ async function loadMapLayerWithProgress(layer: 'world' | 'tree', rawSrc: string)
     DECODED_MAP_CACHE.set(rawSrc, blobUrl);
     resolvedMapHref.value = blobUrl;
     mapLoadPercent.value = 100;
-    mapLoadDetail.value = '加载完成';
+    mapLoadDetail.value = isZh.value ? '加载完成' : 'Loaded';
     mapLoadState.value = 'ready';
   } catch {
     if (seq !== mapLoadSeq) return;
     // 离线 file:// 等不支持 fetch 的环境回退直连解码
     mapLoadPercent.value = 60;
-    mapLoadDetail.value = `正在解码${layerName}…`;
+    mapLoadDetail.value = isZh.value ? `正在解码${layerName}…` : `Decoding ${layerName}…`;
     await decodeImageUrl(rawSrc);
     if (seq !== mapLoadSeq) return;
     DECODED_MAP_CACHE.set(rawSrc, rawSrc);
@@ -650,17 +665,21 @@ function toggleType(t: MapMarkerType) {
 
 function soloType(t: MapMarkerType) {
   selectedTypes.value = [t];
-  toast.info(`已仅显示「${markerTypeLabel(t)}」，点「全选」可一键恢复`);
+  toast.info(
+    isZh.value
+      ? `已仅显示「${markerTypeLabel(t)}」，点「全选」可一键恢复`
+      : `Showing "${markerTypeLabel(t)}" only — click All to restore`
+  );
 }
 
 function selectAllTypes() {
   selectedTypes.value = LAYER_CONFIG.map((c) => c.type);
-  toast.info('已开启全部 6 类地图标点');
+  toast.info(isZh.value ? '已开启全部 6 类地图标点' : 'Enabled all 6 pin layers');
 }
 
 function clearAllTypes() {
   selectedTypes.value = [];
-  toast.info('已清空当前地图标点显示');
+  toast.info(isZh.value ? '已清空当前地图标点显示' : 'Cleared all visible pin layers');
 }
 
 watch(mapLayer, () => {
@@ -681,7 +700,7 @@ async function copyCoords(m: MapMarker) {
     // 兼容无剪贴板权限环境
   }
   copiedKey.value = m.guid ?? m.nameZh;
-  toast.success(`已复制坐标 (${text})`);
+  toast.success(isZh.value ? `已复制坐标 (${text})` : `Copied coords (${text})`);
   window.setTimeout(() => {
     if (copiedKey.value === (m.guid ?? m.nameZh)) copiedKey.value = null;
   }, 1600);
@@ -1015,43 +1034,47 @@ function markerTypeLabel(t: MapMarkerType): string {
 
 function markerStatusInfo(m: MapMarker): { text: string; color: string; hint?: string } {
   if (!isSaveCollected(m) && isManuallyCollected(m)) {
-    return { text: '已手动打勾', color: '#34d399' };
+    return { text: isZh.value ? '已手动打勾' : 'Checked manually', color: '#34d399' };
   }
   if (m.type === 'fast_travel') {
     return isSaveCollected(m)
-      ? { text: '已解锁', color: 'var(--wb-muted)' }
-      : { text: '未解锁', color: '#fbbf24' };
+      ? { text: isZh.value ? '已解锁' : 'Unlocked', color: 'var(--wb-muted)' }
+      : { text: isZh.value ? '未解锁' : 'Locked', color: '#fbbf24' };
   }
   if (m.type === 'lifmunk_effigy' || m.type === 'note') {
     return isSaveCollected(m)
-      ? { text: '已收集', color: 'var(--wb-muted)' }
-      : { text: '待收集', color: 'var(--wb-emerald)' };
+      ? { text: isZh.value ? '已收集' : 'Collected', color: 'var(--wb-muted)' }
+      : { text: isZh.value ? '待收集' : 'Missing', color: 'var(--wb-emerald)' };
   }
   if (m.type === 'field_boss') {
     if (isSaveCollected(m)) {
-      return { text: '已击败（可重复挑战）', color: '#5eead4' };
+      return { text: isZh.value ? '已击败（可重复挑战）' : 'Defeated (Repeatable)', color: '#5eead4' };
     }
     const captured = m.speciesId ? (props.player.palCaptureCounts[m.speciesId] ?? 0) : 0;
     const text =
       captured > 0
-        ? `可重复挑战 · 该物种已收图鉴 ${captured} 只`
-        : `可重复挑战${m.recommendedLevel ? ` · Lv.${m.recommendedLevel}` : ''}`;
+        ? (isZh.value ? `可重复挑战 · 该物种已收图鉴 ${captured} 只` : `Repeatable · ${captured} captured`)
+        : (isZh.value ? `可重复挑战${m.recommendedLevel ? ` · Lv.${m.recommendedLevel}` : ''}` : `Repeatable${m.recommendedLevel ? ` · Lv.${m.recommendedLevel}` : ''}`);
     return {
       text,
       color: '#fda4af',
-      hint: '1.0/1.1 存档不再单独写入单个野外头目击败状态，挑战后不会自动隐藏。',
+      hint: isZh.value
+        ? '1.0/1.1 存档不再单独写入单个野外头目击败状态，挑战后不会自动隐藏。'
+        : '1.0/1.1 saves no longer flag individual field boss clears, so pins stay visible.',
     };
   }
   if (m.type === 'skill_fruit_tree') {
-    return { text: '可周期采集', color: '#c4b5fd' };
+    return { text: isZh.value ? '可周期采集' : 'Respawns periodically', color: '#c4b5fd' };
   }
   if (m.type === 'schematic_drop') {
     return {
-      text: `可周期刷取${m.recommendedLevel ? ` · 推荐 Lv.${m.recommendedLevel}` : ''}`,
+      text: isZh.value
+        ? `可周期刷取${m.recommendedLevel ? ` · 推荐 Lv.${m.recommendedLevel}` : ''}`
+        : `Farmable${m.recommendedLevel ? ` · Rec Lv.${m.recommendedLevel}` : ''}`,
       color: '#fcd34d',
     };
   }
-  return { text: '已标记', color: 'var(--wb-muted)' };
+  return { text: isZh.value ? '已标记' : 'Marked', color: 'var(--wb-muted)' };
 }
 
 const mapImageSrc = computed(() =>
@@ -1114,7 +1137,7 @@ const nearestFastTravelForSelected = computed(() => {
               style="display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; cursor: help;"
             >
               <HelpCircle :size="13" />
-              翠叶鼠已消 {{ matchedEffigyCount }}/{{ allEffigyMarkers.length }}
+              {{ isZh ? `翠叶鼠已消 ${matchedEffigyCount}/${allEffigyMarkers.length}` : `Effigies ${matchedEffigyCount}/${allEffigyMarkers.length}` }}
             </span>
           </template>
           <div style="max-width: 300px; font-size: 12px; line-height: 1.55;">
@@ -1171,7 +1194,7 @@ const nearestFastTravelForSelected = computed(() => {
           :disabled="selectedTypes.length === LAYER_CONFIG.length"
           @click="selectAllTypes"
         >
-          全选
+          {{ isZh ? '全选' : 'All' }}
         </button>
         <button
           type="button"
@@ -1179,7 +1202,7 @@ const nearestFastTravelForSelected = computed(() => {
           :disabled="selectedTypes.length === 0"
           @click="clearAllTypes"
         >
-          清空
+          {{ isZh ? '清空' : 'None' }}
         </button>
       </div>
 
@@ -1189,7 +1212,7 @@ const nearestFastTravelForSelected = computed(() => {
             v-model:value="quickSearch"
             size="small"
             clearable
-            placeholder="快搜头目 / 传送点 / 坐标…"
+            :placeholder="isZh ? '快搜头目 / 传送点 / 坐标…' : 'Search boss / waypoint / coords…'"
             @focus="quickSearchOpen = true"
             @input="quickSearchOpen = true"
             @blur="quickSearchOpen = false"
@@ -1201,7 +1224,7 @@ const nearestFastTravelForSelected = computed(() => {
           </n-input>
           <div v-if="quickSearchOpen && quickSearch.trim()" class="wb-map-quick-dropdown">
             <div v-if="quickSearchMatches.length === 0" class="wb-muted" style="padding: 10px 12px; font-size: 12px;">
-              未找到匹配标点
+              {{ isZh ? '未找到匹配标点' : 'No matching pins' }}
             </div>
             <button
               v-for="(m, idx) in quickSearchMatches"
@@ -1217,13 +1240,13 @@ const nearestFastTravelForSelected = computed(() => {
               />
               <div style="flex: 1; min-width: 0; text-align: left;">
                 <div style="font-size: 12.5px; font-weight: 600; color: #f1f5f9; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
-                  {{ m.nameZh }}
+                  {{ markerName(m) }}
                 </div>
                 <div class="wb-muted tabular-nums" style="font-size: 11px;">
-                  {{ markerTypeLabel(m.type) }} · {{ m.regionZh }} · ({{ m.gameX }}, {{ m.gameY }})
+                  {{ markerTypeLabel(m.type) }} · {{ markerRegion(m) }} · ({{ m.gameX }}, {{ m.gameY }})
                 </div>
               </div>
-              <n-tag v-if="m.regionEn === 'World Tree'" size="tiny" :bordered="false" type="info">世界树</n-tag>
+              <n-tag v-if="m.regionEn === 'World Tree'" size="tiny" :bordered="false" type="info">{{ isZh ? '世界树' : 'World Tree' }}</n-tag>
             </button>
           </div>
         </div>
@@ -1243,10 +1266,10 @@ const nearestFastTravelForSelected = computed(() => {
           v-if="manualCollectedList.length > 0"
           type="button"
           class="wb-layer-util-btn"
-          title="清除手动打勾的标点记录（不影响存档自带进度）"
+          :title="isZh ? '清除手动打勾的标点记录（不影响存档自带进度）' : 'Clear manual checks (does not affect save data)'"
           @click="clearManualCollected"
         >
-          手标 {{ manualCollectedList.length }} · 清空
+          {{ isZh ? `手标 ${manualCollectedList.length} · 清空` : `Checked ${manualCollectedList.length} · Clear` }}
         </button>
       </div>
     </div>
@@ -1280,7 +1303,7 @@ const nearestFastTravelForSelected = computed(() => {
               style="pointer-events: auto;"
               @click.stop="jumpToRegion(reg)"
             >
-              <span>{{ reg.label }}</span>
+              <span>{{ isZh ? reg.label : reg.labelEn }}</span>
               <span v-if="reg.levelText" class="wb-region-lv">{{ reg.levelText }}</span>
             </button>
           </div>
@@ -1292,23 +1315,23 @@ const nearestFastTravelForSelected = computed(() => {
             translate="no"
             data-map-ui
           >
-            <n-button size="tiny" quaternary aria-label="缩小地图" @click.stop="setZoom(zoom / 1.5)">
+            <n-button size="tiny" quaternary :aria-label="isZh ? '缩小地图' : 'Zoom out'" @click.stop="setZoom(zoom / 1.5)">
               <template #icon><Minus :size="14" /></template>
             </n-button>
             <span class="tabular-nums" style="font-size: 12px; min-width: 42px; text-align: center; color: #e2e8f0;">
               {{ Math.round(zoom * 100) }}%
             </span>
-            <n-button size="tiny" quaternary aria-label="放大地图" @click.stop="setZoom(zoom * 1.5)">
+            <n-button size="tiny" quaternary :aria-label="isZh ? '放大地图' : 'Zoom in'" @click.stop="setZoom(zoom * 1.5)">
               <template #icon><Plus :size="14" /></template>
             </n-button>
-            <n-button v-if="zoom > 1.05" size="tiny" quaternary title="重置视角" aria-label="重置视角" @click.stop="resetViewport">
+            <n-button v-if="zoom > 1.05" size="tiny" quaternary :title="isZh ? '重置视角' : 'Reset view'" :aria-label="isZh ? '重置视角' : 'Reset view'" @click.stop="resetViewport">
               <template #icon><RotateCcw :size="13" /></template>
             </n-button>
             <n-button
               size="tiny"
               quaternary
-              :title="isMapFullscreen ? '退出全屏' : '全屏看图'"
-              :aria-label="isMapFullscreen ? '退出全屏' : '全屏看图'"
+              :title="isMapFullscreen ? (isZh ? '退出全屏' : 'Exit fullscreen') : (isZh ? '全屏看图' : 'Fullscreen')"
+              :aria-label="isMapFullscreen ? (isZh ? '退出全屏' : 'Exit fullscreen') : (isZh ? '全屏看图' : 'Fullscreen')"
               @click.stop="toggleMapFullscreen()"
             >
               <template #icon>
@@ -1323,7 +1346,7 @@ const nearestFastTravelForSelected = computed(() => {
             class="wb-map-gesture-hint"
             data-map-ui
           >
-            双指捏合缩放 · 点数字簇放大展开
+            {{ isZh ? '双指捏合缩放 · 点数字簇放大展开' : 'Pinch to zoom · Tap clusters to expand' }}
           </div>
 
           <!-- 初次加载 / 切换大底图进度遮罩（完整下载并解码后再展示，不让标点漂在黑屏上） -->
@@ -1345,7 +1368,7 @@ const nearestFastTravelForSelected = computed(() => {
                 style="width: 100%;"
               />
               <div class="wb-muted" style="font-size: 11.5px; text-align: center;">
-                首次打开会完整加载并缓存高清底图，切图时秒开不重复消耗流量
+                {{ isZh ? '首次打开会完整加载并缓存高清底图，切图时秒开不重复消耗流量' : 'Base map downloads once and caches locally for instant layer switching' }}
               </div>
             </div>
           </div>
@@ -1356,7 +1379,7 @@ const nearestFastTravelForSelected = computed(() => {
             class="wb-map-hd-toast"
             data-map-ui
           >
-            正在细化高清区块（余 {{ hdTilesPending }} 块）…
+            {{ isZh ? `正在细化高清区块（余 ${hdTilesPending} 块）…` : `Streaming HD tiles (${hdTilesPending} left)…` }}
           </div>
 
           <!-- 交互式 SVG 矢量画布（底图完整解码后再显示；点击空白处自动关闭悬浮标点卡） -->
@@ -1463,7 +1486,7 @@ const nearestFastTravelForSelected = computed(() => {
                   clip-path="url(#atlas-boss-avatar-clip)"
                 />
               </g>
-              <title>{{ m.nameZh }} ({{ m.gameX }}, {{ m.gameY }})</title>
+              <title>{{ markerName(m) }} ({{ m.gameX }}, {{ m.gameY }})</title>
             </g>
 
             <!-- 2. 野外头目：实机帕鲁圆形头像 Pin -->
@@ -1491,7 +1514,7 @@ const nearestFastTravelForSelected = computed(() => {
                 clip-path="url(#atlas-boss-avatar-clip)"
               />
               <circle v-else r="8" fill="#fb7185" />
-              <title>{{ m.nameZh }} ({{ m.gameX }}, {{ m.gameY }})</title>
+              <title>{{ markerName(m) }} ({{ m.gameX }}, {{ m.gameY }})</title>
             </g>
 
             <!-- 2.5 手机低倍空间聚合数字簇（点击直接放大展开） -->
@@ -1566,7 +1589,7 @@ const nearestFastTravelForSelected = computed(() => {
                   <button
                     type="button"
                     class="wb-icon-close-btn"
-                    aria-label="关闭"
+                    :aria-label="isZh ? '关闭' : 'Close'"
                     @click.stop="selectedBaseCamp = null"
                   >
                     <X :size="14" />
@@ -1601,10 +1624,10 @@ const nearestFastTravelForSelected = computed(() => {
               />
               <div style="flex: 1; min-width: 0;">
                 <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
-                  <strong style="font-size: 13.5px; color: #f8fafc;">{{ selectedMarker.nameZh }}</strong>
+                  <strong style="font-size: 13.5px; color: #f8fafc;">{{ markerName(selectedMarker) }}</strong>
                   <button
                     type="button"
-                    aria-label="关闭标点详情"
+                    :aria-label="isZh ? '关闭标点详情' : 'Close pin details'"
                     style="background: transparent; border: none; color: var(--wb-muted); cursor: pointer; padding: 2px;"
                     @click.stop="selectedMarker = null"
                   >
@@ -1612,7 +1635,7 @@ const nearestFastTravelForSelected = computed(() => {
                   </button>
                 </div>
                 <div class="wb-muted" style="font-size: 11.5px; margin-top: 2px;">
-                  {{ markerTypeLabel(selectedMarker.type) }} · {{ selectedMarker.regionZh }}
+                  {{ markerTypeLabel(selectedMarker.type) }} · {{ markerRegion(selectedMarker) }}
                   <span :style="{ color: markerStatusInfo(selectedMarker).color, marginLeft: '6px' }">
                     · {{ markerStatusInfo(selectedMarker).text }}
                   </span>
@@ -1632,7 +1655,7 @@ const nearestFastTravelForSelected = computed(() => {
                 <span class="tabular-nums">({{ selectedMarker.gameX }}, {{ selectedMarker.gameY }})</span>
                 <component :is="copiedKey === (selectedMarker.guid ?? selectedMarker.nameZh) ? Check : Copy" :size="12" />
                 <span style="font-size: 11px;">
-                  {{ copiedKey === (selectedMarker.guid ?? selectedMarker.nameZh) ? '已复制' : '复制' }}
+                  {{ copiedKey === (selectedMarker.guid ?? selectedMarker.nameZh) ? (isZh ? '已复制' : 'Copied') : (isZh ? '复制' : 'Copy') }}
                 </span>
               </button>
               <div style="display: flex; align-items: center; gap: 6px;">
@@ -1646,15 +1669,15 @@ const nearestFastTravelForSelected = computed(() => {
                   <template #icon><CheckCircle2 :size="12" /></template>
                   {{
                     isManuallyCollected(selectedMarker)
-                      ? '已打勾'
+                      ? (isZh ? '已打勾' : 'Checked')
                       : selectedMarker.type === 'field_boss' || selectedMarker.type === 'schematic_drop' || selectedMarker.type === 'skill_fruit_tree'
-                        ? '标记已刷'
-                        : '标记已拿'
+                        ? (isZh ? '标记已刷' : 'Mark Farmed')
+                        : (isZh ? '标记已拿' : 'Mark Found')
                   }}
                 </n-button>
                 <n-button size="tiny" secondary type="info" @click.stop="focusMarker(selectedMarker)">
                   <template #icon><LocateFixed :size="12" /></template>
-                  放大定位
+                  {{ isZh ? '放大定位' : 'Zoom In' }}
                 </n-button>
               </div>
             </div>
@@ -1665,9 +1688,9 @@ const nearestFastTravelForSelected = computed(() => {
               style="display: flex; align-items: center; gap: 6px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--wb-border); font-size: 12px;"
             >
               <Navigation :size="12" style="color: var(--wb-accent); flex-shrink: 0;" />
-              <span>最近传送：{{ nearestFastTravelForSelected.marker.nameZh }}</span>
+              <span>{{ isZh ? `最近传送：${nearestFastTravelForSelected.marker.nameZh}` : `Nearest: ${markerName(nearestFastTravelForSelected.marker)}` }}</span>
               <n-tag size="tiny" :bordered="false" :type="nearestFastTravelForSelected.unlocked ? 'info' : 'warning'">
-                {{ nearestFastTravelForSelected.unlocked ? '已解锁' : '未解锁' }}
+                {{ nearestFastTravelForSelected.unlocked ? (isZh ? '已解锁' : 'Unlocked') : (isZh ? '未解锁' : 'Locked') }}
               </n-tag>
             </div>
           </div>
@@ -1680,15 +1703,15 @@ const nearestFastTravelForSelected = computed(() => {
         class="wb-card wb-atlas-route-card"
       >
         <div style="display: flex; justify-content: space-between; align-items: center;">
-          <strong style="font-size: 14px;">按最近传送点补漏</strong>
-          <span class="wb-muted tabular-nums">{{ groupedStops.groups.length }} 个传送点区域</span>
+          <strong style="font-size: 14px;">{{ isZh ? '按最近传送点补漏' : 'Checklist by Fast Travel' }}</strong>
+          <span class="wb-muted tabular-nums">{{ isZh ? `${groupedStops.groups.length} 个传送点区域` : `${groupedStops.groups.length} zone(s)` }}</span>
         </div>
 
         <n-input
           v-model:value="routeSearch"
           size="small"
           clearable
-          placeholder="搜地名 / 头目 / 手记（如 疾旋鼬）"
+          :placeholder="isZh ? '搜地名 / 头目 / 手记（如 疾旋鼬）' : 'Search pin / boss / journal…'"
         />
 
         <div style="flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding-right: 4px;">
@@ -1697,7 +1720,7 @@ const nearestFastTravelForSelected = computed(() => {
             class="wb-muted"
             style="padding: 24px 10px; text-align: center;"
           >
-            当前筛选下暂无待补漏点位。
+            {{ isZh ? '当前筛选下暂无待补漏点位。' : 'No remaining pins for current filter.' }}
           </div>
           <div
             v-for="(grp, gIdx) in groupedStops.groups"
@@ -1708,11 +1731,11 @@ const nearestFastTravelForSelected = computed(() => {
               <span style="display: inline-flex; align-items: center; gap: 6px; min-width: 0;">
                 <Navigation :size="13" style="color: var(--wb-accent); flex-shrink: 0;" />
                 <strong style="font-size: 12.5px; color: #f1f5f9; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
-                  {{ grp.anchorFastTravel?.nameZh ?? '未绑定传送点' }}
+                  {{ grp.anchorFastTravel ? markerName(grp.anchorFastTravel) : (isZh ? '未绑定传送点' : 'Unlinked Waypoint') }}
                 </strong>
               </span>
               <n-tag size="tiny" :bordered="false" style="flex-shrink: 0;" :type="grp.anchorUnlocked ? 'info' : 'warning'">
-                {{ grp.anchorUnlocked ? '已开' : '未开' }}
+                {{ grp.anchorUnlocked ? (isZh ? '已开' : 'Open') : (isZh ? '未开' : 'Locked') }}
               </n-tag>
             </div>
             <div style="display: flex; flex-direction: column; gap: 3px;">
@@ -1722,7 +1745,7 @@ const nearestFastTravelForSelected = computed(() => {
                 type="button"
                 class="wb-radar-stop"
                 :class="{ 'is-selected': selectedMarker === stop.marker }"
-                :title="`${stop.marker.nameZh} (${stop.marker.gameX}, ${stop.marker.gameY})`"
+                :title="`${markerName(stop.marker)} (${stop.marker.gameX}, ${stop.marker.gameY})`"
                 @click="focusMarker(stop.marker)"
               >
                 <span style="display: inline-flex; align-items: flex-start; gap: 6px; min-width: 0; flex: 1; text-align: left;">
@@ -1732,7 +1755,7 @@ const nearestFastTravelForSelected = computed(() => {
                     style="width: 17px; height: 17px; border-radius: 50%; object-fit: contain; flex-shrink: 0; margin-top: 1px;"
                   />
                   <span style="line-height: 1.35; word-break: break-word;">
-                    {{ stop.marker.nameZh }}
+                    {{ markerName(stop.marker) }}
                   </span>
                 </span>
                 <span class="wb-muted tabular-nums" style="flex-shrink: 0; font-size: 11.5px; align-self: flex-start; margin-top: 1px;">

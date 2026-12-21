@@ -80,13 +80,6 @@ jobs:
           name: web-dist-bundle
           path: dist
 
-      - name: Strip unused legacy guide videos from portable web bundle
-        shell: pwsh
-        run: |
-          if (Test-Path "dist/guides") {
-            Remove-Item -Recurse -Force "dist/guides"
-          }
-
       - name: Build standalone pal-save-cli.exe (with embedded offline web fallback)
         env:
           PALPAGOS_EMBED_WEB_DIR: ${{ github.workspace }}/dist

@@ -26,6 +26,27 @@ import {
   type TeamTrack,
 } from '@/data/team-presets';
 import { ACTIVE_SKILL_META_MAP, TRAP_SKILL_LIST } from '@/data/skill-meta';
+import {
+  COMP_ROLE_EN,
+  DROP_BOOST_EN,
+  ENDGAME_BOSS_EN,
+  ENDGAME_CAT_EN,
+  ENDGAME_COMP_EN,
+  EXTERNAL_CHECK_EN,
+  FARMING_CAT_EN,
+  FARMING_INVEST_EN,
+  FARMING_UTILITY_EN,
+  SKILL_META_EN,
+  TEAM_PRESET_EN,
+  TEAM_TRACK_EN,
+  getCompSlotNotesEn,
+  getCompSlotTagEn,
+} from '@/i18n/data-en';
+import {
+  localizeCheckTagEn,
+  localizeEndgameVerdictEn,
+  localizePhaseMatchEn,
+} from '@/i18n/engine-en';
 import PassiveBadge from '@/components/PassiveBadge.vue';
 import PalAvatar from '@/components/PalAvatar.vue';
 import PalElementIcons from '@/components/PalElementIcons.vue';
@@ -123,16 +144,72 @@ function isTrapSkill(rawId: string): boolean {
   return trapSkillSet.has(clean);
 }
 
+const isZh = computed(() => props.lang === 'zh');
+
 function skillSourceTag(skId: string): { code: string; label: string; cls: string } {
   const sk = activeSkillMap.value.get(skId);
-  if (sk?.isUnique) return { code: '专', label: '专属技能（建议保留）', cls: 'is-uniq' };
-  if (sk?.hasSkillFruit) return { code: '果', label: '技能果实直学（无需配种遗传）', cls: 'is-fruit' };
-  return { code: '遗', label: '无对应果实（需自带或配种遗传）', cls: 'is-gen' };
+  if (sk?.isUnique) {
+    return {
+      code: isZh.value ? '专' : 'Uniq',
+      label: isZh.value ? '专属技能（建议保留）' : 'Exclusive skill (keep)',
+      cls: 'is-uniq',
+    };
+  }
+  if (sk?.hasSkillFruit) {
+    return {
+      code: isZh.value ? '果' : 'Fruit',
+      label: isZh.value ? '技能果实直学（无需配种遗传）' : 'Learnable via Skill Fruit',
+      cls: 'is-fruit',
+    };
+  }
+  return {
+    code: isZh.value ? '遗' : 'Inh',
+    label: isZh.value ? '无对应果实（需自带或配种遗传）' : 'Inherit or innate only',
+    cls: 'is-gen',
+  };
 }
 
 function getSkillMetaVerdict(skId: string): string {
-  return ACTIVE_SKILL_META_MAP.get(skId)?.verdictZh ?? '';
+  if (isZh.value) return ACTIVE_SKILL_META_MAP.get(skId)?.verdictZh ?? '';
+  return SKILL_META_EN[skId]?.verdict ?? ACTIVE_SKILL_META_MAP.get(skId)?.verdictZh ?? '';
 }
+
+function teamEn(id: string) {
+  return TEAM_PRESET_EN[id];
+}
+
+function bossEn(id: string) {
+  return ENDGAME_BOSS_EN[id];
+}
+
+function tierEn(bossId: string, tierKey: string) {
+  return ENDGAME_BOSS_EN[bossId]?.tiers[tierKey];
+}
+
+function compEn(compId: string) {
+  return ENDGAME_COMP_EN[compId];
+}
+
+const activeVerdictDisplay = computed(() => {
+  const r = endgameReport.value;
+  if (isZh.value) {
+    return { label: r.verdictLabelZh, detail: r.verdictDetailZh };
+  }
+  const bestComp = r.mode === 'party' ? r.comps[r.bestCompIndex]?.comp : undefined;
+  return localizeEndgameVerdictEn(
+    r,
+    bestComp ? (compEn(bestComp.id)?.label ?? bestComp.labelZh) : undefined,
+    tierEn(r.boss.id, r.tier.key)?.label ?? r.tier.labelZh,
+    bossEn(r.boss.id)?.shortName ?? r.boss.shortNameZh
+  );
+});
+
+const activeExternalChecklist = computed(() => {
+  const r = endgameReport.value;
+  if (isZh.value) return r.tier.externalChecklistZh;
+  const ckKey = tierEn(r.boss.id, r.tier.key)?.checklistKey;
+  return (ckKey && EXTERNAL_CHECK_EN[ckKey]) ? EXTERNAL_CHECK_EN[ckKey] : r.tier.externalChecklistZh;
+});
 
 const ownedPalsByCanonical = computed(() => {
   const map = new Map<string, ParsedPalInstance[]>();
@@ -307,6 +384,11 @@ const activePartyComp = computed(() => {
 });
 
 function slotRoleBadge(role: CompSlotRole): { label: string; cls: string } {
+  if (!isZh.value) {
+    if (role === 'dps_pal') return { label: COMP_ROLE_EN.dps_pal, cls: 'is-dps' };
+    if (role === 'player_buffer') return { label: COMP_ROLE_EN.player_buffer, cls: 'is-human' };
+    return { label: COMP_ROLE_EN.pal_support, cls: 'is-sup' };
+  }
   if (role === 'dps_pal') return { label: '主C输出', cls: 'is-dps' };
   if (role === 'player_buffer') return { label: '人形玩家拐', cls: 'is-human' };
   return { label: '保命/光环拐', cls: 'is-sup' };
@@ -325,13 +407,13 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
 <template>
   <div style="display: flex; flex-direction: column; gap: 16px;">
     <div class="wb-page-header" style="margin-bottom: 0;">
-      <h1 class="wb-page-title">配队与高难备战</h1>
+      <h1 class="wb-page-title">{{ isZh ? '配队与高难备战' : 'Teams & Endgame Prep' }}</h1>
       <div class="wb-inline-metrics">
-        <span><b>{{ TEAM_PRESETS.length }}</b> 套战斗体系</span>
+        <span><b>{{ TEAM_PRESETS.length }}</b> {{ isZh ? '套战斗体系' : 'combat comps' }}</span>
         <span class="wb-sep">·</span>
-        <span><b>1</b> 套刷材爆率对照</span>
+        <span><b>1</b> {{ isZh ? '套刷材爆率对照' : 'farming guide' }}</span>
         <span class="wb-sep">·</span>
-        <span><b>{{ totalEndgameBossCount }}</b> 高难/石板/【霸】体检</span>
+        <span><b>{{ totalEndgameBossCount }}</b> {{ isZh ? '高难/石板/【霸】体检' : 'endgame checks' }}</span>
       </div>
     </div>
 
@@ -343,7 +425,7 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
         :class="{ 'is-active': activeSubTab === 'teams' }"
         @click="activeSubTab = 'teams'"
       >
-        <span>毕业配队与刷材</span>
+        <span>{{ isZh ? '毕业配队与刷材' : 'Meta Teams & Drops' }}</span>
         <span class="wb-subtab-count tabular-nums">{{ TEAM_PRESETS.length }} + 1</span>
       </button>
       <button
@@ -353,8 +435,8 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
         :class="{ 'is-active': activeSubTab === 'supreme' }"
         @click="activeSubTab = 'supreme'"
       >
-        <span>高难塔主 / 石板 /【霸】备战</span>
-        <span class="wb-subtab-count tabular-nums">3 战场</span>
+        <span>{{ isZh ? '高难塔主 / 石板 /【霸】备战' : 'Towers / Raids / Supreme' }}</span>
+        <span class="wb-subtab-count tabular-nums">{{ isZh ? '3 战场' : '3 Tiers' }}</span>
       </button>
     </div>
 
@@ -362,14 +444,14 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
     <template v-if="activeSubTab === 'teams'">
       <div style="display: flex; flex-direction: column; gap: 14px;">
         <!-- 三体系并列切换条：人形帕鲁体系 | 帕鲁体系 | 刷材与爆率 -->
-        <div class="wb-team-track-row" role="tablist" aria-label="1.1 配队与刷材体系">
+        <div class="wb-team-track-row" role="tablist" :aria-label="isZh ? '1.1 配队与刷材体系' : '1.1 team tracks'">
           <div
             v-for="grp in groupedTeamEvaluations"
             :key="grp.track"
             class="wb-team-track-group"
-            :title="grp.meta.desc"
+            :title="isZh ? grp.meta.desc : TEAM_TRACK_EN[grp.track].desc"
           >
-            <span class="wb-team-track-label">{{ grp.meta.label }}</span>
+            <span class="wb-team-track-label">{{ isZh ? grp.meta.label : TEAM_TRACK_EN[grp.track].label }}</span>
             <button
               v-for="ev in grp.items"
               :key="ev.team.id"
@@ -380,13 +462,13 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
               :aria-selected="selectedTeamId === ev.team.id"
               @click="selectedTeamId = ev.team.id"
             >
-              <span>{{ ev.team.shortLabel }}</span>
+              <span>{{ isZh ? ev.team.shortLabel : (teamEn(ev.team.id)?.shortLabel ?? ev.team.shortLabel) }}</span>
               <span class="wb-team-pill-count tabular-nums">{{ ev.readySlots }}/{{ ev.totalSlots }}</span>
             </button>
           </div>
 
-          <div class="wb-team-track-group" title="属性击倒爆率双叠、解体/钓鱼/打捞/探矿实用工具宠（抓满 4★ 浓缩即可，无需洗 4 词条）">
-            <span class="wb-team-track-label">刷材与工具</span>
+          <div class="wb-team-track-group" :title="isZh ? '属性击倒爆率双叠、解体/钓鱼/打捞/探矿实用工具宠（抓满 4★ 浓缩即可，无需洗 4 词条）' : 'Drop-rate multipliers & utility Pals (4★ condense only, no 4-passive breeding needed)'">
+            <span class="wb-team-track-label">{{ isZh ? '刷材与工具' : 'Farming' }}</span>
             <button
               type="button"
               role="tab"
@@ -395,7 +477,7 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
               :aria-selected="isFarmingTrackActive"
               @click="selectedTeamId = FARMING_PANEL_ID"
             >
-              <span>爆率与特产工具</span>
+              <span>{{ isZh ? '爆率与特产工具' : 'Drops & Utility' }}</span>
               <span class="wb-team-pill-count tabular-nums">{{ ownedDropSpeciesCount.hit }}/{{ ownedDropSpeciesCount.total }}</span>
             </button>
           </div>
@@ -407,31 +489,35 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
             <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap;">
               <div style="flex: 1; min-width: min(280px, 100%);">
                 <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-                  <strong style="font-size: 16px; color: #f8fafc;">属性爆率双叠 &amp; 实用刷材工具宠</strong>
+                  <strong style="font-size: 16px; color: #f8fafc;">{{ isZh ? '属性爆率双叠 & 实用刷材工具宠' : 'Drop-Rate Stacking & Utility Pals' }}</strong>
                   <n-tag size="tiny" :bordered="false" style="background: rgba(52, 211, 153, 0.14); color: #6ee7b7;">
-                    无需洗 4 词条
+                    {{ isZh ? '无需洗 4 词条' : 'No 4-Passive Needed' }}
                   </n-tag>
                   <n-tag size="tiny" :bordered="false" style="background: rgba(245, 185, 66, 0.14); color: #fcd34d;">
-                    抓满 4★ 浓缩即毕业
+                    {{ isZh ? '抓满 4★ 浓缩即毕业' : '4★ Condense = Done' }}
                   </n-tag>
                 </div>
                 <p style="margin: 6px 0 0; font-size: 13px; color: var(--wb-text-soft); line-height: 1.55;">
-                  刷材料和跑图工具宠只吃伙伴技倍率（由浓缩星级决定），<strong>不必浪费蛋糕洗 4 条毕业词条</strong>：野外抓满 116 只浓缩到 4★（或单只开技能）就能直接上岗；需要打什么属性的怪，按下面挑 1~2 只放进随身队即可。
+                  <template v-if="isZh">刷材料和跑图工具宠只吃伙伴技倍率（由浓缩星级决定），<strong>不必浪费蛋糕洗 4 条毕业词条</strong>：野外抓满 116 只浓缩到 4★（或单只开技能）就能直接上岗；需要打什么属性的怪，按下面挑 1~2 只放进随身队即可。</template>
+                  <template v-else>Farming and exploration Pals scale off Partner Skill condensation stars—<strong>don't waste cakes breeding 4 passives</strong>. Condense wild copies to 4★ and swap 1–2 matching drop boosters into your party for whatever element you're hunting.</template>
                 </p>
               </div>
             </div>
             <div class="wb-team-hero-meta">
               <div class="wb-team-meta-box">
-                <div class="wb-team-meta-label is-math">异种双叠规则（+160%）</div>
-                <div>「不可叠加」仅限同名帕鲁重复。无属（暗巫猫+狱阎王）、火属（伊西斯+企丸王）、雷属（冥铠蝎+金铠蝎）属于不同物种，同时带满 4★ 可叠加至 <b>+160%</b> 掉落。</div>
+                <div class="wb-team-meta-label is-math">{{ isZh ? '异种双叠规则（+160%）' : 'Dual-Species Stacking (+160%)' }}</div>
+                <div v-if="isZh">「不可叠加」仅限同名帕鲁重复。无属（暗巫猫+狱阎王）、火属（伊西斯+企丸王）、雷属（冥铠蝎+金铠蝎）属于不同物种，同时带满 4★ 可叠加至 <b>+160%</b> 掉落。</div>
+                <div v-else>"Does not stack" only blocks duplicates of the same species. Katress + Blazehowl Noct (Neutral), Faleris Aqua + Penking Lux (Fire), and Menasting + Terra (Electric) stack up to <b>+160%</b> drops at 4★.</div>
               </div>
               <div class="wb-team-meta-box">
-                <div class="wb-team-meta-label">世界树 / 圣水刷法</div>
-                <div>喝抗毒/备好抗孢子手段进图，只按目标怪属性选对应爆率宠，其余位置留给跑图坐骑（空涡龙带「次元跳跃」顺便防树/矿消失）与清怪主力。</div>
+                <div class="wb-team-meta-label">{{ isZh ? '世界树 / 圣水刷法' : 'World Tree / Sacred Water Run' }}</div>
+                <div v-if="isZh">喝抗毒/备好抗孢子手段进图，只按目标怪属性选对应爆率宠，其余位置留给跑图坐骑（空涡龙带「次元跳跃」顺便防树/矿消失）与清怪主力。</div>
+                <div v-else>Use poison/spore resists when entering, slot only the drop boosters for your target element, and fill the rest with a fast mount (Dimensional Leap Jetragon) and clear DPS.</div>
               </div>
               <div class="wb-team-meta-box">
-                <div class="wb-team-meta-label is-warn">避坑提醒</div>
-                <div>词条「慷慨就义 (+100%) / 奉献精神 (+50%)」只对<strong>被击倒或被解体的目标帕鲁本身</strong>生效，切勿花蛋糕洗到自己的出战工具宠上。</div>
+                <div class="wb-team-meta-label is-warn">{{ isZh ? '避坑提醒' : 'Common Mistake' }}</div>
+                <div v-if="isZh">词条「慷慨就义 (+100%) / 奉献精神 (+50%)」只对<strong>被击倒或被解体的目标帕鲁本身</strong>生效，切勿花蛋糕洗到自己的出战工具宠上。</div>
+                <div v-else>Drop passives like Generous (+100%) / Devotion (+50%) only apply to the <strong>defeated or butchered Pal itself</strong>—never breed them onto your active farmer.</div>
               </div>
             </div>
           </section>
@@ -439,16 +525,16 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
           <!-- 九属性击倒掉落加成表 -->
           <section class="wb-card" style="display: flex; flex-direction: column; gap: 12px;">
             <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
-              <strong style="font-size: 14px; color: #f8fafc;">一、九属性击倒掉落加成（按目标怪物属性选带）</strong>
-              <span class="wb-muted" style="font-size: 11.5px;">点击帕鲁直接看图鉴栖息地与抓捕点</span>
+              <strong style="font-size: 14px; color: #f8fafc;">{{ isZh ? '一、九属性击倒掉落加成（按目标怪物属性选带）' : '1. Kill-Drop Boosters by Target Element' }}</strong>
+              <span class="wb-muted" style="font-size: 11.5px;">{{ isZh ? '点击帕鲁直接看图鉴栖息地与抓捕点' : 'Click any Pal for habitat & spawn locations' }}</span>
             </div>
 
             <div class="wb-drop-double-row">
               <div v-for="entry in doubleDropEntries" :key="entry.elementKey" class="wb-drop-pair-card">
                 <span class="wb-drop-el-tag">
-                  <img :src="getElementIcon(entry.elementKey)" :alt="entry.elementLabelZh" style="width: 14px; height: 14px;" />
-                  <b>{{ entry.elementLabelZh }}属性怪</b>
-                  <span class="wb-drop-pct">{{ entry.boostLabelZh }}</span>
+                  <img :src="getElementIcon(entry.elementKey)" :alt="isZh ? entry.elementLabelZh : (DROP_BOOST_EN[entry.elementKey]?.label ?? entry.elementLabelZh)" style="width: 14px; height: 14px;" />
+                  <b>{{ isZh ? `${entry.elementLabelZh}属性怪` : `${DROP_BOOST_EN[entry.elementKey]?.label ?? entry.elementLabelZh} Mobs` }}</b>
+                  <span class="wb-drop-pct">{{ isZh ? entry.boostLabelZh : (DROP_BOOST_EN[entry.elementKey]?.boost ?? entry.boostLabelZh) }}</span>
                 </span>
                 <div class="wb-drop-pals">
                   <button
@@ -458,7 +544,7 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
                     class="wb-drop-pal-chip"
                     @click="emit('open-codex', sid)"
                   >
-                    <PalAvatar :species="speciesMap.get(sid)" :species-id="sid" :size="22" />
+                    <PalAvatar :species="speciesMap.get(sid)" :species-id="sid" :size="22" :lang="lang" />
                     <span>{{ formatSpeciesDisplayName(sid, speciesMap, lang) }}</span>
                     <span
                       v-if="bestOwnedPal(sid).best"
@@ -467,10 +553,10 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
                     >
                       {{ bestOwnedPal(sid).best!.condensationStar }}★
                     </span>
-                    <span v-else class="wb-muted" style="font-size: 10.5px;">未抓</span>
+                    <span v-else class="wb-muted" style="font-size: 10.5px;">{{ isZh ? '未抓' : 'None' }}</span>
                   </button>
                 </div>
-                <span class="wb-muted" style="font-size: 11px;">{{ entry.noteZh }}</span>
+                <span class="wb-muted" style="font-size: 11px;">{{ isZh ? entry.noteZh : (DROP_BOOST_EN[entry.elementKey]?.note ?? entry.noteZh) }}</span>
               </div>
             </div>
 
@@ -480,14 +566,14 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
                 :key="entry.elementKey"
                 type="button"
                 class="wb-drop-single-chip"
-                :title="`${entry.elementLabelZh}属性掉落 ${entry.boostLabelZh} · ${entry.noteZh}（点击查看栖息地）`"
+                :title="isZh ? `${entry.elementLabelZh}属性掉落 ${entry.boostLabelZh} · ${entry.noteZh}（点击查看栖息地）` : `${DROP_BOOST_EN[entry.elementKey]?.label ?? entry.elementLabelZh} ${DROP_BOOST_EN[entry.elementKey]?.boost ?? ''} · ${DROP_BOOST_EN[entry.elementKey]?.note ?? ''}`"
                 @click="emit('open-codex', entry.speciesIds[0])"
               >
-                <img :src="getElementIcon(entry.elementKey)" :alt="entry.elementLabelZh" style="width: 13px; height: 13px;" />
-                <span class="wb-muted">{{ entry.elementLabelZh }}</span>
-                <PalAvatar :species="speciesMap.get(entry.speciesIds[0])" :species-id="entry.speciesIds[0]" :size="18" />
+                <img :src="getElementIcon(entry.elementKey)" :alt="isZh ? entry.elementLabelZh : (DROP_BOOST_EN[entry.elementKey]?.label ?? entry.elementLabelZh)" style="width: 13px; height: 13px;" />
+                <span class="wb-muted">{{ isZh ? entry.elementLabelZh : (DROP_BOOST_EN[entry.elementKey]?.label ?? entry.elementLabelZh) }}</span>
+                <PalAvatar :species="speciesMap.get(entry.speciesIds[0])" :species-id="entry.speciesIds[0]" :size="18" :lang="lang" />
                 <strong>{{ formatSpeciesDisplayName(entry.speciesIds[0], speciesMap, lang) }}</strong>
-                <span class="wb-drop-pct-mini">{{ entry.boostLabelZh }}</span>
+                <span class="wb-drop-pct-mini">{{ isZh ? entry.boostLabelZh : (DROP_BOOST_EN[entry.elementKey]?.boost ?? entry.boostLabelZh) }}</span>
                 <span
                   v-if="bestOwnedPal(entry.speciesIds[0]).best"
                   class="tabular-nums"
@@ -502,12 +588,12 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
           <!-- 特产 / 打捞 / 探索单宠工具 -->
           <section class="wb-card" style="display: flex; flex-direction: column; gap: 14px;">
             <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
-              <strong style="font-size: 14px; color: #f8fafc;">二、高价值刷材与跑图实用工具宠（按需单带）</strong>
-              <span class="wb-muted" style="font-size: 11.5px;">显示当前存档最高浓缩星级，缺哪只直接看栖息地去抓</span>
+              <strong style="font-size: 14px; color: #f8fafc;">{{ isZh ? '二、高价值刷材与跑图实用工具宠（按需单带）' : '2. High-Value Utility & Gathering Pals' }}</strong>
+              <span class="wb-muted" style="font-size: 11.5px;">{{ isZh ? '显示当前存档最高浓缩星级，缺哪只直接看栖息地去抓' : 'Shows highest owned stars — click Habitat to hunt missing ones' }}</span>
             </div>
 
             <div v-for="grp in farmingUtilityGroups" :key="grp.category" style="display: flex; flex-direction: column; gap: 8px;">
-              <div class="wb-muted" style="font-size: 12px; font-weight: 600; color: #94a3b8;">{{ grp.category }}</div>
+              <div class="wb-muted" style="font-size: 12px; font-weight: 600; color: #94a3b8;">{{ isZh ? grp.category : (FARMING_CAT_EN[grp.category] ?? grp.category) }}</div>
               <div class="wb-card-grid-3">
                 <article
                   v-for="item in grp.items"
@@ -516,7 +602,7 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
                 >
                   <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px;">
                     <div style="display: flex; align-items: center; gap: 9px; min-width: 0;">
-                      <PalAvatar :species="speciesMap.get(item.speciesId)" :species-id="item.speciesId" :size="38" />
+                      <PalAvatar :species="speciesMap.get(item.speciesId)" :species-id="item.speciesId" :size="38" :lang="lang" />
                       <div style="min-width: 0;">
                         <span class="wb-pal-name-row">
                           <PalElementIcons :elements="speciesMap.get(item.speciesId)?.elements" :size="13" :lang="lang" />
@@ -526,26 +612,26 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
                         </span>
                         <div class="wb-muted tabular-nums" style="font-size: 11px; margin-top: 2px;">
                           <template v-if="bestOwnedPal(item.speciesId).best">
-                            已有 {{ bestOwnedPal(item.speciesId).count }} 只 · 最高
+                            {{ isZh ? `已有 ${bestOwnedPal(item.speciesId).count} 只 · 最高 ` : `${bestOwnedPal(item.speciesId).count} owned · best ` }}
                             <span style="color: var(--wb-gold);">
                               {{ '★'.repeat(bestOwnedPal(item.speciesId).best!.condensationStar) }}{{ '☆'.repeat(4 - bestOwnedPal(item.speciesId).best!.condensationStar) }}
                             </span>
                           </template>
-                          <template v-else>仓库暂未捕获</template>
+                          <template v-else>{{ isZh ? '仓库暂未捕获' : 'Not owned' }}</template>
                         </div>
                       </div>
                     </div>
                     <n-tag size="tiny" :bordered="false" style="background: rgba(45,212,191,0.12); color: #5eead4; flex-shrink: 0;">
-                      {{ item.roleTagZh }}
+                      {{ isZh ? item.roleTagZh : (FARMING_UTILITY_EN[item.speciesId]?.roleTag ?? item.roleTagZh) }}
                     </n-tag>
                   </div>
 
                   <p class="wb-muted" style="margin: 8px 0 0; font-size: 11.5px; line-height: 1.5;">
-                    {{ item.effectZh }}
+                    {{ isZh ? item.effectZh : (FARMING_UTILITY_EN[item.speciesId]?.effect ?? item.effectZh) }}
                   </p>
 
                   <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--wb-border);">
-                    <span style="font-size: 11px; color: #6ee7b7;">{{ item.investmentZh }}</span>
+                    <span style="font-size: 11px; color: #6ee7b7;">{{ isZh ? item.investmentZh : (FARMING_INVEST_EN[item.investmentZh] ?? item.investmentZh) }}</span>
                     <div style="display: flex; gap: 4px;">
                       <n-button
                         v-if="bestOwnedPal(item.speciesId).best"
@@ -554,11 +640,11 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
                         type="info"
                         @click="emit('locate-pal', bestOwnedPal(item.speciesId).best!)"
                       >
-                        定位
+                        {{ isZh ? '定位' : 'Locate' }}
                       </n-button>
                       <n-button size="tiny" secondary @click="emit('open-codex', item.speciesId)">
                         <template #icon><Compass :size="12" /></template>
-                        栖息地 / 图鉴
+                        {{ isZh ? '栖息地 / 图鉴' : 'Habitat / Codex' }}
                       </n-button>
                     </div>
                   </div>
@@ -574,25 +660,25 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
             <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap;">
               <div style="flex: 1; min-width: min(280px, 100%);">
                 <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-                  <strong style="font-size: 16px; color: #f8fafc;">{{ activeTeamEval.team.title }}</strong>
+                  <strong style="font-size: 16px; color: #f8fafc;">{{ isZh ? activeTeamEval.team.title : (teamEn(activeTeamEval.team.id)?.title ?? activeTeamEval.team.title) }}</strong>
                   <n-tag size="tiny" :bordered="false" style="background: rgba(45, 212, 191, 0.14); color: #5eead4;">
-                    {{ activeTeamEval.team.archetypeTag }}
+                    {{ isZh ? activeTeamEval.team.archetypeTag : (teamEn(activeTeamEval.team.id)?.archetypeTag ?? activeTeamEval.team.archetypeTag) }}
                   </n-tag>
                   <n-tag size="tiny" :bordered="false" :type="activeTeamEval.team.requireUniqueSpecies ? 'info' : 'warning'">
-                    {{ activeTeamEval.team.requireUniqueSpecies ? '5 异种' : '允许同种叠加' }}
+                    {{ activeTeamEval.team.requireUniqueSpecies ? (isZh ? '5 异种' : '5 Unique') : (isZh ? '允许同种叠加' : 'Duplicates OK') }}
                   </n-tag>
                   <n-tag size="tiny" :bordered="false" style="background: rgba(245, 185, 66, 0.14); color: #fcd34d;">
-                    {{ activeTeamEval.team.mathTag }}
+                    {{ isZh ? activeTeamEval.team.mathTag : (teamEn(activeTeamEval.team.id)?.mathTag ?? activeTeamEval.team.mathTag) }}
                   </n-tag>
                 </div>
                 <p style="margin: 6px 0 0; font-size: 13px; color: var(--wb-text-soft); line-height: 1.55;">
-                  {{ activeTeamEval.team.summaryZh }}
+                  {{ isZh ? activeTeamEval.team.summaryZh : (teamEn(activeTeamEval.team.id)?.summary ?? activeTeamEval.team.summaryZh) }}
                 </p>
               </div>
 
               <div style="min-width: 196px; display: flex; flex-direction: column; gap: 5px;">
                 <div style="display: flex; justify-content: space-between; align-items: baseline; font-size: 12px;">
-                  <span class="wb-muted">存档凑齐度</span>
+                  <span class="wb-muted">{{ isZh ? '存档凑齐度' : 'Save Readiness' }}</span>
                   <b
                     class="tabular-nums"
                     :style="{
@@ -610,23 +696,25 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
                   :status="activeTeamEval.readySlots === activeTeamEval.totalSlots ? 'success' : 'info'"
                 />
                 <span class="wb-muted tabular-nums" style="font-size: 11px;">
-                  核心 {{ activeTeamEval.coreReady }}/{{ activeTeamEval.coreSlots }} · 灵活 {{ activeTeamEval.flexSlotCount }} 槽 · 满 4★ {{ activeTeamEval.fourStarSlots }}/{{ activeTeamEval.totalSlots }}
+                  {{ isZh
+                    ? `核心 ${activeTeamEval.coreReady}/${activeTeamEval.coreSlots} · 灵活 ${activeTeamEval.flexSlotCount} 槽 · 满 4★ ${activeTeamEval.fourStarSlots}/${activeTeamEval.totalSlots}`
+                    : `Core ${activeTeamEval.coreReady}/${activeTeamEval.coreSlots} · Flex ${activeTeamEval.flexSlotCount} · 4★ ${activeTeamEval.fourStarSlots}/${activeTeamEval.totalSlots}` }}
                 </span>
               </div>
             </div>
 
             <div class="wb-team-hero-meta">
               <div class="wb-team-meta-box">
-                <div class="wb-team-meta-label is-math">强度与乘区测算</div>
-                <div>{{ activeTeamEval.team.mathSummaryZh }}</div>
+                <div class="wb-team-meta-label is-math">{{ isZh ? '强度与乘区测算' : 'Multiplier Breakdown' }}</div>
+                <div>{{ isZh ? activeTeamEval.team.mathSummaryZh : (teamEn(activeTeamEval.team.id)?.mathSummary ?? activeTeamEval.team.mathSummaryZh) }}</div>
               </div>
               <div class="wb-team-meta-box">
-                <div class="wb-team-meta-label">实战循环</div>
-                <div>{{ activeTeamEval.team.rotationZh }}</div>
+                <div class="wb-team-meta-label">{{ isZh ? '实战循环' : 'Combat Rotation' }}</div>
+                <div>{{ isZh ? activeTeamEval.team.rotationZh : (teamEn(activeTeamEval.team.id)?.rotation ?? activeTeamEval.team.rotationZh) }}</div>
               </div>
               <div class="wb-team-meta-box">
-                <div class="wb-team-meta-label is-warn">平替与避坑</div>
-                <div>{{ activeTeamEval.team.caveatZh }}</div>
+                <div class="wb-team-meta-label is-warn">{{ isZh ? '平替与避坑' : 'Substitutes & Pitfalls' }}</div>
+                <div>{{ isZh ? activeTeamEval.team.caveatZh : (teamEn(activeTeamEval.team.id)?.caveat ?? activeTeamEval.team.caveatZh) }}</div>
               </div>
             </div>
           </section>
@@ -641,10 +729,12 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
             >
               <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
                 <span class="wb-muted tabular-nums" style="font-size: 11.5px; font-weight: 600; display: inline-flex; align-items: center; gap: 5px; min-width: 0;">
-                  <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{{ slot.index + 1 }} · {{ slot.member.roleLabel }}</span>
+                  <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                    {{ slot.index + 1 }} · {{ isZh ? slot.member.roleLabel : (teamEn(activeTeamEval.team.id)?.members[slot.index]?.roleLabel ?? slot.member.roleLabel) }}
+                  </span>
                 </span>
                 <span v-if="slot.isFlex" class="wb-slot-badge is-flex">
-                  灵活 {{ slot.flexOptions.length }}选1
+                  {{ isZh ? `灵活 ${slot.flexOptions.length}选1` : `Flex (${slot.flexOptions.length})` }}
                 </span>
                 <span
                   v-else
@@ -652,12 +742,12 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
                   :style="{ color: slot.assignedPal ? 'var(--wb-emerald)' : 'var(--wb-muted)' }"
                 >
                   <span class="wb-status-dot" :class="slot.assignedPal ? 'is-ok' : 'is-idle'" />
-                  {{ slot.assignedPal ? '已拥有' : '待获取' }}
+                  {{ slot.assignedPal ? (isZh ? '已拥有' : 'Owned') : (isZh ? '待获取' : 'Missing') }}
                 </span>
               </div>
 
               <div style="display: flex; align-items: center; gap: 10px;">
-                <PalAvatar :species="slot.species" :species-id="slot.activeSpeciesId" :size="44" />
+                <PalAvatar :species="slot.species" :species-id="slot.activeSpeciesId" :size="44" :lang="lang" />
                 <div style="flex: 1; min-width: 0;">
                   <span class="wb-pal-name-row">
                     <PalElementIcons :elements="slot.species?.elements" :size="14" :lang="lang" />
@@ -671,21 +761,27 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
                       <span style="color: var(--wb-gold);">
                         {{ '★'.repeat(slot.assignedPal.condensationStar) }}{{ '☆'.repeat(4 - slot.assignedPal.condensationStar) }}
                       </span>
-                      <template v-if="slot.totalOwnedOfSpecies > 1"> · 库{{ slot.totalOwnedOfSpecies }}</template>
+                      <template v-if="slot.totalOwnedOfSpecies > 1"> · {{ isZh ? `库${slot.totalOwnedOfSpecies}` : `×${slot.totalOwnedOfSpecies}` }}</template>
                     </template>
                     <template v-else>
-                      建议 {{ slot.mustCondenseStar }}★ · 库{{ slot.totalOwnedOfSpecies }}
+                      {{ isZh ? `建议 ${slot.mustCondenseStar}★ · 库${slot.totalOwnedOfSpecies}` : `Rec ${slot.mustCondenseStar}★ · ×${slot.totalOwnedOfSpecies}` }}
                     </template>
                   </div>
                 </div>
               </div>
 
               <p style="margin: 0; font-size: 11.5px; color: var(--wb-muted); line-height: 1.5;">
-                {{ slot.activeWhyZh }}
+                {{
+                  isZh
+                    ? slot.activeWhyZh
+                    : (teamEn(activeTeamEval.team.id)?.members[slot.index]?.flexOptions?.[slot.activeSpeciesId]?.why
+                        ?? teamEn(activeTeamEval.team.id)?.members[slot.index]?.why
+                        ?? slot.activeWhyZh)
+                }}
               </p>
 
               <div style="display: flex; flex-direction: column; gap: 5px;">
-                <span class="wb-muted" style="font-size: 11px;">推荐词条</span>
+                <span class="wb-muted" style="font-size: 11px;">{{ isZh ? '推荐词条' : 'Passives' }}</span>
                 <div style="display: flex; flex-wrap: wrap; gap: 4px;">
                   <PassiveBadge
                     v-for="pid in slot.activePassiveIds"
@@ -700,10 +796,11 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
               <div style="display: flex; flex-direction: column; gap: 5px;">
                 <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
                   <span class="wb-muted" style="font-size: 11px;">
-                    {{ slot.member.isBacklineSlot ? '可选主动技（后台位）' : '推荐主动技' }}
+                    {{ slot.member.isBacklineSlot ? (isZh ? '可选主动技（后台位）' : 'Optional Skills (Backline)') : (isZh ? '推荐主动技' : 'Active Skills') }}
                   </span>
                   <span class="wb-muted" style="font-size: 10px;">
-                    <b style="color: #fcd34d;">专</b>专属 · <b style="color: #34d399;">果</b>果实
+                    <template v-if="isZh"><b style="color: #fcd34d;">专</b>专属 · <b style="color: #34d399;">果</b>果实</template>
+                    <template v-else><b style="color: #fcd34d;">Uniq</b> · <b style="color: #34d399;">Fruit</b></template>
                   </span>
                 </div>
                 <div style="display: flex; flex-wrap: wrap; gap: 4px;">
@@ -738,8 +835,8 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
 
               <div v-if="slot.isFlex" class="wb-flex-box">
                 <div class="wb-flex-head">
-                  <span>{{ slot.member.flexTitle || '可选替补' }}</span>
-                  <span class="wb-muted">点选切换</span>
+                  <span>{{ isZh ? (slot.member.flexTitle || '可选替补') : (teamEn(activeTeamEval.team.id)?.members[slot.index]?.flexTitle ?? 'Flex Swap') }}</span>
+                  <span class="wb-muted">{{ isZh ? '点选切换' : 'Click' }}</span>
                 </div>
                 <div class="wb-flex-strip">
                   <button
@@ -748,11 +845,11 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
                     type="button"
                     class="wb-flex-chip"
                     :class="{ 'is-active': slot.activeSpeciesId === opt.speciesId }"
-                    :title="`${formatSpeciesDisplayName(opt.speciesId, speciesMap, lang)}：${opt.whyZh}`"
+                    :title="`${formatSpeciesDisplayName(opt.speciesId, speciesMap, lang)}: ${isZh ? opt.whyZh : (teamEn(activeTeamEval.team.id)?.members[slot.index]?.flexOptions?.[opt.speciesId]?.why ?? opt.whyZh)}`"
                     @click="selectFlexOption(slot.flexKey, opt.speciesId)"
                   >
-                    <PalAvatar :species="opt.species" :species-id="opt.speciesId" :size="18" />
-                    <span>{{ opt.tagZh }}</span>
+                    <PalAvatar :species="opt.species" :species-id="opt.speciesId" :size="18" :lang="lang" />
+                    <span>{{ isZh ? opt.tagZh : (teamEn(activeTeamEval.team.id)?.members[slot.index]?.flexOptions?.[opt.speciesId]?.tag ?? opt.tagZh) }}</span>
                     <span v-if="opt.ownedCount > 0" class="wb-flex-owned-dot" />
                   </button>
                 </div>
@@ -766,7 +863,7 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
                   type="info"
                   @click="emit('locate-pal', slot.assignedPal)"
                 >
-                  定位
+                  {{ isZh ? '定位' : 'Locate' }}
                 </n-button>
                 <n-button
                   v-else
@@ -774,7 +871,7 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
                   quaternary
                   @click="emit('lookup-species', slot.activeSpeciesId)"
                 >
-                  查配方
+                  {{ isZh ? '查配方' : 'Formula' }}
                 </n-button>
                 <div style="display: flex; gap: 4px; margin-left: auto;">
                   <n-button
@@ -783,7 +880,7 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
                     quaternary
                     @click="emit('lookup-species', slot.activeSpeciesId)"
                   >
-                    配方
+                    {{ isZh ? '配方' : 'Formula' }}
                   </n-button>
                   <n-button
                     size="tiny"
@@ -791,7 +888,7 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
                     type="primary"
                     @click="emit('breed-with-passives', { speciesId: slot.activeSpeciesId, passiveIds: slot.activePassiveIds })"
                   >
-                    按此配种
+                    {{ isZh ? '按此配种' : 'Breed' }}
                   </n-button>
                 </div>
               </div>
@@ -801,10 +898,11 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
           <!-- 轻量一行引导：完整技能果实获取 & 陷阱榜已归位百科图鉴 -->
           <div class="wb-inline-guide-bar">
             <span class="wb-muted" style="font-size: 12px;">
-              配队主动技已过滤僵直 / 延迟 / 自爆等陷阱技；想查 <b style="color: #6ee7b7;">技能果实农园突变获取方式</b> 与 <b style="color: #fca5a5;">避坑陷阱榜</b>？
+              <template v-if="isZh">配队主动技已过滤僵直 / 延迟 / 自爆等陷阱技；想查 <b style="color: #6ee7b7;">技能果实农园突变获取方式</b> 与 <b style="color: #fca5a5;">避坑陷阱榜</b>？</template>
+              <template v-else>Trap/lock-on skills are filtered out. Browse <b style="color: #6ee7b7;">Skill Fruit Orchard mutations</b> and the <b style="color: #fca5a5;">Trap Skills list</b> in Codex.</template>
             </span>
             <n-button size="tiny" quaternary type="info" @click="emit('open-skill-guide')">
-              前往「主动技能与果实」查看
+              {{ isZh ? '前往「主动技能与果实」查看' : 'Open Active Skills & Fruits' }}
               <template #icon><ArrowRight :size="12" /></template>
             </n-button>
           </div>
@@ -817,7 +915,7 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
       <div style="display: flex; flex-direction: column; gap: 14px;">
         <!-- 1. 三大战场分类切换 + Boss 选择器 -->
         <section class="wb-card" style="display: flex; flex-direction: column; gap: 12px;">
-          <div class="wb-battle-cat-bar" role="tablist" aria-label="终局战场分类">
+          <div class="wb-battle-cat-bar" role="tablist" :aria-label="isZh ? '终局战场分类' : 'Endgame battlegrounds'">
             <button
               v-for="cat in (['world_endgame', 'tower_hard', 'raid_slab'] as EndgameBattleCategory[])"
               :key="cat"
@@ -830,17 +928,17 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
             >
               <span class="wb-battle-cat-head">
                 <component :is="cat === 'raid_slab' ? Users : Swords" :size="14" />
-                <strong>{{ ENDGAME_CATEGORY_META[cat].labelZh }}</strong>
+                <strong>{{ isZh ? ENDGAME_CATEGORY_META[cat].labelZh : ENDGAME_CAT_EN[cat].label }}</strong>
                 <span class="wb-battle-cat-count tabular-nums">
                   {{ ENDGAME_BOSS_CATALOG.filter((b) => b.category === cat).length }}
                 </span>
               </span>
-              <span class="wb-battle-cat-sub">{{ ENDGAME_CATEGORY_META[cat].modeTagZh }}</span>
+              <span class="wb-battle-cat-sub">{{ isZh ? ENDGAME_CATEGORY_META[cat].modeTagZh : ENDGAME_CAT_EN[cat].modeTag }}</span>
             </button>
           </div>
 
           <div class="wb-muted" style="font-size: 12px; line-height: 1.5;">
-            {{ ENDGAME_CATEGORY_META[selectedBattleCategory].descZh }}
+            {{ isZh ? ENDGAME_CATEGORY_META[selectedBattleCategory].descZh : ENDGAME_CAT_EN[selectedBattleCategory].desc }}
           </div>
 
           <!-- Boss 头像芯片列表 -->
@@ -853,10 +951,10 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
               :class="{ 'is-active': activeEndgameBoss.id === boss.id }"
               @click="selectEndgameBoss(boss.id)"
             >
-              <PalAvatar :species="speciesMap.get(boss.bossSpeciesId)" :species-id="boss.bossSpeciesId" :size="22" :show-element="false" />
-              <span style="font-weight: 600;">{{ boss.shortNameZh }}</span>
+              <PalAvatar :species="speciesMap.get(boss.bossSpeciesId)" :species-id="boss.bossSpeciesId" :size="22" :show-element="false" :lang="lang" />
+              <span style="font-weight: 600;">{{ isZh ? boss.shortNameZh : (bossEn(boss.id)?.shortName ?? boss.shortNameZh) }}</span>
               <span class="wb-muted tabular-nums" style="font-size: 10.5px;">
-                {{ boss.tiers.length > 1 ? `${boss.tiers.length}档` : `Lv.${boss.tiers[0].bossLevel}` }}
+                {{ boss.tiers.length > 1 ? (isZh ? `${boss.tiers.length}档` : `${boss.tiers.length} tiers`) : `Lv.${boss.tiers[0].bossLevel}` }}
               </span>
             </button>
           </div>
@@ -866,34 +964,34 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
         <section class="wb-card wb-endgame-brief">
           <div class="wb-endgame-brief-top">
             <div style="display: flex; align-items: center; gap: 12px; flex: 1; min-width: min(280px, 100%);">
-              <PalAvatar :species="speciesMap.get(endgameReport.boss.bossSpeciesId)" :species-id="endgameReport.boss.bossSpeciesId" :size="56" />
+              <PalAvatar :species="speciesMap.get(endgameReport.boss.bossSpeciesId)" :species-id="endgameReport.boss.bossSpeciesId" :size="56" :lang="lang" />
               <div style="flex: 1; min-width: 0;">
                 <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-                  <strong style="font-size: 16px; color: #f8fafc;">{{ endgameReport.boss.fullNameZh }}</strong>
+                  <strong style="font-size: 16px; color: #f8fafc;">{{ isZh ? endgameReport.boss.fullNameZh : (bossEn(endgameReport.boss.id)?.fullName ?? endgameReport.boss.fullNameZh) }}</strong>
                   <span class="wb-pill-stat tabular-nums" style="padding: 1px 8px; font-size: 11.5px;">
                     Lv.{{ endgameReport.tier.bossLevel }}
                   </span>
                   <span class="wb-pill-stat tabular-nums" style="padding: 1px 8px; font-size: 11.5px; color: #fcd34d; border-color: rgba(245,185,66,0.32);">
-                    HP {{ endgameReport.tier.hpLabelZh }}
+                    HP {{ isZh ? endgameReport.tier.hpLabelZh : (tierEn(endgameReport.boss.id, endgameReport.tier.key)?.hpLabel ?? endgameReport.tier.hpLabelZh) }}
                   </span>
                   <span
                     v-if="endgameReport.tier.damageReductionPct !== undefined"
                     class="wb-pill-stat tabular-nums"
                     style="padding: 1px 8px; font-size: 11.5px; color: #fca5a5; border-color: rgba(248,113,113,0.32);"
                   >
-                    减伤 {{ endgameReport.tier.damageReductionPct }}% · 攻 {{ endgameReport.tier.attackMultPct }}%
+                    {{ isZh ? `减伤 ${endgameReport.tier.damageReductionPct}% · 攻 ${endgameReport.tier.attackMultPct}%` : `DR ${endgameReport.tier.damageReductionPct}% · ATK ${endgameReport.tier.attackMultPct}%` }}
                   </span>
                 </div>
 
                 <!-- 属性与二阶段切换 -->
                 <div style="display: flex; align-items: center; gap: 7px; flex-wrap: wrap; margin-top: 7px;">
-                  <span class="wb-muted" style="font-size: 11.5px;">{{ endgameReport.boss.phase2Elements ? '一阶：' : '属性：' }}</span>
+                  <span class="wb-muted" style="font-size: 11.5px;">{{ endgameReport.boss.phase2Elements ? (isZh ? '一阶：' : 'P1:') : (isZh ? '属性：' : 'Type:') }}</span>
                   <span v-for="el in endgameReport.boss.bossElements" :key="`b1-${el}`" class="wb-el-chip">
                     <img :src="getElementIcon(el)" alt="" style="width: 13px; height: 13px;" />
                     {{ getElementLabel(el, lang) }}
                   </span>
                   <ArrowRight :size="12" style="color: #5eead4;" />
-                  <span style="font-size: 11.5px; color: #6ee7b7; font-weight: 600;">弱</span>
+                  <span style="font-size: 11.5px; color: #6ee7b7; font-weight: 600;">{{ isZh ? '弱' : 'Weak' }}</span>
                   <span v-for="el in endgameReport.boss.counterElements" :key="`c1-${el}`" class="wb-el-chip is-counter">
                     <img :src="getElementIcon(el)" alt="" style="width: 13px; height: 13px;" />
                     {{ getElementLabel(el, lang) }}
@@ -901,7 +999,7 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
 
                   <template v-if="endgameReport.boss.phase2Elements && endgameReport.boss.phase2CounterElements">
                     <span class="wb-sep" style="margin: 0 2px;">|</span>
-                    <span class="wb-muted" style="font-size: 11.5px;">二阶转：</span>
+                    <span class="wb-muted" style="font-size: 11.5px;">{{ isZh ? '二阶转：' : 'P2:' }}</span>
                     <span v-for="el in endgameReport.boss.phase2Elements" :key="`b2-${el}`" class="wb-el-chip">
                       <img :src="getElementIcon(el)" alt="" style="width: 13px; height: 13px;" />
                       {{ getElementLabel(el, lang) }}
@@ -917,7 +1015,7 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
             </div>
 
             <!-- 难度档位切换器（多难度 Boss 清晰对比普通 vs 高难 vs 【霸】/【极】） -->
-            <div v-if="endgameReport.boss.tiers.length > 1" class="wb-tier-switch" role="tablist" aria-label="Boss 难度梯度">
+            <div v-if="endgameReport.boss.tiers.length > 1" class="wb-tier-switch" role="tablist" :aria-label="isZh ? 'Boss 难度梯度' : 'Boss tiers'">
               <button
                 v-for="t in endgameReport.boss.tiers"
                 :key="t.key"
@@ -931,8 +1029,8 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
                 :aria-selected="endgameReport.tier.key === t.key"
                 @click="selectedTierKey = t.key; userPickedComp = false"
               >
-                <span style="font-weight: 700;">{{ t.labelZh }}</span>
-                <span class="wb-tier-btn-sub tabular-nums">Lv.{{ t.bossLevel }} · {{ t.hpLabelZh }}</span>
+                <span style="font-weight: 700;">{{ isZh ? t.labelZh : (tierEn(endgameReport.boss.id, t.key)?.label ?? t.labelZh) }}</span>
+                <span class="wb-tier-btn-sub tabular-nums">Lv.{{ t.bossLevel }} · {{ isZh ? t.hpLabelZh : (tierEn(endgameReport.boss.id, t.key)?.hpLabel ?? t.hpLabelZh) }}</span>
               </button>
             </div>
           </div>
@@ -944,22 +1042,22 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
                 <template #icon>
                   <component :is="endgameReport.verdictLevel === 'ready' ? CheckCircle2 : ShieldAlert" :size="13" />
                 </template>
-                {{ endgameReport.verdictLabelZh }}
+                {{ activeVerdictDisplay.label }}
               </n-tag>
-              <span style="font-size: 12.5px; color: #f1f5f9;">{{ endgameReport.verdictDetailZh }}</span>
+              <span style="font-size: 12.5px; color: #f1f5f9;">{{ activeVerdictDisplay.detail }}</span>
             </div>
             <div class="wb-muted" style="font-size: 12px; line-height: 1.55; margin-top: 5px;">
-              <strong style="color: #fcd34d;">难度梯度说明：</strong>{{ endgameReport.tier.stageVerdictZh }}
+              <strong style="color: #fcd34d;">{{ isZh ? '难度梯度说明：' : 'Tier Note: ' }}</strong>{{ isZh ? endgameReport.tier.stageVerdictZh : (tierEn(endgameReport.boss.id, endgameReport.tier.key)?.stageVerdict ?? endgameReport.tier.stageVerdictZh) }}
               <span style="margin: 0 6px; opacity: 0.4;">|</span>
-              <strong style="color: #94a3b8;">实战机制：</strong>{{ endgameReport.tier.mechanicsZh }}
+              <strong style="color: #94a3b8;">{{ isZh ? '实战机制：' : 'Mechanics: ' }}</strong>{{ isZh ? endgameReport.tier.mechanicsZh : (tierEn(endgameReport.boss.id, endgameReport.tier.key)?.mechanics ?? endgameReport.tier.mechanicsZh) }}
             </div>
           </div>
 
           <!-- 存档外硬门槛自核清单（满魂 / 金远古甲 / 传奇武器 / 料理） -->
           <div class="wb-external-check-bar">
-            <span class="wb-external-check-label">实战外部门槛（游戏内自核）</span>
+            <span class="wb-external-check-label">{{ isZh ? '实战外部门槛（游戏内自核）' : 'In-Game Checklist (Verify Manually)' }}</span>
             <ul class="wb-external-check-list">
-              <li v-for="(item, idx) in endgameReport.tier.externalChecklistZh" :key="idx">{{ item }}</li>
+              <li v-for="(item, idx) in activeExternalChecklist" :key="idx">{{ item }}</li>
             </ul>
           </div>
         </section>
@@ -969,7 +1067,7 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
           <!-- 方案切换条（系统自动选中仓库最接近的一套，支持自由切换对比） -->
           <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
             <div style="display: flex; align-items: center; gap: 7px; flex-wrap: wrap;">
-              <span class="wb-muted" style="font-size: 12px;">按真实成型体系逐槽核验：</span>
+              <span class="wb-muted" style="font-size: 12px;">{{ isZh ? '按真实成型体系逐槽核验：' : 'Audit by meta squad:' }}</span>
               <button
                 v-for="(c, idx) in endgameReport.comps"
                 :key="c.comp.id"
@@ -978,19 +1076,20 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
                 :class="{ 'is-active': selectedCompIdx === idx }"
                 @click="selectedCompIdx = idx; userPickedComp = true"
               >
-                <span>{{ c.comp.labelZh }}</span>
+                <span>{{ isZh ? c.comp.labelZh : (compEn(c.comp.id)?.label ?? c.comp.labelZh) }}</span>
                 <span class="tabular-nums" style="font-size: 11px; opacity: 0.85;">
-                  ({{ c.readySlotCount }}/5 达标 · {{ c.compScore }}%)
+                  ({{ c.readySlotCount }}/5 · {{ c.compScore }}%)
                 </span>
               </button>
             </div>
             <span class="wb-muted" style="font-size: 11.5px;">
-              主C看等级/星级/IV/虹词/觉醒 · 人形与保命拐只看 4★ 与对应光环词条，不误判属性
+              {{ isZh ? '主C看等级/星级/IV/虹词/觉醒 · 人形与保命拐只看 4★ 与对应光环词条，不误判属性' : 'Carries check Lv/★/IV/Rainbows/Awakening · Buffers check 4★ & aura passives only' }}
             </span>
           </div>
 
           <div class="wb-muted" style="font-size: 12px; padding: 0 2px;">
-            <strong style="color: #5eead4;">{{ activePartyComp.comp.styleTagZh }}：</strong>{{ activePartyComp.comp.summaryZh }}
+            <strong style="color: #5eead4;">{{ isZh ? activePartyComp.comp.styleTagZh : (compEn(activePartyComp.comp.id)?.styleTag ?? activePartyComp.comp.styleTagZh) }}:</strong>
+            {{ isZh ? activePartyComp.comp.summaryZh : (compEn(activePartyComp.comp.id)?.summary ?? activePartyComp.comp.summaryZh) }}
           </div>
 
           <!-- 5 槽位体检测评卡 -->
@@ -1006,7 +1105,7 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
                   {{ sIdx + 1 }} · {{ slotRoleBadge(s.slot.role).label }}
                 </span>
                 <span class="tabular-nums" style="font-size: 12px; font-weight: 700;" :style="{ color: s.ready ? '#34d399' : s.matchedPal ? '#fcd34d' : '#f87171' }">
-                  {{ s.matchedPal ? `${s.score}%` : '暂缺' }}
+                  {{ s.matchedPal ? `${s.score}%` : (isZh ? '暂缺' : 'Missing') }}
                 </span>
               </div>
 
@@ -1016,21 +1115,22 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
                   :species="speciesMap.get(s.matchedPal ? (speciesMap.get(s.matchedPal.speciesId)?.id ?? s.matchedPal.speciesId) : s.slot.speciesId)"
                   :species-id="s.matchedPal?.speciesId ?? s.slot.speciesId"
                   :size="40"
+                  :lang="lang"
                 />
                 <div style="flex: 1; min-width: 0;">
                   <div style="display: flex; align-items: center; gap: 5px; flex-wrap: wrap;">
                     <strong style="font-size: 13.5px; color: #f8fafc;">
                       {{ formatSpeciesDisplayName(s.matchedPal?.speciesId ?? s.slot.speciesId, speciesMap, lang) }}
                     </strong>
-                    <span class="wb-muted" style="font-size: 11px;">{{ s.slot.roleTagZh }}</span>
+                    <span class="wb-muted" style="font-size: 11px;">{{ isZh ? s.slot.roleTagZh : getCompSlotTagEn(activePartyComp.comp.id, sIdx, s.slot.roleTagZh) }}</span>
                   </div>
                   <div v-if="s.matchedPal" class="wb-muted tabular-nums" style="font-size: 11.5px; margin-top: 2px;">
                     Lv.{{ s.matchedPal.level }} ·
                     <span style="color: var(--wb-gold);">{{ '★'.repeat(s.matchedPal.condensationStar) }}{{ '☆'.repeat(4 - s.matchedPal.condensationStar) }}</span>
-                    <template v-if="s.matchedPal.awakeningTier > 0"> · 觉醒+{{ s.matchedPal.awakeningTier }}</template>
+                    <template v-if="s.matchedPal.awakeningTier > 0"> · {{ isZh ? `觉醒+${s.matchedPal.awakeningTier}` : `Awk+${s.matchedPal.awakeningTier}` }}</template>
                   </div>
                   <div v-else style="font-size: 11.5px; color: #fca5a5; margin-top: 2px;">
-                    要求 {{ s.slot.minStar }}★ · 仓库未持有
+                    {{ isZh ? `要求 ${s.slot.minStar}★ · 仓库未持有` : `Needs ${s.slot.minStar}★ · Not owned` }}
                   </div>
                 </div>
               </div>
@@ -1044,8 +1144,8 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
 
               <!-- 通过项与缺口 -->
               <div style="display: flex; flex-wrap: wrap; gap: 4px;">
-                <n-tag v-for="ok in s.passedChecks" :key="ok" size="tiny" type="success" :bordered="false">✓ {{ ok }}</n-tag>
-                <n-tag v-for="gap in s.gaps" :key="gap" size="tiny" type="error" :bordered="false">! {{ gap }}</n-tag>
+                <n-tag v-for="ok in s.passedChecks" :key="ok" size="tiny" type="success" :bordered="false">✓ {{ isZh ? ok : localizeCheckTagEn(ok) }}</n-tag>
+                <n-tag v-for="gap in s.gaps" :key="gap" size="tiny" type="error" :bordered="false">! {{ isZh ? gap : localizeCheckTagEn(gap) }}</n-tag>
               </div>
 
               <!-- 实宠词条或推荐词条 -->
@@ -1059,7 +1159,7 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
                 />
               </div>
               <div v-else class="wb-muted" style="font-size: 11px; line-height: 1.45;">
-                {{ s.slot.noteZh }}
+                {{ isZh ? s.slot.noteZh : getCompSlotNotesEn(activePartyComp.comp.id, sIdx, s.slot.noteZh) }}
               </div>
 
               <!-- 底部定位/补齐操作 -->
@@ -1069,7 +1169,7 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
                   class="wb-action-jump"
                   @click="emit('breed-with-passives', { speciesId: s.slot.speciesId, passiveIds: s.slot.recommendedPassives })"
                 >
-                  去配种补齐 ↗
+                  {{ isZh ? '去配种补齐 ↗' : 'Breed Slot ↗' }}
                 </button>
                 <n-button
                   v-if="s.matchedPal"
@@ -1078,7 +1178,7 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
                   type="info"
                   @click="emit('locate-pal', s.matchedPal)"
                 >
-                  箱内定位 ↗
+                  {{ isZh ? '箱内定位 ↗' : 'Locate ↗' }}
                 </n-button>
                 <n-button
                   v-else
@@ -1087,7 +1187,7 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
                   type="info"
                   @click="emit('open-codex', s.slot.speciesId)"
                 >
-                  查栖息 ↗
+                  {{ isZh ? '查栖息 ↗' : 'Habitat ↗' }}
                 </n-button>
               </div>
             </article>
@@ -1100,22 +1200,22 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
           <section class="wb-card" style="display: flex; flex-direction: column; gap: 11px;">
             <div class="wb-raid-summary-row">
               <div class="wb-raid-kpi">
-                <span class="wb-muted" style="font-size: 11.5px;">首发达标主力</span>
+                <span class="wb-muted" style="font-size: 11.5px;">{{ isZh ? '首发达标主力' : 'Starters Ready' }}</span>
                 <strong class="tabular-nums" style="font-size: 18px; color: #34d399;">
                   {{ endgameReport.readyCount }} / {{ endgameReport.targetRosterSize }}
                 </strong>
               </div>
               <div class="wb-raid-kpi">
-                <span class="wb-muted" style="font-size: 11.5px;">半成品（待拉星/级）</span>
+                <span class="wb-muted" style="font-size: 11.5px;">{{ isZh ? '半成品（待拉星/级）' : 'Partial (Need ★/Lv)' }}</span>
                 <strong class="tabular-nums" style="font-size: 18px; color: #fcd34d;">{{ endgameReport.partialCount }}</strong>
               </div>
               <div class="wb-raid-kpi">
-                <span class="wb-muted" style="font-size: 11.5px;">需重练/未克制</span>
+                <span class="wb-muted" style="font-size: 11.5px;">{{ isZh ? '需重练/未克制' : 'Weak / Off-Element' }}</span>
                 <strong class="tabular-nums" style="font-size: 18px; color: #f87171;">{{ endgameReport.weakCount }}</strong>
               </div>
               <div class="wb-raid-kpi">
-                <span class="wb-muted" style="font-size: 11.5px;">仓库达标替补池</span>
-                <strong class="tabular-nums" style="font-size: 18px; color: #5eead4;">{{ endgameReport.backupReadyCount }} 只</strong>
+                <span class="wb-muted" style="font-size: 11.5px;">{{ isZh ? '仓库达标替补池' : 'Ready Backups' }}</span>
+                <strong class="tabular-nums" style="font-size: 18px; color: #5eead4;">{{ endgameReport.backupReadyCount }}{{ isZh ? ' 只' : '' }}</strong>
               </div>
             </div>
 
@@ -1124,7 +1224,7 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
               v-if="endgameReport.tier.recommendedArmySpecies && endgameReport.tier.recommendedArmySpecies.length > 0"
               style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-top: 9px; border-top: 1px solid var(--wb-border);"
             >
-              <span class="wb-muted" style="font-size: 12px;">推荐量产军团物种：</span>
+              <span class="wb-muted" style="font-size: 12px;">{{ isZh ? '推荐量产军团物种：' : 'Top Mass-Breed Picks:' }}</span>
               <button
                 v-for="rec in endgameReport.tier.recommendedArmySpecies"
                 :key="rec.speciesId"
@@ -1132,9 +1232,9 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
                 class="wb-boss-pal-chip"
                 @click="emit('breed-with-passives', { speciesId: rec.speciesId, passiveIds: ['WorldTree_ATK', 'PAL_ALLAttack_up3', 'MutationPal_Immortal', 'CoolTimeReduction_Up_1'] })"
               >
-                <PalAvatar :species="speciesMap.get(rec.speciesId)" :species-id="rec.speciesId" :size="20" />
+                <PalAvatar :species="speciesMap.get(rec.speciesId)" :species-id="rec.speciesId" :size="20" :lang="lang" />
                 <strong style="font-size: 12px; color: #f8fafc;">{{ formatSpeciesDisplayName(rec.speciesId, speciesMap, lang) }}</strong>
-                <span class="wb-boss-pal-role">{{ rec.tagZh }}</span>
+                <span class="wb-boss-pal-role">{{ isZh ? rec.tagZh : (tierEn(endgameReport.boss.id, endgameReport.tier.key)?.armyTags?.[rec.speciesId] ?? rec.tagZh) }}</span>
               </button>
             </div>
           </section>
@@ -1144,7 +1244,7 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
             <div v-for="(cand, cIdx) in endgameReport.roster" :key="cand.pal.instanceId" class="wb-card wb-card-interactive">
               <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 9px; gap: 8px;">
                 <div style="display: flex; align-items: center; gap: 9px; min-width: 0;">
-                  <PalAvatar :species="speciesMap.get(cand.pal.speciesId)" :species-id="cand.pal.speciesId" :size="40" />
+                  <PalAvatar :species="speciesMap.get(cand.pal.speciesId)" :species-id="cand.pal.speciesId" :size="40" :lang="lang" />
                   <div style="min-width: 0;">
                     <div style="display: flex; align-items: center; gap: 5px; flex-wrap: wrap;">
                       <span class="wb-muted tabular-nums" style="font-size: 11px;">#{{ cIdx + 1 }}</span>
@@ -1154,15 +1254,15 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
                     <div class="wb-muted tabular-nums" style="font-size: 11.5px;">
                       Lv.{{ cand.pal.level }} ·
                       <span style="color: var(--wb-gold);">{{ '★'.repeat(cand.pal.condensationStar) }}{{ '☆'.repeat(4 - cand.pal.condensationStar) }}</span>
-                      · <span style="color: #5eead4;">{{ cand.phaseMatchZh }}</span>
+                      · <span style="color: #5eead4;">{{ isZh ? cand.phaseMatchZh : localizePhaseMatchEn(cand.phaseMatchZh) }}</span>
                     </div>
                   </div>
                 </div>
-                <n-button size="tiny" secondary type="info" @click="emit('locate-pal', cand.pal)">定位 ↗</n-button>
+                <n-button size="tiny" secondary type="info" @click="emit('locate-pal', cand.pal)">{{ isZh ? '定位 ↗' : 'Locate ↗' }}</n-button>
               </div>
 
               <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
-                <span class="wb-muted" style="font-size: 11.5px;">军团战备度</span>
+                <span class="wb-muted" style="font-size: 11.5px;">{{ isZh ? '军团战备度' : 'Raid Score' }}</span>
                 <b
                   class="tabular-nums"
                   :style="{ color: cand.bucket === 'ready' ? 'var(--wb-emerald)' : cand.bucket === 'partial' ? 'var(--wb-gold)' : '#f87171' }"
@@ -1179,12 +1279,12 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
               />
 
               <n-space size="small" style="margin-bottom: 8px;">
-                <n-tag v-for="ok in cand.passedChecks" :key="ok" size="tiny" type="success" :bordered="false">✓ {{ ok }}</n-tag>
-                <n-tag v-for="gap in cand.gaps" :key="gap" size="tiny" type="error" :bordered="false">! {{ gap }}</n-tag>
+                <n-tag v-for="ok in cand.passedChecks" :key="ok" size="tiny" type="success" :bordered="false">✓ {{ isZh ? ok : localizeCheckTagEn(ok) }}</n-tag>
+                <n-tag v-for="gap in cand.gaps" :key="gap" size="tiny" type="error" :bordered="false">! {{ isZh ? gap : localizeCheckTagEn(gap) }}</n-tag>
               </n-space>
 
               <div style="padding-top: 7px; border-top: 1px solid var(--wb-border); display: flex; flex-wrap: wrap; gap: 5px; align-items: center;">
-                <span class="wb-muted" style="font-size: 11.5px;">配招：</span>
+                <span class="wb-muted" style="font-size: 11.5px;">{{ isZh ? '配招：' : 'Skills: ' }}</span>
                 <n-tag
                   v-for="sk in cand.pal.equippedActiveSkills"
                   :key="sk"
@@ -1196,9 +1296,9 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
                       : { background: 'rgba(45,212,191,0.12)', color: '#99f6e4' }
                   "
                 >
-                  {{ formatActiveSkillName(sk) }}{{ isTrapSkill(sk) ? ' (陷阱)' : '' }}
+                  {{ formatActiveSkillName(sk) }}{{ isTrapSkill(sk) ? (isZh ? ' (陷阱)' : ' (Trap)') : '' }}
                 </n-tag>
-                <span v-if="cand.pal.equippedActiveSkills.length === 0" class="wb-muted" style="font-size: 11.5px;">未读取主动技</span>
+                <span v-if="cand.pal.equippedActiveSkills.length === 0" class="wb-muted" style="font-size: 11.5px;">{{ isZh ? '未读取主动技' : 'No active skills read' }}</span>
               </div>
             </div>
           </div>

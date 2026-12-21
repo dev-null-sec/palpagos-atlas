@@ -68,11 +68,6 @@ assert(Array.isArray(demoSave.baseCamps) && demoSave.baseCamps.length >= 2, `Exp
 const habitats = JSON.parse(fs.readFileSync(path.join(PUBLIC_DIR, 'data', 'game', 'habitats.json'), 'utf8'));
 assert(habitats.species && Object.keys(habitats.species).length >= 250, `Expected >=250 habitat species, got ${Object.keys(habitats.species || {}).length}`);
 
-for (const guideName of ['overview', 'breeding', 'base', 'atlas', 'palbox', 'codex']) {
-  const gp = path.join(PUBLIC_DIR, 'guides', `${guideName}.mp4`);
-  assert(fs.existsSync(gp) && fs.statSync(gp).size > 50_000, `Missing or truncated guide clip: public/guides/${guideName}.mp4`);
-}
-
 for (const mapIcon of [
   './icons/map/lifmunk_effigy.webp',
   './icons/map/skill_fruit.webp',

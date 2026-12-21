@@ -127,7 +127,19 @@ const towerQuests = computed(() =>
 );
 
 function shortTowerTitle(qc: { id: string; titleZh: string; titleEn: string }): string {
-  if (props.lang !== 'zh') return qc.titleEn;
+  if (props.lang !== 'zh') {
+    const mapEn: Record<string, string> = {
+      Sub_TowerBossAwaken_GrassBoss: 'Zoe · Grizzbolt',
+      Sub_TowerBossAwaken_Lily: 'Lily · Lyleen',
+      Sub_TowerBossAwaken_ElectricBoss: 'Axel · Orserk',
+      Sub_TowerBossAwaken_DesertBoss: 'Marcus · Faleris',
+      Sub_TowerBossAwaken_SnowBoss: 'Victor · Shadowbeak',
+      Sub_TowerBossAwaken_SakurajimaBoss: 'Saya · Selyne',
+      Sub_TowerBossAwaken_VikingBoss: 'Bjorn · Bastigor',
+      Sub_TowerBossAwaken_SorajimaBoss: 'Cangli · Shaolong',
+    };
+    return mapEn[qc.id] ?? qc.titleEn;
+  }
   const map: Record<string, string> = {
     Sub_TowerBossAwaken_GrassBoss: '佐伊 · 暴电熊',
     Sub_TowerBossAwaken_Lily: '莉莉 · 百合女王',
@@ -182,8 +194,14 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
     </div>
 
     <n-alert v-if="!save.worldMeta.loadedParts.hasPlayerSav" type="error" :bordered="false">
-      <strong>未检测到玩家个人存档：</strong>
-      翠叶鼠雕像、12 捕计数、传送点与 1.1 高塔招募进度存放在个人存档中，请拖入整个世界目录或补拖 <code>Players/*.sav</code>。
+      <template v-if="isZh">
+        <strong>未检测到玩家个人存档：</strong>
+        翠叶鼠雕像、12 捕计数、传送点与 1.1 高塔招募进度存放在个人存档中，请拖入整个世界目录或补拖 <code>Players/*.sav</code>。
+      </template>
+      <template v-else>
+        <strong>Player save not detected:</strong>
+        Lifmunk Effigies, 12-capture counts, fast travel unlocks, and 1.1 Tower recruit progress live in your player file. Drop the full world folder or add <code>Players/*.sav</code>.
+      </template>
     </n-alert>
 
     <n-alert
@@ -212,7 +230,7 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
         >
           <img
             :src="'./brand/world_crest.webp'"
-            alt="世界档案徽章"
+            :alt="isZh ? '世界档案徽章' : 'World Crest'"
             decoding="sync"
             style="width: 100%; height: 100%; object-fit: cover; display: block;"
           />
@@ -222,7 +240,11 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
             <strong style="font-size: 16px; color: #f8fafc;">{{ cleanWorldName }}</strong>
             <span style="display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px;" :style="{ color: hasHealthIssue ? 'var(--wb-gold)' : 'var(--wb-emerald)' }">
               <span class="wb-status-dot" :class="hasHealthIssue ? 'is-warn' : 'is-ok'" />
-              {{ hasHealthIssue ? `有 ${healthAlerts.length + save.warnings.length} 条提醒` : '存档正常' }}
+              {{
+                hasHealthIssue
+                  ? (isZh ? `有 ${healthAlerts.length + save.warnings.length} 条提醒` : `${healthAlerts.length + save.warnings.length} alert(s)`)
+                  : (isZh ? '存档正常' : 'Healthy')
+              }}
             </span>
             <span class="wb-muted tabular-nums" style="font-size: 11.5px;">{{ save.worldMeta.parseDurationMs }} ms</span>
             <n-tooltip v-if="modStats.isModded" trigger="hover" placement="top">
@@ -232,15 +254,19 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
                   :bordered="true"
                   style="border-color: rgba(167,139,250,0.4); color: #ddd6fe; background: rgba(139,92,246,0.12); cursor: help;"
                 >
-                  Mod 兼容模式
+                  {{ isZh ? 'Mod 兼容模式' : 'Mod Compatibility' }}
                 </n-tag>
               </template>
               <div style="max-width: 280px; font-size: 12px; line-height: 1.55;">
-                已识别到非原版 Mod 内容（{{ modStats.unknownSpeciesIds.length }} 种自定义物种 · {{ modStats.unknownPassiveIds.length }} 条自定义词条，涉及 {{ modStats.modPalCount }} 只帕鲁）。工作台将安全保留展示，并在原版配种推导中自动跳过非原版物种。
+                {{
+                  isZh
+                    ? `已识别到非原版 Mod 内容（${modStats.unknownSpeciesIds.length} 种自定义物种 · ${modStats.unknownPassiveIds.length} 条自定义词条，涉及 ${modStats.modPalCount} 只帕鲁）。工作台将安全保留展示，并在原版配种推导中自动跳过非原版物种。`
+                    : `Detected custom Mod content (${modStats.unknownSpeciesIds.length} species · ${modStats.unknownPassiveIds.length} passives across ${modStats.modPalCount} Pals). Kept visible safely and skipped during vanilla breeding math.`
+                }}
               </div>
             </n-tooltip>
             <span v-if="isMultiplayerSave" class="wb-muted tabular-nums" style="font-size: 11.5px;">
-              · 联机 {{ save.players.length }} 人 / {{ save.guilds.length }} 公会
+              {{ isZh ? `· 联机 ${save.players.length} 人 / ${save.guilds.length} 公会` : `· Co-op ${save.players.length} players / ${save.guilds.length} guilds` }}
             </span>
           </div>
           <div class="wb-muted" style="margin-top: 3px; font-size: 12.5px;">
@@ -278,10 +304,10 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
           </div>
         </div>
         <div class="wb-stat-foot">
-          <span class="wb-stat-meta" :title="legacyRelicOffset > 0 ? `背包未花 ${player.relicPossessNum} 个 · 含 ${legacyRelicOffset} 条旧版重置前记录` : ''">
-            {{ isZh ? `背包未花 ${player.relicPossessNum} 个` : `${player.relicPossessNum} unspent` }}<template v-if="legacyRelicOffset > 0"> · +{{ legacyRelicOffset }} 旧档记录</template>
+          <span class="wb-stat-meta" :title="legacyRelicOffset > 0 ? (isZh ? `背包未花 ${player.relicPossessNum} 个 · 含 ${legacyRelicOffset} 条旧版重置前记录` : `${player.relicPossessNum} unspent · +${legacyRelicOffset} legacy pre-reset records`) : ''">
+            {{ isZh ? `背包未花 ${player.relicPossessNum} 个` : `${player.relicPossessNum} unspent` }}<template v-if="legacyRelicOffset > 0"> · +{{ legacyRelicOffset }} {{ isZh ? '旧档记录' : 'legacy' }}</template>
           </span>
-          <span class="wb-stat-action">补漏 <ArrowUpRight :size="13" /></span>
+          <span class="wb-stat-action">{{ isZh ? '补漏' : 'Track' }} <ArrowUpRight :size="13" /></span>
         </div>
       </div>
 
@@ -311,8 +337,8 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
           </div>
         </div>
         <div class="wb-stat-foot">
-          <span class="wb-stat-meta">背包+公会箱 · 待刷 {{ gameData.schematics.length - ownedSchematicCount }} 张</span>
-          <span class="wb-stat-action">查缺口 <ArrowUpRight :size="13" /></span>
+          <span class="wb-stat-meta">{{ isZh ? `背包+公会箱 · 待刷 ${gameData.schematics.length - ownedSchematicCount} 张` : `Bag + Guild · ${gameData.schematics.length - ownedSchematicCount} missing` }}</span>
+          <span class="wb-stat-action">{{ isZh ? '查缺口' : 'Check' }} <ArrowUpRight :size="13" /></span>
         </div>
       </div>
 
@@ -325,13 +351,13 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
       >
         <div class="wb-stat-head">
           <span class="wb-stat-label">{{ isZh ? '帕鲁箱与备战' : 'Palbox & Prep' }}</span>
-          <span class="wb-stat-pct">{{ ownedUniqueSpeciesCount }} 种</span>
+          <span class="wb-stat-pct">{{ isZh ? `${ownedUniqueSpeciesCount} 种` : `${ownedUniqueSpeciesCount} spp.` }}</span>
         </div>
         <div class="wb-stat-body">
           <div class="wb-stat-body-row">
             <div class="wb-stat-value">
               <span class="wb-stat-num">{{ save.pals.length }}</span>
-              <span class="wb-stat-denom">只持宠</span>
+              <span class="wb-stat-denom">{{ isZh ? '只持宠' : 'Pals' }}</span>
             </div>
             <div class="wb-stat-emblem" aria-hidden="true">
               <img :src="'./icons/ui/T_Icon_PalGlobalInport.webp'" alt="" decoding="sync" />
@@ -342,8 +368,8 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
           </div>
         </div>
         <div class="wb-stat-foot">
-          <span class="wb-stat-meta">含全局箱 {{ globalBoxCount }} 只 · 覆盖 {{ speciesCoveragePct }}% 图鉴</span>
-          <span class="wb-stat-action">去配种 <ArrowUpRight :size="13" /></span>
+          <span class="wb-stat-meta">{{ isZh ? `含全局箱 ${globalBoxCount} 只 · 覆盖 ${speciesCoveragePct}% 图鉴` : `${globalBoxCount} global · ${speciesCoveragePct}% Paldeck` }}</span>
+          <span class="wb-stat-action">{{ isZh ? '去配种' : 'Breed' }} <ArrowUpRight :size="13" /></span>
         </div>
       </div>
 
@@ -355,14 +381,14 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
         @keydown.enter="emit('navigate', 'base')"
       >
         <div class="wb-stat-head">
-          <span class="wb-stat-label">{{ isZh ? '公会据点检查' : 'Guild Base Check' }}</span>
-          <span class="wb-stat-pct">在岗 {{ guildWorkerTotal }} 只</span>
+          <span class="wb-stat-label">{{ isZh ? '公会据点检查' : 'Guild Bases' }}</span>
+          <span class="wb-stat-pct">{{ isZh ? `在岗 ${guildWorkerTotal} 只` : `${guildWorkerTotal} active` }}</span>
         </div>
         <div class="wb-stat-body">
           <div class="wb-stat-body-row">
             <div class="wb-stat-value">
               <span class="wb-stat-num">{{ guildCamps.length }}</span>
-              <span class="wb-stat-denom">座据点</span>
+              <span class="wb-stat-denom">{{ isZh ? '座据点' : 'bases' }}</span>
             </div>
             <div class="wb-stat-emblem" aria-hidden="true">
               <img :src="'./icons/map/base_camp.webp'" alt="" decoding="sync" />
@@ -373,8 +399,8 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
           </div>
         </div>
         <div class="wb-stat-foot">
-          <span class="wb-stat-meta">{{ isZh ? `${displayGuildName} · 查产量与挂机` : displayGuildName }}</span>
-          <span class="wb-stat-action">查看 <ArrowUpRight :size="13" /></span>
+          <span class="wb-stat-meta">{{ isZh ? `${displayGuildName} · 查产量与挂机` : `${displayGuildName} · Output & idle` }}</span>
+          <span class="wb-stat-action">{{ isZh ? '查看' : 'Inspect' }} <ArrowUpRight :size="13" /></span>
         </div>
       </div>
     </div>
@@ -384,7 +410,7 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
       <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 14px; flex-wrap: wrap; gap: 8px;">
         <div style="display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap;">
           <strong style="font-size: 14.5px;">{{ isZh ? '1.1 高塔首领招募 & 世界树主线' : '1.1 Tower Boss Recruits & World Tree' }}</strong>
-          <span class="wb-muted" style="font-size: 12px;">完成委托可收编塔主入队并解锁服装</span>
+          <span class="wb-muted" style="font-size: 12px;">{{ isZh ? '完成委托可收编塔主入队并解锁服装' : 'Complete quests to recruit Tower Bosses & unlock outfits' }}</span>
         </div>
         <span class="wb-muted" style="font-size: 12px;">{{ isZh ? '已完成' : 'Completed' }} <b class="tabular-nums" style="color: var(--wb-text);">{{ completedQuestCount }} / {{ gameData.questChains.length }}</b></span>
       </div>
@@ -399,6 +425,7 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
             :species="speciesMap.get('WorldTreeDragon')"
             species-id="WorldTreeDragon"
             :size="40"
+            :lang="lang"
           />
           <div>
             <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
@@ -429,14 +456,14 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
                 />
                 {{
                   player.questProgress[worldTreeQuest.id]?.status === 'completed'
-                    ? '已完成'
+                    ? (isZh ? '已完成' : 'Completed')
                     : player.questProgress[worldTreeQuest.id]?.status === 'in_progress'
-                      ? '推进中'
-                      : '未触发'
+                      ? (isZh ? '推进中' : 'In Progress')
+                      : (isZh ? '未触发' : 'Not Started')
                 }}
               </span>
             </div>
-            <div class="wb-muted" style="font-size: 12px; margin-top: 2px;">{{ worldTreeQuest.rewardSummaryZh }}</div>
+            <div class="wb-muted" style="font-size: 12px; margin-top: 2px;">{{ isZh ? worldTreeQuest.rewardSummaryZh : (worldTreeQuest.rewardSummaryEn || worldTreeQuest.rewardSummaryZh) }}</div>
           </div>
         </div>
 
@@ -453,7 +480,7 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
               style="color: var(--wb-emerald);"
             />
             <Circle v-else :size="13" style="color: var(--wb-dim);" />
-            <span>{{ st.labelZh }}</span>
+            <span>{{ isZh ? st.labelZh : (st.labelEn || st.labelZh) }}</span>
           </div>
         </div>
       </div>
@@ -477,6 +504,7 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
               :species="speciesMap.get(QUEST_PARTNER_PAL[qc.id] ?? '')"
               :species-id="QUEST_PARTNER_PAL[qc.id] ?? 'Anubis'"
               :size="36"
+              :lang="lang"
             />
             <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px;">
               <span class="wb-pal-name-row" style="align-items: center;">
@@ -508,10 +536,10 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
                 />
                 {{
                   player.questProgress[qc.id]?.status === 'completed'
-                    ? '已完成'
+                    ? (isZh ? '已完成' : 'Completed')
                     : player.questProgress[qc.id]?.status === 'in_progress'
-                      ? '推进中'
-                      : '未触发'
+                      ? (isZh ? '推进中' : 'In Progress')
+                      : (isZh ? '未触发' : 'Not Started')
                 }}
               </span>
             </div>
@@ -530,7 +558,7 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
                 style="color: var(--wb-emerald); flex-shrink: 0;"
               />
               <Circle v-else :size="13" style="color: var(--wb-dim); flex-shrink: 0;" />
-              <span>{{ st.labelZh }}</span>
+              <span>{{ isZh ? st.labelZh : (st.labelEn || st.labelZh) }}</span>
             </div>
           </div>
         </div>
@@ -543,7 +571,7 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
         <strong style="font-size: 15px;">{{ isZh ? '临门一脚 · 差几只拿满 12 捕经验加成' : 'Near 12-Capture EXP Bonus' }}</strong>
         <span class="wb-muted">{{ isZh ? `共 ${nearTwelveSpecies.length} 种接近满捕` : `${nearTwelveSpecies.length} species remaining` }}</span>
       </div>
-      <div v-if="nearTwelveSpecies.length === 0" class="wb-muted">当前可见图鉴均已抓满 12 只或尚未开抓。</div>
+      <div v-if="nearTwelveSpecies.length === 0" class="wb-muted">{{ isZh ? '当前可见图鉴均已抓满 12 只或尚未开抓。' : 'All visible species have hit 12 captures or none captured yet.' }}</div>
       <div v-else class="wb-grid-6">
         <div
           v-for="item in nearTwelveSpecies.slice(0, 12)"
@@ -555,7 +583,7 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
           @click="emit('open-codex', item.species.id)"
           @keydown.enter.prevent="emit('open-codex', item.species.id)"
         >
-          <PalAvatar :species="item.species" :species-id="item.species.id" :size="40" />
+          <PalAvatar :species="item.species" :species-id="item.species.id" :size="40" :lang="lang" />
           <div style="flex: 1; min-width: 0;">
             <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
               <span class="wb-pal-name-row" style="flex: 1; min-width: 0;">
@@ -576,8 +604,8 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
               />
             </div>
             <div style="margin-top: 4px; display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 11.5px;">
-              <span class="wb-muted" style="font-size: 11.5px;">还差 {{ 12 - item.count }} 只满额经验</span>
-              <span style="color: #5eead4; font-size: 11px; flex-shrink: 0;">图鉴 ↗</span>
+              <span class="wb-muted" style="font-size: 11.5px;">{{ isZh ? `还差 ${12 - item.count} 只满额经验` : `${12 - item.count} left for bonus` }}</span>
+              <span style="color: #5eead4; font-size: 11px; flex-shrink: 0;">{{ isZh ? '图鉴 ↗' : 'Codex ↗' }}</span>
             </div>
           </div>
         </div>

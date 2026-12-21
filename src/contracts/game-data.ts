@@ -127,10 +127,13 @@ export interface QuestChainDef {
   /** 对应存档内前置触发条件，如击败对应高塔 Boss ID */
   prereqBossId?: string;
   rewardSummaryZh: string;
+  rewardSummaryEn?: string;
   steps: Array<{
     stepId: string;
     labelZh: string;
+    labelEn?: string;
     hintZh: string;
+    hintEn?: string;
   }>;
 }
 
@@ -146,6 +149,7 @@ export interface SchematicDef {
   isNewEndgame?: boolean;
   /** 掉落来源提示（如油田大宝箱 / 世界树宝箱 / 某 Alpha 头目） */
   dropSourceZh: string;
+  dropSourceEn?: string;
   iconPath?: string;
   relatedMarkerGuid?: string;
   unlockTechLevel?: number;
@@ -167,6 +171,7 @@ export interface SupremeBossAuditProfile {
   minAwakeningTier: number;
   minCondensationStar: number;
   keyMechanicsTipZh: string;
+  keyMechanicsTipEn?: string;
 }
 
 export type MapMarkerType =

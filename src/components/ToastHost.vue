@@ -2,6 +2,9 @@
 import { AlertTriangle, CheckCircle2, Info, X, XCircle } from 'lucide-vue-next';
 import { dismissToast, useToast, type ToastType } from '@/utils/toast';
 
+const props = defineProps<{
+  lang?: 'zh' | 'en';
+}>();
 const { toasts } = useToast();
 
 function iconFor(type: ToastType) {
@@ -28,7 +31,7 @@ function iconFor(type: ToastType) {
           <button
             type="button"
             class="wb-toast-close"
-            aria-label="关闭提示"
+            :aria-label="props.lang === 'en' ? 'Dismiss' : '关闭提示'"
             @click.stop="dismissToast(item.id)"
           >
             <X :size="13" />

@@ -1,0 +1,744 @@
+import type { VersionManifest } from '@/components/ChangelogModal.vue';
+import type {
+  BaseAuditResult,
+  BaseAuraPalStatus,
+  BaseBuffFacility,
+  BaseProductionEstimate,
+  BaseScoreDeduction,
+  BaseSustainabilityCheck,
+} from '@/contracts/workers';
+import type {
+  EndgameBossAuditReport,
+} from '@/utils/endgame-audit';
+
+/** Official English names for habitat map regions (habitats.json) */
+export const HABITAT_REGION_EN: Record<string, string> = {
+  帕洛斯主岛: 'Palpagos Islands',
+  樱岛: 'Sakurajima',
+  黑曜火山: 'Mt. Obsidian',
+  天坠之地: 'Feybreak',
+  干燥沙漠: 'Desiccated Desert',
+  白银灵峰: 'Astral Mountains',
+  天屿浮岛: 'Sunlit Isles',
+  世界树区域: 'World Tree',
+};
+
+/** Official English translations for habitats.json specialNote entries */
+export const HABITAT_SPECIAL_NOTE_EN: Record<string, string> = {
+  '特殊黄金变体 · 可通过特定事件/配种/收集途径获取':
+    'Special golden variant obtained through specific events, breeding, or collection.',
+  '仅限野外头目点位固定刷新（也可通过配种合成）':
+    'Spawns exclusively as a fixed field Alpha boss (also obtainable via breeding).',
+  '仅出没于地下城洞窟（或野外地下城随机刷新）与配种孵蛋':
+    'Found only inside dungeon caves (or random wild dungeon rooms) and via breeding eggs.',
+  '无常规野外分布 · 可通过配种合成或特定地下城/孵蛋获取':
+    'No standard wild spawns. Obtain via breeding, specific dungeons, or egg hatching.',
+  '团本召唤头目（石板祭坛召唤击败后获蛋）':
+    'Summoning Altar Raid Boss—defeat the summoned boss to earn its egg.',
+  '陨石坠落随机事件（樱岛 / 沙漠 / 雪山陨石区）或配种获取':
+    'Meteorite random event (Sakurajima / Desert / Astral Mountains) or breeding.',
+  '陨石坠落随机事件（天坠之地 / 高阶区域陨石事件）或配种获取':
+    'Meteorite random event (Feybreak / high-tier meteor zones) or breeding.',
+  '世界树 / 1.0+ 特殊区域地下城与配种孵蛋获取':
+    'World Tree / 1.0+ special region dungeons and breeding eggs.',
+  '无常规野外分布 · 可通过特殊配种公式合成或高阶蛋孵化':
+    'No standard wild spawns. Obtain via unique breeding combos or high-tier eggs.',
+  '团本召唤头目（贝菈诺娃石板祭坛召唤击败后获蛋）':
+    'Raid Boss—defeat Bellanoir at the Summoning Altar to receive its egg.',
+  '团本召唤头目（贝菈露洁石板祭坛召唤击败后获蛋）':
+    'Raid Boss—defeat Bellanoir Libero at the Summoning Altar to receive its egg.',
+  '团本召唤头目（杰诺多兰石板祭坛召唤击败后获蛋）':
+    'Raid Boss—defeat Xenolord at the Summoning Altar to receive its egg.',
+  '世界树 / 1.0+ 传说级特殊头目或固定配种获取':
+    'World Tree / 1.0+ Legendary special boss or unique breeding formula.',
+  '1.1 世界树终局「霸」级头目（击败 / 捕获获取）':
+    '1.1 World Tree Supreme-tier endgame boss (defeat or capture).',
+  '1.1 世界树「遗失的记忆」主线终局头目':
+    '1.1 World Tree "Lost Memory" main story final boss.',
+};
+
+/** Official English names for base facilities used in BaseOpsView & base-audit.core */
+export const FRIENDLY_FACILITY_EN: Record<string, string> = {
+  OilPump: 'Crude Oil Extractor',
+  OilPump02: 'High-Pressure Oil Extractor',
+  ElectricGenerator: 'Power Generator',
+  ElectricGenerator_Large: 'Large Power Generator',
+  AncientElectricGenerator: 'Ancient Generator',
+  ManualElectricGenerator: 'Hand-Crank Generator',
+  EnergyStorage_Electric: 'Electric Battery',
+  MonsterFarm: 'Ranch',
+  BreedFarm: 'Breeding Farm',
+  MultiElectricHatchingPalEggWithBreed: 'Ancient Breeding Chamber',
+  BlastFurnace: 'Primitive Furnace',
+  BlastFurnace2: 'Improved Furnace',
+  BlastFurnace3: 'Electric Furnace',
+  BlastFurnace4: 'Gigantic Furnace',
+  AncientBlastFurnace: 'Ancient Gigantic Furnace',
+  CookingStove: 'Cooking Pot',
+  ElectricKitchen: 'Electric Kitchen',
+  HugeKitchen: 'Large Electric Kitchen',
+  HighTechKitchen: 'High-Tech Kitchen',
+  Factory_Hard_01: 'Production Assembly Line',
+  Factory_Hard_02: 'Production Assembly Line II',
+  Factory_Hard_03: 'Advanced Assembly Line',
+  Factory_Hard_04: 'High-Tech Assembly Line',
+  WeaponFactory_Dirty_01: 'Weapon Assembly Line',
+  WeaponFactory_Dirty_02: 'Weapon Assembly Line II',
+  WeaponFactory_Dirty_03: 'Weapon Assembly Line III',
+  WeaponFactory_Dirty_04: 'Advanced Weapon Line',
+  SphereFactory_Black_01: 'Sphere Assembly Line',
+  SphereFactory_Black_02: 'Sphere Assembly Line II',
+  SphereFactory_Black_03: 'Sphere Assembly Line III',
+  SphereFactory_Black_04: 'Advanced Sphere Line',
+  MedicineFacility_02: 'Electric Medicine Workbench',
+  MedicineFacility_03: 'Advanced Medicine Bench',
+  StationDeforest: 'Logging Site',
+  StationDeforest2: 'Logging Site II',
+  StationDeforest3: 'Advanced Logging Site',
+  CopperPit: 'Ore Mining Site',
+  CopperPit_2: 'Ore Mining Site II',
+  Stonepit: 'Stone Pit',
+  StonePit: 'Stone Pit',
+  CoalPit: 'Coal Mine',
+  SulfurPit: 'Sulfur Mine',
+  QuartzPit: 'Pure Quartz Mine',
+  CrystalPit: 'Hexolite Quartz Mine',
+  Refrigerator: 'Refrigerator',
+  CoolerBox: 'Cooler Box',
+  CoolerPalFoodBox: 'Cold Feed Box',
+  PalFoodBox: 'Feed Box',
+  Spa: 'Hot Spring',
+  Spa2: 'High Quality Hot Spring',
+  Spa3: 'Japanese Hot Spring',
+  Ancient_Spa: 'Ancient Hot Spring',
+  HatchingPalEgg: 'Egg Incubator',
+  ElectricHatchingPalEgg: 'Electric Egg Incubator',
+  MultiElectricHatching: 'Large Electric Incubator',
+  Lab: 'Pal Labor Research Lab',
+  Clinic: 'Pal Clinic',
+  Ancient_Clinic: 'Ancient Civilization Clinic',
+  BaseCampWorkHard02: 'Advanced Monitoring Stand',
+  BaseCampWorkHard03: 'Ancient Monitoring Stand',
+  Expedition: 'Pal Expedition Station',
+  GlobalPalStorage: 'Global Palbox Terminal',
+  WorkSpeedIncrease1: 'Beta Wave Generator',
+  SanityDecrease1: 'Alpha Wave Generator',
+  MiningTool: 'Minecart',
+  Stump: 'Stump and Axe',
+  Silo: 'Silo',
+  Fountain: 'Fountain',
+  FlowerBed: 'Flower Bed',
+  ToolBoxV1: 'Large Toolbox',
+  Cauldron: 'Witch Cauldron',
+  OlympicCauldron: 'Flame Cauldron',
+  TransmissionTower: 'Electric Pylon',
+  Snowman: 'Snowman',
+  PalBoxV2: 'Palbox',
+};
+
+const WORK_ZH_TO_EN: Record<string, string> = {
+  生火: 'Kindling',
+  浇水: 'Watering',
+  播种: 'Planting',
+  发电: 'Electricity',
+  手工: 'Handiwork',
+  采集: 'Gathering',
+  伐木: 'Lumbering',
+  采矿: 'Mining',
+  采油: 'Oil',
+  制药: 'Medicine',
+  冷却: 'Cooling',
+  搬运: 'Transport',
+  牧场: 'Ranching',
+};
+
+const BUFF_FACILITY_EN: Record<string, { label: string; effect: string; note?: string }> = {
+  beta_wave: { label: 'Beta Wave Generator', effect: 'Base work speed +20%', note: 'Does not stack' },
+  alpha_wave: { label: 'Alpha Wave Generator', effect: 'SAN drain -20%', note: 'Does not stack with Shroomer Noct' },
+  adv_monitor: { label: 'Advanced / Ancient Monitor Stand', effect: 'Commands work & cuts SAN drain', note: '1.0/1.1 upgrade tiers' },
+  clinic: { label: 'Clinic / Ancient Clinic', effect: 'Assign Medicine Pal to cut SAN & illness', note: 'Requires active Medicine worker' },
+  research_lab: { label: 'Pal Labor Research Lab', effect: 'Permanent guild-wide work bonuses', note: 'Shared across guild—build 1 total' },
+  flame_cauldron: { label: 'Flame Cauldron', effect: 'Kindling +20%', note: 'Does not stack' },
+  fountain: { label: 'Fountain', effect: 'Watering +20%', note: 'Does not stack' },
+  silo: { label: 'Silo', effect: 'Planting +20%', note: 'Does not stack' },
+  transmission_tower: { label: 'Electric Pylon', effect: 'Electricity +20%', note: 'Does not stack' },
+  toolbox: { label: 'Large Toolbox', effect: 'Handiwork +20%', note: 'Does not stack' },
+  flower_bed: { label: 'Flower Bed', effect: 'Gathering +20%', note: 'Does not stack' },
+  stump_axe: { label: 'Stump and Axe', effect: 'Lumbering +20%', note: 'Does not stack' },
+  mining_tool: { label: 'Minecart', effect: 'Mining +20%', note: 'Does not stack' },
+  witch_cauldron: { label: 'Witch Cauldron', effect: 'Medicine +20%', note: 'Does not stack' },
+  snowman: { label: 'Snowman', effect: 'Cooling +20%', note: 'Does not stack' },
+};
+
+const AURA_PAL_EN: Record<string, { label: string; effect: string; stackRule: string }> = {
+  aura_work_emitflame: { label: 'Katress Ignis · Base Kindling +1', effect: 'Other base Pals gain +1 Kindling', stackRule: 'Does not stack' },
+  aura_work_watering: { label: 'Lio & Line · Base Watering +1', effect: 'Other base Pals gain +1 Watering', stackRule: 'Does not stack' },
+  aura_work_seeding: { label: 'Petallia · Base Planting +1', effect: 'Other base Pals gain +1 Planting', stackRule: 'Does not stack' },
+  aura_work_generateelectricity: { label: 'Sparkpup · Base Electricity +1', effect: 'Other base Pals gain +1 Electricity', stackRule: 'Does not stack' },
+  aura_work_handcraft: { label: 'Ribbuny · Base Handiwork +1', effect: 'Other base Pals gain +1 Handiwork', stackRule: 'Does not stack' },
+  aura_work_collection: { label: 'Clovey · Base Gathering +1', effect: 'Other base Pals gain +1 Gathering', stackRule: 'Does not stack' },
+  aura_work_deforest: { label: 'Eikthyrdeer Terra · Base Lumber +1', effect: 'Other base Pals gain +1 Lumbering', stackRule: 'Does not stack' },
+  aura_work_mining: { label: 'Cubettle · Base Mining +1', effect: 'Other base Pals gain +1 Mining', stackRule: 'Does not stack' },
+  aura_work_productmedicine: { label: 'Shroomina · Base Medicine +1', effect: 'Other base Pals gain +1 Medicine', stackRule: 'Does not stack' },
+  aura_work_cool: { label: 'Smokie Cryst · Base Cooling +1', effect: 'Other base Pals gain +1 Cooling', stackRule: 'Does not stack' },
+  aura_work_transport: { label: 'Wumpo · Base Transport +1', effect: 'Other base Pals gain +1 Transport', stackRule: 'Does not stack' },
+  aura_work_monsterfarm: { label: 'Cinnamoth · Base Ranching +1', effect: 'Other base Pals gain +1 Ranching', stackRule: 'Does not stack' },
+  aura_shroomer_dark: { label: 'Shroomer Noct · Base SAN Drain Down', effect: 'Reduces base SAN drain by 10–15% each', stackRule: 'Stacks up to 90% (no Alpha Wave stack)' },
+  aura_sweets_ground: { label: 'Woolipop Terra · Base Hunger Down', effect: 'Reduces base hunger drain by 15–25%', stackRule: 'Does not stack' },
+  aura_sweets: { label: 'Woolipop · Base Hunger Down', effect: 'Reduces base hunger drain by 10–20%', stackRule: 'Does not stack' },
+  aura_lullu: { label: 'Lullu · Crop Growth Speed', effect: 'Speeds up crop growth by 50–70%', stackRule: 'Diminishing returns past 2' },
+  aura_prunelia: { label: 'Prunelia · Crop Harvest Yield', effect: 'Boosts crop yield by 18–35% each', stackRule: 'Stacks with multiple' },
+  aura_braloha: { label: 'Braloha · Base Egg Rate', effect: 'Speeds up Breeding Farms by 20–50%', stackRule: 'Does not stack' },
+  aura_thunder_bird: { label: 'Dynamoff · Base Hatch Speed', effect: 'Speeds up Egg Incubators by 20–40%', stackRule: 'Does not stack' },
+  aura_sekhmet: { label: 'Sekhmet · Anubis Work Speed', effect: 'All Anubis in base gain +20–40% work speed', stackRule: 'Does not stack' },
+  aura_jellyfish_pair: { label: 'Jelliette + Jellroy · Watering Pair', effect: 'Together boost each other\'s Watering +50–120%', stackRule: 'Duo synergy · no stack' },
+  aura_king_whale: { label: 'Panthalus · Base Air Artillery', effect: 'Hovers overhead and bombards invading enemies', stackRule: 'Max 1 per base' },
+  aura_passive_babysitter: { label: 'Babysitter · Egg & Hatch Boost', effect: 'Base egg rate +30% & hatch speed +30% while stationed', stackRule: 'Base passive aura' },
+};
+
+const PROD_LABEL_EN: Record<string, { label: string; unit: string }> = {
+  oil: { label: 'Crude Oil', unit: 'barrels/hr' },
+  mine_copper: { label: 'Ore', unit: 'pcs/hr' },
+  mine_coal: { label: 'Coal', unit: 'pcs/hr' },
+  mine_sulfur: { label: 'Sulfur', unit: 'pcs/hr' },
+  mine_quartz: { label: 'Pure Quartz', unit: 'pcs/hr' },
+  mine_hexolite: { label: 'Hexolite Quartz', unit: 'pcs/hr' },
+  mine_sky_ore: { label: 'Sunlit / Coral Ore', unit: 'pcs/hr' },
+  mine_stone: { label: 'Stone', unit: 'pcs/hr' },
+  wood: { label: 'Wood', unit: 'logs/hr' },
+  food_crop: { label: 'Farm Crops', unit: 'items/hr' },
+  ranch_material: { label: 'Ranch Mats (Fluids/Wool/Oil)', unit: 'pcs/hr' },
+  ranch_food: { label: 'Ranch Food (Eggs/Milk/Honey)', unit: 'items/hr' },
+  handcraft: { label: 'Assembly Line Work Power', unit: 'power/hr' },
+  smelt: { label: 'Furnace & Kitchen Power', unit: 'power/hr' },
+};
+
+function translateWorkListZh(raw: string): string {
+  return raw
+    .replace(/生火|浇水|播种|发电|手工|采集|伐木|采矿|采油|制药|冷却|搬运|牧场/g, (m) => WORK_ZH_TO_EN[m] ?? m)
+    .replace(/、/g, ', ');
+}
+
+function translateInlineFacilities(raw: string): string {
+  let out = raw;
+  out = out.replace(/农田种植园/g, 'Plantation');
+  out = out.replace(/矿场\/农田\/牧场掉落物入箱/g, 'Mine / Farm / Ranch floor pickups');
+  for (const [zh, en] of Object.entries(FACILITY_ZH_TO_EN_MAP)) {
+    if (out.includes(zh)) out = out.split(zh).join(en);
+  }
+  return out.replace(/、/g, ', ').replace(/等$/g, ' etc.');
+}
+
+const FACILITY_ZH_TO_EN_MAP: Record<string, string> = {
+  原油提炼机: 'Oil Extractor',
+  高压采油机: 'High-Pressure Oil Extractor',
+  大型发电机: 'Large Generator',
+  古代发电机: 'Ancient Generator',
+  手摇发电机: 'Hand-Crank Generator',
+  发电机: 'Power Generator',
+  蓄电池: 'Battery',
+  家畜牧场: 'Ranch',
+  配种牧场: 'Breeding Farm',
+  古代巨型熔炉: 'Ancient Gigantic Furnace',
+  巨型熔炉: 'Gigantic Furnace',
+  电气炉: 'Electric Furnace',
+  改善后的炉: 'Improved Furnace',
+  原始熔炉: 'Primitive Furnace',
+  巨大电气厨房: 'Large Electric Kitchen',
+  电气厨房: 'Electric Kitchen',
+  高科技厨房: 'High-Tech Kitchen',
+  料理锅: 'Cooking Pot',
+  高级流水线工厂: 'Advanced Assembly Line',
+  高等文明工厂: 'High-Tech Assembly Line',
+  流水线工厂: 'Assembly Line',
+  高阶武器流水线: 'Advanced Weapon Line',
+  武器流水线: 'Weapon Line',
+  高阶帕鲁球工厂: 'Advanced Sphere Line',
+  帕鲁球流水线: 'Sphere Line',
+  高级制药台: 'Advanced Medicine Bench',
+  中级制药台: 'Electric Medicine Bench',
+  保冷饲料箱: 'Cold Feed Box',
+  保冷箱: 'Cooler Box',
+  冰箱: 'Refrigerator',
+  大型电气孵蛋器: 'Large Electric Incubator',
+  电气孵蛋器: 'Electric Incubator',
+  古代文明诊疗所: 'Ancient Clinic',
+  诊疗所: 'Clinic',
+};
+
+export function localizeBuffFacilityEn(b: BaseBuffFacility): BaseBuffFacility {
+  const m = BUFF_FACILITY_EN[b.id];
+  if (!m) return b;
+  let label = m.label;
+  let effect = m.effect;
+  if (b.id === 'adv_monitor') {
+    if (b.labelZh === '古代文明监控台') {
+      label = 'Ancient Monitoring Stand';
+      effect = 'Hologram command · Strong SAN relief (-15%)';
+    } else if (b.labelZh === '优质监控台') {
+      label = 'Advanced Monitoring Stand';
+      effect = 'Work command · SAN relief (-10%)';
+    }
+  } else if (b.id === 'clinic') {
+    if (b.labelZh === '古代文明诊疗所') {
+      label = 'Ancient Clinic';
+      effect = 'Top hygiene · Strong SAN/illness relief (-15%)';
+    } else if (b.labelZh === '诊疗所') {
+      label = 'Pal Clinic';
+      effect = 'Basic hygiene · SAN/illness relief (-8%)';
+    }
+  }
+  return { ...b, labelZh: label, effectZh: effect, noteZh: m.note };
+}
+
+export function localizeAuraEn(a: BaseAuraPalStatus): BaseAuraPalStatus {
+  const m = AURA_PAL_EN[a.id];
+  if (!m) return a;
+  let summary = a.activeEffectSummaryZh;
+  if (summary) {
+    summary = summary
+      .replace(/已生效 · 其余在岗帕鲁(.+) \+1 级/, (_, w) => `Active · Other Pals gain ${translateWorkListZh(w)} +1`)
+      .replace(/在岗 (\d+) 只 · SAN 消耗 -(\d+)%(（与α波取较大值）)?/, (_, n, pct, ov) => `Active (${n}) · SAN drain -${pct}%${ov ? ' (highest vs Alpha Wave)' : ''}`)
+      .replace(/已生效 · 全据点饱腹消耗 -(\d+)%/, 'Active · Hunger drain -$1%')
+      .replace(/在岗 (\d+) 只 · 农田综合提速约 \+(\d+)%/, 'Active ($1) · Crop speed +~$2%')
+      .replace(/在岗 (\d+) 只 · 农田收获量 \+(\d+)%/, 'Active ($1) · Crop yield +$2%')
+      .replace(/已生效 · 配种产蛋 \+(\d+)%(（本据点当前无配种牧场）)?/, (_, pct, noFarm) => `Active · Egg rate +${pct}%${noFarm ? ' (no Breeding Farm here)' : ''}`)
+      .replace(/已生效 · 孵化速度 \+(\d+)%/, 'Active · Hatch speed +$1%')
+      .replace(/已生效 · 正在增幅 (\d+) 只阿努比斯 \(\+(\d+)%\)/, 'Active · Boosting $1 Anubis (+$2%)')
+      .replace(/已在岗（当前据点暂无阿努比斯受加成）/, 'Stationed (no Anubis present)')
+      .replace(/双人已联动 · 浇水工速 \+(\d+)%/, 'Pair active · Watering speed +$1%')
+      .replace(/仅上阵其一，补齐另一只即可触发浇水联动/, 'Only 1 deployed—add partner to activate duo boost')
+      .replace(/已在岗 · 据点空防值守中/, 'Active · Air defense patrol')
+      .replace(/在岗 (\d+) 只携带「育婴师」· 产蛋\/孵化 \+30%/, 'Active ($1 with Babysitter) · Egg/Hatch +30%');
+  }
+  return { ...a, labelZh: m.label, effectZh: m.effect, stackRuleZh: m.stackRule, activeEffectSummaryZh: summary };
+}
+
+export function localizeProdEstimateEn(e: BaseProductionEstimate): BaseProductionEstimate {
+  const m = PROD_LABEL_EN[e.key];
+  const note = e.noteZh
+    .replace(/缺少发电机或发电帕鲁，采油机处于停摆状态/, 'No generator or Electric Pal—oil extractors stalled')
+    .replace(/电力覆盖约 (\d+)%，增配发电帕鲁或大型发电机可跑满/, 'Power coverage ~$1%—add Electric Pals or Large Generator')
+    .replace(/白昼满速，但入夜发电工休眠（蓄电池 ×(\d+) 可短时缓冲）/, 'Full speed by day; Electric Pals sleep at night (Battery ×$1 buffers)')
+    .replace(/供电充足 · (\d+) 台采油机稳定运转/, 'Power sufficient · $1 extractors running smoothly')
+    .replace(/无采矿在岗帕鲁，矿场闲置/, 'No Mining Pals stationed—site idle')
+    .replace(/矿场多于矿工（平均每矿不足 1 槽），实际会在各矿间轮流开采/, 'More mines than miners (<1 slot/site)—workers rotate')
+    .replace(/共 (\d+) 只采矿宠分摊 (\d+) 座矿场（(\d+) 槽），均分约 ([\d.]+) 槽\/矿；搬运偏弱易积矿/, '$1 miners across $2 sites ($3 slots, ~$4/site); low Transport backs up drops')
+    .replace(/共 (\d+) 只采矿宠分摊 (\d+) 座矿场（(\d+) 槽），均分约 ([\d.]+) 槽\/矿 · 最高 Lv\.(\d+)/, '$1 miners across $2 sites ($3 slots, ~$4/site) · Max Lv.$5')
+    .replace(/(\d+) 只采矿帕鲁驻扎（上限 (\d+) 槽）；搬运偏弱易积矿/, '$1 miners stationed (cap $2 slots); low Transport backs up drops')
+    .replace(/(\d+) 只采矿帕鲁驻扎（上限 (\d+) 槽） · 最高 Lv\.(\d+)/, '$1 miners stationed (cap $2 slots) · Max Lv.$3')
+    .replace(/无伐木在岗帕鲁/, 'No Lumbering Pals stationed')
+    .replace(/在岗伐木最高 Lv\.(\d+)（(\d+) 只 · 占用 (\d+)\/(\d+) 槽）/, 'Max Lumbering Lv.$1 ($2 Pals · $3/$4 slots)')
+    .replace(/农田链条缺少：(.+)，无法闭环收获/, (_, s) => `Missing farm link: ${translateWorkListZh(s)}`)
+    .replace(/共 (\d+) 块农田（播种 (\d+) · 浇水 (\d+) · 采集 (\d+)）/, '$1 farms (Plant $2 · Water $3 · Gather $4)')
+    .replace(/(\d+) 只素材型放牧帕鲁在岗（不计入口粮产出）/, '$1 material-type Ranch Pals (excluded from food output)')
+    .replace(/牧场暂无放牧帕鲁/, 'No Pals assigned to Ranch')
+    .replace(/(\d+) 只食材型放牧帕鲁在岗（牧场总槽位 (\d+)\/(\d+)）/, '$1 edible-crop Ranch Pals (slots $2/$3)')
+    .replace(/无手工在岗帕鲁，流水线队列无人推进/, 'No Handiwork Pals—assembly queues stalled')
+    .replace(/最高手工 Lv\.(\d+) · (\d+) 只在岗（按需制作球\/武器\/弹药）/, 'Max Handiwork Lv.$1 · $2 Pals (on-demand crafting)')
+    .replace(/无生火帕鲁，熔炉与厨房无法运作/, 'No Kindling Pals—furnaces & kitchens stalled')
+    .replace(/最高生火 Lv\.(\d+) · (\d+) 只在岗（按需烧锭\/做料理）/, 'Max Kindling Lv.$1 · $2 Pals (on-demand smelting/cooking)');
+
+  const formula = (e.formulaZh ?? '')
+    .replace(/(\d+) 台采油机上限 (\d+) 桶\/时 × 供电覆盖 (\d+)%（发电工力 (\d+) \/ 需 (\d+)，发电机 (\d+) · 蓄电池 (\d+)）/, '$1 extractors cap $2/hr × power $3% (gen power $4 / req $5, gens $6 · batteries $7)')
+    .replace(/共 (\d+) 只采矿宠分摊 (\d+) 座矿场（(\d+) 槽），均分约 ([\d.]+) 槽\/矿/, '$1 miners / $2 sites ($3 slots, ~$4/site)')
+    .replace(/(\d+) 只采矿帕鲁驻扎（上限 (\d+) 槽）/, '$1 miners ($2 slots cap)')
+    .replace(/均级 Lv\.([\d.]+) × /g, 'Avg Lv.$1 × ')
+    .replace(/词条均速 ([\d.]+)× × 建筑增益 ([\d.]+)× × 档位 ([\d.]+)×/g, 'Passives $1× × Buffs $2× × Mode $3×')
+    .replace(/(\d+) 有效工位 ×/, '$1 active slots ×')
+    .replace(/三环缺项：(.+)/, (_, s) => `Missing links: ${translateWorkListZh(s)}`)
+    .replace(/× 农田光环 ([\d.]+)×/, '× Farm aura $1×')
+    .replace(/春彩娘×/g, 'Lullu ×')
+    .replace(/梅莉姆×/g, 'Prunelia ×')
+    .replace(/播种 /g, 'Plant ')
+    .replace(/浇水 /g, 'Water ')
+    .replace(/采集 /g, 'Gather ')
+    .replace(/，上限 (\d+) 份\/时/, ' (cap $1/hr)')
+    .replace(/(\d+) 只素材放牧宠 × 基准 (\d+) 个\/时 × 建筑增益 ([\d.]+)× × 档位 ([\d.]+)×/, '$1 mat Pals × base $2/hr × buffs $3× × mode $4×')
+    .replace(/(\d+) 只食材放牧宠 × 基准 (\d+) 份\/时 × 建筑增益 ([\d.]+)× × 档位 ([\d.]+)×/, '$1 food Pals × base $2/hr × buffs $3× × mode $4×')
+    .replace(/当前无产蛋\/奶\/蜜的放牧帕鲁/, 'No edible-output Ranch Pals stationed')
+    .replace(/(\d+) 只手工宠累计等级权重 (\d+) ×/, '$1 Handiwork Pals total weight $2 ×')
+    .replace(/(\d+) 只生火宠累计等级权重 (\d+) ×/, '$1 Kindling Pals total weight $2 ×');
+
+  return {
+    ...e,
+    labelZh: m?.label ?? e.labelZh,
+    unitZh: m?.unit ?? e.unitZh,
+    noteZh: note,
+    formulaZh: formula,
+  };
+}
+
+export function localizeScoreDeductionEn(
+  d: BaseScoreDeduction,
+  speciesZhToEn?: Map<string, string>
+): BaseScoreDeduction {
+  const label = d.labelZh
+    .replace(/床位不足（缺 (\d+) 张）/, 'Insufficient beds (-$1)')
+    .replace(/缺少饲料箱/, 'Missing Feed Box')
+    .replace(/缺少温泉设施/, 'Missing Hot Spring')
+    .replace(/温泉数量偏少（(\d+)\/(\d+) 座）/, 'Too few Hot Springs ($1/$2)')
+    .replace(/耗电设施缺少发电机/, 'Powered structures missing generator')
+    .replace(/已建发电机但无发电帕鲁/, 'Generator built, no Electric Pal')
+    .replace(/供电能力偏紧/, 'Tight power capacity')
+    .replace(/发电缺少夜行值守/, 'No nocturnal Electric coverage')
+    .replace(/无搬运帕鲁（必掉矿）/, 'Zero Transport Pals (drops pile up)')
+    .replace(/搬运能力滞后于产出/, 'Transport lagging behind output')
+    .replace(/(\d+) 项工种无人负责/, '$1 work type(s) uncovered')
+    .replace(/(\d+) 项工种等级低于设施要求/, '$1 work type(s) below facility min Lv')
+    .replace(/(\d+) 项工种入夜停工风险/, '$1 work type(s) halt at night')
+    .replace(/(\d+) 只在岗帕鲁带负面词条/, '$1 worker(s) with negative passives');
+
+  const translateSpeciesList = (raw: string): string => {
+    if (!speciesZhToEn) return raw;
+    return raw
+      .split(/[、,，\s]+/)
+      .map((tok) => {
+        const clean = tok.trim();
+        if (!clean) return '';
+        return speciesZhToEn.get(clean) ?? clean;
+      })
+      .filter(Boolean)
+      .join(', ');
+  };
+
+  let reason = d.reasonZh
+    .replace(/实建 (\d+) 张床 < 在岗 (\d+) 只帕鲁/, '$1 beds built < $2 active workers')
+    .replace(/在岗 (\d+) 只帕鲁无饲料箱取食/, '$1 active Pals have no Feed Box')
+    .replace(/(\d+) 只在岗在当前档位下建议 ≥(\d+) 座温泉/, '$1 workers recommend ≥$2 Hot Springs at this mode')
+    .replace(/检测到 (\d+) 座耗电建筑（(.+)），发电覆盖为 0%/, (_, n, list) => `${n} powered structure(s) (${translateInlineFacilities(list)}), 0% power coverage`)
+    .replace(/供电覆盖 (\d+)% · 夜行发电覆盖 (\d+)%/, 'Power coverage $1% · Night Electric $2%')
+    .replace(/搬运总权 (\d+) < 建议值 (\d+)（产出总权 (\d+)）/, 'Transport score $1 < target $2 (harvest score $3)')
+    .replace(/空缺工种：(.+)（每项 -8 分，上限 -24）/, (_, ws) => `Uncovered: ${translateWorkListZh(ws)} (-8 ea, cap -24)`)
+    .replace(/当前Lv\.(\d+)\/需Lv\.(\d+)/g, 'Lv.$1/req Lv.$2')
+    .replace(/夜班覆盖 <50%：(.+)（当前检查口径：(.+)）/, (_, ws, mode) => `Night <50%: ${translateWorkListZh(ws)} (${mode.includes('严格') ? 'Strict 24h' : 'Critical night'})`)
+    .replace(/涉及：(.+)（每只 -2 分，上限 -8）/, (_, list) => `Pals: ${translateSpeciesList(list)} (-2 ea, cap -8)`);
+
+  reason = translateInlineFacilities(translateWorkListZh(reason)).replace(/等(?=[\s,.)）])/g, '');
+
+  return { ...d, labelZh: label, reasonZh: reason };
+}
+
+export function localizeSustainabilityEn(s: BaseSustainabilityCheck): BaseSustainabilityCheck {
+  const verdict = s.verdictZh
+    .replace(/存在硬伤 · 挂机易出问题/, 'Critical Gaps · Idle Risk')
+    .replace(/可运行 · 建议微调黄灯项/, 'Running · Review Yellow Checks')
+    .replace(/食宿电搬全闭环 · 安心 24h 挂机/, 'Self-Sustaining · Safe 24h Idle');
+  const summary = s.summaryZh
+    .replace(/下方标红项属于硬性缺口（缺床\/缺饲料箱\/缺供电帕鲁等），长时间离线挂机容易停产或生病。/, 'Red items are hard gaps (beds, Feed Box, power Pal). Extended idling risks stalls or illness.')
+    .replace(/核心设施可正常运转，但部分环节偏紧或需跨据点补粮，点开下方依据即可逐项核对。/, 'Core facilities operate cleanly, with minor capacity or external food notes below.')
+    .replace(/口粮、床位温泉、供电与搬运全部对照实档验证达标。/, 'Food, beds/springs, power, and transport all verify healthy against your save.');
+
+  const pillarLabelMap: Record<string, string> = {
+    food: 'Food Loop',
+    san: 'SAN & Comfort',
+    power: 'Power & Night Shift',
+    logistics: 'Transport & Drops',
+  };
+
+  return {
+    ...s,
+    verdictZh: verdict,
+    summaryZh: summary,
+    pillars: s.pillars.map((p) => ({
+      ...p,
+      labelZh: pillarLabelMap[p.key] ?? p.labelZh,
+      headlineZh: p.headlineZh
+        .replace(/口粮自给充足/, 'Food self-sufficient')
+        .replace(/缺少饲料箱（必饿病）/, 'No Feed Box (starvation risk)')
+        .replace(/无在岗消耗/, 'No active workers')
+        .replace(/专精副产基地 · 需外调口粮/, 'Outpost · supply food externally')
+        .replace(/依赖手动补粮/, 'Needs manual food restock')
+        .replace(/副产口粮不足自给 · 需补沙拉/, 'Food deficit · top up salads')
+        .replace(/口粮自产偏紧/, 'Tight local food output')
+        .replace(/食材充足（建议补厨房做沙拉）/, 'Ingredients OK (cook salads)')
+        .replace(/食宿与回 SAN 稳健/, 'Beds & SAN healthy')
+        .replace(/床位不足（缺 (\d+) 张）/, 'Missing $1 bed(s)')
+        .replace(/「残酷」超频下温泉严重不足/, 'Brutal mode lacks Hot Springs')
+        .replace(/温泉偏少（建议 (\d+) 座）/, 'Low Hot Springs (rec $1)')
+        .replace(/「残酷」档需常备药品与熟食/, 'Brutal mode needs meds & meals')
+        .replace(/无需供电（无耗电设施）/, 'No power needed')
+        .replace(/缺少发电机（耗电建筑停摆）/, 'Missing generator (stalled)')
+        .replace(/有发电机但无发电帕鲁/, 'Generator lacks Electric Pal')
+        .replace(/电力偏紧（覆盖 (\d+)%）/, 'Tight power ($1% coverage)')
+        .replace(/入夜依赖蓄电池缓冲/, 'Night relies on batteries')
+        .replace(/入夜易断电/, 'Blackout risk at night')
+        .replace(/24h 稳定供电/, '24h steady power')
+        .replace(/搬运与产出匹配/, 'Transport keeps up')
+        .replace(/无人搬运（必满地掉矿）/, 'No Transport Pals')
+        .replace(/搬运速度偏慢/, 'Transport lags output'),
+      metricText: (p.metricText ?? '')
+        .replace(/产 (\d+) \/ 耗 (\d+) 份\/时/, 'Out $1 / Use $2 /hr')
+        .replace(/床位 (\d+)\/(\d+) · 温泉 (\d+)/, 'Beds $1/$2 · Springs $3')
+        .replace(/0 座耗电设施/, '0 powered structures')
+        .replace(/覆盖 (\d+)% · (\d+) 座耗电/, '$1% covered · $2 powered')
+        .replace(/搬运权 (\d+) \/ 需 (\d+)/, 'Transport $1 / req $2'),
+      detailZh: translateInlineFacilities(
+        p.detailZh
+          .replace(/农田\+牧场食材约 (\d+) 份\/时，覆盖在岗 (\d+) 只消耗（(\d+) 份\/时）。/, 'Farms/Ranch produce ~$1/hr, covering $2 workers ($3/hr).')
+          .replace(/在岗帕鲁没有饲料箱取食，挂机短时间内就会触发饥饿与生病。/, 'Workers have no Feed Box and will starve quickly while idling.')
+          .replace(/当前据点无驻扎打工帕鲁。/, 'No working Pals assigned here.')
+          .replace(/该据点无自产农田（全员 (\d+) 只耗粮约 (\d+) 份\/时），定期从主基地搬沙拉入饲料箱即可。/, 'No local crops ($1 Pals consume ~$2/hr)—restock salads periodically.')
+          .replace(/仅计入真实可食用产出 (\d+) 份\/时，低于全员消耗 (\d+) 份\/时(且缺少厨房加工熟食)?。/, (_, a, b, noK) => `Edible output ${a}/hr is below ${b}/hr demand${noK ? ' with no kitchen' : ''}.`)
+          .replace(/生食材自产 (\d+) 份\/时已超消耗，补座料理锅\/厨房做沙拉可同步提升工速与回 SAN。/, 'Raw food ($1/hr) exceeds demand—add a kitchen to cook Salads for speed & SAN.')
+          .replace(/床位 (\d+)\/(\d+)[、,，]\s*温泉 (\d+) 座( \+ 全据点降SAN -(\d+)%)?[、,，]满足当前强度挂机恢复。/, (_, b, w, sp, _x, pct) => `${b}/${w} beds, ${sp} springs${pct ? ` + base SAN -${pct}%` : ''}—sufficient for idling.`)
+          .replace(/帕鲁无床睡觉会持续掉 SAN，很快引发抑郁、骨折或偷懒。/, 'Pals without beds drain SAN fast and develop injuries or slacking.')
+          .replace(/残酷档 SAN 消耗翻倍，(\d+) 只在岗建议至少 (\d+) 座高阶温泉（当前 (\d+) 座）。/, 'Brutal mode doubles SAN drain; $1 Pals recommend ≥$2 springs (currently $3).')
+          .replace(/当前 (\d+) 座温泉，(卖力档下)?高强度挂机容易出现 SAN 偏低（建 α波\/诊疗所或放菇波可降低需求）。/, '$1 springs may struggle under load—add Alpha Wave, Clinic, or Shroomer Noct.')
+          .replace(/温泉与减 SAN 配置达标，但残酷超频仍会加速伤病，建议常备诊疗所\/药品柜并喂高级料理。/, 'Springs meet targets, but Brutal mode still causes illness—stock meds and high-tier food.')
+          .replace(/该据点未放置耗电建筑，无断电停产风险。/, 'No powered buildings placed; zero blackout risk.')
+          .replace(/实建 (\d+) 座耗电设施（(.+)），但未检测到发电机。/, '$1 powered buildings ($2), no generator found.')
+          .replace(/已建发电机 (\d+) 座( \+ 蓄电池 (\d+) 座)?，但在岗发电帕鲁为 0，(\d+) 座耗电建筑无法补电。/, (_, g, _x, b, d) => `${g} generator(s)${b ? ` + ${b} battery` : ''}, but 0 Electric Pals—${d} buildings stalled.`)
+          .replace(/有效发电工力 (\d+) \/ 估算需求 (\d+)，建议补高阶发电帕鲁或大型发电机。/, 'Gen power $1 / req $2—add higher-level Electric Pals or Large Generators.')
+          .replace(/白昼供电充足，但发电夜班覆盖仅 (\d+)%(（当前有 (\d+) 座蓄电池缓冲）)?。/, (_, pct, _x, b) => `Day power OK, night Electric coverage only ${pct}%${b ? ` (${b} batteries buffer)` : ''}.`)
+          .replace(/(\d+) 座发电机( \+ (\d+) 座蓄电池)? \+ 夜行发电覆盖 (\d+)%，驱动全部 (\d+) 座耗电建筑。/, (_, g, _x, b, pct, d) => `${g} gen(s)${b ? ` + ${b} battery` : ''} + ${pct}% night coverage powering all ${d} buildings.`)
+          .replace(/在岗 (\d+) 只搬运帕鲁（权重 (\d+) ≥ 需求 (\d+)），掉落物可及时入箱。/, '$1 Transport Pals (score $2 ≥ target $3) keep drops cleared.')
+          .replace(/矿场\/农田\/牧场持续产出（权重 (\d+)），但搬运帕鲁为 0，挂机易堆积卡顿。/, 'Active output (score $1) with 0 Transport Pals will pile up on the ground.')
+          .replace(/产出总权 (\d+) 需搬运权 ≥(\d+)（当前 (\d+)），建议增配高阶搬运工。/, 'Output score $1 needs Transport ≥$2 (currently $3).')
+      ),
+      evidenceTags: (p.evidenceTags ?? []).map((t) =>
+        translateInlineFacilities(
+          t
+            .replace(/厨房\/料理锅 ×/, 'Kitchen ×')
+            .replace(/饲料箱 ×/, 'Feed Box ×')
+            .replace(/总食量点 /, 'Hunger pts ')
+            .replace(/棉花糖光环 -(\d+)% 饱腹消耗/, 'Woolipop -$1% hunger')
+            .replace(/词条折算食量 /, 'Passive-adj pts ')
+            .replace(/农田 ×(\d+)（~(\d+)\/时）/, 'Farms ×$1 (~$2/hr)')
+            .replace(/食材放牧 (\d+) 只（~(\d+)\/时）/, 'Food Ranch ×$1 (~$2/hr)')
+            .replace(/素材放牧 (\d+) 只（不产口粮）/, 'Mat Ranch ×$1 (no food)')
+            .replace(/帕鲁床 /, 'Beds ')
+            .replace(/温泉 ×(\d+)（建议 ≥(\d+)）/, 'Springs ×$1 (rec ≥$2)')
+            .replace(/古代文明温泉 ×/, 'Ancient Spring ×')
+            .replace(/和风温泉 ×/, 'JP Spring ×')
+            .replace(/菇波光环（降SAN -(\d+)%( · 覆盖α波)?）/, (_, p1, ov) => `Shroomer Noct (-${p1}% SAN${ov ? ' · overrides Alpha' : ''})`)
+            .replace(/α波发生器（降SAN -(\d+)%）/, 'Alpha Wave (-$1% SAN)')
+            .replace(/进阶监控台（降SAN -(\d+)%）/, 'Monitor Stand (-$1% SAN)')
+            .replace(/诊疗所卫生（降SAN -(\d+)%）/, 'Clinic (-$1% SAN)')
+            .replace(/高掉SAN词条\(恶魔之手等\) (\d+) 只/, 'High-SAN-drain Pals ×$1')
+            .replace(/负面词条帕鲁 (\d+) 只/, 'Negative-passive Pals ×$1')
+            .replace(/发电机 ×/, 'Generators ×')
+            .replace(/蓄电池 ×/, 'Batteries ×')
+            .replace(/发电帕鲁 (\d+) 只（夜行 (\d+)）/, 'Electric Pals $1 (nocturnal $2)')
+            .replace(/等共 (\d+) 座耗电/, ' ($1 powered total)')
+            .replace(/搬运帕鲁 (\d+) 只（最高 Lv\.(\d+)）/, 'Transport Pals $1 (max Lv.$2)')
+            .replace(/搬运权 (\d+) \/ 目标 ≥(\d+)/, 'Transport $1 / goal ≥$2')
+            .replace(/产出总权 /, 'Output score ')
+        )
+      ),
+    })),
+  };
+}
+
+export function localizeBaseAuditEn(
+  r: BaseAuditResult,
+  speciesZhToEn?: Map<string, string>
+): BaseAuditResult {
+  return {
+    ...r,
+    scoreBreakdown: r.scoreBreakdown?.map((d) => localizeScoreDeductionEn(d, speciesZhToEn)),
+    activeBuffs: r.activeBuffs?.map(localizeBuffFacilityEn),
+    buffFacilityChecklist: r.buffFacilityChecklist?.map(localizeBuffFacilityEn),
+    baseAuraChecklist: r.baseAuraChecklist?.map(localizeAuraEn),
+    productionEstimates: r.productionEstimates?.map(localizeProdEstimateEn),
+    sustainability: r.sustainability ? localizeSustainabilityEn(r.sustainability) : r.sustainability,
+    workBreakdown: r.workBreakdown.map((w) => ({
+      ...w,
+      demandFacilityNames: w.demandFacilityNames?.map(translateInlineFacilities),
+      topIdleCandidates: w.topIdleCandidates.map((c) => ({
+        ...c,
+        reason: c.reason.replace(/工速\+/g, 'Work +').replace(/夜行不断工/g, 'Nocturnal 24h'),
+      })),
+    })),
+  };
+}
+
+export function localizeBreedingNoteEn(raw: string): string {
+  return raw
+    .replace(/未在静态图鉴中找到该目标帕鲁。/, 'Target Pal species not found in static database.')
+    .replace(/仓库暂缺全部必带词条（「([^」]+)」），以下仅按目标物种规划合成路径。/, 'Box lacks all required passives ($1)—planning species synthesis only.')
+    .replace(/仓库暂缺「([^」]+)」词条，以下按当前最高可凑齐词条规划。/, 'Box currently lacks $1—planning best achievable passive overlap.')
+    .replace(/已在 1~(\d+) 代内找到 (\d+) 条真实配种方案（最优 (\d+) 代 · 预估 (\d+) 蛋糕/, 'Found $2 breeding route(s) within 1–$1 gen (best $3 gen · ~$4 cakes')
+    .replace(/，最高命中 (\d+)\/(\d+) 个必带词条/, ', up to $1/$2 passives')
+    .replace(/（需补抓 (\d+) 种野生亲代）/, ' (catch $1 wild parent)')
+    .replace(/（已自动跳过 (\d+) 只 Mod 物种）/, ' (skipped $1 Mod Pal(s))')
+    .replace(/，扩展 \d+ 节点/g, '')
+    .replace(/）。$/, ').')
+    .replace(/「([^」]+)」仅支持同种自交或固定配方，当前库存缺少对应亲代组合/, '$1 only breeds via same-species or fixed recipes; missing required pair in box')
+    .replace(/仅使用当前仓库库存时，在 (\d+) 代内未找到可合成「([^」]+)」的合法配种链（可尝试放宽代数上限或关闭「仅用已有库存」）/, 'No inventory-only route to $2 within $1 gen (try higher depth or turn off Inventory Only)')
+    .replace(/在 (\d+) 代与预算内暂未找到合成「([^」]+)」的可行路线/, 'No route found to $2 within $1 gen and search budget');
+}
+
+const EL_ZH_TO_EN: Record<string, string> = {
+  无: 'Neutral',
+  火: 'Fire',
+  水: 'Water',
+  雷: 'Electric',
+  草: 'Grass',
+  冰: 'Ice',
+  龙: 'Dragon',
+  地: 'Ground',
+  暗: 'Dark',
+};
+
+function translateElementsZh(raw: string): string {
+  return raw.replace(/无|火|水|雷|草|冰|龙|地|暗/g, (m) => EL_ZH_TO_EN[m] ?? m);
+}
+
+export function localizeCheckTagEn(tag: string): string {
+  return tag
+    .replace(/替补位顶替/, 'Alt substitute')
+    .replace(/一二阶双克制/, 'Dual-phase counter')
+    .replace(/一阶克制/, 'P1 counter')
+    .replace(/二阶属性克制/, 'P2 counter')
+    .replace(/属性克制/, 'Counter element')
+    .replace(/技能果实克制/, 'Fruit counter')
+    .replace(/版本团战强宠/, 'Meta raid pick')
+    .replace(/带续航防暴毙/, 'Lifesteal sustain')
+    .replace(/(\d+)★ 满配/, '$1★ maxed')
+    .replace(/(\d+)★ 满级伙伴光环/, '$1★ max Partner Aura')
+    .replace(/(\d+)★ 满级光环/, '$1★ max aura')
+    .replace(/(\d+) 条战斗词条/, '$1 combat passives')
+    .replace(/(\d+) 条战斗虹词/, '$1 rainbow combat')
+    .replace(/(\d+) 战词/, '$1 combat')
+    .replace(/(\d+) 虹战/, '$1 rainbow')
+    .replace(/高个体 IV (\d+)/, 'High IV $1')
+    .replace(/觉醒\+(\d+)/, 'Awaken +$1')
+    .replace(/(\d+) 条玩家增益词条/, '$1 player-buff passives')
+    .replace(/(\d+) 条保命\/防词条/, '$1 survival passives')
+    .replace(/仓库未持有该体系槽位帕鲁/, 'Missing slot Pal in box')
+    .replace(/差满级（Lv\.(\d+)\/(\d+)）/, 'Near cap (Lv.$1/$2)')
+    .replace(/等级差距大（Lv\.(\d+)\/(\d+)）/, 'Low level (Lv.$1/$2)')
+    .replace(/等级偏低（Lv\.(\d+)\/(\d+)）/, 'Low level (Lv.$1/$2)')
+    .replace(/等级偏低（Lv\.(\d+)，放出来转属易被秒）/, 'Low Lv.$1 (fragile when summoned)')
+    .replace(/等级偏低（Lv\.(\d+)）/, 'Low Lv.$1')
+    .replace(/浓缩不足（(\d+)\/(\d+)★，光环倍率未拉满）/, 'Needs $1/$2★ (aura incomplete)')
+    .replace(/浓缩不足（(\d+)\/(\d+)★）/, 'Condense $1/$2★')
+    .replace(/浓缩未满（(\d+)\/(\d+)★，直接影响增伤倍率）/, 'Condense $1/$2★ (cuts buff)')
+    .replace(/战斗词条不足（(\d+)\/(\d+) 条）/, 'Combat passives $1/$2')
+    .replace(/战词不足（(\d+)\/(\d+)）/, 'Combat $1/$2')
+    .replace(/缺高阶战斗虹词（(\d+)\/(\d+)）/, 'Rainbow combat $1/$2')
+    .replace(/个体偏低（均值 (\d+)，建议 ≥(\d+)）/, 'Low IV (avg $1, rec ≥$2)')
+    .replace(/个体偏低（均值 (\d+)）/, 'Low IV (avg $1)')
+    .replace(/个体过低（均值 (\d+)，需吃果实拉高）/, 'Very low IV (avg $1—use fruits)')
+    .replace(/未觉醒（高难\/【霸】核心主C需完成觉醒）/, 'Unawakened (required for Hard/Supreme)')
+    .replace(/玩家增益词条不足（(\d+)\/(\d+)，推荐突袭\/铁壁\/装填\/特殊体质）/, 'Player buffs $1/$2 (Vanguard/Stronghold/Reload/Mutant)')
+    .replace(/缺少突袭\/铁壁\/装填\/特殊体质等玩家光环词条/, 'Missing player aura passives')
+    .replace(/保命词条偏少（(\d+)\/(\d+)，建议守护圣盾\/金刚\/特殊体质）/, 'Survival passives $1/$2 (Aegis/Diamond/Mutant)')
+    .replace(/含陷阱技（(.+)）/, 'Trap skill ($1)')
+    .replace(/非克制属性（推荐 (.+)）/, (_, els) => `Off-element (rec ${translateElementsZh(els)})`)
+    .replace(/缺克制输出（推荐 (.+) 或吃 T0 果实）/, (_, els) => `No counter (rec ${translateElementsZh(els)} or T0 fruit)`);
+}
+
+export function localizePhaseMatchEn(raw: string): string {
+  const map: Record<string, string> = {
+    泛用输出: 'General DPS',
+    一二阶双克: 'Dual-phase counter',
+    一阶克制: 'P1 counter',
+    属性克制: 'Counter element',
+    二阶克制: 'P2 counter',
+    果实克制: 'Fruit counter',
+    '炮台/高面板': 'Turret / Stat stick',
+    T0果实泛用: 'T0 fruit flex',
+  };
+  return map[raw] ?? raw;
+}
+
+export function localizeEndgameVerdictEn(
+  report: EndgameBossAuditReport,
+  bestCompLabelEn?: string,
+  tierLabelEn?: string,
+  bossShortEn?: string
+): { label: string; detail: string } {
+  const lvl = report.verdictLevel;
+  const tier = report.tier;
+  const isExtreme = tier.key === 'supreme' || (tier.key === 'hard' && tier.bossLevel >= 100);
+  if (report.mode === 'party') {
+    const best = report.comps[report.bestCompIndex];
+    const cLabel = bestCompLabelEn ?? best?.comp.labelZh ?? '';
+    if (lvl === 'ready') {
+      return {
+        label: isExtreme ? 'Squad Ready · Confirm Souls & Gear' : 'Squad Ready · Clear to Engage',
+        detail: `Best fit "${cLabel}" meets 5/5 slots (avg ${best?.compScore ?? 0}%). Verify souls, armor, and food below before entering.`,
+      };
+    }
+    if (lvl === 'close') {
+      return {
+        label: 'Nearly Ready · Fill Remaining Gaps',
+        detail: `Best fit "${cLabel}" has ${best?.readySlotCount ?? 0}/5 ready (${best?.ownedSlotCount ?? 0}/5 owned). Finish flagged stars/passives below.`,
+      };
+    }
+    if (lvl === 'early') {
+      return {
+        label: isExtreme ? 'Transitional · Far from Hard/Supreme' : 'Early Squad · Needs Levels & Stars',
+        detail: isExtreme
+          ? `${best?.ownedSlotCount ?? 0}/5 owned, only ${best?.readySlotCount ?? 0}/5 ready. ${tierLabelEn ?? tier.labelZh} (Lv.${tier.bossLevel}) is an apex endgame check—build souls and rainbows first.`
+          : `${best?.ownedSlotCount ?? 0}/5 owned, ${best?.readySlotCount ?? 0}/5 ready. Push 4★ condensation and core passives first.`,
+      };
+    }
+    return {
+      label: isExtreme ? 'Apex Endgame Check · Big Gap' : 'Missing Core Squad Members',
+      detail: `Recommended "${cLabel}" currently has ${best?.ownedSlotCount ?? 0}/5 owned and ${best?.readySlotCount ?? 0}/5 ready. Jump directly to Breeding to fill missing slots.`,
+    };
+  }
+
+  // raid_army
+  const minReady = tier.minRaidReadyCount ?? 12;
+  if (lvl === 'ready') {
+    return {
+      label:
+        tier.key === 'ultra'
+          ? `Army Ready (${report.readyCount}/15 · ${report.backupReadyCount} backups)`
+          : `Army Ready (${report.readyCount}/15 ready)`,
+      detail:
+        tier.key === 'ultra'
+          ? `${report.readyCount} starters ready with ${report.backupReadyCount} ready backups in Palbox. Confirm max souls and strip trap skills before summoning.`
+          : `${report.readyCount}/15 starters meet the bar. Summon at a dedicated empty raid base.`,
+    };
+  }
+  if (lvl === 'close') {
+    return {
+      label: `Almost Ready (${report.readyCount}/15 ready · ${report.partialCount} partial)`,
+      detail: `Finish stars, levels, and trap-skill swaps on the ${report.partialCount} partial fighters to pass ${minReady}/15.`,
+    };
+  }
+  if (lvl === 'early') {
+    return {
+      label:
+        tier.key === 'ultra'
+          ? `Army Below Ultra Bar (${report.readyCount}/15 ready)`
+          : `Army In Progress (${report.readyCount}/15 · ${report.partialCount} partial)`,
+      detail:
+        tier.key === 'ultra'
+          ? `Ultra slabs hit ${tier.damageReductionPct}% DR & ${tier.attackMultPct}% ATK. Clear Normal first and mass-breed maxed counter armies.`
+          : 'Mass-breed 10–15 counter-element Pals before summoning.',
+    };
+  }
+  return {
+    label: `Raid Army Not Built (${report.readyCount}/15 ready)`,
+    detail: `Very few Pals match "${bossShortEn ?? report.boss.shortNameZh} · ${tierLabelEn ?? tier.labelZh}". Start breeding the recommended army species below.`,
+  };
+}
+
+export function getEnglishVersionManifest(appVersion: string, base: VersionManifest): VersionManifest {
+  const isV1 = base.version === '1.0.0' || !base.title;
+  if (!isV1) return base;
+  return {
+    ...base,
+    title: 'Launch Release: Full 1.1 Support, Base Telemetry & Co-op / Mod Ready',
+    highlights: [
+      'Local Read-Only & One-Click Hot Update: Drop your world save folder in the browser (no uploads, never modifies saves); the Windows portable .exe bundles offline UI + live sync, with in-app one-click hot updates and silent restart.',
+      '1.1 Progress & Real-Box Breeding: Track 8 Tower Boss recruits, World Tree story, 280 Legendary/Epic schematics, and 12-capture bonuses; solve 1–4 gen breeding paths from your actual Palbox & Global Palbox slots.',
+      'Base Production & 8K Dual Maps: Auto-detects base roles with Normal / Hard / Brutal monitor stand simulation, hourly output estimates, and 24h idle checks; 8K Palpagos & World Tree maps group missing pins by nearest fast travel.',
+      'Co-op Guild Scoping & Mod Safety: Multiplayer saves isolate private boxes and bases to the active player/guild (one-click switch to Server View), while safely displaying custom Mod species, passives, and structures.',
+    ],
+    history: [
+      {
+        version: appVersion,
+        date: base.releasedAt || '2026-12-18',
+        title: 'Launch Release: Full 1.1 Support, Base Telemetry & Co-op / Mod Ready',
+        summary: 'Shipped World Tree dark-emerald theme, hourly base production & work-mode simulation, 8K dual-map progress loading, co-op guild scoping, Mod compatibility, and Windows one-click CNB hot updates.',
+      },
+    ],
+  };
+}

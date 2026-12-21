@@ -466,6 +466,12 @@ body,
   color: #ecfdf5;
 }
 
+.wb-lang-btn {
+  padding: 0 9px;
+  gap: 5px;
+  color: #d6e2df;
+}
+
 .wb-status-chip {
   display: inline-flex;
   align-items: center;
@@ -2366,166 +2372,6 @@ body,
   .wb-help-trigger-label {
     display: none;
   }
-}
-
-/* 演示动画教程弹窗播放器与分步卡 */
-.wb-guide-live-banner {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  padding: 9px 13px;
-  border-radius: 10px;
-  background: linear-gradient(90deg, rgba(45, 212, 191, 0.14), rgba(14, 24, 27, 0.92));
-  border: 1px solid rgba(45, 212, 191, 0.36);
-}
-
-.wb-guide-live-badge {
-  padding: 2px 8px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 700;
-  background: rgba(45, 212, 191, 0.22);
-  border: 1px solid rgba(45, 212, 191, 0.55);
-  color: #5eead4;
-  flex-shrink: 0;
-}
-
-.wb-guide-stage {
-  border-radius: 12px;
-  overflow: hidden;
-  background: #060b0d;
-  border: 1px solid rgba(148, 179, 174, 0.24);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
-}
-
-.wb-guide-video {
-  width: 100%;
-  display: block;
-  aspect-ratio: 16 / 10;
-  max-height: 560px;
-  object-fit: contain;
-  background: #070d0f;
-  cursor: pointer;
-}
-
-.wb-guide-fallback {
-  height: 240px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  padding: 20px;
-  text-align: center;
-}
-
-.wb-guide-controls {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 7px 11px;
-  background: rgba(9, 17, 19, 0.96);
-  border-top: 1px solid rgba(148, 179, 174, 0.16);
-}
-
-.wb-guide-ctrl-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 26px;
-  border-radius: 7px;
-  border: 1px solid rgba(148, 179, 174, 0.22);
-  background: rgba(148, 179, 174, 0.08);
-  color: #e6f1ee;
-  cursor: pointer;
-  flex-shrink: 0;
-}
-
-.wb-guide-ctrl-btn:hover {
-  border-color: rgba(45, 212, 191, 0.55);
-  background: rgba(45, 212, 191, 0.16);
-}
-
-.wb-guide-speed-btn {
-  height: 24px;
-  padding: 0 8px;
-  border-radius: 6px;
-  border: 1px solid rgba(148, 179, 174, 0.22);
-  background: rgba(148, 179, 174, 0.08);
-  color: #cbd5e1;
-  font-size: 11px;
-  font-weight: 600;
-  cursor: pointer;
-  flex-shrink: 0;
-}
-
-.wb-guide-speed-btn:hover {
-  border-color: rgba(45, 212, 191, 0.52);
-  color: #5eead4;
-}
-
-.wb-guide-track {
-  position: relative;
-  flex: 1;
-  height: 6px;
-  border-radius: 99px;
-  background: rgba(148, 179, 174, 0.18);
-  cursor: pointer;
-  overflow: visible;
-}
-
-.wb-guide-fill {
-  height: 100%;
-  border-radius: 99px;
-  background: linear-gradient(90deg, #0d9488, #2dd4bf, #f3c86b);
-  transition: width 0.1s linear;
-}
-
-.wb-guide-marker {
-  position: absolute;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: #f0fdfa;
-  border: 1.5px solid #0d1619;
-  pointer-events: none;
-}
-
-.wb-guide-steps {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-}
-
-@media (max-width: 760px) {
-  .wb-guide-steps {
-    grid-template-columns: 1fr;
-  }
-}
-
-.wb-guide-step-card {
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: rgba(14, 24, 27, 0.78);
-  border: 1px solid rgba(148, 179, 174, 0.16);
-  cursor: pointer;
-  text-align: left;
-  transition: all 0.16s ease;
-}
-
-.wb-guide-step-card:hover {
-  border-color: rgba(45, 212, 191, 0.42);
-  background: rgba(18, 32, 35, 0.9);
-}
-
-.wb-guide-step-card.is-active {
-  border-color: rgba(45, 212, 191, 0.7);
-  background: linear-gradient(180deg, rgba(45, 212, 191, 0.16), rgba(13, 25, 28, 0.95));
-  box-shadow: 0 0 14px rgba(45, 212, 191, 0.14);
 }
 
 .wb-page-sub {

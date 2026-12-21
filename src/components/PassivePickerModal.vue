@@ -33,11 +33,13 @@ const sortBy = ref<'tier' | 'owned_desc' | 'name'>('tier');
 const page = ref(1);
 const pageSize = 30;
 
-const sortOptions = [
-  { label: '品质优先（虹 → 金 → 白）', value: 'tier' },
-  { label: '仓库持有最多优先', value: 'owned_desc' },
-  { label: '按中文名称排序', value: 'name' },
-];
+const isZh = computed(() => props.lang === 'zh');
+
+const sortOptions = computed(() => [
+  { label: isZh.value ? '品质优先（虹 → 金 → 白）' : 'Tier (Rainbow → Gold → White)', value: 'tier' },
+  { label: isZh.value ? '仓库持有最多优先' : 'Most Owned First', value: 'owned_desc' },
+  { label: isZh.value ? '按中文名称排序' : 'Name (A–Z)', value: 'name' },
+]);
 
 const hasActiveFilters = computed(
   () =>
@@ -88,7 +90,7 @@ const filteredPassives = computed(() => {
         return (TIER_ORDER[a.tier] ?? 9) - (TIER_ORDER[b.tier] ?? 9);
       }
       if (sortBy.value === 'name') {
-        return a.nameZh.localeCompare(b.nameZh, 'zh-Hans-CN');
+        return isZh.value ? a.nameZh.localeCompare(b.nameZh, 'zh-Hans-CN') : a.nameEn.localeCompare(b.nameEn, 'en');
       }
       const tierDiff = (TIER_ORDER[a.tier] ?? 9) - (TIER_ORDER[b.tier] ?? 9);
       if (tierDiff !== 0) return tierDiff;
@@ -140,13 +142,13 @@ function clearAll() {
 function tierMeta(tier: PassiveRankTier): { label: string; type: 'info' | 'warning' | 'default' | 'error' } {
   switch (tier) {
     case 'rainbow':
-      return { label: '虹色词条', type: 'info' };
+      return { label: isZh.value ? '虹色词条' : 'Rainbow', type: 'info' };
     case 'gold':
-      return { label: '金色词条', type: 'warning' };
+      return { label: isZh.value ? '金色词条' : 'Gold', type: 'warning' };
     case 'negative':
-      return { label: '负面词条', type: 'error' };
+      return { label: isZh.value ? '负面词条' : 'Negative', type: 'error' };
     default:
-      return { label: '常规词条', type: 'default' };
+      return { label: isZh.value ? '常规词条' : 'Standard', type: 'default' };
   }
 }
 </script>
@@ -157,7 +159,7 @@ function tierMeta(tier: PassiveRankTier): { label: string; type: 'info' | 'warni
     preset="card"
     :bordered="false"
     style="width: min(940px, 94vw); background: #0e1619; border: 1px solid rgba(148, 179, 174, 0.22);"
-    :title="`选择期望必带词条（严格上限 ${maxCount} 个）`"
+    :title="isZh ? `选择期望必带词条（严格上限 ${maxCount} 个）` : `Select Required Passives (Max ${maxCount})`"
     @update:show="(v) => emit('update:show', v)"
   >
     <div style="display: flex; flex-direction: column; gap: 12px;">
@@ -167,7 +169,7 @@ function tierMeta(tier: PassiveRankTier): { label: string; type: 'info' | 'warni
       >
         <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px;">
           <span class="wb-muted" style="font-size: 12px;">
-            已选槽位（<b class="tabular-nums" :style="{ color: isFull ? 'var(--wb-gold)' : 'var(--wb-accent)' }">{{ selectedIds.length }}/{{ maxCount }}</b>）：
+            {{ isZh ? '已选槽位（' : 'Slots (' }}<b class="tabular-nums" :style="{ color: isFull ? 'var(--wb-gold)' : 'var(--wb-accent)' }">{{ selectedIds.length }}/{{ maxCount }}</b>{{ isZh ? '）：' : '):' }}
           </span>
           <span
             v-for="pid in selectedIds"
@@ -178,7 +180,7 @@ function tierMeta(tier: PassiveRankTier): { label: string; type: 'info' | 'warni
             <button
               type="button"
               style="border: none; background: transparent; color: #94a3b8; cursor: pointer; padding: 2px; display: inline-flex;"
-              title="移除词条"
+              :title="isZh ? '移除词条' : 'Remove passive'"
               @click="removePassive(pid)"
             >
               <X :size="12" />
@@ -189,13 +191,13 @@ function tierMeta(tier: PassiveRankTier): { label: string; type: 'info' | 'warni
             :key="`empty-${emptyIdx}`"
             style="padding: 3px 10px; border-radius: 6px; border: 1px dashed rgba(148, 163, 184, 0.25); font-size: 11.5px; color: var(--wb-dim);"
           >
-            空槽位
+            {{ isZh ? '空槽位' : 'Empty' }}
           </span>
         </div>
 
         <n-button v-if="selectedIds.length > 0" size="tiny" quaternary type="error" @click="clearAll">
           <template #icon><Trash2 :size="12" /></template>
-          清空已选
+          {{ isZh ? '清空已选' : 'Clear All' }}
         </n-button>
       </div>
 
@@ -205,7 +207,7 @@ function tierMeta(tier: PassiveRankTier): { label: string; type: 'info' | 'warni
           v-model:value="keyword"
           clearable
           size="small"
-          placeholder="搜索词条名称或属性效果（如 工匠、传说、移速、夜行）"
+          :placeholder="isZh ? '搜索词条名称或属性效果（如 工匠、传说、移速、夜行）' : 'Search passive name or effect (e.g. Artisan, Legend, Swift)'"
           style="flex: 1; min-width: min(220px, 100%);"
         >
           <template #prefix><Search :size="14" style="color: var(--wb-muted);" /></template>
@@ -218,26 +220,32 @@ function tierMeta(tier: PassiveRankTier): { label: string; type: 'info' | 'warni
 
         <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer; user-select: none;">
           <n-switch v-model:value="ownedOnly" size="small" />
-          <span class="wb-muted">仅仓库持有</span>
+          <span class="wb-muted">{{ isZh ? '仅仓库持有' : 'Owned Only' }}</span>
         </label>
 
         <n-button v-if="hasActiveFilters" size="tiny" quaternary type="info" @click="resetFilters">
           <template #icon><RotateCcw :size="12" /></template>
-          重置
+          {{ isZh ? '重置' : 'Reset' }}
         </n-button>
       </div>
 
       <!-- 品质 + 用途快捷标签 -->
       <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;">
         <div class="wb-chip-strip" style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center; max-width: 100%;">
-          <span class="wb-muted" style="font-size: 12px;">品质：</span>
+          <span class="wb-muted" style="font-size: 12px;">{{ isZh ? '品质：' : 'Tier:' }}</span>
           <button
-            v-for="item in [
+            v-for="item in isZh ? [
               { id: 'all', label: '全部' },
               { id: 'rainbow', label: '虹色' },
               { id: 'gold', label: '金色' },
               { id: 'white', label: '常规' },
               { id: 'negative', label: '负面' },
+            ] : [
+              { id: 'all', label: 'All' },
+              { id: 'rainbow', label: 'Rainbow' },
+              { id: 'gold', label: 'Gold' },
+              { id: 'white', label: 'Standard' },
+              { id: 'negative', label: 'Negative' },
             ]"
             :key="item.id"
             type="button"
@@ -250,15 +258,22 @@ function tierMeta(tier: PassiveRankTier): { label: string; type: 'info' | 'warni
         </div>
 
         <div class="wb-chip-strip" style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center; max-width: 100%;">
-          <span class="wb-muted" style="font-size: 12px;">用途：</span>
+          <span class="wb-muted" style="font-size: 12px;">{{ isZh ? '用途：' : 'Role:' }}</span>
           <button
-            v-for="item in [
+            v-for="item in isZh ? [
               { id: 'all', label: '全部' },
               { id: 'work_speed', label: '工速' },
               { id: 'move_speed', label: '移速' },
               { id: 'attack', label: '攻击' },
               { id: 'defense', label: '防御' },
               { id: 'nocturnal', label: '夜行' },
+            ] : [
+              { id: 'all', label: 'All' },
+              { id: 'work_speed', label: 'Work SPD' },
+              { id: 'move_speed', label: 'Move SPD' },
+              { id: 'attack', label: 'ATK' },
+              { id: 'defense', label: 'DEF' },
+              { id: 'nocturnal', label: 'Nocturnal' },
             ]"
             :key="item.id"
             type="button"
@@ -274,8 +289,9 @@ function tierMeta(tier: PassiveRankTier): { label: string; type: 'info' | 'warni
       <!-- 分页头 -->
       <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
         <span class="wb-muted" style="font-size: 12px;">
-          共 <b class="tabular-nums" style="color: var(--wb-text);">{{ filteredPassives.length }}</b> 个词条
-          <template v-if="isFull"> · <span style="color: var(--wb-gold);">已达 {{ maxCount }} 个上限，取消任一已选词条后可替换</span></template>
+          <template v-if="isZh">共 <b class="tabular-nums" style="color: var(--wb-text);">{{ filteredPassives.length }}</b> 个词条</template>
+          <template v-else><b class="tabular-nums" style="color: var(--wb-text);">{{ filteredPassives.length }}</b> passives</template>
+          <template v-if="isFull"> · <span style="color: var(--wb-gold);">{{ isZh ? `已达 ${maxCount} 个上限，取消任一已选词条后可替换` : `Max ${maxCount} reached—remove one to swap` }}</span></template>
         </span>
         <n-pagination
           v-if="filteredPassives.length > pageSize"
@@ -342,17 +358,17 @@ function tierMeta(tier: PassiveRankTier): { label: string; type: 'info' | 'warni
           </div>
 
           <div v-if="(ownedPassiveCounts[p.id] ?? 0) > 0" style="font-size: 11px; color: var(--wb-emerald);">
-            当前存档持有 {{ ownedPassiveCounts[p.id] }} 只帕鲁带有此词条
+            {{ isZh ? `当前存档持有 ${ownedPassiveCounts[p.id]} 只帕鲁带有此词条` : `Owned by ${ownedPassiveCounts[p.id]} Pal(s) in box` }}
           </div>
           <div v-else style="font-size: 11px; color: var(--wb-dim);">
-            当前存档暂未持有此词条
+            {{ isZh ? '当前存档暂未持有此词条' : 'Not currently owned in box' }}
           </div>
         </button>
       </div>
 
       <div style="display: flex; justify-content: flex-end; gap: 8px; padding-top: 4px; border-top: 1px solid var(--wb-border);">
         <n-button type="info" size="small" @click="emit('update:show', false)">
-          完成（已选 {{ selectedIds.length }}/{{ maxCount }}）
+          {{ isZh ? `完成（已选 ${selectedIds.length}/${maxCount}）` : `Done (${selectedIds.length}/${maxCount})` }}
         </n-button>
       </div>
     </div>

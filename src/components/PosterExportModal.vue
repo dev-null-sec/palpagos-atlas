@@ -366,7 +366,7 @@ function downloadPoster() {
   a.href = posterDataUrl.value;
   a.download = `palpagos-atlas-report.png`;
   a.click();
-  toast.success('高清一图流名片已保存为 PNG');
+  toast.success(isZh.value ? '高清一图流名片已保存为 PNG' : 'Poster saved as PNG');
 }
 
 async function copyPoster() {
@@ -377,12 +377,12 @@ async function copyPoster() {
     if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
       copied.value = true;
-      toast.success('已复制高清名片图片到剪贴板');
+      toast.success(isZh.value ? '已复制高清名片图片到剪贴板' : 'Poster copied to clipboard');
       window.setTimeout(() => (copied.value = false), 2000);
     }
   } catch {
     // 某些浏览器或非 HTTPS 上下文不支持写入图片剪贴板，回退下载即可
-    toast.info('当前浏览器不支持直接写入图片剪贴板，已自动转为下载 PNG');
+    toast.info(isZh.value ? '当前浏览器不支持直接写入图片剪贴板，已自动转为下载 PNG' : 'Clipboard image blocked—downloaded PNG instead');
     downloadPoster();
   }
 }

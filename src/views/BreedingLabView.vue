@@ -24,6 +24,12 @@ import {
   type BreedingPresetCategory,
 } from '@/data/breeding-presets';
 import { getPassiveAcquisition } from '@/data/acquisition-meta';
+import {
+  BREEDING_PRESET_CAT_EN,
+  BREEDING_PRESET_EN,
+  PASSIVE_ACQ_CHANNEL_EN,
+} from '@/i18n/data-en';
+import { localizeBreedingNoteEn } from '@/i18n/engine-en';
 import PassiveBadge from '@/components/PassiveBadge.vue';
 import PalAvatar from '@/components/PalAvatar.vue';
 import PalElementIcons from '@/components/PalElementIcons.vue';
@@ -47,6 +53,24 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'locate-pal', pal: ParsedPalInstance): void;
 }>();
+
+const isZh = computed(() => props.lang === 'zh');
+
+function presetCategoryLabel(cat: { key: BreedingPresetCategory; label: string }): string {
+  return isZh.value ? cat.label : (BREEDING_PRESET_CAT_EN[cat.key] ?? cat.label);
+}
+
+function presetLabel(p: BreedingPreset): string {
+  return isZh.value ? p.label : (BREEDING_PRESET_EN[p.id]?.label ?? p.label);
+}
+
+function presetRoleTag(p: BreedingPreset): string {
+  return isZh.value ? p.roleTag : (BREEDING_PRESET_EN[p.id]?.roleTag ?? p.roleTag);
+}
+
+function presetTip(p: BreedingPreset): string {
+  return isZh.value ? p.tip : (BREEDING_PRESET_EN[p.id]?.tip ?? p.tip);
+}
 
 const activeSubTab = ref<'breeding' | 'lookup'>(props.initialSubTab || 'breeding');
 const targetSpeciesId = ref(props.initialTargetSpeciesId || 'Anubis');
@@ -251,9 +275,16 @@ const surgeryDirectSelected = computed(() =>
       if (!def) return null;
       const acq = getPassiveAcquisition(def);
       if (!acq.surgeryDirect) return null;
-      return { id: pid, nameZh: def.nameZh, note: acq.implantNoteZh ?? acq.shortTagZh };
+      const chEn = PASSIVE_ACQ_CHANNEL_EN[acq.channel];
+      return {
+        id: pid,
+        name: isZh.value ? def.nameZh : def.nameEn,
+        note: isZh.value
+          ? (acq.implantNoteZh ?? acq.shortTagZh)
+          : (chEn?.implantNote ?? chEn?.shortTag ?? acq.shortTagZh),
+      };
     })
-    .filter((x): x is { id: string; nameZh: string; note: string } => Boolean(x))
+    .filter((x): x is { id: string; name: string; note: string } => Boolean(x))
 );
 
 const nonSurgerySelectedCount = computed(
@@ -422,6 +453,24 @@ function topSpeciesWorks(sp?: PalSpecies): Array<{ type: WorkSuitabilityType; le
 }
 
 const lookupPickerTitle = computed(() => {
+  if (!isZh.value) {
+    switch (lookupPickerField.value) {
+      case 'A':
+        return 'Select Parent A (Base / Source)';
+      case 'B':
+        return 'Select Parent B (Partner)';
+      case 'T':
+        return 'Select Target Child Pal';
+      case 'REQ':
+        return 'Require One Parent Species (Optional)';
+      case 'CHAIN_SRC':
+        return 'Select Starting Pal (Passive Source)';
+      case 'CHAIN_TGT':
+        return 'Select Final Target Pal';
+      default:
+        return 'Select Pal';
+    }
+  }
   switch (lookupPickerField.value) {
     case 'A':
       return '选择亲代 A（母本 / 起点）';
@@ -481,7 +530,7 @@ function onLookupPickerClear() {
 const passiveLabels = computed<Record<string, string>>(() => {
   const out: Record<string, string> = {};
   for (const p of props.gameData.passives) {
-    out[p.id] = p.nameZh;
+    out[p.id] = isZh.value ? p.nameZh : p.nameEn;
   }
   return out;
 });
@@ -523,6 +572,7 @@ watch(
     prioritizeHighIv.value,
     maxGenerations.value,
     props.save.pals.length,
+    props.lang,
   ],
   () => {
     void runSolve();
@@ -547,34 +597,45 @@ function nodeParentNames(node: BreedingStepNode, allNodes: BreedingStepNode[]): 
   const pa = allNodes.find((x) => x.stepId === node.parentAStepId);
   const pb = allNodes.find((x) => x.stepId === node.parentBStepId);
   if (!pa || !pb) return null;
-  const na = speciesMap.value.get(pa.speciesId)?.nameZh ?? pa.speciesId;
-  const nb = speciesMap.value.get(pb.speciesId)?.nameZh ?? pb.speciesId;
+  const na = formatSpeciesDisplayName(pa.speciesId, speciesMap.value, props.lang);
+  const nb = formatSpeciesDisplayName(pb.speciesId, speciesMap.value, props.lang);
   return `${na} × ${nb}`;
 }
 
 function formatLocation(pal: ParsedPalInstance): string {
   if (pal.location.kind === 'palbox') {
-    return `帕鲁箱 P${pal.location.boxPage ?? '?'}-${pal.location.boxSlot ?? '?'}`;
+    return isZh.value
+      ? `帕鲁箱 P${pal.location.boxPage ?? '?'}-${pal.location.boxSlot ?? '?'}`
+      : `Palbox P${pal.location.boxPage ?? '?'}-${pal.location.boxSlot ?? '?'}`;
   }
   if (pal.location.kind === 'global_storage') {
-    return `全局箱 P${pal.location.boxPage ?? '?'}-${pal.location.boxSlot ?? '?'}`;
+    return isZh.value
+      ? `全局箱 P${pal.location.boxPage ?? '?'}-${pal.location.boxSlot ?? '?'}`
+      : `Global P${pal.location.boxPage ?? '?'}-${pal.location.boxSlot ?? '?'}`;
   }
-  if (pal.location.kind === 'base') return '据点在岗';
-  if (pal.location.kind === 'party') return '随身队伍';
-  return '其他位置';
+  if (pal.location.kind === 'base') return isZh.value ? '据点在岗' : 'Base';
+  if (pal.location.kind === 'party') return isZh.value ? '随身队伍' : 'Party';
+  return isZh.value ? '其他位置' : 'Other';
 }
+
+const displayResultNote = computed(() => {
+  const raw = result.value?.note ?? '';
+  if (!raw) return '';
+  const cleaned = raw.replace(/剪枝搜索中/g, '').replace(/，扩展 \d+ 节点/g, '');
+  return isZh.value ? cleaned : localizeBreedingNoteEn(cleaned);
+});
 </script>
 
 <template>
   <div style="display: flex; flex-direction: column; gap: 16px;">
     <div class="wb-page-header" style="margin-bottom: 0;">
-      <h1 class="wb-page-title">配种计算器</h1>
+      <h1 class="wb-page-title">{{ isZh ? '配种计算器' : 'Breeding Calculator' }}</h1>
       <div class="wb-inline-metrics">
-        <span>仓库 <b>{{ save.pals.length }}</b> 只可配</span>
+        <span>{{ isZh ? '仓库' : 'Box' }} <b>{{ save.pals.length }}</b> {{ isZh ? '只可配' : 'Pals' }}</span>
         <span class="wb-sep">·</span>
-        <span><b>{{ gameData.species.length }}</b> 物种配方</span>
+        <span><b>{{ gameData.species.length }}</b> {{ isZh ? '物种配方' : 'Species' }}</span>
         <span class="wb-sep">·</span>
-        <span><b>{{ gameData.uniqueCombos.length }}</b> 固定组合</span>
+        <span><b>{{ gameData.uniqueCombos.length }}</b> {{ isZh ? '固定组合' : 'Unique Combos' }}</span>
       </div>
     </div>
 
@@ -586,7 +647,7 @@ function formatLocation(pal: ParsedPalInstance): string {
         :class="{ 'is-active': activeSubTab === 'breeding' }"
         @click="activeSubTab = 'breeding'"
       >
-        <span>仓库词条路线</span>
+        <span>{{ isZh ? '仓库词条路线' : 'Box Passive Routes' }}</span>
       </button>
       <button
         type="button"
@@ -595,7 +656,7 @@ function formatLocation(pal: ParsedPalInstance): string {
         :class="{ 'is-active': activeSubTab === 'lookup' }"
         @click="activeSubTab = 'lookup'"
       >
-        <span>配种公式正反查</span>
+        <span>{{ isZh ? '配种公式正反查' : 'Formula Lookup' }}</span>
       </button>
     </div>
 
@@ -606,8 +667,8 @@ function formatLocation(pal: ParsedPalInstance): string {
           <div style="display: flex; flex-direction: column; gap: 9px; margin-bottom: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--wb-border);">
             <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;">
               <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-                <span class="wb-muted" style="font-size: 12px;">毕业词条预设：</span>
-                <div class="wb-preset-cats" role="tablist" aria-label="毕业预设分类">
+                <span class="wb-muted" style="font-size: 12px;">{{ isZh ? '毕业词条预设：' : 'Endgame Presets:' }}</span>
+                <div class="wb-preset-cats" role="tablist" :aria-label="isZh ? '毕业预设分类' : 'Preset categories'">
                   <button
                     v-for="cat in BREEDING_PRESET_CATEGORIES"
                     :key="cat.key"
@@ -618,12 +679,12 @@ function formatLocation(pal: ParsedPalInstance): string {
                     :aria-selected="presetCategory === cat.key"
                     @click="presetCategory = cat.key; hidePresetTooltip(); dismissedPresetId = null"
                   >
-                    {{ cat.label }}
+                    {{ presetCategoryLabel(cat) }}
                   </button>
                 </div>
               </div>
               <span class="wb-muted tabular-nums" style="font-size: 11.5px;">
-                共 {{ BREEDING_PRESETS.length }} 套 1.1 实机毕业方案 · 悬停看配招思路
+                {{ isZh ? `共 ${BREEDING_PRESETS.length} 套 1.1 实机毕业方案 · 悬停看配招思路` : `${BREEDING_PRESETS.length} 1.1 builds · hover for details` }}
               </span>
             </div>
 
@@ -643,9 +704,10 @@ function formatLocation(pal: ParsedPalInstance): string {
                   :species-id="preset.speciesId"
                   :size="22"
                   :show-element="false"
+                  :lang="lang"
                 />
-                <span class="wb-preset-chip-name">{{ preset.label }}</span>
-                <span class="wb-preset-chip-tag">{{ preset.roleTag }}</span>
+                <span class="wb-preset-chip-name">{{ presetLabel(preset) }}</span>
+                <span class="wb-preset-chip-tag">{{ presetRoleTag(preset) }}</span>
               </button>
             </div>
 
@@ -656,10 +718,10 @@ function formatLocation(pal: ParsedPalInstance): string {
                 role="tooltip"
                 :style="{ left: `${hoveredPresetPos.left}px`, top: `${hoveredPresetPos.top}px` }"
               >
-                <strong style="color: #f8fafc;">{{ hoveredPreset.label }}（{{ hoveredPreset.roleTag }}）</strong>
-                <div style="color: #cbd5e1;">{{ hoveredPreset.tip }}</div>
+                <strong style="color: #f8fafc;">{{ presetLabel(hoveredPreset) }} ({{ presetRoleTag(hoveredPreset) }})</strong>
+                <div style="color: #cbd5e1;">{{ presetTip(hoveredPreset) }}</div>
                 <div style="color: #5eead4;">
-                  词条：{{ hoveredPreset.passiveIds.map((pid) => passiveMap.get(pid)?.nameZh ?? pid).join(' · ') }}
+                  {{ isZh ? '词条：' : 'Passives: ' }}{{ hoveredPreset.passiveIds.map((pid) => (isZh ? passiveMap.get(pid)?.nameZh : passiveMap.get(pid)?.nameEn) ?? pid).join(' · ') }}
                 </div>
               </div>
             </Teleport>
@@ -669,14 +731,14 @@ function formatLocation(pal: ParsedPalInstance): string {
           <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 14px; align-items: stretch;">
             <!-- 目标帕鲁弹窗按钮 -->
             <div style="display: flex; flex-direction: column; gap: 6px;">
-              <div class="wb-muted" style="font-size: 12px;">目标子代帕鲁</div>
+              <div class="wb-muted" style="font-size: 12px;">{{ isZh ? '目标子代帕鲁' : 'Target Child Pal' }}</div>
               <button
                 type="button"
                 class="wb-picker-trigger"
                 @click="showPalPicker = true"
               >
                 <div style="display: flex; align-items: center; gap: 11px; min-width: 0;">
-                  <PalAvatar :species="targetSpeciesObj" :species-id="targetSpeciesId" :size="44" />
+                  <PalAvatar :species="targetSpeciesObj" :species-id="targetSpeciesId" :size="44" :lang="lang" />
                   <div style="min-width: 0;">
                     <div style="display: flex; align-items: center; gap: 6px;">
                       <span class="wb-pal-name-row">
@@ -690,14 +752,16 @@ function formatLocation(pal: ParsedPalInstance): string {
                       </span>
                     </div>
                     <div class="wb-muted" style="font-size: 12px; margin-top: 2px;">
-                      仓库现有 {{ ownedSpeciesCounts[targetSpeciesObj?.id ?? targetSpeciesId] ?? 0 }} 只 ·
-                      配种值 {{ targetSpeciesObj?.combiRank ?? '?' }} ·
-                      {{ targetSpeciesObj?.allowRegularBreeding ? '常规可合成' : '仅限同种/固定配方' }}
+                      {{
+                        isZh
+                          ? `仓库现有 ${ownedSpeciesCounts[targetSpeciesObj?.id ?? targetSpeciesId] ?? 0} 只 · 配种值 ${targetSpeciesObj?.combiRank ?? '?'} · ${targetSpeciesObj?.allowRegularBreeding ? '常规可合成' : '仅限同种/固定配方'}`
+                          : `${ownedSpeciesCounts[targetSpeciesObj?.id ?? targetSpeciesId] ?? 0} owned · Rank ${targetSpeciesObj?.combiRank ?? '?'} · ${targetSpeciesObj?.allowRegularBreeding ? 'Regular breeding' : 'Same/Unique only'}`
+                      }}
                     </div>
                   </div>
                 </div>
                 <span style="display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--wb-accent); white-space: nowrap; flex-shrink: 0;">
-                  更换 <ChevronDown :size="14" />
+                  {{ isZh ? '更换' : 'Change' }} <ChevronDown :size="14" />
                 </span>
               </button>
             </div>
@@ -706,11 +770,11 @@ function formatLocation(pal: ParsedPalInstance): string {
             <div style="display: flex; flex-direction: column; gap: 6px;">
               <div style="display: flex; justify-content: space-between; align-items: center;">
                 <span class="wb-muted" style="font-size: 12px;">
-                  期望必带词条（<b class="tabular-nums" style="color: var(--wb-text);">{{ requiredPassiveIds.length }}/4</b>）
+                  {{ isZh ? '期望必带词条' : 'Desired Passives' }} (<b class="tabular-nums" style="color: var(--wb-text);">{{ requiredPassiveIds.length }}/4</b>)
                 </span>
                 <n-button v-if="requiredPassiveIds.length >= 4" size="tiny" quaternary type="info" @click="showPassivePicker = true">
                   <template #icon><SlidersHorizontal :size="12" /></template>
-                  更换词条
+                  {{ isZh ? '更换词条' : 'Edit Passives' }}
                 </n-button>
               </div>
               <div
@@ -725,7 +789,7 @@ function formatLocation(pal: ParsedPalInstance): string {
                   <button
                     type="button"
                     class="wb-icon-close-btn"
-                    title="移除该词条"
+                    :title="isZh ? '移除该词条' : 'Remove passive'"
                     @click="removeRequiredPassive(pid)"
                   >
                     <X :size="12" />
@@ -738,10 +802,10 @@ function formatLocation(pal: ParsedPalInstance): string {
                   class="wb-add-passive-btn"
                   @click="showPassivePicker = true"
                 >
-                  <Plus :size="13" /> 添加词条（余 {{ 4 - requiredPassiveIds.length }}）
+                  <Plus :size="13" /> {{ isZh ? `添加词条（余 ${4 - requiredPassiveIds.length}）` : `Add Passive (${4 - requiredPassiveIds.length} left)` }}
                 </button>
                 <span v-else class="wb-muted" style="font-size: 11.5px; color: var(--wb-gold);">
-                  已满 4/4 个词条上限
+                  {{ isZh ? '已满 4/4 个词条上限' : '4/4 passive slots full' }}
                 </span>
               </div>
             </div>
@@ -750,19 +814,33 @@ function formatLocation(pal: ParsedPalInstance): string {
           <!-- 帕鲁手术台省蛋糕智能提示：自动识别可手术台直打词条 -->
           <div v-if="surgeryDirectSelected.length > 0" class="wb-surgery-tip-bar">
             <div style="flex: 1; min-width: min(260px, 100%); font-size: 12px; line-height: 1.55; color: #cbd5e1;">
-              <strong style="color: #5eead4;">帕鲁手术台省蛋糕提示：</strong>
-              <span>
+              <strong style="color: #5eead4;">{{ isZh ? '帕鲁手术台省蛋糕提示：' : 'Surgery Table Cake-Saver Tip:' }}</strong>
+              <span v-if="isZh">
                 <b
                   v-for="(item, idx) in surgeryDirectSelected"
                   :key="item.id"
                   style="color: #eef2f4; font-weight: 600;"
-                >{{ item.nameZh }}<span class="wb-muted" style="font-weight: 400;">（{{ item.note }}）</span>{{ idx < surgeryDirectSelected.length - 1 ? '、' : '' }}</b>
+                >{{ item.name }}<span class="wb-muted" style="font-weight: 400;">（{{ item.note }}）</span>{{ idx < surgeryDirectSelected.length - 1 ? '、' : '' }}</b>
                 可在 Lv.38 帕鲁手术台直接植入。
                 <template v-if="nonSurgerySelectedCount > 0">
                   配种只需先锁住其余 <b>{{ nonSurgerySelectedCount }}</b> 条词条，成品再上手术台补齐即可大幅省蛋糕。
                 </template>
                 <template v-else>
                   当前所选词条全部支持手术台直打，配出目标物种后直接上手术台即可。
+                </template>
+              </span>
+              <span v-else>
+                <b
+                  v-for="(item, idx) in surgeryDirectSelected"
+                  :key="item.id"
+                  style="color: #eef2f4; font-weight: 600;"
+                >{{ item.name }} <span class="wb-muted" style="font-weight: 400;">({{ item.note }})</span>{{ idx < surgeryDirectSelected.length - 1 ? ', ' : '' }}</b>
+                can be implanted directly at the Lv.38 Surgery Table.
+                <template v-if="nonSurgerySelectedCount > 0">
+                  Breed only the other <b>{{ nonSurgerySelectedCount }}</b> passive(s) and implant these afterward to save cakes.
+                </template>
+                <template v-else>
+                  All selected passives are Surgery-implantable—just breed the species first.
                 </template>
               </span>
             </div>
@@ -774,7 +852,7 @@ function formatLocation(pal: ParsedPalInstance): string {
               style="flex-shrink: 0;"
               @click="stripSurgeryPassivesForBreeding"
             >
-              仅配其余 {{ nonSurgerySelectedCount }} 条（省蛋糕）
+              {{ isZh ? `仅配其余 ${nonSurgerySelectedCount} 条（省蛋糕）` : `Breed ${nonSurgerySelectedCount} Only` }}
             </n-button>
           </div>
 
@@ -782,27 +860,33 @@ function formatLocation(pal: ParsedPalInstance): string {
           <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--wb-border);">
             <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 14px;">
               <div style="display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-                <span class="wb-muted" style="white-space: nowrap; font-size: 12px;">搜索深度：</span>
+                <span class="wb-muted" style="white-space: nowrap; font-size: 12px;">{{ isZh ? '搜索深度：' : 'Max depth:' }}</span>
                 <n-radio-group v-model:value="maxGenerations" size="small">
-                  <n-radio-button :value="2">2 代</n-radio-button>
-                  <n-radio-button :value="3">3 代</n-radio-button>
-                  <n-radio-button :value="4">4 代</n-radio-button>
+                  <n-radio-button :value="2">{{ isZh ? '2 代' : '2 gen' }}</n-radio-button>
+                  <n-radio-button :value="3">{{ isZh ? '3 代' : '3 gen' }}</n-radio-button>
+                  <n-radio-button :value="4">{{ isZh ? '4 代' : '4 gen' }}</n-radio-button>
                 </n-radio-group>
               </div>
 
               <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer; user-select: none;">
                 <n-switch v-model:value="inventoryOnly" size="small" />
-                <span class="wb-muted" style="font-size: 12px;">仅用已有库存</span>
+                <span class="wb-muted" style="font-size: 12px;">{{ isZh ? '仅用已有库存' : 'Inventory only' }}</span>
               </label>
 
               <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer; user-select: none;">
                 <n-switch v-model:value="prioritizeHighIv" size="small" />
-                <span class="wb-muted" style="font-size: 12px;">优先高个体值（IV）</span>
+                <span class="wb-muted" style="font-size: 12px;">{{ isZh ? '优先高个体值（IV）' : 'Prioritize high IV' }}</span>
               </label>
             </div>
 
             <span class="wb-muted tabular-nums" style="font-size: 12px;">
-              {{ solving ? '正在计算路线…' : result ? `已自动计算 · ${result.elapsedMs} ms` : '修改条件后自动计算' }}
+              {{
+                solving
+                  ? (isZh ? '正在计算路线…' : 'Solving routes…')
+                  : result
+                    ? (isZh ? `已自动计算 · ${result.elapsedMs} ms` : `Solved · ${result.elapsedMs} ms`)
+                    : (isZh ? '修改条件后自动计算' : 'Auto-solves on change')
+              }}
             </span>
           </div>
         </section>
@@ -812,7 +896,7 @@ function formatLocation(pal: ParsedPalInstance): string {
           :species-list="filteredSpeciesList"
           :selected-id="targetSpeciesId"
           :owned-counts="ownedSpeciesCounts"
-          title="选择目标子代帕鲁"
+          :title="isZh ? '选择目标子代帕鲁' : 'Select Target Child Pal'"
           :lang="lang"
           @select="(id) => (targetSpeciesId = id)"
         />
@@ -828,34 +912,34 @@ function formatLocation(pal: ParsedPalInstance): string {
         />
 
         <n-alert
-          v-if="result?.note && (result.routes.length === 0 || result.truncatedByBudget)"
+          v-if="displayResultNote && result && (result.routes.length === 0 || result.truncatedByBudget)"
           type="warning"
           :bordered="false"
         >
-          {{ result.note.replace(/剪枝搜索中/g, '').replace(/，扩展 \d+ 节点/g, '') }}（耗时 {{ result.elapsedMs }} ms{{ result.truncatedByBudget ? ' · 已返回当前最优方案' : '' }}）
+          {{ displayResultNote }} ({{ result.elapsedMs }} ms{{ result.truncatedByBudget ? (isZh ? ' · 已返回当前最优方案' : ' · best found') : '' }})
         </n-alert>
         <div
-          v-else-if="result?.note"
+          v-else-if="displayResultNote && result"
           class="wb-muted"
           style="display: flex; align-items: center; gap: 6px; font-size: 12px; padding: 0 2px;"
         >
           <span class="wb-status-dot is-ok" />
-          <span>{{ result.note.replace(/剪枝搜索中/g, '').replace(/，扩展 \d+ 节点/g, '') }}（{{ result.elapsedMs }} ms）</span>
+          <span>{{ displayResultNote }} ({{ result.elapsedMs }} ms)</span>
         </div>
 
         <div v-if="result && result.routes.length > 0" style="display: flex; flex-direction: column; gap: 12px;">
           <div v-for="(route, rIdx) in result.routes" :key="route.planId" class="wb-card">
             <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--wb-border);">
-              <strong style="font-size: 13.5px;">方案 {{ rIdx + 1 }}</strong>
+              <strong style="font-size: 13.5px;">{{ isZh ? `方案 ${rIdx + 1}` : `Route ${rIdx + 1}` }}</strong>
               <div class="wb-inline-metrics">
-                <span><b>{{ route.totalGenerations }}</b> 代</span>
+                <span><b>{{ route.totalGenerations }}</b> {{ isZh ? '代' : 'gen' }}</span>
                 <span class="wb-sep">·</span>
-                <span>预估 <b style="color: var(--wb-gold);">{{ route.estimatedTotalCakes }}</b> 蛋糕</span>
+                <span>{{ isZh ? '预估' : 'Est.' }} <b style="color: var(--wb-gold);">{{ route.estimatedTotalCakes }}</b> {{ isZh ? '蛋糕' : 'cakes' }}</span>
                 <span class="wb-sep">·</span>
-                <span>综合评分 <b style="color: var(--wb-emerald);">{{ route.overallScore }}</b></span>
+                <span>{{ isZh ? '综合评分' : 'Score' }} <b style="color: var(--wb-emerald);">{{ route.overallScore }}</b></span>
                 <template v-if="route.missingWildSpeciesIds.length > 0">
                   <span class="wb-sep">·</span>
-                  <span style="color: #fca5a5;">需野外补抓 {{ route.missingWildSpeciesIds.length }} 种</span>
+                  <span style="color: #fca5a5;">{{ isZh ? `需野外补抓 ${route.missingWildSpeciesIds.length} 种` : `Catch ${route.missingWildSpeciesIds.length} wild` }}</span>
                 </template>
               </div>
             </div>
@@ -868,9 +952,9 @@ function formatLocation(pal: ParsedPalInstance): string {
                     {{
                       col.gen === 0
                         ? col.items.some((n) => !n.sourcePal)
-                          ? 'G0 · 亲代来源（含补抓）'
-                          : 'G0 · 仓库现成亲代'
-                        : `G${col.gen} · 合成子代`
+                          ? (isZh ? 'G0 · 亲代来源（含补抓）' : 'G0 · Parents (w/ wild)')
+                          : (isZh ? 'G0 · 仓库现成亲代' : 'G0 · Box Parents')
+                        : (isZh ? `G${col.gen} · 合成子代` : `G${col.gen} · Offspring`)
                     }}
                   </div>
                   <div
@@ -890,25 +974,26 @@ function formatLocation(pal: ParsedPalInstance): string {
                         :species="speciesMap.get(node.speciesId)"
                         :species-id="node.speciesId"
                         :size="36"
+                        :lang="lang"
                       />
                       <div style="flex: 1; min-width: 0;">
                         <div style="display: flex; align-items: center; gap: 5px; flex-wrap: wrap; font-weight: 600; font-size: 13.5px; line-height: 1.25;">
                           <span class="wb-pal-name-row">
                             <PalElementIcons :elements="speciesMap.get(node.speciesId)?.elements" :size="12" :gap="1" :lang="lang" />
-                            <span>{{ speciesMap.get(node.speciesId)?.nameZh ?? node.speciesId }}</span>
+                            <span>{{ formatSpeciesDisplayName(node.speciesId, speciesMap, lang) }}</span>
                           </span>
                           <span v-if="node.sourcePal" class="wb-muted" style="font-size: 11.5px; font-weight: 400;">
                             ({{ node.sourcePal.gender === 'Male' ? '♂' : '♀' }} Lv.{{ node.sourcePal.level }})
                           </span>
                         </div>
                         <div v-if="nodeParentNames(node, route.nodes)" class="wb-muted" style="color: var(--wb-emerald); font-size: 11.5px;">
-                          配方：{{ nodeParentNames(node, route.nodes) }}
+                          {{ isZh ? '配方：' : 'Pair: ' }}{{ nodeParentNames(node, route.nodes) }}
                         </div>
                         <div v-else-if="node.sourcePal" class="wb-muted" style="font-size: 11.5px;">
                           {{ formatLocation(node.sourcePal) }}
                         </div>
                         <div v-else-if="node.generation === 0" class="wb-muted" style="color: var(--wb-gold); font-size: 11.5px;">
-                          野外补抓 · 抓任意白板亲代
+                          {{ isZh ? '野外补抓 · 抓任意白板亲代' : 'Wild catch · any blank parent' }}
                         </div>
                       </div>
                     </div>
@@ -919,14 +1004,18 @@ function formatLocation(pal: ParsedPalInstance): string {
 
                     <div v-if="node.sourcePal" style="display: flex; justify-content: flex-end;">
                       <n-button size="tiny" secondary type="info" @click="emit('locate-pal', node.sourcePal)">
-                        在帕鲁箱定位 ↗
+                        {{ isZh ? '在帕鲁箱定位 ↗' : 'Locate in Box ↗' }}
                       </n-button>
                     </div>
                     <div v-else-if="node.generation === 0" class="wb-muted" style="font-size: 11.5px;">
-                      缺少该亲代物种，野外捕捉 1~2 只即可开孵
+                      {{ isZh ? '缺少该亲代物种，野外捕捉 1~2 只即可开孵' : 'Missing species—catch 1–2 in the wild to start' }}
                     </div>
                     <div v-else class="wb-muted" style="font-size: 11.5px;">
-                      单步遗传 ~{{ Math.round(node.estimatedStepProbability * 100) }}% · 约 {{ node.estimatedCakes }} 蛋糕
+                      {{
+                        isZh
+                          ? `单步遗传 ~${Math.round(node.estimatedStepProbability * 100)}% · 约 ${node.estimatedCakes} 蛋糕`
+                          : `Step odds ~${Math.round(node.estimatedStepProbability * 100)}% · ~${node.estimatedCakes} cakes`
+                      }}
                     </div>
                   </div>
                 </div>
@@ -953,7 +1042,7 @@ function formatLocation(pal: ParsedPalInstance): string {
       <div style="display: flex; flex-direction: column; gap: 14px;">
         <!-- 三模式切换条（无外框轻量工具栏） -->
         <div class="wb-toolbar" style="justify-content: space-between;">
-          <div class="wb-mode-switcher" role="tablist" aria-label="配种计算模式">
+          <div class="wb-mode-switcher" role="tablist" :aria-label="isZh ? '配种计算模式' : 'Breeding lookup modes'">
             <button
               type="button"
               role="tab"
@@ -962,7 +1051,7 @@ function formatLocation(pal: ParsedPalInstance): string {
               :aria-selected="lookupMode === 'reverse'"
               @click="lookupMode = 'reverse'"
             >
-              反向查双亲
+              {{ isZh ? '反向查双亲' : 'Reverse Parents' }}
             </button>
             <button
               type="button"
@@ -972,7 +1061,7 @@ function formatLocation(pal: ParsedPalInstance): string {
               :aria-selected="lookupMode === 'forward'"
               @click="lookupMode = 'forward'"
             >
-              正向试配与推演
+              {{ isZh ? '正向试配与推演' : 'Forward Calculator' }}
             </button>
             <button
               type="button"
@@ -982,11 +1071,11 @@ function formatLocation(pal: ParsedPalInstance): string {
               :aria-selected="lookupMode === 'chain'"
               @click="lookupMode = 'chain'"
             >
-              A → B 跨代传词条
+              {{ isZh ? 'A → B 跨代传词条' : 'A → B Chain Path' }}
             </button>
           </div>
           <span class="wb-muted" style="font-size: 12px;">
-            实时对照当前仓库库存
+            {{ isZh ? '实时对照当前仓库库存' : 'Synced with your Palbox inventory' }}
           </span>
         </div>
 
@@ -1001,7 +1090,7 @@ function formatLocation(pal: ParsedPalInstance): string {
                 style="flex: 0 1 auto; min-width: min(320px, 100%); padding: 10px 14px;"
                 @click="lookupPickerField = 'T'"
               >
-                <PalAvatar :species="comboTargetObj" :species-id="comboTarget" :size="50" :show-element="false" />
+                <PalAvatar :species="comboTargetObj" :species-id="comboTarget" :size="50" :show-element="false" :lang="lang" />
                 <div style="flex: 1; min-width: 0;">
                   <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
                     <span class="wb-pal-name-row">
@@ -1013,8 +1102,8 @@ function formatLocation(pal: ParsedPalInstance): string {
                     <span v-if="comboTargetObj" class="wb-muted tabular-nums" style="font-size: 12px;">#{{ comboTargetObj.zukanIndex }}</span>
                   </div>
                   <div class="wb-muted" style="font-size: 12px; margin-top: 3px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-                    <span>配种值 <b class="tabular-nums">{{ comboTargetObj?.combiRank ?? '--' }}</b></span>
-                    <span>{{ comboTargetObj?.allowRegularBreeding ? '常规可合成' : '仅限固定/同种' }}</span>
+                    <span>{{ isZh ? '配种值' : 'Rank' }} <b class="tabular-nums">{{ comboTargetObj?.combiRank ?? '--' }}</b></span>
+                    <span>{{ comboTargetObj?.allowRegularBreeding ? (isZh ? '常规可合成' : 'Regular breeding') : (isZh ? '仅限固定/同种' : 'Fixed / Same only') }}</span>
                     <span
                       v-for="wk in topSpeciesWorks(comboTargetObj)"
                       :key="wk.type"
@@ -1025,15 +1114,15 @@ function formatLocation(pal: ParsedPalInstance): string {
                   </div>
                 </div>
                 <span style="display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--wb-accent); white-space: nowrap; flex-shrink: 0;">
-                  更换目标 <ChevronDown :size="14" />
+                  {{ isZh ? '更换目标' : 'Change' }} <ChevronDown :size="14" />
                 </span>
               </button>
 
               <!-- 目标统计与一键直达词条路线 -->
               <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px;">
-                <span class="wb-pill-stat">全量可行双亲 <b class="tabular-nums">{{ allReverseRecipes.length }}</b> 组</span>
+                <span class="wb-pill-stat">{{ isZh ? '全量可行双亲' : 'Total pairs' }} <b class="tabular-nums">{{ allReverseRecipes.length }}</b>{{ isZh ? ' 组' : '' }}</span>
                 <span class="wb-pill-stat" style="border-color: rgba(52, 211, 153, 0.32); color: #6ee7b7;">
-                  双亲仓库都有 <b class="tabular-nums">{{ reverseOwnedBothCount }}</b> 组
+                  {{ isZh ? '双亲仓库都有' : 'Both owned' }} <b class="tabular-nums">{{ reverseOwnedBothCount }}</b>{{ isZh ? ' 组' : '' }}
                 </span>
                 <n-button
                   size="small"
@@ -1042,7 +1131,7 @@ function formatLocation(pal: ParsedPalInstance): string {
                   @click="targetSpeciesId = comboTarget; activeSubTab = 'breeding';"
                 >
                   <template #icon><GitFork :size="13" /></template>
-                  用实档词条算多代路线
+                  {{ isZh ? '用实档词条算多代路线' : 'Plan Multi-Gen Passives' }}
                 </n-button>
               </div>
             </div>
@@ -1057,12 +1146,12 @@ function formatLocation(pal: ParsedPalInstance): string {
                 @click="lookupPickerField = 'REQ'"
               >
                 <Filter v-if="!reverseRequiredParentObj" :size="13" />
-                <PalAvatar v-else :species="reverseRequiredParentObj" :species-id="reverseRequiredParentObj.id" :size="18" :show-element="false" />
+                <PalAvatar v-else :species="reverseRequiredParentObj" :species-id="reverseRequiredParentObj.id" :size="18" :show-element="false" :lang="lang" />
                 <span>
                   {{
                     reverseRequiredParentObj
-                      ? `必含亲代：${reverseRequiredParentObj.nameZh}`
-                      : '限定必含某只亲代（可选）'
+                      ? (isZh ? `必含亲代：${reverseRequiredParentObj.nameZh}` : `Must include: ${reverseRequiredParentObj.nameEn}`)
+                      : (isZh ? '限定必含某只亲代（可选）' : 'Require parent (optional)')
                   }}
                 </span>
                 <X
@@ -1078,16 +1167,16 @@ function formatLocation(pal: ParsedPalInstance): string {
                 size="small"
                 clearable
                 style="width: 185px;"
-                placeholder="搜亲代名称 / 编号…"
+                :placeholder="isZh ? '搜亲代名称 / 编号…' : 'Search parent / #…'"
               >
                 <template #prefix><Search :size="13" /></template>
               </n-input>
 
               <n-radio-group v-model:value="reverseOwnedFilter" size="small">
-                <n-radio-button value="all">全部</n-radio-button>
-                <n-radio-button value="both">双亲都有</n-radio-button>
-                <n-radio-button value="one">已有≥1亲</n-radio-button>
-                <n-radio-button value="unique">仅固定</n-radio-button>
+                <n-radio-button value="all">{{ isZh ? '全部' : 'All' }}</n-radio-button>
+                <n-radio-button value="both">{{ isZh ? '双亲都有' : 'Both Owned' }}</n-radio-button>
+                <n-radio-button value="one">{{ isZh ? '已有≥1亲' : '≥1 Owned' }}</n-radio-button>
+                <n-radio-button value="unique">{{ isZh ? '仅固定' : 'Unique' }}</n-radio-button>
               </n-radio-group>
 
               <div style="display: inline-flex; align-items: center; gap: 5px;">
@@ -1095,19 +1184,24 @@ function formatLocation(pal: ParsedPalInstance): string {
                 <n-select
                   v-model:value="reverseSortBy"
                   size="small"
-                  style="width: 158px;"
-                  :options="[
+                  style="width: 168px;"
+                  :options="isZh ? [
                     { label: '按仓库最省事排序', value: 'owned' },
                     { label: '按亲代易获取排序', value: 'rarity' },
                     { label: '按固定配方优先', value: 'unique' },
                     { label: '按配种值升序', value: 'rank_asc' },
+                  ] : [
+                    { label: 'Easiest (Box Owned)', value: 'owned' },
+                    { label: 'Lowest Rarity', value: 'rarity' },
+                    { label: 'Unique Combos First', value: 'unique' },
+                    { label: 'Avg Rank Asc', value: 'rank_asc' },
                   ]"
                 />
               </div>
 
               <label style="display: inline-flex; align-items: center; gap: 5px; cursor: pointer; user-select: none;">
                 <n-switch v-model:value="reverseExcludeEndgame" size="small" />
-                <span class="wb-muted" style="font-size: 12px;">排除未持有传说/终局</span>
+                <span class="wb-muted" style="font-size: 12px;">{{ isZh ? '排除未持有传说/终局' : 'Hide unowned legends' }}</span>
               </label>
             </div>
           </div>
@@ -1115,7 +1209,8 @@ function formatLocation(pal: ParsedPalInstance): string {
           <!-- 顶部计数与分页 -->
           <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
             <span class="wb-muted" style="font-size: 12px;">
-              当前匹配 <b class="tabular-nums" style="color: var(--wb-text);">{{ filteredReverseRecipes.length }}</b> 组双亲（点击任一亲代可继续反查，点击「试配」可带入正向推演）
+              <template v-if="isZh">当前匹配 <b class="tabular-nums" style="color: var(--wb-text);">{{ filteredReverseRecipes.length }}</b> 组双亲（点击任一亲代可继续反查，点击「试配」可带入正向推演）</template>
+              <template v-else><b class="tabular-nums" style="color: var(--wb-text);">{{ filteredReverseRecipes.length }}</b> pair(s) matched — click a parent to inspect or Try Pair to simulate</template>
             </span>
             <n-pagination
               v-if="filteredReverseRecipes.length > REVERSE_PAGE_SIZE"
@@ -1128,7 +1223,7 @@ function formatLocation(pal: ParsedPalInstance): string {
 
           <n-empty
             v-if="pagedReverseRecipes.length === 0"
-            description="当前筛选条件下暂无可用双亲组合，可放宽库存筛选或清除「必含亲代」限制"
+            :description="isZh ? '当前筛选条件下暂无可用双亲组合，可放宽库存筛选或清除「必含亲代」限制' : 'No matching pairs. Relax inventory filters or clear the required parent.'"
             style="padding: 36px 0;"
           />
 
@@ -1151,40 +1246,40 @@ function formatLocation(pal: ParsedPalInstance): string {
                   <button
                     type="button"
                     class="wb-inline-pal-btn"
-                    :title="`查看 ${row.a.nameZh} 的双亲配方`"
+                    :title="isZh ? `查看 ${row.a.nameZh} 的双亲配方` : `View parents for ${row.a.nameEn}`"
                     @click="comboTarget = row.a.id; reverseRequiredParentId = ''"
                   >
-                    <PalAvatar :species="row.a" :species-id="row.a.id" :size="28" />
+                    <PalAvatar :species="row.a" :species-id="row.a.id" :size="28" :lang="lang" />
                     <PalElementIcons :elements="row.a.elements" :size="12" :gap="1" :lang="lang" />
-                    <span class="wb-inline-pal-name">{{ row.a.nameZh }}</span>
-                    <span v-if="row.ownedA > 0" class="wb-owned-dot" :title="`仓库已有 ${row.ownedA} 只`" />
+                    <span class="wb-inline-pal-name">{{ isZh ? row.a.nameZh : row.a.nameEn }}</span>
+                    <span v-if="row.ownedA > 0" class="wb-owned-dot" :title="isZh ? `仓库已有 ${row.ownedA} 只` : `${row.ownedA} owned`" />
                   </button>
                   <span class="wb-muted" style="flex-shrink: 0;">×</span>
                   <button
                     type="button"
                     class="wb-inline-pal-btn"
-                    :title="`查看 ${row.b.nameZh} 的双亲配方`"
+                    :title="isZh ? `查看 ${row.b.nameZh} 的双亲配方` : `View parents for ${row.b.nameEn}`"
                     @click="comboTarget = row.b.id; reverseRequiredParentId = ''"
                   >
-                    <PalAvatar :species="row.b" :species-id="row.b.id" :size="28" />
+                    <PalAvatar :species="row.b" :species-id="row.b.id" :size="28" :lang="lang" />
                     <PalElementIcons :elements="row.b.elements" :size="12" :gap="1" :lang="lang" />
-                    <span class="wb-inline-pal-name">{{ row.b.nameZh }}</span>
-                    <span v-if="row.ownedB > 0" class="wb-owned-dot" :title="`仓库已有 ${row.ownedB} 只`" />
+                    <span class="wb-inline-pal-name">{{ isZh ? row.b.nameZh : row.b.nameEn }}</span>
+                    <span v-if="row.ownedB > 0" class="wb-owned-dot" :title="isZh ? `仓库已有 ${row.ownedB} 只` : `${row.ownedB} owned`" />
                   </button>
                 </div>
               </div>
 
               <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px; padding-top: 6px; border-top: 1px solid rgba(148,179,174,0.1);">
                 <div style="display: flex; align-items: center; gap: 5px; flex-wrap: wrap;">
-                  <n-tag v-if="row.isUnique" size="tiny" type="warning" :bordered="false">固定配方</n-tag>
-                  <n-tag v-if="row.ownedPairScore === 2" size="tiny" type="success" :bordered="false">双亲已有</n-tag>
-                  <n-tag v-else-if="row.ownedPairScore === 1" size="tiny" type="info" :bordered="false">已有1亲</n-tag>
+                  <n-tag v-if="row.isUnique" size="tiny" type="warning" :bordered="false">{{ isZh ? '固定配方' : 'Unique' }}</n-tag>
+                  <n-tag v-if="row.ownedPairScore === 2" size="tiny" type="success" :bordered="false">{{ isZh ? '双亲已有' : 'Both Owned' }}</n-tag>
+                  <n-tag v-else-if="row.ownedPairScore === 1" size="tiny" type="info" :bordered="false">{{ isZh ? '已有1亲' : '1 Owned' }}</n-tag>
                   <span class="wb-muted tabular-nums" style="font-size: 11px;">
                     Rank {{ row.a.combiRank }} / {{ row.b.combiRank }}
                   </span>
                 </div>
                 <n-button size="tiny" quaternary type="info" @click="loadPairIntoForward(row.a.id, row.b.id)">
-                  试配 ↗
+                  {{ isZh ? '试配 ↗' : 'Try Pair ↗' }}
                 </n-button>
               </div>
             </div>
@@ -1211,11 +1306,11 @@ function formatLocation(pal: ParsedPalInstance): string {
                 @click="lookupPickerField = 'A'"
               >
                 <div class="wb-muted" style="font-size: 11px; margin-bottom: 6px; display: flex; justify-content: space-between;">
-                  <span>亲代 A（点击更换）</span>
+                  <span>{{ isZh ? '亲代 A（点击更换）' : 'Parent A (Click to change)' }}</span>
                   <span v-if="comboParentAObj" class="tabular-nums">#{{ comboParentAObj.zukanIndex }}</span>
                 </div>
                 <div style="display: flex; align-items: center; gap: 10px;">
-                  <PalAvatar :species="comboParentAObj" :species-id="comboParentA" :size="46" :show-element="false" />
+                  <PalAvatar :species="comboParentAObj" :species-id="comboParentA" :size="46" :show-element="false" :lang="lang" />
                   <div style="flex: 1; min-width: 0; text-align: left;">
                     <span class="wb-pal-name-row">
                       <PalElementIcons :elements="comboParentAObj?.elements" :size="14" :lang="lang" />
@@ -1224,7 +1319,7 @@ function formatLocation(pal: ParsedPalInstance): string {
                       </strong>
                     </span>
                     <div class="wb-muted tabular-nums" style="font-size: 11.5px; margin-top: 2px;">
-                      配种值 {{ comboParentAObj?.combiRank ?? '--' }} · 库存 {{ ownedSpeciesCounts[comboParentAObj?.id ?? comboParentA] ?? 0 }} 只
+                      {{ isZh ? `配种值 ${comboParentAObj?.combiRank ?? '--'} · 库存 ${ownedSpeciesCounts[comboParentAObj?.id ?? comboParentA] ?? 0} 只` : `Rank ${comboParentAObj?.combiRank ?? '--'} · ${ownedSpeciesCounts[comboParentAObj?.id ?? comboParentA] ?? 0} owned` }}
                     </div>
                   </div>
                 </div>
@@ -1233,9 +1328,9 @@ function formatLocation(pal: ParsedPalInstance): string {
               <!-- 中间互换操作 -->
               <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;">
                 <span style="font-size: 16px; font-weight: 700; color: var(--wb-muted);">×</span>
-                <n-button size="tiny" quaternary title="互换亲代 A / B" @click="swapForwardParents">
+                <n-button size="tiny" quaternary :title="isZh ? '互换亲代 A / B' : 'Swap Parent A / B'" @click="swapForwardParents">
                   <template #icon><ArrowLeftRight :size="13" /></template>
-                  互换
+                  {{ isZh ? '互换' : 'Swap' }}
                 </n-button>
               </div>
 
@@ -1246,11 +1341,11 @@ function formatLocation(pal: ParsedPalInstance): string {
                 @click="lookupPickerField = 'B'"
               >
                 <div class="wb-muted" style="font-size: 11px; margin-bottom: 6px; display: flex; justify-content: space-between;">
-                  <span>亲代 B（点击更换）</span>
+                  <span>{{ isZh ? '亲代 B（点击更换）' : 'Parent B (Click to change)' }}</span>
                   <span v-if="comboParentBObj" class="tabular-nums">#{{ comboParentBObj.zukanIndex }}</span>
                 </div>
                 <div style="display: flex; align-items: center; gap: 10px;">
-                  <PalAvatar :species="comboParentBObj" :species-id="comboParentB" :size="46" :show-element="false" />
+                  <PalAvatar :species="comboParentBObj" :species-id="comboParentB" :size="46" :show-element="false" :lang="lang" />
                   <div style="flex: 1; min-width: 0; text-align: left;">
                     <span class="wb-pal-name-row">
                       <PalElementIcons :elements="comboParentBObj?.elements" :size="14" :lang="lang" />
@@ -1259,7 +1354,7 @@ function formatLocation(pal: ParsedPalInstance): string {
                       </strong>
                     </span>
                     <div class="wb-muted tabular-nums" style="font-size: 11.5px; margin-top: 2px;">
-                      配种值 {{ comboParentBObj?.combiRank ?? '--' }} · 库存 {{ ownedSpeciesCounts[comboParentBObj?.id ?? comboParentB] ?? 0 }} 只
+                      {{ isZh ? `配种值 ${comboParentBObj?.combiRank ?? '--'} · 库存 ${ownedSpeciesCounts[comboParentBObj?.id ?? comboParentB] ?? 0} 只` : `Rank ${comboParentBObj?.combiRank ?? '--'} · ${ownedSpeciesCounts[comboParentBObj?.id ?? comboParentB] ?? 0} owned` }}
                     </div>
                   </div>
                 </div>
@@ -1278,20 +1373,20 @@ function formatLocation(pal: ParsedPalInstance): string {
                   <n-tag size="tiny" :bordered="false" :type="forwardBreedingResult.isUnique ? 'warning' : 'success'">
                     {{
                       forwardBreedingResult.isUnique
-                        ? '特殊固定配方'
+                        ? (isZh ? '特殊固定配方' : 'Unique Combo')
                         : forwardBreedingResult.isSameSpecies
-                          ? '同种自交'
-                          : `均值 ${forwardBreedingResult.avgRank} → 最近 Rank ${forwardBreedingResult.child.combiRank}`
+                          ? (isZh ? '同种自交' : 'Same Species')
+                          : (isZh ? `均值 ${forwardBreedingResult.avgRank} → 最近 Rank ${forwardBreedingResult.child.combiRank}` : `Avg ${forwardBreedingResult.avgRank} → Rank ${forwardBreedingResult.child.combiRank}`)
                     }}
                   </n-tag>
                   <span class="wb-muted tabular-nums" style="font-size: 11px;">#{{ forwardBreedingResult.child.zukanIndex }}</span>
                 </div>
                 <div style="display: flex; align-items: center; gap: 11px;">
-                  <PalAvatar :species="forwardBreedingResult.child" :species-id="forwardBreedingResult.child.id" :size="52" :show-element="false" />
+                  <PalAvatar :species="forwardBreedingResult.child" :species-id="forwardBreedingResult.child.id" :size="52" :show-element="false" :lang="lang" />
                   <div style="flex: 1; min-width: 0;">
                     <span class="wb-pal-name-row">
                       <PalElementIcons :elements="forwardBreedingResult.child.elements" :size="15" :lang="lang" />
-                      <strong style="font-size: 15.5px; color: #f8fafc;">{{ forwardBreedingResult.child.nameZh }}</strong>
+                      <strong style="font-size: 15.5px; color: #f8fafc;">{{ isZh ? forwardBreedingResult.child.nameZh : forwardBreedingResult.child.nameEn }}</strong>
                     </span>
                     <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 4px;">
                       <span
@@ -1311,7 +1406,7 @@ function formatLocation(pal: ParsedPalInstance): string {
                     type="info"
                     @click="comboTarget = forwardBreedingResult.child.id; reverseRequiredParentId = ''; lookupMode = 'reverse';"
                   >
-                    反查全部双亲
+                    {{ isZh ? '反查全部双亲' : 'Find All Parents' }}
                   </n-button>
                   <n-button
                     size="tiny"
@@ -1320,7 +1415,7 @@ function formatLocation(pal: ParsedPalInstance): string {
                     @click="targetSpeciesId = forwardBreedingResult.child.id; activeSubTab = 'breeding';"
                   >
                     <template #icon><GitFork :size="12" /></template>
-                    算多代词条路线
+                    {{ isZh ? '算多代词条路线' : 'Plan Passives' }}
                   </n-button>
                 </div>
               </div>
@@ -1333,9 +1428,13 @@ function formatLocation(pal: ParsedPalInstance): string {
               <div style="display: flex; align-items: center; gap: 8px;">
                 <Sparkles :size="15" style="color: var(--wb-gold);" />
                 <strong style="font-size: 14px;">
-                  单亲全推演：用「{{ formatSpeciesDisplayName(comboParentA, speciesMap, lang) }}」配其他帕鲁能生出什么？
+                  {{
+                    isZh
+                      ? `单亲全推演：用「${formatSpeciesDisplayName(comboParentA, speciesMap, lang)}」配其他帕鲁能生出什么？`
+                      : `All Offspring from ${formatSpeciesDisplayName(comboParentA, speciesMap, lang)}`
+                  }}
                 </strong>
-                <span class="wb-muted tabular-nums" style="font-size: 12px;">({{ filteredSingleParentOffspring.length }} 组)</span>
+                <span class="wb-muted tabular-nums" style="font-size: 12px;">({{ filteredSingleParentOffspring.length }}{{ isZh ? ' 组' : '' }})</span>
               </div>
               <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px;">
                 <n-input
@@ -1343,7 +1442,7 @@ function formatLocation(pal: ParsedPalInstance): string {
                   size="small"
                   clearable
                   style="width: 180px;"
-                  placeholder="搜搭档或子代名称…"
+                  :placeholder="isZh ? '搜搭档或子代名称…' : 'Search partner / child…'"
                 >
                   <template #prefix><Search :size="13" /></template>
                 </n-input>
@@ -1351,20 +1450,25 @@ function formatLocation(pal: ParsedPalInstance): string {
                   v-model:value="singleParentSortBy"
                   size="small"
                   style="width: 192px;"
-                  :options="[
+                  :options="isZh ? [
                     { label: '搭档仓库已有优先', value: 'owned' },
                     { label: '子代配种值高阶在前', value: 'rank_asc' },
                     { label: '子代图鉴号升序', value: 'dex_asc' },
                     { label: '固定特殊配方优先', value: 'unique' },
+                  ] : [
+                    { label: 'Owned Partners First', value: 'owned' },
+                    { label: 'Child Rank Asc', value: 'rank_asc' },
+                    { label: 'Child Paldeck #', value: 'dex_asc' },
+                    { label: 'Unique Combos First', value: 'unique' },
                   ]"
                 />
                 <label style="display: inline-flex; align-items: center; gap: 5px; cursor: pointer; user-select: none;">
                   <n-switch v-model:value="singleParentOwnedOnly" size="small" />
-                  <span class="wb-muted" style="font-size: 12px;">仅已有搭档</span>
+                  <span class="wb-muted" style="font-size: 12px;">{{ isZh ? '仅已有搭档' : 'Owned partners' }}</span>
                 </label>
                 <label style="display: inline-flex; align-items: center; gap: 5px; cursor: pointer; user-select: none;">
                   <n-switch v-model:value="singleParentExcludeEndgame" size="small" />
-                  <span class="wb-muted" style="font-size: 12px;">排除未持有传说</span>
+                  <span class="wb-muted" style="font-size: 12px;">{{ isZh ? '排除未持有传说' : 'Hide unowned legends' }}</span>
                 </label>
               </div>
             </div>
@@ -1390,24 +1494,24 @@ function formatLocation(pal: ParsedPalInstance): string {
               >
                 <div style="display: flex; align-items: center; gap: 6px; min-width: 0;">
                   <span class="wb-muted" style="font-size: 11px;">+</span>
-                  <PalAvatar :species="row.partner" :species-id="row.partner.id" :size="26" />
+                  <PalAvatar :species="row.partner" :species-id="row.partner.id" :size="26" :lang="lang" />
                   <span class="wb-pal-name-row" style="min-width: 0;">
                     <PalElementIcons :elements="row.partner.elements" :size="11" :gap="1" :lang="lang" />
                     <span style="font-size: 12.5px; color: #e2edea; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
-                      {{ row.partner.nameZh }}
+                      {{ isZh ? row.partner.nameZh : row.partner.nameEn }}
                     </span>
                   </span>
-                  <span v-if="row.partnerOwnedCount > 0" class="wb-owned-dot" :title="`仓库已有 ${row.partnerOwnedCount} 只`" />
+                  <span v-if="row.partnerOwnedCount > 0" class="wb-owned-dot" :title="isZh ? `仓库已有 ${row.partnerOwnedCount} 只` : `${row.partnerOwnedCount} owned`" />
                 </div>
                 <div style="display: flex; align-items: center; gap: 6px; flex-shrink: 0;">
                   <ArrowRight :size="12" class="wb-muted" />
-                  <PalAvatar :species="row.child" :species-id="row.child.id" :size="28" />
+                  <PalAvatar :species="row.child" :species-id="row.child.id" :size="28" :lang="lang" />
                   <div style="text-align: right;">
                     <span class="wb-pal-name-row">
                       <PalElementIcons :elements="row.child.elements" :size="11" :gap="1" :lang="lang" />
-                      <span style="font-size: 12.5px; font-weight: 600; color: #f8fafc;">{{ row.child.nameZh }}</span>
+                      <span style="font-size: 12.5px; font-weight: 600; color: #f8fafc;">{{ isZh ? row.child.nameZh : row.child.nameEn }}</span>
                     </span>
-                    <div v-if="row.isUnique" style="font-size: 10px; color: var(--wb-gold);">固定配方</div>
+                    <div v-if="row.isUnique" style="font-size: 10px; color: var(--wb-gold);">{{ isZh ? '固定配方' : 'Unique' }}</div>
                     <div v-else class="wb-muted tabular-nums" style="font-size: 10px;">#{{ row.child.zukanIndex }}</div>
                   </div>
                 </div>
@@ -1434,16 +1538,16 @@ function formatLocation(pal: ParsedPalInstance): string {
                 class="wb-card-interactive wb-eq-slot"
                 @click="lookupPickerField = 'CHAIN_SRC'"
               >
-                <div class="wb-muted" style="font-size: 11px; margin-bottom: 4px;">起始帕鲁（如携带传说 / 稀有词条的来源）</div>
+                <div class="wb-muted" style="font-size: 11px; margin-bottom: 4px;">{{ isZh ? '起始帕鲁（如携带传说 / 稀有词条的来源）' : 'Starting Pal (passive donor)' }}</div>
                 <div style="display: flex; align-items: center; gap: 10px;">
-                  <PalAvatar :species="chainSourceObj" :species-id="chainSourceId" :size="42" />
+                  <PalAvatar :species="chainSourceObj" :species-id="chainSourceId" :size="42" :lang="lang" />
                   <div style="text-align: left;">
                     <span class="wb-pal-name-row">
                       <PalElementIcons :elements="chainSourceObj?.elements" :size="14" :lang="lang" />
                       <strong style="font-size: 14.5px; color: #f8fafc;">{{ formatSpeciesDisplayName(chainSourceId, speciesMap, lang) }}</strong>
                     </span>
                     <div class="wb-muted tabular-nums" style="font-size: 11.5px;">
-                      配种值 {{ chainSourceObj?.combiRank ?? '--' }} · 库存 {{ ownedSpeciesCounts[chainSourceObj?.id ?? chainSourceId] ?? 0 }} 只
+                      {{ isZh ? `配种值 ${chainSourceObj?.combiRank ?? '--'} · 库存 ${ownedSpeciesCounts[chainSourceObj?.id ?? chainSourceId] ?? 0} 只` : `Rank ${chainSourceObj?.combiRank ?? '--'} · ${ownedSpeciesCounts[chainSourceObj?.id ?? chainSourceId] ?? 0} owned` }}
                     </div>
                   </div>
                 </div>
@@ -1453,7 +1557,7 @@ function formatLocation(pal: ParsedPalInstance): string {
                 <ArrowRight :size="18" style="color: var(--wb-accent);" />
                 <n-button size="tiny" quaternary @click="swapChainEndpoints">
                   <template #icon><ArrowLeftRight :size="12" /></template>
-                  互换
+                  {{ isZh ? '互换' : 'Swap' }}
                 </n-button>
               </div>
 
@@ -1462,16 +1566,16 @@ function formatLocation(pal: ParsedPalInstance): string {
                 class="wb-card-interactive wb-eq-slot"
                 @click="lookupPickerField = 'CHAIN_TGT'"
               >
-                <div class="wb-muted" style="font-size: 11px; margin-bottom: 4px;">目标子代帕鲁（想把词条传给谁？）</div>
+                <div class="wb-muted" style="font-size: 11px; margin-bottom: 4px;">{{ isZh ? '目标子代帕鲁（想把词条传给谁？）' : 'Target Pal (receive passives)' }}</div>
                 <div style="display: flex; align-items: center; gap: 10px;">
-                  <PalAvatar :species="chainTargetObj" :species-id="chainTargetId" :size="42" />
+                  <PalAvatar :species="chainTargetObj" :species-id="chainTargetId" :size="42" :lang="lang" />
                   <div style="text-align: left;">
                     <span class="wb-pal-name-row">
                       <PalElementIcons :elements="chainTargetObj?.elements" :size="14" :lang="lang" />
                       <strong style="font-size: 14.5px; color: #f8fafc;">{{ formatSpeciesDisplayName(chainTargetId, speciesMap, lang) }}</strong>
                     </span>
                     <div class="wb-muted tabular-nums" style="font-size: 11.5px;">
-                      配种值 {{ chainTargetObj?.combiRank ?? '--' }} · 库存 {{ ownedSpeciesCounts[chainTargetObj?.id ?? chainTargetId] ?? 0 }} 只
+                      {{ isZh ? `配种值 ${chainTargetObj?.combiRank ?? '--'} · 库存 ${ownedSpeciesCounts[chainTargetObj?.id ?? chainTargetId] ?? 0} 只` : `Rank ${chainTargetObj?.combiRank ?? '--'} · ${ownedSpeciesCounts[chainTargetObj?.id ?? chainTargetId] ?? 0} owned` }}
                     </div>
                   </div>
                 </div>
@@ -1481,20 +1585,20 @@ function formatLocation(pal: ParsedPalInstance): string {
             <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding-top: 10px; border-top: 1px solid var(--wb-border);">
               <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px;">
                 <div style="display: inline-flex; align-items: center; gap: 6px;">
-                  <span class="wb-muted" style="font-size: 12px;">最大步数：</span>
+                  <span class="wb-muted" style="font-size: 12px;">{{ isZh ? '最大步数：' : 'Max steps:' }}</span>
                   <n-radio-group v-model:value="chainMaxDepth" size="small">
-                    <n-radio-button :value="2">2 步</n-radio-button>
-                    <n-radio-button :value="3">3 步</n-radio-button>
-                    <n-radio-button :value="4">4 步</n-radio-button>
+                    <n-radio-button :value="2">{{ isZh ? '2 步' : '2' }}</n-radio-button>
+                    <n-radio-button :value="3">{{ isZh ? '3 步' : '3' }}</n-radio-button>
+                    <n-radio-button :value="4">{{ isZh ? '4 步' : '4' }}</n-radio-button>
                   </n-radio-group>
                 </div>
                 <label style="display: inline-flex; align-items: center; gap: 5px; cursor: pointer; user-select: none;">
                   <n-switch v-model:value="chainPreferOwned" size="small" />
-                  <span class="wb-muted" style="font-size: 12px;">优先选我仓库已有的搭档</span>
+                  <span class="wb-muted" style="font-size: 12px;">{{ isZh ? '优先选我仓库已有的搭档' : 'Prefer owned partners' }}</span>
                 </label>
                 <label style="display: inline-flex; align-items: center; gap: 5px; cursor: pointer; user-select: none;">
                   <n-switch v-model:value="chainExcludeEndgame" size="small" />
-                  <span class="wb-muted" style="font-size: 12px;">排除未持有传说搭档</span>
+                  <span class="wb-muted" style="font-size: 12px;">{{ isZh ? '排除未持有传说搭档' : 'Hide unowned legends' }}</span>
                 </label>
               </div>
               <n-button
@@ -1504,14 +1608,16 @@ function formatLocation(pal: ParsedPalInstance): string {
                 @click="targetSpeciesId = chainTargetId; activeSubTab = 'breeding';"
               >
                 <template #icon><GitFork :size="13" /></template>
-                用实档词条精算目标路线
+                {{ isZh ? '用实档词条精算目标路线' : 'Solve with Box Passives' }}
               </n-button>
             </div>
           </div>
 
           <n-empty
             v-if="shortestChains.length === 0"
-            :description="`在 ${chainMaxDepth} 步内无法从「${formatSpeciesDisplayName(chainSourceId, speciesMap, lang)}」配出「${formatSpeciesDisplayName(chainTargetId, speciesMap, lang)}」（目标可能仅限同种自交或特定固定配方）`"
+            :description="isZh
+              ? `在 ${chainMaxDepth} 步内无法从「${formatSpeciesDisplayName(chainSourceId, speciesMap, lang)}」配出「${formatSpeciesDisplayName(chainTargetId, speciesMap, lang)}」（目标可能仅限同种自交或特定固定配方）`
+              : `No chain from ${formatSpeciesDisplayName(chainSourceId, speciesMap, lang)} to ${formatSpeciesDisplayName(chainTargetId, speciesMap, lang)} within ${chainMaxDepth} steps.`"
             style="padding: 36px 0;"
           />
 
@@ -1519,13 +1625,13 @@ function formatLocation(pal: ParsedPalInstance): string {
             <div v-for="(chain, idx) in shortestChains" :key="chain.id" class="wb-card" style="padding: 13px 15px;">
               <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 10px;">
                 <div style="display: flex; align-items: center; gap: 8px;">
-                  <n-tag size="small" type="info" :bordered="false">方案 {{ idx + 1 }} · 最短 {{ chain.totalSteps }} 步</n-tag>
+                  <n-tag size="small" type="info" :bordered="false">{{ isZh ? `方案 ${idx + 1} · 最短 ${chain.totalSteps} 步` : `Path ${idx + 1} · ${chain.totalSteps} steps` }}</n-tag>
                   <n-tag
                     size="small"
                     :type="chain.ownedPartnerSteps === chain.totalSteps ? 'success' : 'default'"
                     :bordered="false"
                   >
-                    搭档仓库已有 {{ chain.ownedPartnerSteps }}/{{ chain.totalSteps }} 步
+                    {{ isZh ? `搭档仓库已有 ${chain.ownedPartnerSteps}/${chain.totalSteps} 步` : `Owned partners: ${chain.ownedPartnerSteps}/${chain.totalSteps}` }}
                   </n-tag>
                 </div>
               </div>
@@ -1537,29 +1643,29 @@ function formatLocation(pal: ParsedPalInstance): string {
                     style="padding: 9px 11px; border-radius: 10px; background: var(--wb-surface-2); border: 1px solid var(--wb-border); display: flex; flex-direction: column; gap: 6px; min-width: 240px;"
                   >
                     <div class="wb-muted" style="font-size: 11px; display: flex; justify-content: space-between;">
-                      <span>第 {{ sIdx + 1 }} 步</span>
-                      <span v-if="step.isUnique" style="color: var(--wb-gold);">固定配方</span>
+                      <span>{{ isZh ? `第 ${sIdx + 1} 步` : `Step ${sIdx + 1}` }}</span>
+                      <span v-if="step.isUnique" style="color: var(--wb-gold);">{{ isZh ? '固定配方' : 'Unique' }}</span>
                     </div>
                     <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
                       <span style="display: inline-flex; align-items: center; gap: 5px;">
-                        <PalAvatar :species="step.parentA" :species-id="step.parentA.id" :size="26" />
+                        <PalAvatar :species="step.parentA" :species-id="step.parentA.id" :size="26" :lang="lang" />
                         <PalElementIcons :elements="step.parentA.elements" :size="11" :gap="1" :lang="lang" />
-                        <strong style="font-size: 12.5px;">{{ step.parentA.nameZh }}</strong>
+                        <strong style="font-size: 12.5px;">{{ isZh ? step.parentA.nameZh : step.parentA.nameEn }}</strong>
                       </span>
                       <span class="wb-muted">×</span>
                       <span style="display: inline-flex; align-items: center; gap: 5px;">
-                        <PalAvatar :species="step.parentB" :species-id="step.parentB.id" :size="26" />
+                        <PalAvatar :species="step.parentB" :species-id="step.parentB.id" :size="26" :lang="lang" />
                         <PalElementIcons :elements="step.parentB.elements" :size="11" :gap="1" :lang="lang" />
-                        <strong style="font-size: 12.5px;">{{ step.parentB.nameZh }}</strong>
+                        <strong style="font-size: 12.5px;">{{ isZh ? step.parentB.nameZh : step.parentB.nameEn }}</strong>
                         <n-tag v-if="step.partnerOwnedCount > 0" size="tiny" type="success" :bordered="false">
-                          有{{ step.partnerOwnedCount }}只
+                          {{ isZh ? `有${step.partnerOwnedCount}只` : `${step.partnerOwnedCount} owned` }}
                         </n-tag>
                       </span>
                       <ArrowRight :size="13" style="color: var(--wb-accent);" />
                       <span style="display: inline-flex; align-items: center; gap: 5px;">
-                        <PalAvatar :species="step.child" :species-id="step.child.id" :size="28" />
+                        <PalAvatar :species="step.child" :species-id="step.child.id" :size="28" :lang="lang" />
                         <PalElementIcons :elements="step.child.elements" :size="11" :gap="1" :lang="lang" />
-                        <strong style="font-size: 13px; color: #5eead4;">{{ step.child.nameZh }}</strong>
+                        <strong style="font-size: 13px; color: #5eead4;">{{ isZh ? step.child.nameZh : step.child.nameEn }}</strong>
                       </span>
                     </div>
                   </div>

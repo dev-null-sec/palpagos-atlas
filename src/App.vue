@@ -1,13 +1,17 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
   darkTheme,
+  dateEnUS,
+  dateZhCN,
+  enUS,
   NAlert,
   NButton,
   NConfigProvider,
   NDropdown,
   NSelect,
   NTooltip,
+  zhCN,
   type DropdownOption,
   type GlobalThemeOverrides,
 } from 'naive-ui';
@@ -20,6 +24,7 @@ import {
   Database,
   Factory,
   GitFork,
+  Globe,
   Image as ImageIcon,
   LayoutDashboard,
   MoreHorizontal,
@@ -174,8 +179,42 @@ function dismissNoticeBar() {
   }
 }
 
-const lang = ref<'zh' | 'en'>('zh');
+const LANG_STORAGE_KEY = 'palpagos_lang_v1';
+const initialLang: 'zh' | 'en' =
+  typeof localStorage !== 'undefined' && localStorage.getItem(LANG_STORAGE_KEY) === 'en' ? 'en' : 'zh';
+const lang = ref<'zh' | 'en'>(initialLang);
 const isZh = computed(() => lang.value === 'zh');
+
+const langDropdownOptions = computed<DropdownOption[]>(() => [
+  { label: `${lang.value === 'zh' ? '✓ ' : '   '}简体中文`, key: 'zh' },
+  { label: `${lang.value === 'en' ? '✓ ' : '   '}English`, key: 'en' },
+]);
+
+function applyLangDocumentMeta(next: 'zh' | 'en') {
+  if (typeof document !== 'undefined') {
+    document.documentElement.lang = next === 'en' ? 'en' : 'zh-CN';
+    document.title =
+      next === 'en'
+        ? 'Palpagos Atlas · Palworld 1.1 Save & Breeding Workbench'
+        : '帕洛斯图志 · 幻兽帕鲁 1.1 存档与配种工作台';
+  }
+}
+
+function onSelectLang(next: string) {
+  if (next !== 'zh' && next !== 'en') return;
+  lang.value = next;
+  try {
+    localStorage.setItem(LANG_STORAGE_KEY, next);
+  } catch {
+    // ignore storage errors
+  }
+  applyLangDocumentMeta(next);
+}
+
+watch(lang, (next) => applyLangDocumentMeta(next), { immediate: true });
+
+const naiveLocale = computed(() => (lang.value === 'en' ? enUS : zhCN));
+const naiveDateLocale = computed(() => (lang.value === 'en' ? dateEnUS : dateZhCN));
 const techFilterEnabled = ref(false);
 const toast = useToast();
 const gameData = ref<GameDataBundle>(DEMO_GAME_DATA);
@@ -239,7 +278,9 @@ function applyParsedSaveContract(
   // 记录本次会话载入过的存档快照（最多保留 6 份，便于在浏览器里一键换档对比）
   if (source === 'wasm') {
     const snapId = `${parsed.worldMeta.worldName}::${parsed.worldMeta.inGameDay}::${parsed.pals.length}`;
-    const snapLabel = `${parsed.worldMeta.worldName}（第${parsed.worldMeta.inGameDay}天 · ${parsed.pals.length}只帕鲁）`;
+    const snapLabel = isZh.value
+      ? `${parsed.worldMeta.worldName}（第${parsed.worldMeta.inGameDay}天 · ${parsed.pals.length}只帕鲁）`
+      : `${parsed.worldMeta.worldName} (Day ${parsed.worldMeta.inGameDay} · ${parsed.pals.length} Pals)`;
     const rest = loadedSnapshots.value.filter((s) => s.id !== snapId);
     loadedSnapshots.value = [{ id: snapId, label: snapLabel, contract: parsed }, ...rest].slice(0, 6);
     selectedSnapshotId.value = snapId;
@@ -258,27 +299,53 @@ function applyParsedSaveContract(
   const parts = parsed.worldMeta.loadedParts;
   const warnSuffix =
     parsed.warnings.length > 0
-      ? `；另有 ${parsed.warnings.length} 条可恢复提示（${parsed.warnings[0].message}）`
+      ? isZh.value
+        ? `；另有 ${parsed.warnings.length} 条可恢复提示（${parsed.warnings[0].message}）`
+        : `; ${parsed.warnings.length} recoverable warning(s) (${parsed.warnings[0].message})`
       : '';
-  const sourceLabel = source === 'bridge' ? '本机自动跟进' : '本地只读解析';
+  const sourceLabel = source === 'bridge'
+    ? (isZh.value ? '本机自动跟进' : 'Local live sync')
+    : (isZh.value ? '本地只读解析' : 'Local read-only parser');
 
   if (parts.hasLevelSav && !parts.hasPlayerSav) {
     uploadHintType.value = 'warning';
-    uploadHint.value = `${sourceLabel}「${parsed.worldMeta.worldName}」主档（${parsed.pals.length} 只帕鲁 · ${parsed.baseCamps.length} 座据点 · 耗时 ${parsed.worldMeta.parseDurationMs} ms），但尚未载入 Players/*.sav，可继续补拖 Players 文件夹以补齐翠叶鼠/传送点/1.1 任务进度${warnSuffix}。`;
-    toast.warning(`已载入主档（${parsed.pals.length} 只帕鲁），可补拖 Players 文件夹补齐个人进度`);
+    uploadHint.value = isZh.value
+      ? `${sourceLabel}「${parsed.worldMeta.worldName}」主档（${parsed.pals.length} 只帕鲁 · ${parsed.baseCamps.length} 座据点 · 耗时 ${parsed.worldMeta.parseDurationMs} ms），但尚未载入 Players/*.sav，可继续补拖 Players 文件夹以补齐翠叶鼠/传送点/1.1 任务进度${warnSuffix}。`
+      : `${sourceLabel} loaded "${parsed.worldMeta.worldName}" (${parsed.pals.length} Pals · ${parsed.baseCamps.length} bases · ${parsed.worldMeta.parseDurationMs} ms) without Players/*.sav. Drop your Players folder to add Effigies, Fast Travel, and 1.1 quest progress${warnSuffix}.`;
+    toast.warning(
+      isZh.value
+        ? `已载入主档（${parsed.pals.length} 只帕鲁），可补拖 Players 文件夹补齐个人进度`
+        : `World loaded (${parsed.pals.length} Pals). Drop Players/ to add personal progress.`
+    );
   } else if (parsed.warnings.length > 0) {
     uploadHintType.value = 'warning';
-    uploadHint.value = `已通过${sourceLabel}载入「${parsed.worldMeta.worldName}」：${parsed.pals.length} 只帕鲁 · ${parsed.baseCamps.length} 座据点 · ${parsed.guilds.length} 个公会（${parsed.worldMeta.compression}，耗时 ${parsed.worldMeta.parseDurationMs} ms）${warnSuffix}。`;
-    toast.warning(`已载入「${parsed.worldMeta.worldName}」（含 ${parsed.warnings.length} 条可恢复提示）`);
+    uploadHint.value = isZh.value
+      ? `已通过${sourceLabel}载入「${parsed.worldMeta.worldName}」：${parsed.pals.length} 只帕鲁 · ${parsed.baseCamps.length} 座据点 · ${parsed.guilds.length} 个公会（${parsed.worldMeta.compression}，耗时 ${parsed.worldMeta.parseDurationMs} ms）${warnSuffix}。`
+      : `Loaded "${parsed.worldMeta.worldName}" via ${sourceLabel}: ${parsed.pals.length} Pals · ${parsed.baseCamps.length} bases · ${parsed.guilds.length} guild(s) (${parsed.worldMeta.compression}, ${parsed.worldMeta.parseDurationMs} ms)${warnSuffix}.`;
+    toast.warning(
+      isZh.value
+        ? `已载入「${parsed.worldMeta.worldName}」（含 ${parsed.warnings.length} 条可恢复提示）`
+        : `Loaded "${parsed.worldMeta.worldName}" (${parsed.warnings.length} warning(s))`
+    );
   } else if (source === 'wasm') {
     uploadHintType.value = 'success';
-    uploadHint.value = `已载入「${parsed.worldMeta.worldName}」：${parsed.pals.length} 只帕鲁 · ${parsed.baseCamps.length} 座据点 · ${parsed.guilds.length} 个公会（耗时 ${parsed.worldMeta.parseDurationMs} ms）。`;
-    toast.success(`已载入「${parsed.worldMeta.worldName}」：${parsed.pals.length} 只帕鲁 · ${parsed.baseCamps.length} 座据点`);
+    uploadHint.value = isZh.value
+      ? `已载入「${parsed.worldMeta.worldName}」：${parsed.pals.length} 只帕鲁 · ${parsed.baseCamps.length} 座据点 · ${parsed.guilds.length} 个公会（耗时 ${parsed.worldMeta.parseDurationMs} ms）。`
+      : `Loaded "${parsed.worldMeta.worldName}": ${parsed.pals.length} Pals · ${parsed.baseCamps.length} bases · ${parsed.guilds.length} guild(s) (${parsed.worldMeta.parseDurationMs} ms).`;
+    toast.success(
+      isZh.value
+        ? `已载入「${parsed.worldMeta.worldName}」：${parsed.pals.length} 只帕鲁 · ${parsed.baseCamps.length} 座据点`
+        : `Loaded "${parsed.worldMeta.worldName}": ${parsed.pals.length} Pals · ${parsed.baseCamps.length} bases`
+    );
   } else {
     // 本机自动跟进正常读档时不弹出占屏绿条，由顶部状态栏与轻量胶囊提示
     uploadHint.value = null;
     if (!preserveContext) {
-      toast.success(`已同步本机存档「${parsed.worldMeta.worldName}」：${parsed.pals.length} 只帕鲁`);
+      toast.success(
+        isZh.value
+          ? `已同步本机存档「${parsed.worldMeta.worldName}」：${parsed.pals.length} 只帕鲁`
+          : `Synced local save "${parsed.worldMeta.worldName}": ${parsed.pals.length} Pals`
+      );
     }
   }
 }
@@ -296,14 +363,23 @@ async function initOrRefreshBridge(manualProbe = false) {
       bridgeWatcher?.stop();
       bridgeWatcher = null;
       if (manualProbe) {
-        toast.warning('未检测到本机服务：请先双击运行 palpagos-atlas.exe，或直接拖入存档文件夹', 4500);
+        toast.warning(
+          isZh.value
+            ? '未检测到本机服务：请先双击运行 palpagos-atlas.exe，或直接拖入存档文件夹'
+            : 'Local bridge not detected: launch palpagos-atlas.exe or drop your save folder directly',
+          4500
+        );
       }
       return;
     }
 
     bridgeConnected.value = true;
     if (manualProbe) {
-      toast.success(`已连接本机自动跟进服务（v${health.version}）`);
+      toast.success(
+        isZh.value
+          ? `已连接本机自动跟进服务（v${health.version}）`
+          : `Connected to local live-sync service (v${health.version})`
+      );
     }
     bridgeVersion.value = health.version;
     bridgeOfflineWeb.value = Boolean(health.offlineWeb);
@@ -344,7 +420,9 @@ async function initOrRefreshBridge(manualProbe = false) {
   } catch (err) {
     if (manualProbe) {
       uploadHintType.value = 'warning';
-      uploadHint.value = `连接本机跟进服务失败：${err instanceof Error ? err.message : String(err)}`;
+      uploadHint.value = isZh.value
+        ? `连接本机跟进服务失败：${err instanceof Error ? err.message : String(err)}`
+        : `Failed to connect local bridge: ${err instanceof Error ? err.message : String(err)}`;
     }
   } finally {
     bridgeProbing.value = false;
@@ -369,14 +447,16 @@ async function refreshBridgeNow() {
     if (res.status === 'modified') {
       bridgeLastSyncLabel.value = formatSyncTime();
       applyParsedSaveContract(res.contract, 'bridge', res.worldId || wid);
-      toast.success(`已刷新本机存档（${bridgeLastSyncLabel.value}）`);
+      toast.success(isZh.value ? `已刷新本机存档（${bridgeLastSyncLabel.value}）` : `Refreshed local save (${bridgeLastSyncLabel.value})`);
     } else {
-      toast.info('当前本机存档已是最新，暂无新变动');
+      toast.info(isZh.value ? '当前本机存档已是最新，暂无新变动' : 'Local save is already up to date');
     }
   } catch (err) {
     uploadHintType.value = 'warning';
-    uploadHint.value = `手动刷新本机存档失败：${err instanceof Error ? err.message : String(err)}`;
-    toast.error('刷新本机存档失败，请确认本机服务仍在运行');
+    uploadHint.value = isZh.value
+      ? `手动刷新本机存档失败：${err instanceof Error ? err.message : String(err)}`
+      : `Failed to refresh local save: ${err instanceof Error ? err.message : String(err)}`;
+    toast.error(isZh.value ? '刷新本机存档失败，请确认本机服务仍在运行' : 'Refresh failed—ensure the local bridge is running');
   } finally {
     bridgeProbing.value = false;
   }
@@ -402,7 +482,9 @@ async function onBridgeWorldChange(worldId: string) {
   } catch (err) {
     if (seq === bridgeWorldSwitchSeq) {
       uploadHintType.value = 'warning';
-      uploadHint.value = `切换本机世界失败：${err instanceof Error ? err.message : String(err)}`;
+      uploadHint.value = isZh.value
+        ? `切换本机世界失败：${err instanceof Error ? err.message : String(err)}`
+        : `Failed to switch world: ${err instanceof Error ? err.message : String(err)}`;
     }
   } finally {
     if (seq === bridgeWorldSwitchSeq) {
@@ -416,19 +498,21 @@ function onBridgeAutoFollowChange(enabled: boolean) {
   if (enabled) {
     if (bridgeWatcher && bridgeConnected.value) {
       bridgeWatcher.start();
-      toast.success('已开启自动跟进读档（游戏保存后自动刷新）');
+      toast.success(isZh.value ? '已开启自动跟进读档（游戏保存后自动刷新）' : 'Live sync enabled (refreshes when game saves)');
     } else {
       void initOrRefreshBridge(true);
     }
   } else {
     bridgeWatcher?.stop();
-    toast.info('已暂停自动跟进，可随时点击「刷新存档」手动同步');
+    toast.info(isZh.value ? '已暂停自动跟进，可随时点击「刷新存档」手动同步' : 'Live sync paused—click Refresh anytime');
   }
 }
 
 const bridgeWorldOptions = computed(() =>
   bridgeWorlds.value.map((w) => ({
-    label: `${w.worldName} (第${w.inGameDay}天 · Lv.${w.hostPlayerLevel})`,
+    label: isZh.value
+      ? `${w.worldName} (第${w.inGameDay}天 · Lv.${w.hostPlayerLevel})`
+      : `${w.worldName} (Day ${w.inGameDay} · Lv.${w.hostPlayerLevel})`,
     value: w.worldId,
   }))
 );
@@ -479,11 +563,24 @@ async function checkRemoteVersion(preferRemote = false) {
     if (preferRemote) {
       const latestVer = remoteManifest.value?.version ?? APP_VERSION;
       if (hasAppUpdate.value || hasCliUpdate.value) {
-        toast.info(`发现新版本 v${latestVer}，可直接在弹窗内一键更新或下载便携包`, 4200);
+        toast.info(
+          isZh.value
+            ? `发现新版本 v${latestVer}，可直接在弹窗内一键更新或下载便携包`
+            : `Update v${latestVer} available—update directly in the dialog or download the portable zip`,
+          4200
+        );
       } else if (remoteSourceHit) {
-        toast.success(`检查完成：当前已是最新版本 v${APP_VERSION}（来源：${remoteSourceHit}）`);
+        toast.success(
+          isZh.value
+            ? `检查完成：当前已是最新版本 v${APP_VERSION}（来源：${remoteSourceHit}）`
+            : `Up to date: v${APP_VERSION} (via ${remoteSourceHit})`
+        );
       } else {
-        toast.warning(`远端版本源暂不可达，已核对本地清单（v${APP_VERSION}）`);
+        toast.warning(
+          isZh.value
+            ? `远端版本源暂不可达，已核对本地清单（v${APP_VERSION}）`
+            : `Remote manifest unreachable; checked local version (v${APP_VERSION})`
+        );
       }
     }
   } finally {
@@ -515,7 +612,7 @@ async function waitBridgeHotRestartAndReload(runSeq: number, prevPid: number | n
     stage: 'restarting',
     percent: Math.max(94, updateStatus.value?.percent ?? 94),
     running: true,
-    message: '正在替换文件并热重启本机服务，等待重新连接…',
+    message: isZh.value ? '正在替换文件并热重启本机服务，等待重新连接…' : 'Replacing files and restarting local bridge…',
     source: updateStatus.value?.source ?? null,
     targetVersion: updateStatus.value?.targetVersion ?? remoteManifest.value?.version ?? null,
     loadedBytes: updateStatus.value?.loadedBytes ?? 0,
@@ -534,7 +631,7 @@ async function waitBridgeHotRestartAndReload(runSeq: number, prevPid: number | n
       updateStatus.value = {
         ...(updateStatus.value as LocalBridgeUpdateStatus),
         percent: 96,
-        message: '本机服务重启中，等待新版程序重新上线…',
+        message: isZh.value ? '本机服务重启中，等待新版程序重新上线…' : 'Restarting local bridge, waiting for new build…',
       };
       continue;
     }
@@ -544,7 +641,7 @@ async function waitBridgeHotRestartAndReload(runSeq: number, prevPid: number | n
       try {
         const cur = await fetchBridgeUpdateStatus(undefined, 1200);
         if (cur.stage === 'error') {
-          updateError.value = cur.error || cur.message || '在线更新失败';
+          updateError.value = cur.error || cur.message || (isZh.value ? '在线更新失败' : 'Online update failed');
           updateStatus.value = cur;
           updateApplying.value = false;
           if (bridgeAutoFollow.value) bridgeWatcher?.start();
@@ -566,7 +663,7 @@ async function waitBridgeHotRestartAndReload(runSeq: number, prevPid: number | n
     try {
       const postStatus = await fetchBridgeUpdateStatus(undefined, 1800);
       if (postStatus.stage === 'error') {
-        updateError.value = postStatus.error || postStatus.message || '更新替换失败，已自动回滚至原版本。';
+        updateError.value = postStatus.error || postStatus.message || (isZh.value ? '更新替换失败，已自动回滚至原版本。' : 'Update replace failed and rolled back to previous version.');
         updateStatus.value = postStatus;
         updateApplying.value = false;
         bridgeVersion.value = health.version;
@@ -583,7 +680,9 @@ async function waitBridgeHotRestartAndReload(runSeq: number, prevPid: number | n
       stage: 'done',
       percent: 100,
       running: false,
-      message: `已更新至 v${health.version} 并完成热重启，正在刷新工作台…`,
+      message: isZh.value
+        ? `已更新至 v${health.version} 并完成热重启，正在刷新工作台…`
+        : `Updated to v${health.version} and restarted. Reloading…`,
     };
     await sleepMs(450);
     if (runSeq === updateRunSeq) {
@@ -593,7 +692,9 @@ async function waitBridgeHotRestartAndReload(runSeq: number, prevPid: number | n
   }
 
   if (runSeq === updateRunSeq) {
-    updateError.value = '热重启等待超时，请手动双击目录内 palpagos-atlas.exe 启动后刷新页面。';
+    updateError.value = isZh.value
+      ? '热重启等待超时，请手动双击目录内 palpagos-atlas.exe 启动后刷新页面。'
+      : 'Restart timed out. Relaunch palpagos-atlas.exe manually and refresh.';
     updateApplying.value = false;
   }
 }
@@ -602,7 +703,9 @@ async function startBridgeOnlineUpdate(force = false) {
   if (updateApplying.value) return;
   showChangelogModal.value = true;
   if (!bridgeConnected.value || !bridgeSupportsSelfUpdate.value) {
-    updateError.value = '当前未连接到支持一键热更新的本机服务，请先下载最新便携包或运行「一键更新工作台.bat」。';
+    updateError.value = isZh.value
+      ? '当前未连接到支持一键热更新的本机服务，请先下载最新便携包或运行「一键更新工作台.bat」。'
+      : 'Not connected to a self-updating local bridge. Download the latest portable zip to update.';
     return;
   }
 
@@ -614,7 +717,7 @@ async function startBridgeOnlineUpdate(force = false) {
     stage: 'checking',
     percent: 5,
     running: true,
-    message: '正在启动本机在线更新程序…',
+    message: isZh.value ? '正在启动本机在线更新程序…' : 'Starting local updater…',
     source: null,
     targetVersion: remoteManifest.value?.version ?? null,
     loadedBytes: 0,
@@ -655,7 +758,7 @@ async function startBridgeOnlineUpdate(force = false) {
         return;
       }
       if (st.stage === 'error') {
-        updateError.value = st.error || st.message || '在线更新失败';
+        updateError.value = st.error || st.message || (isZh.value ? '在线更新失败' : 'Online update failed');
         updateApplying.value = false;
         if (bridgeAutoFollow.value) bridgeWatcher?.start();
         return;
@@ -677,7 +780,9 @@ async function startBridgeOnlineUpdate(force = false) {
   }
 
   if (runSeq === updateRunSeq) {
-    updateError.value = '等待更新响应超时，请稍后重试或手动下载安装包。';
+    updateError.value = isZh.value
+      ? '等待更新响应超时，请稍后重试或手动下载安装包。'
+      : 'Update timed out. Please retry or download manually.';
     updateApplying.value = false;
     if (bridgeAutoFollow.value) bridgeWatcher?.start();
   }
@@ -809,7 +914,7 @@ const atlasNavItems = computed(() => [
     shortZh: '攻略',
     labelEn: 'Strategy Guide',
     icon: BookMarked,
-    badge: '6阶段',
+    badge: isZh.value ? '6阶段' : '6',
     hideMobile: true,
   },
   {
@@ -874,7 +979,7 @@ function goBack() {
 function handleLocatePal(pal: ParsedPalInstance) {
   highlightedPalId.value = pal.instanceId;
   switchTab('palbox', true);
-  toast.info('已在帕鲁箱高亮定位该帕鲁');
+  toast.info(isZh.value ? '已在帕鲁箱高亮定位该帕鲁' : 'Highlighted Pal in Palbox');
 }
 
 function handleOpenCodexSpecies(speciesId: string) {
@@ -907,11 +1012,16 @@ function handleCodexBreedTarget(speciesId: string, passives?: string[]) {
   breedingLookupSpeciesId.value = undefined;
   crossNavTick.value++;
   switchTab('breeding', true);
-  const name = gameData.value.species.find((s) => s.id.toLowerCase() === speciesId.toLowerCase())?.nameZh ?? speciesId;
+  const hit = gameData.value.species.find((s) => s.id.toLowerCase() === speciesId.toLowerCase());
+  const name = hit ? (isZh.value ? hit.nameZh : hit.nameEn) : speciesId;
   toast.info(
-    passives && passives.length > 0
-      ? `已填入「${name}」与 ${Math.min(4, passives.length)} 条推荐词条`
-      : `已将「${name}」设为多代词条配种目标`
+    isZh.value
+      ? passives && passives.length > 0
+        ? `已填入「${name}」与 ${Math.min(4, passives.length)} 条推荐词条`
+        : `已将「${name}」设为多代词条配种目标`
+      : passives && passives.length > 0
+        ? `Loaded ${name} with ${Math.min(4, passives.length)} target passives`
+        : `Set ${name} as breeding target`
   );
 }
 
@@ -921,8 +1031,13 @@ function handleOpenBreedingLookup(speciesId: string, mode: 'reverse' | 'forward'
   breedingLookupSpeciesId.value = speciesId;
   crossNavTick.value++;
   switchTab('breeding', true);
-  const name = gameData.value.species.find((s) => s.id.toLowerCase() === speciesId.toLowerCase())?.nameZh ?? speciesId;
-  toast.info(mode === 'forward' ? `已带入「${name}」开始正向试配与单亲推演` : `正在查看「${name}」全部可行双亲公式`);
+  const hit = gameData.value.species.find((s) => s.id.toLowerCase() === speciesId.toLowerCase());
+  const name = hit ? (isZh.value ? hit.nameZh : hit.nameEn) : speciesId;
+  toast.info(
+    isZh.value
+      ? mode === 'forward' ? `已带入「${name}」开始正向试配与单亲推演` : `正在查看「${name}」全部可行双亲公式`
+      : mode === 'forward' ? `Loaded ${name} for forward pairing` : `Viewing all parent pairs for ${name}`
+  );
 }
 
 const loadedPartsCount = computed(() => {
@@ -967,7 +1082,7 @@ function exportSanitizedDiagnostic() {
   a.download = 'palpagos-diagnostic-sanitized.json';
   a.click();
   URL.revokeObjectURL(url);
-  toast.success('已导出脱敏排查日志（不含任何本机隐私路径）');
+  toast.success(isZh.value ? '已导出脱敏排查日志（不含任何本机隐私路径）' : 'Exported sanitized diagnostic log (no local paths)');
 }
 
 function handleCodexLocateBoss(speciesId: string) {
@@ -988,10 +1103,17 @@ function triggerFolderSelect() {
   folderInputRef.value?.click();
 }
 
-const importSaveOptions: DropdownOption[] = [
-  { label: '选择整个世界文件夹（推荐，一次读齐）', key: 'pick-folder' },
-  { label: '选择单个 / 多个 .sav 文件', key: 'pick-files' },
-];
+const importSaveOptions = computed<DropdownOption[]>(() =>
+  isZh.value
+    ? [
+        { label: '选择整个世界文件夹（推荐，一次读齐）', key: 'pick-folder' },
+        { label: '选择单个 / 多个 .sav 文件', key: 'pick-files' },
+      ]
+    : [
+        { label: 'Select World Save Folder (Recommended)', key: 'pick-folder' },
+        { label: 'Select Single / Multiple .sav Files', key: 'pick-files' },
+      ]
+);
 
 const selectedSnapshotId = ref('');
 
@@ -1026,25 +1148,48 @@ const hasMobileCmdbarControls = computed(
 );
 
 const moreToolsOptions = computed<DropdownOption[]>(() => {
-  const opts: DropdownOption[] = [
-    { label: '游玩攻略与机制手册', key: 'nav-guide' },
-    { label: '帕鲁箱与图纸', key: 'nav-palbox' },
-    { label: '帕鲁百科图鉴', key: 'nav-codex' },
-    { type: 'divider', key: 'div-nav' },
-    { label: '生成一图流名片', key: 'poster' },
-    { label: `版本公告与在线更新 (v${APP_VERSION})`, key: 'changelog' },
-    { label: '导出排查日志（不含隐私路径）', key: 'diagnostic' },
-  ];
+  const opts: DropdownOption[] = isZh.value
+    ? [
+        { label: '游玩攻略与机制手册', key: 'nav-guide' },
+        { label: '帕鲁箱与图纸', key: 'nav-palbox' },
+        { label: '帕鲁百科图鉴', key: 'nav-codex' },
+        { type: 'divider', key: 'div-nav' },
+        { label: 'Switch to English (EN)', key: 'lang-en' },
+        { label: '生成一图流名片', key: 'poster' },
+        { label: `版本公告与在线更新 (v${APP_VERSION})`, key: 'changelog' },
+        { label: '导出排查日志（不含隐私路径）', key: 'diagnostic' },
+      ]
+    : [
+        { label: 'Strategy Guide', key: 'nav-guide' },
+        { label: 'Palbox & Schematics', key: 'nav-palbox' },
+        { label: 'Wiki & Codex', key: 'nav-codex' },
+        { type: 'divider', key: 'div-nav' },
+        { label: '切换为简体中文 (ZH)', key: 'lang-zh' },
+        { label: 'Export Ranch Poster', key: 'poster' },
+        { label: `Changelog & Updates (v${APP_VERSION})`, key: 'changelog' },
+        { label: 'Export Diagnostic Log', key: 'diagnostic' },
+      ];
   if (isRealSaveLoaded.value) {
-    opts.push({ label: '清空并切回 1.1 示范档', key: 'reset-demo' });
+    opts.push({
+      label: isZh.value ? '清空并切回 1.1 示范档' : 'Reset to 1.1 Demo Save',
+      key: 'reset-demo',
+    });
   }
   opts.push({ type: 'divider', key: 'div-links' });
-  opts.push({ label: 'CNB 国内高速镜像下载', key: 'cnb-download' });
-  opts.push({ label: 'GitHub 问题反馈 / 提建议', key: 'issues' });
+  opts.push({ label: isZh.value ? 'CNB 国内高速镜像下载' : 'CNB Mirror Download', key: 'cnb-download' });
+  opts.push({ label: isZh.value ? 'GitHub 问题反馈 / 提建议' : 'GitHub Issues / Feedback', key: 'issues' });
   return opts;
 });
 
 function onMoreToolsSelect(key: string) {
+  if (key === 'lang-en') {
+    onSelectLang('en');
+    return;
+  }
+  if (key === 'lang-zh') {
+    onSelectLang('zh');
+    return;
+  }
   if (key === 'nav-guide') {
     switchTab('guide');
     return;
@@ -1099,12 +1244,18 @@ const noticeBarBadge = computed(() => {
 
 const noticeBarSummary = computed(() => {
   if (hasAppUpdate.value && remoteManifest.value) {
-    return `发现新版本：${remoteManifest.value.title}`;
+    return isZh.value
+      ? `发现新版本：${remoteManifest.value.title}`
+      : `New version available: v${remoteManifest.value.version}`;
   }
   if (hasCliUpdate.value && remoteManifest.value && bridgeVersion.value) {
-    return `本机自动跟进程序（v${bridgeVersion.value}）可升级至 v${remoteManifest.value.version}，建议更新至最新离线便携包`;
+    return isZh.value
+      ? `本机自动跟进程序（v${bridgeVersion.value}）可升级至 v${remoteManifest.value.version}，建议更新至最新离线便携包`
+      : `Local bridge (v${bridgeVersion.value}) can update to v${remoteManifest.value.version}.`;
   }
-  return remoteManifest.value?.title ?? '正式版首发：1.1 全面适配、据点产能检测与联机 / Mod 兼容';
+  return isZh.value
+    ? (remoteManifest.value?.title ?? '正式版首发：1.1 全面适配、据点产能检测与联机 / Mod 兼容')
+    : 'Launch Release: Full 1.1 Support, Base Telemetry & Co-op / Mod Ready';
 });
 
 function onImportSaveSelect(key: string) {
@@ -1133,7 +1284,9 @@ async function parsePendingBundle(bundle: SaveInputFileBundle) {
   const seq = ++parseSeq;
   parsingSave.value = true;
   uploadHintType.value = 'info';
-  uploadHint.value = '正在本地只读解析存档（Web Worker + Rust WASM，不上传任何数据）…';
+  uploadHint.value = isZh.value
+    ? '正在本地只读解析存档（Web Worker + Rust WASM，不上传任何数据）…'
+    : 'Parsing save locally (read-only Web Worker + Rust WASM, no uploads)…';
 
   try {
     const parsed = await wasmSaveParser.parseFromFiles(bundle, gameData.value.species);
@@ -1144,10 +1297,14 @@ async function parsePendingBundle(bundle: SaveInputFileBundle) {
     if (seq !== parseSeq) return;
     if (err instanceof WasmSaveParseError && err.code === 'WASM_NOT_BUILT') {
       uploadHintType.value = 'warning';
-      uploadHint.value = `已捕获本地 .sav 文件，但浏览器 WASM 解码内核尚未构建；本地开发请先运行 npm run build:wasm（在线版随 CI 自动构建）。`;
+      uploadHint.value = isZh.value
+        ? '已捕获本地 .sav 文件，但浏览器 WASM 解码内核尚未构建；本地开发请先运行 npm run build:wasm（在线版随 CI 自动构建）。'
+        : 'Detected local .sav file, but the WASM decoder is not built yet. Run npm run build:wasm locally.';
     } else {
       uploadHintType.value = 'error';
-      uploadHint.value = `存档解析失败：${err instanceof Error ? err.message : String(err)}`;
+      uploadHint.value = isZh.value
+        ? `存档解析失败：${err instanceof Error ? err.message : String(err)}`
+        : `Failed to parse save: ${err instanceof Error ? err.message : String(err)}`;
     }
   } finally {
     if (seq === parseSeq) {
@@ -1172,8 +1329,14 @@ function resetToDemoSave() {
   isRealSaveLoaded.value = false;
   parsingSave.value = false;
   uploadHintType.value = 'info';
-  uploadHint.value = '已切回 1.1 真实示范存档，可直接拖入新的世界存档文件夹（或开启本机自动跟进）重新分析。';
-  toast.info(`已切回 1.1 真实示范档（${defaultDemoSave.value.pals.length} 只帕鲁 · ${defaultDemoSave.value.baseCamps.length} 座据点）`);
+  uploadHint.value = isZh.value
+    ? '已切回 1.1 真实示范存档，可直接拖入新的世界存档文件夹（或开启本机自动跟进）重新分析。'
+    : 'Switched back to the 1.1 demo save. Drop your save folder or connect the local bridge anytime.';
+  toast.info(
+    isZh.value
+      ? `已切回 1.1 真实示范档（${defaultDemoSave.value.pals.length} 只帕鲁 · ${defaultDemoSave.value.baseCamps.length} 座据点）`
+      : `Reset to 1.1 demo save (${defaultDemoSave.value.pals.length} Pals · ${defaultDemoSave.value.baseCamps.length} bases)`
+  );
 }
 
 function mergePickedFiles(files: FileList) {
@@ -1230,7 +1393,9 @@ function mergePickedFiles(files: FileList) {
     void parsePendingBundle(next);
   } else {
     uploadHintType.value = 'warning';
-    uploadHint.value = '未识别到有效的幻兽帕鲁 .sav 文件（支持 Level.sav、LevelMeta.sav、WorldOption.sav、Players/*.sav、GlobalPalStorage.sav）。';
+    uploadHint.value = isZh.value
+      ? '未识别到有效的幻兽帕鲁 .sav 文件（支持 Level.sav、LevelMeta.sav、WorldOption.sav、Players/*.sav、GlobalPalStorage.sav）。'
+      : 'No valid Palworld .sav files found (supports Level.sav, LevelMeta.sav, WorldOption.sav, Players/*.sav, GlobalPalStorage.sav).';
   }
 }
 
@@ -1250,7 +1415,9 @@ async function onGlobalDrop(e: DragEvent) {
     void parsePendingBundle(next);
   } else {
     uploadHintType.value = 'warning';
-    uploadHint.value = '拖入内容中未发现 .sav 存档文件，请直接拖入包含 Level.sav 的世界存档目录。';
+    uploadHint.value = isZh.value
+      ? '拖入内容中未发现 .sav 存档文件，请直接拖入包含 Level.sav 的世界存档目录。'
+      : 'No .sav files found in drop. Drop your world save folder containing Level.sav.';
   }
 }
 
@@ -1265,7 +1432,12 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <n-config-provider :theme="darkTheme" :theme-overrides="themeOverrides">
+  <n-config-provider
+    :theme="darkTheme"
+    :theme-overrides="themeOverrides"
+    :locale="naiveLocale"
+    :date-locale="naiveDateLocale"
+  >
     <div
       class="wb-shell"
       @dragover.prevent="draggingOver = true"
@@ -1297,7 +1469,7 @@ onBeforeUnmount(() => {
             <div class="wb-brand-mark">
               <img
                 :src="'./brand/logo.webp'"
-                alt="帕洛斯图志"
+                :alt="isZh ? '帕洛斯图志' : 'Palpagos Atlas'"
                 decoding="sync"
                 style="width: 100%; height: 100%; object-fit: cover; display: block;"
               />
@@ -1308,7 +1480,7 @@ onBeforeUnmount(() => {
             <button
               type="button"
               class="wb-ver-pill"
-              title="查看版本公告与在线更新"
+              :title="isZh ? '查看版本公告与在线更新' : 'Changelog & Updates'"
               @click="showChangelogModal = true"
             >
               <span>v{{ APP_VERSION }}</span>
@@ -1337,7 +1509,7 @@ onBeforeUnmount(() => {
             <n-dropdown trigger="click" placement="bottom-start" :options="importSaveOptions" @select="onImportSaveSelect">
               <button type="button" class="wb-tool-btn is-primary" :disabled="parsingSave">
                 <Upload :size="13" />
-                <span>{{ parsingSave ? '解析中…' : '导入存档' }}</span>
+                <span>{{ parsingSave ? (isZh ? '解析中…' : 'Parsing…') : (isZh ? '导入存档' : 'Import Save') }}</span>
                 <ChevronDown :size="12" style="opacity: 0.72;" />
               </button>
             </n-dropdown>
@@ -1352,13 +1524,13 @@ onBeforeUnmount(() => {
                     @click="onBridgeAutoFollowChange(!bridgeAutoFollow)"
                   >
                     <span class="wb-live-dot" :class="{ 'is-on': bridgeAutoFollow }" />
-                    <span>{{ bridgeAutoFollow ? '实时跟进' : '跟进已暂停' }}</span>
+                    <span>{{ bridgeAutoFollow ? (isZh ? '实时跟进' : 'Live Sync') : (isZh ? '跟进已暂停' : 'Paused') }}</span>
                   </button>
                 </template>
                 <div style="font-size: 12px; line-height: 1.6;">
-                  <div>本机只读服务已连接（v{{ bridgeVersion ?? '?' }}）</div>
-                  <div v-if="bridgeLastSyncLabel">最近同步：{{ bridgeLastSyncLabel }}</div>
-                  <div>点击切换游戏存盘自动刷新开关</div>
+                  <div>{{ isZh ? `本机只读服务已连接（v${bridgeVersion ?? '?'}）` : `Local read-only bridge connected (v${bridgeVersion ?? '?'})` }}</div>
+                  <div v-if="bridgeLastSyncLabel">{{ isZh ? `最近同步：${bridgeLastSyncLabel}` : `Last sync: ${bridgeLastSyncLabel}` }}</div>
+                  <div>{{ isZh ? '点击切换游戏存盘自动刷新开关' : 'Click to toggle auto-refresh on save' }}</div>
                 </div>
               </n-tooltip>
 
@@ -1366,11 +1538,11 @@ onBeforeUnmount(() => {
                 type="button"
                 class="wb-tool-btn"
                 :disabled="bridgeProbing"
-                title="立即从本机重新读取最新存档"
+                :title="isZh ? '立即从本机重新读取最新存档' : 'Reload latest save from disk'"
                 @click="refreshBridgeNow"
               >
                 <RefreshCw :size="13" :class="{ 'wb-spin': bridgeProbing }" />
-                <span>刷新</span>
+                <span>{{ isZh ? '刷新' : 'Refresh' }}</span>
               </button>
             </template>
             <button
@@ -1378,11 +1550,11 @@ onBeforeUnmount(() => {
               type="button"
               class="wb-tool-btn is-ghost"
               :disabled="bridgeProbing"
-              title="连接本机 palpagos-atlas.exe 自动跟进服务"
+              :title="isZh ? '连接本机 palpagos-atlas.exe 自动跟进服务' : 'Connect local palpagos-atlas.exe live sync'"
               @click="initOrRefreshBridge(true)"
             >
               <Radio :size="13" style="opacity: 0.75;" />
-              <span>{{ bridgeProbing ? '探测中…' : '连接本机' }}</span>
+              <span>{{ bridgeProbing ? (isZh ? '探测中…' : 'Probing…') : (isZh ? '连接本机' : 'Local Sync') }}</span>
             </button>
 
             <n-select
@@ -1408,14 +1580,18 @@ onBeforeUnmount(() => {
                   @click="scopeToActivePlayer = !scopeToActivePlayer"
                 >
                   <Users :size="13" />
-                  <span>{{ scopeToActivePlayer ? '本公会' : '全服' }}</span>
+                  <span>{{ scopeToActivePlayer ? (isZh ? '本公会' : 'Guild') : (isZh ? '全服' : 'Server') }}</span>
                 </button>
               </template>
               <div style="max-width: 240px; font-size: 12px; line-height: 1.55;">
                 {{
-                  scopeToActivePlayer
-                    ? '已隔离其他玩家私人帕鲁箱与他家公会据点（点击切至全服视角）'
-                    : '当前展示全服所有玩家的帕鲁与据点（点击切回本公会视角）'
+                  isZh
+                    ? scopeToActivePlayer
+                      ? '已隔离其他玩家私人帕鲁箱与他家公会据点（点击切至全服视角）'
+                      : '当前展示全服所有玩家的帕鲁与据点（点击切回本公会视角）'
+                    : scopeToActivePlayer
+                      ? 'Isolated to active player & guild (click for full server view)'
+                      : 'Showing all players & guilds (click to scope to active guild)'
                 }}
               </div>
             </n-tooltip>
@@ -1429,14 +1605,18 @@ onBeforeUnmount(() => {
                   :class="currentSave.worldMeta.loadedParts.hasPlayerSav ? 'is-ok' : 'is-warn'"
                 >
                   <span class="wb-dot-mini" />
-                  {{ currentSave.worldMeta.loadedParts.hasPlayerSav ? `存档 ${loadedPartsCount}/4` : '缺个人档' }}
+                  {{
+                    currentSave.worldMeta.loadedParts.hasPlayerSav
+                      ? (isZh ? `存档 ${loadedPartsCount}/4` : `Files ${loadedPartsCount}/4`)
+                      : (isZh ? '缺个人档' : 'No Player')
+                  }}
                 </span>
               </template>
               <div style="font-size: 12px; line-height: 1.6;">
-                <div>{{ currentSave.worldMeta.loadedParts.hasLevelSav ? '✓' : '○' }} 主世界档 (Level.sav)</div>
-                <div>{{ currentSave.worldMeta.loadedParts.hasPlayerSav ? '✓' : '✕' }} 玩家个人档 (Players/*.sav)</div>
-                <div>{{ currentSave.worldMeta.loadedParts.hasGlobalPalStorage ? '✓' : '○' }} 跨世界全局箱 (GlobalPalStorage.sav)</div>
-                <div>{{ currentSave.worldMeta.loadedParts.hasWorldOptionSav ? '✓' : '○' }} 世界规则参数 (WorldOption.sav)</div>
+                <div>{{ currentSave.worldMeta.loadedParts.hasLevelSav ? '✓' : '○' }} {{ isZh ? '主世界档 (Level.sav)' : 'World Data (Level.sav)' }}</div>
+                <div>{{ currentSave.worldMeta.loadedParts.hasPlayerSav ? '✓' : '✕' }} {{ isZh ? '玩家个人档 (Players/*.sav)' : 'Player Data (Players/*.sav)' }}</div>
+                <div>{{ currentSave.worldMeta.loadedParts.hasGlobalPalStorage ? '✓' : '○' }} {{ isZh ? '跨世界全局箱 (GlobalPalStorage.sav)' : 'Global Palbox (GlobalPalStorage.sav)' }}</div>
+                <div>{{ currentSave.worldMeta.loadedParts.hasWorldOptionSav ? '✓' : '○' }} {{ isZh ? '世界规则参数 (WorldOption.sav)' : 'World Settings (WorldOption.sav)' }}</div>
               </div>
             </n-tooltip>
 
@@ -1448,7 +1628,7 @@ onBeforeUnmount(() => {
             >
               <button type="button" class="wb-tool-btn is-primary wb-mobile-only" :disabled="parsingSave">
                 <Upload :size="13" />
-                <span>{{ parsingSave ? '解析中' : '导入' }}</span>
+                <span>{{ parsingSave ? (isZh ? '解析中' : 'Loading') : (isZh ? '导入' : 'Import') }}</span>
               </button>
             </n-dropdown>
 
@@ -1458,8 +1638,26 @@ onBeforeUnmount(() => {
               @click="showPosterModal = true"
             >
               <ImageIcon :size="14" />
-              <span>一图流</span>
+              <span>{{ isZh ? '一图流' : 'Poster' }}</span>
             </button>
+
+            <n-dropdown
+              trigger="click"
+              placement="bottom-end"
+              :options="langDropdownOptions"
+              @select="onSelectLang"
+            >
+              <button
+                type="button"
+                class="wb-tool-btn wb-lang-btn wb-desktop-only"
+                title="Switch Language / 切换语言"
+                aria-label="Switch Language / 切换语言"
+              >
+                <Globe :size="14" />
+                <span>{{ lang === 'en' ? 'English' : '简体中文' }}</span>
+                <ChevronDown :size="12" style="opacity: 0.72;" />
+              </button>
+            </n-dropdown>
 
             <n-dropdown
               trigger="click"
@@ -1467,7 +1665,7 @@ onBeforeUnmount(() => {
               :options="moreToolsOptions"
               @select="onMoreToolsSelect"
             >
-              <button type="button" class="wb-tool-btn is-ghost" aria-label="更多工具">
+              <button type="button" class="wb-tool-btn is-ghost" :aria-label="isZh ? '更多工具' : 'More tools'">
                 <MoreHorizontal :size="15" />
               </button>
             </n-dropdown>
@@ -1507,7 +1705,7 @@ onBeforeUnmount(() => {
               @click="scopeToActivePlayer = !scopeToActivePlayer"
             >
               <Users :size="12" />
-              <span>{{ scopeToActivePlayer ? '本公会' : '全服' }}</span>
+              <span>{{ scopeToActivePlayer ? (isZh ? '本公会' : 'Guild') : (isZh ? '全服' : 'Server') }}</span>
             </button>
           </div>
         </div>
@@ -1517,7 +1715,7 @@ onBeforeUnmount(() => {
         <aside class="wb-rail">
           <div class="wb-rail-groups">
             <div>
-              <div class="wb-rail-group-title">存档与据点</div>
+              <div class="wb-rail-group-title">{{ isZh ? '存档与据点' : 'Save & Base' }}</div>
               <div class="wb-rail-list">
                 <button
                   v-for="item in coreNavItems"
@@ -1529,8 +1727,8 @@ onBeforeUnmount(() => {
                 >
                   <span class="wb-nav-inner">
                     <component :is="item.icon" :size="17" />
-                    <span class="wb-nav-label-full">{{ item.labelZh }}</span>
-                    <span class="wb-nav-label-short">{{ item.shortZh }}</span>
+                    <span class="wb-nav-label-full">{{ isZh ? item.labelZh : item.labelEn }}</span>
+                    <span class="wb-nav-label-short">{{ isZh ? item.shortZh : item.labelEn }}</span>
                   </span>
                   <span v-if="item.badge" class="wb-nav-badge">{{ item.badge }}</span>
                 </button>
@@ -1538,7 +1736,7 @@ onBeforeUnmount(() => {
             </div>
 
             <div>
-              <div class="wb-rail-group-title">地图与攻略</div>
+              <div class="wb-rail-group-title">{{ isZh ? '地图与攻略' : 'Map & Guides' }}</div>
               <div class="wb-rail-list">
                 <button
                   v-for="item in atlasNavItems"
@@ -1550,8 +1748,8 @@ onBeforeUnmount(() => {
                 >
                   <span class="wb-nav-inner">
                     <component :is="item.icon" :size="17" />
-                    <span class="wb-nav-label-full">{{ item.labelZh }}</span>
-                    <span class="wb-nav-label-short">{{ item.shortZh }}</span>
+                    <span class="wb-nav-label-full">{{ isZh ? item.labelZh : item.labelEn }}</span>
+                    <span class="wb-nav-label-short">{{ isZh ? item.shortZh : item.labelEn }}</span>
                   </span>
                   <span v-if="item.badge" class="wb-nav-badge">{{ item.badge }}</span>
                 </button>
@@ -1563,12 +1761,12 @@ onBeforeUnmount(() => {
           <div class="wb-rail-footer">
             <div style="display: flex; justify-content: space-between; align-items: center;">
               <span style="font-size: 12px; font-weight: 600; color: #dbe7e4;">
-                {{ dataSourceLoaded ? '1.1 实机数据库' : '离线示范库' }}
+                {{ dataSourceLoaded ? (isZh ? '1.1 实机数据库' : '1.1 Live Database') : (isZh ? '离线示范库' : 'Offline Sample') }}
               </span>
-              <span style="font-size: 10.5px; color: var(--wb-emerald);">● 就绪</span>
+              <span style="font-size: 10.5px; color: var(--wb-emerald);">● {{ isZh ? '就绪' : 'Ready' }}</span>
             </div>
             <div class="wb-muted tabular-nums" style="font-size: 11px; margin-top: 4px; line-height: 1.45;">
-              {{ gameData.species.length }} 种帕鲁 · {{ gameData.schematics.length }} 张图纸
+              {{ isZh ? `${gameData.species.length} 种帕鲁 · ${gameData.schematics.length} 张图纸` : `${gameData.species.length} Pals · ${gameData.schematics.length} Schematics` }}
             </div>
           </div>
         </aside>
@@ -1595,25 +1793,30 @@ onBeforeUnmount(() => {
                 :disabled="updateApplying"
                 @click="startBridgeOnlineUpdate(hasCliUpdate)"
               >
-                {{ updateApplying ? '正在更新…' : '立即在线更新' }}
+                {{ updateApplying ? (isZh ? '正在更新…' : 'Updating…') : (isZh ? '立即在线更新' : 'Update Now') }}
               </button>
               <button type="button" class="wb-notice-btn" @click="showChangelogModal = true">
-                查看完整公告
+                {{ isZh ? '查看完整公告' : 'Release Notes' }}
               </button>
               <button type="button" class="wb-notice-btn is-ghost" @click="dismissNoticeBar">
-                知道了
+                {{ isZh ? '知道了' : 'Dismiss' }}
               </button>
             </div>
           </div>
 
           <n-alert v-if="draggingOver" type="info" style="margin-bottom: 14px;">
-            松手即可自动递归识别整个世界存档目录（<code>Level.sav</code> + <code>Players/*.sav</code> + <code>WorldOption.sav</code>），也支持单独补拖上一级目录中的 <code>GlobalPalStorage.sav</code>。
+            <template v-if="isZh">
+              松手即可自动递归识别整个世界存档目录（<code>Level.sav</code> + <code>Players/*.sav</code> + <code>WorldOption.sav</code>），也支持单独补拖上一级目录中的 <code>GlobalPalStorage.sav</code>。
+            </template>
+            <template v-else>
+              Drop to recursively scan your world save folder (<code>Level.sav</code> + <code>Players/*.sav</code> + <code>WorldOption.sav</code>), or drop <code>GlobalPalStorage.sav</code> from the parent folder.
+            </template>
           </n-alert>
 
           <div v-if="backTabStack.length > 0" style="margin-bottom: 12px;">
             <n-button size="small" secondary @click="goBack">
               <template #icon><ArrowLeft :size="14" /></template>
-              返回上一页
+              {{ isZh ? '返回上一页' : 'Back' }}
             </n-button>
           </div>
 
@@ -1745,6 +1948,7 @@ onBeforeUnmount(() => {
       <ChangelogModal
         v-model:show="showChangelogModal"
         :app-version="APP_VERSION"
+        :lang="lang"
         :bridge-connected="bridgeConnected"
         :bridge-version="bridgeVersion"
         :bridge-offline-web="bridgeOfflineWeb"
@@ -1761,7 +1965,7 @@ onBeforeUnmount(() => {
         @export-diagnostic="exportSanitizedDiagnostic"
       />
 
-      <ToastHost />
+      <ToastHost :lang="lang" />
     </div>
   </n-config-provider>
 </template>

@@ -30,6 +30,14 @@ import {
   getPassiveAcquisition,
   matchesPassiveAcquisitionFilter,
 } from '@/data/acquisition-meta';
+import {
+  FRUIT_ORCHARD_EN,
+  PASSIVE_ACQ_BOSS_EN,
+  PASSIVE_ACQ_CHANNEL_EN,
+  PASSIVE_ACQ_FILTER_EN,
+  SKILL_META_EN,
+  WORK_BOOK_CHANNEL_EN,
+} from '@/i18n/data-en';
 import { useToast } from '@/utils/toast';
 import PalAvatar from '@/components/PalAvatar.vue';
 import PalElementIcons from '@/components/PalElementIcons.vue';
@@ -53,7 +61,54 @@ const emit = defineEmits<{
   (e: 'locate-pal', pal: ParsedPalInstance): void;
 }>();
 
+const isZh = computed(() => props.lang === 'zh');
 const subTab = ref<'paldex' | 'passive' | 'active'>('paldex');
+
+function passiveAcqLabel(acq: ReturnType<typeof getPassiveAcquisition>): string {
+  if (isZh.value) return acq.shortTagZh;
+  const ch = PASSIVE_ACQ_CHANNEL_EN[acq.channel];
+  return ch?.shortTag ?? acq.shortTagZh;
+}
+
+function passiveAcqMethod(acq: ReturnType<typeof getPassiveAcquisition>): string {
+  if (isZh.value) return acq.methodZh;
+  const ch = PASSIVE_ACQ_CHANNEL_EN[acq.channel];
+  const bossMatch = Object.entries(PASSIVE_ACQ_BOSS_EN).find(([zh]) => acq.methodZh.includes(zh));
+  if (bossMatch) return bossMatch[1];
+  return ch?.method ?? ch?.shortTag ?? acq.methodZh;
+}
+
+function activeSkillAcqLabel(sk: ActiveSkillDef): { label: string; method: string; kind: string } {
+  const acq = getActiveSkillAcquisition(sk);
+  if (isZh.value) return { label: acq.shortTagZh, method: acq.methodZh, kind: acq.sourceKind };
+  if (sk.isUnique) {
+    return {
+      label: 'Species Exclusive',
+      method: 'Learned natively by specific Pal species; cannot be taught via Skill Fruit.',
+      kind: acq.sourceKind,
+    };
+  }
+  if (sk.hasSkillFruit) {
+    const meta = ACTIVE_SKILL_META_MAP.get(sk.id);
+    if (meta?.tier === 't0_fruit' || meta?.tier === 't1_fruit') {
+      return {
+        label: 'Skill Fruit / Orchard',
+        method: 'Loot from Skill Fruit Trees or mutate in the 3rd slot of a matching-element Skill Fruit Orchard.',
+        kind: acq.sourceKind,
+      };
+    }
+    return {
+      label: 'Skill Fruit Tree',
+      method: 'Gather from glowing Skill Fruit Trees across Palpagos / World Tree.',
+      kind: acq.sourceKind,
+    };
+  }
+  return {
+    label: 'Level / Inherit',
+    method: 'No Skill Fruit exists. Breed parents that know this move to pass it down.',
+    kind: acq.sourceKind,
+  };
+}
 const speciesMap = computed(() => buildSpeciesLookup(props.gameData.species));
 const passiveMap = computed(() => new Map(props.gameData.passives.map((p) => [p.id, p])));
 const activeSkillMap = computed(() => new Map((props.gameData.activeSkills ?? []).map((s) => [s.id, s])));
@@ -102,7 +157,7 @@ function togglePalElement(el: PalElementType) {
     palElementFilters.value = palElementFilters.value.filter((x) => x !== el);
   } else {
     if (palElementFilters.value.length >= 2) {
-      toast.info('帕鲁最多具备 2 种属性，请先取消一项');
+      toast.info(isZh.value ? '帕鲁最多具备 2 种属性，请先取消一项' : 'Pals can have at most 2 elements — deselect one first');
       return;
     }
     palElementFilters.value = [...palElementFilters.value, el];
@@ -186,24 +241,45 @@ const PALDEX_PAGE_SIZE = 36;
 const ELEMENT_KEYS = Object.keys(ELEMENT_META) as PalElementType[];
 const WORK_KEYS = (Object.keys(WORK_META) as WorkSuitabilityType[]).filter((w) => w !== 'OilExtraction');
 
-const palSortOptions = computed(() => [
-  { label: '图鉴编号（升序）', value: 'dex_asc' },
-  { label: '图鉴编号（降序）', value: 'dex_desc' },
-  { label: '配种力高阶在前', value: 'rank_asc' },
-  {
-    label:
-      palWorkFilters.value.length === 1
-        ? `按「${getWorkLabel(palWorkFilters.value[0], props.lang)}」等级最高`
-        : palWorkFilters.value.length > 1
-          ? '按所选工种合计等级最高'
-          : '最高单项工种等级',
-    value: 'work_desc',
-  },
-  { label: '仓库持有最多', value: 'owned_desc' },
-  { label: '12 捕临门一脚优先', value: 'capture_near' },
-  { label: '基础攻击从高到低', value: 'atk_desc' },
-  { label: '基础血量从高到低', value: 'hp_desc' },
-]);
+const palSortOptions = computed(() =>
+  isZh.value
+    ? [
+        { label: '图鉴编号（升序）', value: 'dex_asc' },
+        { label: '图鉴编号（降序）', value: 'dex_desc' },
+        { label: '配种力高阶在前', value: 'rank_asc' },
+        {
+          label:
+            palWorkFilters.value.length === 1
+              ? `按「${getWorkLabel(palWorkFilters.value[0], props.lang)}」等级最高`
+              : palWorkFilters.value.length > 1
+                ? '按所选工种合计等级最高'
+                : '最高单项工种等级',
+          value: 'work_desc',
+        },
+        { label: '仓库持有最多', value: 'owned_desc' },
+        { label: '12 捕临门一脚优先', value: 'capture_near' },
+        { label: '基础攻击从高到低', value: 'atk_desc' },
+        { label: '基础血量从高到低', value: 'hp_desc' },
+      ]
+    : [
+        { label: 'Paldeck # Asc', value: 'dex_asc' },
+        { label: 'Paldeck # Desc', value: 'dex_desc' },
+        { label: 'Breeding Rank Asc', value: 'rank_asc' },
+        {
+          label:
+            palWorkFilters.value.length === 1
+              ? `Highest ${getWorkLabel(palWorkFilters.value[0], props.lang)}`
+              : palWorkFilters.value.length > 1
+                ? 'Total Selected Work Lv'
+                : 'Highest Work Lv',
+          value: 'work_desc',
+        },
+        { label: 'Most Owned', value: 'owned_desc' },
+        { label: 'Near 12 Captures', value: 'capture_near' },
+        { label: 'Base ATK Desc', value: 'atk_desc' },
+        { label: 'Base HP Desc', value: 'hp_desc' },
+      ]
+);
 
 function getPalWorkScore(sp: PalSpecies): number {
   if (palWorkFilters.value.length > 0) {
@@ -233,7 +309,7 @@ const filteredSpecies = computed(() => {
     }
     if (palIncompleteTwelveOnly.value && getCaptureCount(sp.id) >= 12) return false;
     if (tokens.length === 0) return true;
-    const hay = `${sp.zukanIndex} #${sp.zukanIndex} ${sp.id} ${sp.nameZh} ${sp.nameEn} ${sp.partnerSkillNameZh ?? ''}`.toLowerCase();
+    const hay = `${sp.zukanIndex} #${sp.zukanIndex} ${sp.id} ${sp.nameZh} ${sp.nameEn} ${sp.partnerSkillNameZh ?? ''} ${sp.partnerSkillNameEn ?? ''}`.toLowerCase();
     return tokens.every((t) => hay.includes(t));
   });
 
@@ -384,7 +460,7 @@ const filteredPassives = computed(() => {
     if (!matchesPassiveAcquisitionFilter(p, passiveSourceFilter.value)) return false;
     if (!kw) return true;
     const acq = getPassiveAcquisition(p);
-    return `${p.nameZh} ${p.nameEn} ${p.descZh} ${p.id} ${acq.shortTagZh} ${acq.methodZh}`.toLowerCase().includes(kw);
+    return `${p.nameZh} ${p.nameEn} ${p.descZh} ${p.descEn ?? ''} ${p.id} ${acq.shortTagZh} ${acq.methodZh}`.toLowerCase().includes(kw);
   });
   return [...rows].sort((a, b) => {
     if (passiveSortBy.value === 'owned_desc') {
@@ -393,7 +469,7 @@ const filteredPassives = computed(() => {
       return (PASSIVE_TIER_ORDER[a.tier] ?? 9) - (PASSIVE_TIER_ORDER[b.tier] ?? 9);
     }
     if (passiveSortBy.value === 'name') {
-      return a.nameZh.localeCompare(b.nameZh, 'zh-Hans-CN');
+      return isZh.value ? a.nameZh.localeCompare(b.nameZh, 'zh-Hans-CN') : a.nameEn.localeCompare(b.nameEn, 'en');
     }
     const td = (PASSIVE_TIER_ORDER[a.tier] ?? 9) - (PASSIVE_TIER_ORDER[b.tier] ?? 9);
     if (td !== 0) return td;
@@ -432,7 +508,7 @@ const filteredActiveSkills = computed<ActiveSkillDef[]>(() => {
       if (ACTIVE_SKILL_META_MAP.get(s.id)?.tier !== 'trap') return false;
     }
     if (!kw) return true;
-    return `${s.nameZh} ${s.nameEn} ${s.descZh} ${s.id}`.toLowerCase().includes(kw);
+    return `${s.nameZh} ${s.nameEn} ${s.descZh} ${s.descEn ?? ''} ${s.id}`.toLowerCase().includes(kw);
   });
   return [...rows].sort((a, b) => {
     if (activeSortBy.value === 'ct_asc') {
@@ -473,13 +549,13 @@ const learnersOfSelectedSkill = computed(() => {
 <template>
   <div style="display: flex; flex-direction: column; gap: 16px;">
     <div class="wb-page-header" style="margin-bottom: 0;">
-      <h1 class="wb-page-title">帕鲁图鉴与词条百科</h1>
+      <h1 class="wb-page-title">{{ isZh ? '帕鲁图鉴与词条百科' : 'Paldeck & Skill Codex' }}</h1>
       <div class="wb-inline-metrics">
-        <span><b>{{ gameData.species.length }}</b> 物种</span>
+        <span><b>{{ gameData.species.length }}</b> {{ isZh ? '物种' : 'Pals' }}</span>
         <span class="wb-sep">·</span>
-        <span><b>{{ gameData.passives.length }}</b> 被动词条</span>
+        <span><b>{{ gameData.passives.length }}</b> {{ isZh ? '被动词条' : 'Passives' }}</span>
         <span class="wb-sep">·</span>
-        <span><b>{{ gameData.activeSkills?.length ?? 0 }}</b> 主动技能</span>
+        <span><b>{{ gameData.activeSkills?.length ?? 0 }}</b> {{ isZh ? '主动技能' : 'Skills' }}</span>
       </div>
     </div>
 
@@ -491,7 +567,7 @@ const learnersOfSelectedSkill = computed(() => {
         :class="{ 'is-active': subTab === 'paldex' }"
         @click="subTab = 'paldex'"
       >
-        <span>帕鲁全图鉴</span>
+        <span>{{ isZh ? '帕鲁全图鉴' : 'Paldeck' }}</span>
         <span class="wb-subtab-count tabular-nums">{{ filteredSpecies.length }}</span>
       </button>
       <button
@@ -501,7 +577,7 @@ const learnersOfSelectedSkill = computed(() => {
         :class="{ 'is-active': subTab === 'passive' }"
         @click="subTab = 'passive'"
       >
-        <span>被动词条</span>
+        <span>{{ isZh ? '被动词条' : 'Passives' }}</span>
         <span class="wb-subtab-count tabular-nums">{{ gameData.passives.length }}</span>
       </button>
       <button
@@ -511,7 +587,7 @@ const learnersOfSelectedSkill = computed(() => {
         :class="{ 'is-active': subTab === 'active' }"
         @click="subTab = 'active'"
       >
-        <span>主动技能与果实</span>
+        <span>{{ isZh ? '主动技能与果实' : 'Active Skills & Fruits' }}</span>
         <span class="wb-subtab-count tabular-nums">{{ gameData.activeSkills?.length ?? 0 }}</span>
       </button>
     </div>
@@ -525,7 +601,7 @@ const learnersOfSelectedSkill = computed(() => {
             size="small"
             clearable
             style="width: 260px;"
-            placeholder="搜名称 / 编号 / 伙伴技能..."
+            :placeholder="isZh ? '搜名称 / 编号 / 伙伴技能...' : 'Search Pal / # / Partner Skill…'"
             @update:value="paldexPage = 1"
           >
             <template #prefix><Search :size="13" /></template>
@@ -536,7 +612,7 @@ const learnersOfSelectedSkill = computed(() => {
               <n-select
                 v-model:value="palSortBy"
                 size="small"
-                style="width: 172px;"
+                style="width: 176px;"
                 :options="palSortOptions"
               />
             </div>
@@ -545,7 +621,7 @@ const learnersOfSelectedSkill = computed(() => {
               @click="palIncompleteTwelveOnly = !palIncompleteTwelveOnly; paldexPage = 1"
             >
               <n-switch :value="palIncompleteTwelveOnly" size="small" @update:value="(v) => { palIncompleteTwelveOnly = v; paldexPage = 1; }" @click.stop />
-              <span class="wb-muted" style="font-size: 12px;">仅未满 12 捕</span>
+              <span class="wb-muted" style="font-size: 12px;">{{ isZh ? '仅未满 12 捕' : 'Under 12 captures' }}</span>
             </label>
             <n-button
               v-if="palElementFilters.length > 0 || palWorkFilters.length > 0 || palSearch || palIncompleteTwelveOnly || palSortBy !== 'dex_asc'"
@@ -555,13 +631,13 @@ const learnersOfSelectedSkill = computed(() => {
               @click="palElementFilters = []; palWorkFilters = []; palSearch = ''; palIncompleteTwelveOnly = false; palSortBy = 'dex_asc'; paldexPage = 1;"
             >
               <template #icon><RotateCcw :size="12" /></template>
-              重置
+              {{ isZh ? '重置' : 'Reset' }}
             </n-button>
           </div>
         </div>
 
         <div style="display: flex; align-items: center; gap: 8px;">
-          <span class="wb-muted" style="font-size: 11.5px; min-width: 30px; flex-shrink: 0;">属性</span>
+          <span class="wb-muted" style="font-size: 11.5px; min-width: 30px; flex-shrink: 0;">{{ isZh ? '属性' : 'Elem' }}</span>
           <div class="wb-chip-strip" style="display: flex; flex-wrap: wrap; align-items: center; gap: 5px; flex: 1; min-width: 0;">
             <button
               type="button"
@@ -570,7 +646,7 @@ const learnersOfSelectedSkill = computed(() => {
               style="padding: 3px 8px; font-size: 11.5px;"
               @click="palElementFilters = []; paldexPage = 1"
             >
-              全部
+              {{ isZh ? '全部' : 'All' }}
             </button>
             <button
               v-for="el in ELEMENT_KEYS"
@@ -586,13 +662,13 @@ const learnersOfSelectedSkill = computed(() => {
               <span>{{ getElementLabel(el, lang) }}</span>
             </button>
             <span v-if="palElementFilters.length >= 1" class="wb-muted" style="font-size: 11px; white-space: nowrap;">
-              同时具备 · 最多 2 项
+              {{ isZh ? '同时具备 · 最多 2 项' : 'Match all · max 2' }}
             </span>
           </div>
         </div>
 
         <div style="display: flex; align-items: center; gap: 8px;">
-          <span class="wb-muted" style="font-size: 11.5px; min-width: 30px; flex-shrink: 0;">工种</span>
+          <span class="wb-muted" style="font-size: 11.5px; min-width: 30px; flex-shrink: 0;">{{ isZh ? '工种' : 'Work' }}</span>
           <div class="wb-chip-strip" style="display: flex; flex-wrap: wrap; align-items: center; gap: 5px; flex: 1; min-width: 0;">
             <button
               type="button"
@@ -601,7 +677,7 @@ const learnersOfSelectedSkill = computed(() => {
               style="padding: 3px 8px; font-size: 11.5px;"
               @click="palWorkFilters = []; paldexPage = 1"
             >
-              全部
+              {{ isZh ? '全部' : 'All' }}
             </button>
             <button
               v-for="wk in WORK_KEYS"
@@ -616,14 +692,14 @@ const learnersOfSelectedSkill = computed(() => {
               <span>{{ getWorkLabel(wk, lang) }}</span>
             </button>
             <span v-if="palWorkFilters.length >= 1" class="wb-muted" style="font-size: 11px; white-space: nowrap;">
-              同时具备
+              {{ isZh ? '同时具备' : 'Match all' }}
             </span>
           </div>
         </div>
       </div>
 
       <div v-if="filteredSpecies.length === 0" class="wb-card" style="padding: 28px 16px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 10px;">
-        <span class="wb-muted">没有同时满足当前全部筛选条件的帕鲁。</span>
+        <span class="wb-muted">{{ isZh ? '没有同时满足当前全部筛选条件的帕鲁。' : 'No Pals match all selected filters.' }}</span>
         <n-button
           size="tiny"
           quaternary
@@ -631,13 +707,14 @@ const learnersOfSelectedSkill = computed(() => {
           @click="palElementFilters = []; palWorkFilters = []; palSearch = ''; palIncompleteTwelveOnly = false; paldexPage = 1;"
         >
           <template #icon><RotateCcw :size="12" /></template>
-          重置筛选
+          {{ isZh ? '重置筛选' : 'Reset Filters' }}
         </n-button>
       </div>
 
       <div v-if="filteredSpecies.length > PALDEX_PAGE_SIZE" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
         <span class="wb-muted" style="font-size: 12px;">
-          匹配 <b class="tabular-nums" style="color: var(--wb-text);">{{ filteredSpecies.length }}</b> 种 · 点击查看栖息地图、双亲公式与箱内实宠
+          <template v-if="isZh">匹配 <b class="tabular-nums" style="color: var(--wb-text);">{{ filteredSpecies.length }}</b> 种 · 点击查看栖息地图、双亲公式与箱内实宠</template>
+          <template v-else><b class="tabular-nums" style="color: var(--wb-text);">{{ filteredSpecies.length }}</b> matched — click for habitat map, parents & owned copies</template>
         </span>
         <n-pagination
           v-model:page="paldexPage"
@@ -653,7 +730,7 @@ const learnersOfSelectedSkill = computed(() => {
           :key="sp.id"
           role="button"
           tabindex="0"
-          :aria-label="`查看 ${sp.nameZh} #${sp.zukanIndex} 图鉴详情`"
+          :aria-label="isZh ? `查看 ${sp.nameZh} #${sp.zukanIndex} 图鉴详情` : `Inspect ${sp.nameEn} #${sp.zukanIndex}`"
           class="wb-card wb-card-interactive"
           style="padding: 12px 13px;"
           @click="openPalDetail(sp)"
@@ -661,13 +738,13 @@ const learnersOfSelectedSkill = computed(() => {
           @keydown.space.stop.prevent="(e) => { if (!e.repeat) openPalDetail(sp); }"
         >
           <div style="display: flex; gap: 10px; align-items: center;">
-            <PalAvatar :species="sp" :species-id="sp.id" :size="46" :show-element="false" />
+            <PalAvatar :species="sp" :species-id="sp.id" :size="46" :show-element="false" :lang="lang" />
             <div style="flex: 1; min-width: 0;">
               <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
                 <span class="wb-pal-name-row" style="flex: 1; min-width: 0;">
                   <PalElementIcons :elements="sp.elements" :size="14" :lang="lang" />
                   <strong style="font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
-                    {{ sp.nameZh }}
+                    {{ isZh ? sp.nameZh : sp.nameEn }}
                   </strong>
                 </span>
                 <span class="wb-muted tabular-nums" style="font-size: 11px; flex-shrink: 0;">#{{ sp.zukanIndex }}</span>
@@ -688,13 +765,13 @@ const learnersOfSelectedSkill = computed(() => {
                   class="tabular-nums"
                   :style="{ color: getCaptureCount(sp.id) >= 12 ? '#34d399' : '#f5b942' }"
                 >
-                  {{ Math.min(12, getCaptureCount(sp.id)) }}/12 捕
+                  {{ Math.min(12, getCaptureCount(sp.id)) }}/12{{ isZh ? ' 捕' : '' }}
                 </span>
                 <span class="wb-muted tabular-nums">
                   {{
                     getPalBestStats(sp.id).count > 0
-                      ? `箱内 ${getPalBestStats(sp.id).count} · IV ${getPalBestStats(sp.id).maxIv}`
-                      : '暂无'
+                      ? (isZh ? `箱内 ${getPalBestStats(sp.id).count} · IV ${getPalBestStats(sp.id).maxIv}` : `×${getPalBestStats(sp.id).count} · IV ${getPalBestStats(sp.id).maxIv}`)
+                      : (isZh ? '暂无' : 'None')
                   }}
                 </span>
               </div>
@@ -718,27 +795,31 @@ const learnersOfSelectedSkill = computed(() => {
       <div class="wb-card-grid-2" style="align-items: start;">
         <section class="wb-card" style="display: flex; flex-direction: column; gap: 10px;">
           <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
-            <strong style="font-size: 13.5px;">被动词条与基因来源（点选查看获取与箱内持宠）</strong>
-            <span class="wb-muted tabular-nums" style="font-size: 11.5px;">{{ filteredPassives.length }} 条</span>
+            <strong style="font-size: 13.5px;">{{ isZh ? '被动词条与基因来源（点选查看获取与箱内持宠）' : 'Passive Skills & Acquisition (Click to inspect)' }}</strong>
+            <span class="wb-muted tabular-nums" style="font-size: 11.5px;">{{ filteredPassives.length }} {{ isZh ? '条' : 'skills' }}</span>
           </div>
           <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
-            <n-input v-model:value="passiveSearch" size="small" clearable style="flex: 1; min-width: 150px;" placeholder="搜词条名、效果或获取途径..." />
+            <n-input v-model:value="passiveSearch" size="small" clearable style="flex: 1; min-width: 150px;" :placeholder="isZh ? '搜词条名、效果或获取途径...' : 'Search passive, effect, or source…'" />
             <n-select
               v-model:value="passiveSortBy"
               size="small"
-              style="width: 148px;"
-              :options="[
+              style="width: 154px;"
+              :options="isZh ? [
                 { label: '品质优先排序', value: 'tier' },
                 { label: '仓库持有最多', value: 'owned_desc' },
                 { label: '按名称排序', value: 'name' },
+              ] : [
+                { label: 'Tier First', value: 'tier' },
+                { label: 'Most Owned', value: 'owned_desc' },
+                { label: 'Name A–Z', value: 'name' },
               ]"
             />
             <n-radio-group v-model:value="passiveTierFilter" size="small">
-              <n-radio-button value="all">全部</n-radio-button>
-              <n-radio-button value="rainbow">虹</n-radio-button>
-              <n-radio-button value="gold">金</n-radio-button>
-              <n-radio-button value="white">白</n-radio-button>
-              <n-radio-button value="negative">负</n-radio-button>
+              <n-radio-button value="all">{{ isZh ? '全部' : 'All' }}</n-radio-button>
+              <n-radio-button value="rainbow">{{ isZh ? '虹' : 'RB' }}</n-radio-button>
+              <n-radio-button value="gold">{{ isZh ? '金' : 'G' }}</n-radio-button>
+              <n-radio-button value="white">{{ isZh ? '白' : 'W' }}</n-radio-button>
+              <n-radio-button value="negative">{{ isZh ? '负' : 'Neg' }}</n-radio-button>
             </n-radio-group>
           </div>
           <div style="display: flex; flex-wrap: wrap; gap: 5px;">
@@ -751,7 +832,7 @@ const learnersOfSelectedSkill = computed(() => {
               style="padding: 3px 9px; font-size: 11.5px;"
               @click="passiveSourceFilter = f.key"
             >
-              {{ f.label }}
+              {{ isZh ? f.label : (PASSIVE_ACQ_FILTER_EN[f.key] ?? f.label) }}
             </button>
           </div>
           <div style="max-height: 540px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding-right: 2px;">
@@ -774,7 +855,7 @@ const learnersOfSelectedSkill = computed(() => {
                     class="wb-acq-pill"
                     :class="`is-${getPassiveAcquisition(p).channel}`"
                   >
-                    {{ getPassiveAcquisition(p).shortTagZh }}
+                    {{ passiveAcqLabel(getPassiveAcquisition(p)) }}
                   </span>
                 </span>
                 <span
@@ -782,12 +863,12 @@ const learnersOfSelectedSkill = computed(() => {
                   class="tabular-nums"
                   style="font-size: 11.5px; color: var(--wb-emerald); font-weight: 600;"
                 >
-                  箱内 {{ ownedPassiveCountMap.get(p.id) }} 只
+                  {{ isZh ? `箱内 ${ownedPassiveCountMap.get(p.id)} 只` : `${ownedPassiveCountMap.get(p.id)} owned` }}
                 </span>
-                <span v-else class="wb-muted" style="font-size: 11px;">暂无</span>
+                <span v-else class="wb-muted" style="font-size: 11px;">{{ isZh ? '暂无' : 'None' }}</span>
               </div>
               <div class="wb-muted" style="font-size: 11.5px; margin-top: 4px;">
-                {{ stripUeRichText(p.descZh) }}
+                {{ stripUeRichText(isZh ? p.descZh : (p.descEn || p.descZh)) }}
               </div>
             </div>
           </div>
@@ -802,23 +883,23 @@ const learnersOfSelectedSkill = computed(() => {
               <span style="display: inline-flex; align-items: center; gap: 6px;">
                 <PassiveBadge :skill-id="focusedPassiveDef.id" :skill-map="passiveMap" :lang="lang" />
                 <span class="wb-acq-pill" :class="`is-${focusedPassiveAcq.channel}`">
-                  {{ focusedPassiveAcq.shortTagZh }}
+                  {{ passiveAcqLabel(focusedPassiveAcq) }}
                 </span>
               </span>
               <span v-if="focusedPassiveAcq.surgeryDirect" style="font-size: 11px; color: #5eead4; font-weight: 600;">
-                手术台可直打 · 省配种位
+                {{ isZh ? '手术台可直打 · 省配种位' : 'Surgery Table Direct · Saves cakes' }}
               </span>
             </div>
             <div style="font-size: 12px; color: #dbe7e4; line-height: 1.55; margin-top: 6px;">
-              <strong style="color: #94a3b8;">获取方式：</strong>{{ focusedPassiveAcq.methodZh }}
+              <strong style="color: #94a3b8;">{{ isZh ? '获取方式：' : 'How to get: ' }}</strong>{{ passiveAcqMethod(focusedPassiveAcq) }}
             </div>
           </div>
 
           <div style="display: flex; justify-content: space-between; align-items: center;">
-            <strong style="font-size: 13.5px;">实档持有此词条的帕鲁</strong>
-            <span class="wb-muted tabular-nums" style="font-size: 12px;">{{ palsWithFocusedPassive.length }} 只</span>
+            <strong style="font-size: 13.5px;">{{ isZh ? '实档持有此词条的帕鲁' : 'Pals With This Passive in Your Save' }}</strong>
+            <span class="wb-muted tabular-nums" style="font-size: 12px;">{{ palsWithFocusedPassive.length }}{{ isZh ? ' 只' : '' }}</span>
           </div>
-          <n-empty v-if="palsWithFocusedPassive.length === 0" description="当前存档仓库内暂未找到携带该词条的帕鲁" />
+          <n-empty v-if="palsWithFocusedPassive.length === 0" :description="isZh ? '当前存档仓库内暂未找到携带该词条的帕鲁' : 'No Pals with this passive in your box'" />
           <div v-else style="display: flex; flex-direction: column; gap: 6px; max-height: 460px; overflow-y: auto;">
             <div
               v-for="pal in palsWithFocusedPassive"
@@ -826,7 +907,7 @@ const learnersOfSelectedSkill = computed(() => {
               style="display: flex; justify-content: space-between; align-items: center; padding: 8px 10px; border-radius: 8px; background: var(--wb-surface-2); border: 1px solid var(--wb-border);"
             >
               <div style="display: flex; align-items: center; gap: 8px;">
-                <PalAvatar :species="speciesMap.get(pal.speciesId)" :species-id="pal.speciesId" :size="32" />
+                <PalAvatar :species="speciesMap.get(pal.speciesId)" :species-id="pal.speciesId" :size="32" :lang="lang" />
                 <div>
                   <span class="wb-pal-name-row">
                     <PalElementIcons :elements="speciesMap.get(pal.speciesId)?.elements" :size="13" :lang="lang" />
@@ -839,7 +920,7 @@ const learnersOfSelectedSkill = computed(() => {
               </div>
               <n-button size="tiny" secondary type="info" @click="emit('locate-pal', pal)">
                 <template #icon><LocateFixed :size="12" /></template>
-                在帕鲁箱定位
+                {{ isZh ? '在帕鲁箱定位' : 'Locate in Box' }}
               </n-button>
             </div>
           </div>
@@ -851,31 +932,35 @@ const learnersOfSelectedSkill = computed(() => {
     <template v-else>
       <div class="wb-toolbar" style="flex-direction: column; align-items: stretch; gap: 10px;">
         <div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between;">
-          <n-input v-model:value="activeSearch" size="small" clearable style="width: 240px;" placeholder="搜技能名或说明...">
+          <n-input v-model:value="activeSearch" size="small" clearable style="width: 240px;" :placeholder="isZh ? '搜技能名或说明...' : 'Search skill or description…'">
             <template #prefix><Search :size="13" /></template>
           </n-input>
           <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px;">
             <span class="wb-muted tabular-nums" style="font-size: 12px;">
-              匹配 <b style="color: var(--wb-text);">{{ filteredActiveSkills.length }}</b> 个
+              {{ isZh ? '匹配' : 'Matched' }} <b style="color: var(--wb-text);">{{ filteredActiveSkills.length }}</b>{{ isZh ? ' 个' : '' }}
             </span>
             <n-radio-group v-model:value="activeMetaFilter" size="small">
-              <n-radio-button value="all">全部口碑</n-radio-button>
-              <n-radio-button value="rec">推荐果实</n-radio-button>
-              <n-radio-button value="trap">避坑陷阱</n-radio-button>
+              <n-radio-button value="all">{{ isZh ? '全部口碑' : 'All Ratings' }}</n-radio-button>
+              <n-radio-button value="rec">{{ isZh ? '推荐果实' : 'Meta Fruits' }}</n-radio-button>
+              <n-radio-button value="trap">{{ isZh ? '避坑陷阱' : 'Traps' }}</n-radio-button>
             </n-radio-group>
             <n-radio-group v-model:value="activeFruitFilter" size="small">
-              <n-radio-button value="all">全部</n-radio-button>
-              <n-radio-button value="fruit">果实可学</n-radio-button>
-              <n-radio-button value="no_fruit">无果实/专属</n-radio-button>
+              <n-radio-button value="all">{{ isZh ? '全部' : 'All' }}</n-radio-button>
+              <n-radio-button value="fruit">{{ isZh ? '果实可学' : 'Has Fruit' }}</n-radio-button>
+              <n-radio-button value="no_fruit">{{ isZh ? '无果实/专属' : 'Exclusive' }}</n-radio-button>
             </n-radio-group>
             <n-select
               v-model:value="activeSortBy"
               size="small"
-              style="width: 164px;"
-              :options="[
+              style="width: 168px;"
+              :options="isZh ? [
                 { label: '威力从高到低', value: 'power_desc' },
                 { label: '冷却 CT 从短到长', value: 'ct_asc' },
                 { label: '秒均威力 (威力/CT)', value: 'dps_desc' },
+              ] : [
+                { label: 'Power Desc', value: 'power_desc' },
+                { label: 'Cooldown Asc', value: 'ct_asc' },
+                { label: 'Power / Cooldown', value: 'dps_desc' },
               ]"
             />
           </div>
@@ -889,7 +974,7 @@ const learnersOfSelectedSkill = computed(() => {
               style="padding: 3px 8px; font-size: 11.5px;"
               @click="activeElementFilter = 'all'"
             >
-              全部属性
+              {{ isZh ? '全部属性' : 'All' }}
             </button>
             <button
               v-for="el in ELEMENT_KEYS"
@@ -912,7 +997,7 @@ const learnersOfSelectedSkill = computed(() => {
               style="padding: 3px 9px; font-size: 11.5px;"
               @click="activeGuideDrawer = activeGuideDrawer === 'orchard' ? 'none' : 'orchard'"
             >
-              果实农园突变速查
+              {{ isZh ? '果实农园突变速查' : 'Fruit Orchard Mutations' }}
             </button>
             <button
               type="button"
@@ -921,7 +1006,7 @@ const learnersOfSelectedSkill = computed(() => {
               style="padding: 3px 9px; font-size: 11.5px;"
               @click="activeGuideDrawer = activeGuideDrawer === 'books' ? 'none' : 'books'"
             >
-              应用技能书 5 大刷法
+              {{ isZh ? '应用技能书 5 大刷法' : 'Applied Work Books' }}
             </button>
           </div>
         </div>
@@ -930,16 +1015,16 @@ const learnersOfSelectedSkill = computed(() => {
       <!-- 可展开的速查面板：技能果实农园突变表 / 应用技能书获取渠道 -->
       <section v-if="activeGuideDrawer === 'orchard'" class="wb-card wb-acq-drawer">
         <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
-          <strong style="font-size: 13.5px; color: #f8fafc;">技能果实农园 · 第 3 槽同属性突变速查</strong>
-          <span class="wb-muted" style="font-size: 11.5px;">种任意同属性果实，收获时第 3 槽有概率突变出高阶稀有果实；拿到 1 颗后再种回农园即可无限量产</span>
+          <strong style="font-size: 13.5px; color: #f8fafc;">{{ isZh ? '技能果实农园 · 第 3 槽同属性突变速查' : 'Skill Fruit Orchard · 3rd-Slot Element Mutations' }}</strong>
+          <span class="wb-muted" style="font-size: 11.5px;">{{ isZh ? '种任意同属性果实，收获时第 3 槽有概率突变出高阶稀有果实；拿到 1 颗后再种回农园即可无限量产' : 'Plant any fruit of that element — slot 3 can mutate into a rare fruit. Replant once to farm infinitely.' }}</span>
         </div>
         <div class="wb-card-grid-3" style="margin-top: 10px;">
           <div v-for="row in FRUIT_ORCHARD_HIGHLIGHTS" :key="row.element" class="wb-acq-mini-card">
             <div style="display: flex; align-items: center; gap: 6px; margin-bottom: 5px;">
               <img :src="getElementIcon(row.element)" alt="" style="width: 15px; height: 15px;" />
-              <strong style="font-size: 12.5px; color: #eef2f4;">{{ getElementLabel(row.element, lang) }}系农园</strong>
+              <strong style="font-size: 12.5px; color: #eef2f4;">{{ isZh ? `${getElementLabel(row.element, lang)}系农园` : `${getElementLabel(row.element, lang)} Orchard` }}</strong>
             </div>
-            <div class="wb-muted" style="font-size: 11.5px;">{{ row.seedHintZh }}</div>
+            <div class="wb-muted" style="font-size: 11.5px;">{{ isZh ? row.seedHintZh : (FRUIT_ORCHARD_EN[row.element]?.seedHint ?? row.seedHintZh) }}</div>
             <div style="display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px;">
               <button
                 v-for="t in row.targets"
@@ -948,7 +1033,7 @@ const learnersOfSelectedSkill = computed(() => {
                 class="wb-acq-target-btn"
                 @click="activeSkillMap.get(t.skillId) && openActiveSkillModal(activeSkillMap.get(t.skillId)!, false)"
               >
-                → {{ t.nameZh }}
+                → {{ isZh ? t.nameZh : (FRUIT_ORCHARD_EN[row.element]?.targets[t.skillId] ?? t.nameZh) }}
               </button>
             </div>
           </div>
@@ -957,17 +1042,17 @@ const learnersOfSelectedSkill = computed(() => {
 
       <section v-else-if="activeGuideDrawer === 'books'" class="wb-card wb-acq-drawer">
         <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
-          <strong style="font-size: 13.5px; color: #f8fafc;">应用技能书（工作适应性 +1）五大实机获取渠道</strong>
-          <span class="wb-muted" style="font-size: 11.5px;">用于把「天生暗系夜行」打工宠拉满工作等级，省下吸血鬼槽</span>
+          <strong style="font-size: 13.5px; color: #f8fafc;">{{ isZh ? '应用技能书（工作适应性 +1）五大实机获取渠道' : 'Applied Work Books (+1 Work Suitability) — Top 5 Sources' }}</strong>
+          <span class="wb-muted" style="font-size: 11.5px;">{{ isZh ? '用于把「天生暗系夜行」打工宠拉满工作等级，省下吸血鬼槽' : 'Use on naturally nocturnal Dark workers to hit max suitability without Vampiric' }}</span>
         </div>
         <div class="wb-card-grid-3" style="margin-top: 10px;">
-          <div v-for="ch in WORK_BOOK_ACQUISITION_CHANNELS" :key="ch.titleZh" class="wb-acq-mini-card">
+          <div v-for="(ch, idx) in WORK_BOOK_ACQUISITION_CHANNELS" :key="ch.titleZh" class="wb-acq-mini-card">
             <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 4px;">
-              <strong style="font-size: 12.5px; color: #eef2f4;">{{ ch.titleZh }}</strong>
-              <n-tag size="tiny" :bordered="false" style="background: rgba(45,212,191,0.12); color: #5eead4;">{{ ch.tagZh }}</n-tag>
+              <strong style="font-size: 12.5px; color: #eef2f4;">{{ isZh ? ch.titleZh : (WORK_BOOK_CHANNEL_EN[idx]?.title ?? ch.titleZh) }}</strong>
+              <n-tag size="tiny" :bordered="false" style="background: rgba(45,212,191,0.12); color: #5eead4;">{{ isZh ? ch.tagZh : (WORK_BOOK_CHANNEL_EN[idx]?.tag ?? ch.tagZh) }}</n-tag>
             </div>
-            <div class="wb-muted" style="font-size: 11.5px; line-height: 1.5;">{{ ch.summaryZh }}</div>
-            <div style="font-size: 11px; color: #6ee7b7; margin-top: 5px; line-height: 1.45;">技巧：{{ ch.tipZh }}</div>
+            <div class="wb-muted" style="font-size: 11.5px; line-height: 1.5;">{{ isZh ? ch.summaryZh : (WORK_BOOK_CHANNEL_EN[idx]?.summary ?? ch.summaryZh) }}</div>
+            <div style="font-size: 11px; color: #6ee7b7; margin-top: 5px; line-height: 1.45;">{{ isZh ? '技巧：' : 'Tip: ' }}{{ isZh ? ch.tipZh : (WORK_BOOK_CHANNEL_EN[idx]?.tip ?? ch.tipZh) }}</div>
           </div>
         </div>
       </section>
@@ -983,7 +1068,7 @@ const learnersOfSelectedSkill = computed(() => {
           <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
             <span style="display: inline-flex; align-items: center; gap: 6px;">
               <img v-if="sk.element !== 'None'" :src="getElementIcon(sk.element)" style="width: 16px; height: 16px;" />
-              <strong style="font-size: 13.5px;">{{ sk.nameZh }}</strong>
+              <strong style="font-size: 13.5px;">{{ isZh ? sk.nameZh : sk.nameEn }}</strong>
             </span>
             <span style="display: inline-flex; gap: 5px; font-size: 11px; align-items: center; flex-shrink: 0;">
               <span
@@ -996,23 +1081,23 @@ const learnersOfSelectedSkill = computed(() => {
                   'is-trap': ACTIVE_SKILL_META_MAP.get(sk.id)?.tier === 'trap',
                 }"
               >
-                {{ ACTIVE_SKILL_META_MAP.get(sk.id)!.badgeZh }}
+                {{ isZh ? ACTIVE_SKILL_META_MAP.get(sk.id)!.badgeZh : (SKILL_META_EN[sk.id]?.badge ?? ACTIVE_SKILL_META_MAP.get(sk.id)!.badgeZh) }}
               </span>
-              <span v-else-if="sk.hasSkillFruit" style="color: var(--wb-emerald);">果实</span>
-              <span v-if="sk.isUnique" style="color: var(--wb-gold);">专属</span>
+              <span v-else-if="sk.hasSkillFruit" style="color: var(--wb-emerald);">{{ isZh ? '果实' : 'Fruit' }}</span>
+              <span v-if="sk.isUnique" style="color: var(--wb-gold);">{{ isZh ? '专属' : 'Unique' }}</span>
             </span>
           </div>
           <div class="wb-muted tabular-nums" style="font-size: 11.5px; margin-top: 5px;">
-            威力 <b style="color: var(--wb-text-soft);">{{ sk.power }}</b> · CT <b style="color: var(--wb-text-soft);">{{ sk.cooldown }}s</b>
+            {{ isZh ? '威力' : 'PWR' }} <b style="color: var(--wb-text-soft);">{{ sk.power }}</b> · CT <b style="color: var(--wb-text-soft);">{{ sk.cooldown }}s</b>
           </div>
           <div class="wb-muted" style="font-size: 11.5px; margin-top: 4px; line-height: 1.45; flex: 1;">
-            {{ stripUeRichText(sk.descZh) }}
+            {{ stripUeRichText(isZh ? sk.descZh : (sk.descEn || sk.descZh)) }}
           </div>
           <div
             class="wb-skill-acq-foot"
-            :class="`is-${getActiveSkillAcquisition(sk).sourceKind}`"
+            :class="`is-${activeSkillAcqLabel(sk).kind}`"
           >
-            获取：{{ getActiveSkillAcquisition(sk).shortTagZh }}
+            {{ isZh ? '获取：' : 'Source: ' }}{{ activeSkillAcqLabel(sk).label }}
           </div>
         </div>
       </div>
@@ -1033,24 +1118,24 @@ const learnersOfSelectedSkill = computed(() => {
       preset="card"
       :auto-focus="false"
       style="width: min(820px, 95vw);"
-      :title="selectedSpecies ? `#${selectedSpecies.zukanIndex} ${selectedSpecies.nameZh}` : ''"
+      :title="selectedSpecies ? `#${selectedSpecies.zukanIndex} ${isZh ? selectedSpecies.nameZh : selectedSpecies.nameEn}` : ''"
     >
       <div v-if="selectedSpecies" style="display: flex; flex-direction: column; gap: 14px;">
         <div style="display: flex; gap: 14px; align-items: center; flex-wrap: wrap;">
-          <PalAvatar :species="selectedSpecies" :species-id="selectedSpecies.id" :size="68" />
+          <PalAvatar :species="selectedSpecies" :species-id="selectedSpecies.id" :size="68" :lang="lang" />
           <div style="flex: 1; min-width: 220px;">
             <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
               <span v-for="el in selectedSpecies.elements" :key="el" class="wb-pill-stat">
                 <img :src="getElementIcon(el)" style="width: 14px; height: 14px;" />
                 {{ getElementLabel(el, lang) }}
               </span>
-              <span class="wb-pill-stat tabular-nums">配种值 {{ selectedSpecies.combiRank }}</span>
+              <span class="wb-pill-stat tabular-nums">{{ isZh ? '配种值' : 'Rank' }} {{ selectedSpecies.combiRank }}</span>
               <span class="wb-pill-stat tabular-nums">
-                12捕 {{ Math.min(12, getCaptureCount(selectedSpecies.id)) }}/12
+                {{ isZh ? '12捕' : 'Cap' }} {{ Math.min(12, getCaptureCount(selectedSpecies.id)) }}/12
               </span>
             </div>
             <div class="wb-muted tabular-nums" style="font-size: 12px; margin-top: 8px;">
-              血量 {{ selectedSpecies.baseHp ?? '--' }} · 攻击 {{ selectedSpecies.baseAttack ?? '--' }} · 防御 {{ selectedSpecies.baseDefense ?? '--' }} · 食量 {{ selectedSpecies.foodAmount }}
+              {{ isZh ? `血量 ${selectedSpecies.baseHp ?? '--'} · 攻击 ${selectedSpecies.baseAttack ?? '--'} · 防御 ${selectedSpecies.baseDefense ?? '--'} · 食量 ${selectedSpecies.foodAmount}` : `HP ${selectedSpecies.baseHp ?? '--'} · ATK ${selectedSpecies.baseAttack ?? '--'} · DEF ${selectedSpecies.baseDefense ?? '--'} · Food ${selectedSpecies.foodAmount}` }}
             </div>
             <div
               v-if="Object.keys(selectedSpecies.workSuitability).length > 0"
@@ -1070,10 +1155,10 @@ const learnersOfSelectedSkill = computed(() => {
           <div style="display: flex; gap: 6px; flex-wrap: wrap;">
             <n-button size="small" type="primary" secondary @click="showPalDetailModal = false; emit('breed-target', selectedSpecies.id)">
               <template #icon><GitFork :size="13" /></template>
-              算词条路线
+              {{ isZh ? '算词条路线' : 'Plan Passives' }}
             </n-button>
             <n-button size="small" secondary @click="showPalDetailModal = false; emit('lookup-species', selectedSpecies.id)">
-              查双亲公式
+              {{ isZh ? '查双亲公式' : 'Find Parents' }}
             </n-button>
             <n-button
               v-if="bossSpeciesSet.has(selectedSpecies.id.toLowerCase())"
@@ -1083,7 +1168,7 @@ const learnersOfSelectedSkill = computed(() => {
               @click="showPalDetailModal = false; emit('locate-boss', selectedSpecies.id)"
             >
               <template #icon><Compass :size="13" /></template>
-              在地图看头目
+              {{ isZh ? '在地图看头目' : 'Boss Pin' }}
             </n-button>
           </div>
         </div>
@@ -1091,11 +1176,12 @@ const learnersOfSelectedSkill = computed(() => {
         <!-- 1.1 官方栖息区域分布云图（昼/夜切换 + 主岛/世界树双图 + 头目坐标） -->
         <PalHabitatMap
           :species-id="selectedSpecies.id"
-          :species-name="selectedSpecies.nameZh"
+          :species-name="isZh ? selectedSpecies.nameZh : selectedSpecies.nameEn"
           :species-icon="selectedSpecies.iconPath"
           :habitat="selectedSpeciesHabitat"
           :loading="habitatLoading"
           :has-field-boss="bossSpeciesSet.has(selectedSpecies.id.toLowerCase())"
+          :lang="lang"
           @locate-boss="showPalDetailModal = false; emit('locate-boss', selectedSpecies.id)"
           @breed-lookup="showPalDetailModal = false; emit('lookup-species', selectedSpecies.id)"
         />
@@ -1108,10 +1194,10 @@ const learnersOfSelectedSkill = computed(() => {
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
             <strong style="font-size: 12.5px; display: inline-flex; align-items: center; gap: 6px;">
               <GitFork :size="13" style="color: var(--wb-accent);" />
-              常用配种双亲（共 {{ selectedSpeciesBreedingPreview.total }} 组）
+              {{ isZh ? `常用配种双亲（共 ${selectedSpeciesBreedingPreview.total} 组）` : `Top Breeding Pairs (${selectedSpeciesBreedingPreview.total} total)` }}
             </strong>
             <n-button size="tiny" quaternary type="info" @click="showPalDetailModal = false; emit('lookup-species', selectedSpecies.id)">
-              查看全部配方 ↗
+              {{ isZh ? '查看全部配方 ↗' : 'View All ↗' }}
             </n-button>
           </div>
           <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 6px;">
@@ -1121,16 +1207,16 @@ const learnersOfSelectedSkill = computed(() => {
               style="display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 5px 8px; border-radius: 7px; background: rgba(11,19,21,0.72); border: 1px solid rgba(148,179,174,0.14); font-size: 12px;"
             >
               <span style="display: inline-flex; align-items: center; gap: 4px; min-width: 0;">
-                <PalAvatar :species="pair.a" :species-id="pair.a.id" :size="20" />
+                <PalAvatar :species="pair.a" :species-id="pair.a.id" :size="20" :lang="lang" />
                 <PalElementIcons :elements="pair.a.elements" :size="11" :gap="1" :lang="lang" />
-                <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{{ pair.a.nameZh }}</span>
+                <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{{ isZh ? pair.a.nameZh : pair.a.nameEn }}</span>
                 <span class="wb-muted">×</span>
-                <PalAvatar :species="pair.b" :species-id="pair.b.id" :size="20" />
+                <PalAvatar :species="pair.b" :species-id="pair.b.id" :size="20" :lang="lang" />
                 <PalElementIcons :elements="pair.b.elements" :size="11" :gap="1" :lang="lang" />
-                <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{{ pair.b.nameZh }}</span>
+                <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{{ isZh ? pair.b.nameZh : pair.b.nameEn }}</span>
               </span>
-              <n-tag v-if="pair.isUnique" size="tiny" type="warning" :bordered="false">固定</n-tag>
-              <n-tag v-else-if="pair.ownedPairScore === 2" size="tiny" type="success" :bordered="false">已有</n-tag>
+              <n-tag v-if="pair.isUnique" size="tiny" type="warning" :bordered="false">{{ isZh ? '固定' : 'Unique' }}</n-tag>
+              <n-tag v-else-if="pair.ownedPairScore === 2" size="tiny" type="success" :bordered="false">{{ isZh ? '已有' : 'Owned' }}</n-tag>
             </div>
           </div>
         </div>
@@ -1138,17 +1224,17 @@ const learnersOfSelectedSkill = computed(() => {
         <div style="padding: 10px 12px; border-radius: 10px; background: var(--wb-surface-2); border: 1px solid var(--wb-border);">
           <div style="display: flex; align-items: center; gap: 6px; font-weight: 600; font-size: 13px;">
             <Sparkles :size="14" style="color: #f5b942;" />
-            伙伴技能：{{ selectedSpecies.partnerSkillNameZh || '--' }}
+            {{ isZh ? '伙伴技能：' : 'Partner Skill: ' }}{{ (isZh ? selectedSpecies.partnerSkillNameZh : (selectedSpecies.partnerSkillNameEn || selectedSpecies.partnerSkillNameZh)) || '--' }}
           </div>
           <div class="wb-muted" style="font-size: 12px; margin-top: 4px; line-height: 1.5;">
-            {{ stripUeRichText(selectedSpecies.partnerSkillDescZh) }}
+            {{ stripUeRichText(isZh ? selectedSpecies.partnerSkillDescZh : (selectedSpecies.partnerSkillDescEn || selectedSpecies.partnerSkillDescZh)) }}
           </div>
         </div>
 
         <div v-if="(selectedSpecies.learnset?.length ?? 0) > 0">
           <div style="font-size: 12.5px; font-weight: 600; margin-bottom: 6px; display: flex; align-items: center; gap: 6px;">
             <Swords :size="14" style="color: #fb7185;" />
-            升级可学主动技能
+            {{ isZh ? '升级可学主动技能' : 'Level-Up Active Skills' }}
           </div>
           <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(195px, 1fr)); gap: 6px;">
             <div
@@ -1156,7 +1242,7 @@ const learnersOfSelectedSkill = computed(() => {
               :key="ls.skillId"
               class="wb-card wb-card-interactive"
               style="padding: 6px 8px; border-radius: 8px; font-size: 12px;"
-              title="点击反查该技能的全部可学帕鲁"
+              :title="isZh ? '点击反查该技能的全部可学帕鲁' : 'Click to view all Pals learning this move'"
               @click="openSkillFromDetail(ls.skillId)"
             >
               <div style="display: flex; justify-content: space-between; align-items: center;">
@@ -1166,12 +1252,12 @@ const learnersOfSelectedSkill = computed(() => {
                     :src="getElementIcon(activeSkillMap.get(ls.skillId)!.element as PalElementType)"
                     style="width: 13px; height: 13px;"
                   />
-                  <strong>{{ activeSkillMap.get(ls.skillId)?.nameZh ?? ls.skillId }}</strong>
+                  <strong>{{ (isZh ? activeSkillMap.get(ls.skillId)?.nameZh : activeSkillMap.get(ls.skillId)?.nameEn) ?? ls.skillId }}</strong>
                 </span>
                 <span class="wb-muted tabular-nums">Lv.{{ ls.level }}</span>
               </div>
               <div v-if="activeSkillMap.get(ls.skillId)" class="wb-muted tabular-nums" style="font-size: 11px; margin-top: 2px;">
-                威力 {{ activeSkillMap.get(ls.skillId)!.power }} · CT {{ activeSkillMap.get(ls.skillId)!.cooldown }}s
+                {{ isZh ? '威力' : 'PWR' }} {{ activeSkillMap.get(ls.skillId)!.power }} · CT {{ activeSkillMap.get(ls.skillId)!.cooldown }}s
               </div>
             </div>
           </div>
@@ -1179,7 +1265,7 @@ const learnersOfSelectedSkill = computed(() => {
 
         <div v-if="getPalBestStats(selectedSpecies.id).count > 0">
           <div style="font-size: 12.5px; font-weight: 600; margin-bottom: 6px;">
-            实档持有列表 ({{ getPalBestStats(selectedSpecies.id).count }} 只)
+            {{ isZh ? `实档持有列表 (${getPalBestStats(selectedSpecies.id).count} 只)` : `Owned in Your Save (${getPalBestStats(selectedSpecies.id).count})` }}
           </div>
           <div style="display: flex; flex-direction: column; gap: 6px; max-height: 180px; overflow-y: auto;">
             <div
@@ -1189,11 +1275,11 @@ const learnersOfSelectedSkill = computed(() => {
             >
               <span>
                 Lv.{{ pal.level }} · {{ formatPalContainerLabel(pal.location, lang) }} · IV {{ pal.ivs.hp }}/{{ Math.max(pal.ivs.shot, pal.ivs.melee) }}/{{ pal.ivs.defense }}
-                <span v-if="pal.awakeningTier > 0" style="color: #fcd34d;"> · 觉醒+{{ pal.awakeningTier }}</span>
+                <span v-if="pal.awakeningTier > 0" style="color: #fcd34d;"> · {{ isZh ? `觉醒+${pal.awakeningTier}` : `Awk+${pal.awakeningTier}` }}</span>
               </span>
               <n-button size="tiny" secondary type="info" @click="showPalDetailModal = false; emit('locate-pal', pal)">
                 <template #icon><LocateFixed :size="12" /></template>
-                高亮定位
+                {{ isZh ? '高亮定位' : 'Locate' }}
               </n-button>
             </div>
           </div>
@@ -1207,13 +1293,17 @@ const learnersOfSelectedSkill = computed(() => {
       preset="card"
       :z-index="2200"
       style="width: min(640px, 94vw);"
-      :title="selectedActiveSkill ? `${selectedActiveSkill.nameZh} · 升级习得物种` : ''"
+      :title="selectedActiveSkill ? (isZh ? `${selectedActiveSkill.nameZh} · 升级习得物种` : `${selectedActiveSkill.nameEn} · Learned By`) : ''"
     >
       <div v-if="selectedActiveSkill" style="display: flex; flex-direction: column; gap: 12px;">
         <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
           <div class="wb-muted" style="font-size: 12.5px; line-height: 1.5;">
-            威力 <b style="color: #f8fafc;">{{ selectedActiveSkill.power }}</b> · 冷却 <b style="color: #f8fafc;">{{ selectedActiveSkill.cooldown }}s</b> ·
-            {{ selectedActiveSkill.hasSkillFruit ? '可通过技能果实直接学习' : '无对应技能果实，需靠物种自带或配种遗传' }}
+            {{ isZh ? '威力' : 'PWR' }} <b style="color: #f8fafc;">{{ selectedActiveSkill.power }}</b> · {{ isZh ? '冷却' : 'CD' }} <b style="color: #f8fafc;">{{ selectedActiveSkill.cooldown }}s</b> ·
+            {{
+              selectedActiveSkill.hasSkillFruit
+                ? (isZh ? '可通过技能果实直接学习' : 'Learnable via Skill Fruit')
+                : (isZh ? '无对应技能果实，需靠物种自带或配种遗传' : 'No Skill Fruit — innate or inherit via breeding')
+            }}
           </div>
           <n-button
             v-if="skillModalOpenedFromPal && selectedSpecies"
@@ -1221,19 +1311,19 @@ const learnersOfSelectedSkill = computed(() => {
             secondary
             @click="backToPalDetailFromSkill"
           >
-            ← 返回 {{ selectedSpecies.nameZh }}
+            {{ isZh ? `← 返回 ${selectedSpecies.nameZh}` : `← Back to ${selectedSpecies.nameEn}` }}
           </n-button>
         </div>
-        <div class="wb-muted" style="font-size: 12.5px; line-height: 1.55;">{{ stripUeRichText(selectedActiveSkill.descZh) }}</div>
+        <div class="wb-muted" style="font-size: 12.5px; line-height: 1.55;">{{ stripUeRichText(isZh ? selectedActiveSkill.descZh : (selectedActiveSkill.descEn || selectedActiveSkill.descZh)) }}</div>
         <div class="wb-acq-detail-box">
           <div style="display: flex; align-items: center; gap: 6px; margin-bottom: 4px;">
-            <strong style="font-size: 12px; color: #5eead4;">获取方式</strong>
-            <span class="wb-acq-pill" :class="`is-${getActiveSkillAcquisition(selectedActiveSkill).sourceKind}`">
-              {{ getActiveSkillAcquisition(selectedActiveSkill).shortTagZh }}
+            <strong style="font-size: 12px; color: #5eead4;">{{ isZh ? '获取方式' : 'How to get' }}</strong>
+            <span class="wb-acq-pill" :class="`is-${activeSkillAcqLabel(selectedActiveSkill).kind}`">
+              {{ activeSkillAcqLabel(selectedActiveSkill).label }}
             </span>
           </div>
           <div style="font-size: 12px; color: #dbe7e4; line-height: 1.55;">
-            {{ getActiveSkillAcquisition(selectedActiveSkill).methodZh }}
+            {{ activeSkillAcqLabel(selectedActiveSkill).method }}
           </div>
         </div>
         <div
@@ -1245,10 +1335,10 @@ const learnersOfSelectedSkill = computed(() => {
               : 'background: rgba(52,211,153,0.1); border: 1px solid rgba(52,211,153,0.28); color: #a7f3d0;'
           "
         >
-          <strong>{{ ACTIVE_SKILL_META_MAP.get(selectedActiveSkill.id)!.badgeZh }}：</strong>
-          {{ ACTIVE_SKILL_META_MAP.get(selectedActiveSkill.id)!.verdictZh }}
+          <strong>{{ isZh ? ACTIVE_SKILL_META_MAP.get(selectedActiveSkill.id)!.badgeZh : (SKILL_META_EN[selectedActiveSkill.id]?.badge ?? ACTIVE_SKILL_META_MAP.get(selectedActiveSkill.id)!.badgeZh) }}:</strong>
+          {{ isZh ? ACTIVE_SKILL_META_MAP.get(selectedActiveSkill.id)!.verdictZh : (SKILL_META_EN[selectedActiveSkill.id]?.verdict ?? ACTIVE_SKILL_META_MAP.get(selectedActiveSkill.id)!.verdictZh) }}
         </div>
-        <div v-if="learnersOfSelectedSkill.length === 0" class="wb-muted">暂无常规图鉴物种通过升级习得该技能。</div>
+        <div v-if="learnersOfSelectedSkill.length === 0" class="wb-muted">{{ isZh ? '暂无常规图鉴物种通过升级习得该技能。' : 'No regular Paldeck species learn this move by leveling up.' }}</div>
         <div v-else style="display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 8px; max-height: 360px; overflow-y: auto;">
           <div
             v-for="row in learnersOfSelectedSkill"
@@ -1257,15 +1347,15 @@ const learnersOfSelectedSkill = computed(() => {
             style="display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px;"
             @click="openPalDetail(row.sp)"
           >
-            <PalAvatar :species="row.sp" :species-id="row.sp.id" :size="30" />
+            <PalAvatar :species="row.sp" :species-id="row.sp.id" :size="30" :lang="lang" />
             <div style="min-width: 0;">
               <span class="wb-pal-name-row">
                 <PalElementIcons :elements="row.sp.elements" :size="12" :gap="1" :lang="lang" />
                 <span style="font-size: 12.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
-                  {{ row.sp.nameZh }}
+                  {{ isZh ? row.sp.nameZh : row.sp.nameEn }}
                 </span>
               </span>
-              <div class="wb-muted tabular-nums" style="font-size: 11px;">Lv.{{ row.level }} 习得</div>
+              <div class="wb-muted tabular-nums" style="font-size: 11px;">{{ isZh ? `Lv.${row.level} 习得` : `Learned at Lv.${row.level}` }}</div>
             </div>
           </div>
         </div>

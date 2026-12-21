@@ -9,10 +9,12 @@ const props = withDefaults(
     speciesId: string;
     size?: number;
     showElement?: boolean;
+    lang?: 'zh' | 'en';
   }>(),
   {
     size: 42,
     showElement: false,
+    lang: 'zh',
   }
 );
 
@@ -40,14 +42,14 @@ const fallbackText = computed(() => formatSpeciesAvatarFallback(props.species, p
     <img
       v-if="species?.iconPath && !imgFailed"
       :src="species.iconPath"
-      :alt="species.nameZh"
+      :alt="lang === 'zh' ? species.nameZh : species.nameEn"
       decoding="sync"
       @error="imgFailed = true"
       style="width: 100%; height: 100%; object-fit: cover; border-radius: 50%; border: 1.5px solid rgba(148,179,174,0.35); background: #0f171a;"
     />
     <div
       v-else
-      :title="isModSpecies ? `非原版 Mod 物种：${speciesId}` : speciesId"
+      :title="isModSpecies ? (lang === 'zh' ? `非原版 Mod 物种：${speciesId}` : `Custom Mod species: ${speciesId}`) : speciesId"
       style="width: 100%; height: 100%; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 700;"
       :style="
         isModSpecies
