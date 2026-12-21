@@ -99,11 +99,13 @@
 
 <div align="center">
 
-| 按仓库库存规划配种路线 | 全岛与世界树互动地图 |
+| 按仓库库存与蛋糕余量规划配种 | 全岛与世界树互动地图（含捕食者/通缉犯） |
 | :---: | :---: |
 | ![配种规划](docs/screenshots/breeding.png) | ![全岛收集地图](docs/screenshots/atlas_map.png) |
-| **据点产能估算与挂机检查** | **牧场总览与 1.1 高塔招募进度** |
-| ![据点产能与挂机检查](docs/screenshots/base_ops.png) | ![牧场总览](docs/screenshots/overview.png) |
+| **据点产能、研究所进度与挂机检查** | **资源规划、实时库存与肉猪流水线** |
+| ![据点产能与挂机检查](docs/screenshots/base_ops.png) | ![资源规划与肉猪流水线](docs/screenshots/resource_guide.png) |
+| **物品配方反查（联动存档库存与拼音搜索）** | **牧场总览与 1.1 高塔招募进度** |
+| ![物品与配方图鉴](docs/screenshots/item_codex.png) | ![牧场总览](docs/screenshots/overview.png) |
 
 </div>
 

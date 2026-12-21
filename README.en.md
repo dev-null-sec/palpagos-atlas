@@ -66,7 +66,7 @@ Open your local world save folder (with live auto-refresh on Windows) to plan br
 - **Combat Teams & 14 Boss Readiness Checks**
   Includes 6 combat team archetypes, a drop-rate boost reference, and 14 save-based readiness checks (8 Hard Towers, 4 Raid Slabs, and 2 multi-tier Endgame Bosses), evaluating main DPS vs. support/aura slots by role and filtering out work-passive Pals.
 - **6-Stage & Resource Guide, Calibrated Schematics & Bilingual Codex**
-  Provides a 6-stage Pre-Tree / World Tree roadmap plus a live-synced Resource & Butcher ("Meat Pig") Pipeline guide with live core material stock; exact 1-to-1 drop sources for all 280 Epic/Legendary schematics (with map pin jumps for Alpha Boss drops); a 290-species Codex (drops, ranch output, speed/stamina specs, habitat maps) and 1,100+ Items/Recipes/Food Buffs bidirectional encyclopedia with live inventory counts and instant EN / ZH switching.
+  Provides a 6-stage Pre-Tree / World Tree roadmap plus a live-synced Resource & Butcher ("Meat Pig") Pipeline guide with live core material stock; exact 1-to-1 drop sources for all 280 Epic/Legendary schematics (with map pin jumps for Alpha Boss drops); a 290-species Codex (drops, ranch output, speed/stamina specs, habitat maps) and 1,100+ Items/Recipes/Food Buffs bidirectional encyclopedia with live inventory counts, Pinyin search in Chinese mode, and instant EN / ZH switching.
 - **Multiplayer Guild Isolation & Mod Compatibility**
   Isolates personal Palboxes and guild bases per player in co-op or dedicated server saves (with a full-server toggle), and keeps modded species, passives, and custom buildings visible while skipping them in vanilla breeding calculations.
 
@@ -98,11 +98,13 @@ Open your local world save folder (with live auto-refresh on Windows) to plan br
 
 <div align="center">
 
-| Owned-Inventory Breeding Planner | Interactive World & World Tree Map |
+| Owned-Inventory & Cake Breeding Planner | Interactive World & World Tree Map |
 | :---: | :---: |
 | ![Breeding](docs/screenshots/breeding.png) | ![Atlas Map](docs/screenshots/atlas_map.png) |
-| **Base Production & Sustainability Check** | **Overview & 1.1 Tower Boss Recruits** |
-| ![Base Ops](docs/screenshots/base_ops.png) | ![Overview](docs/screenshots/overview.png) |
+| **Base Production, Research Lab & 24h Audit** | **Resource Pipeline, Live Stock & Butcher Guide** |
+| ![Base Ops](docs/screenshots/base_ops.png) | ![Resource Guide](docs/screenshots/resource_guide.png) |
+| **Item & Recipe Codex with Live Save Stock** | **Overview & 1.1 Tower Boss Recruits** |
+| ![Item Codex](docs/screenshots/item_codex.png) | ![Overview](docs/screenshots/overview.png) |
 
 </div>
 
