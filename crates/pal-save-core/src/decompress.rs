@@ -6,9 +6,10 @@ use std::io::Read;
 pub const MAX_UNCOMPRESSED_BYTES: usize = 512 * 1024 * 1024;
 /// 初始预分配上限（64 KiB），避免按不可信头声明直接预分配数百 MiB。
 const INITIAL_ZLIB_CAPACITY_CAP: usize = 64 * 1024;
-/// Oodle Kraken 合理压缩比上限（兼顾极小全零存档最低 4 MiB 缓冲，阻断 16 B 畸形头触发 512 MiB 预分配）。
-const MAX_OODLE_EXPANSION_RATIO: usize = 256;
-const MIN_OODLE_BUDGET_BYTES: usize = 4 * 1024 * 1024;
+/// Oodle Kraken 合理压缩比上限（兼容 GlobalPalStorage.sav 高零填充 ~813× 实机压缩比，同时阻断 16 B 畸形头触发 512 MiB 预分配）。
+const MAX_OODLE_EXPANSION_RATIO: usize = 2048;
+const TINY_OODLE_BUDGET_BYTES: usize = 4 * 1024 * 1024;
+const MIN_OODLE_BUDGET_BYTES: usize = 16 * 1024 * 1024;
 
 #[derive(Debug, Clone)]
 pub struct DecompressedSave {
@@ -114,7 +115,7 @@ pub fn decompress_sav(bytes: &[u8]) -> Result<DecompressedSave, ParseError> {
     };
 
     let uncompressed_len = u32::from_le_bytes([data[0], data[1], data[2], data[3]]) as usize;
-    let _compressed_len = u32::from_le_bytes([data[4], data[5], data[6], data[7]]) as usize;
+    let compressed_len = u32::from_le_bytes([data[4], data[5], data[6], data[7]]) as usize;
     let magic = &data[8..11];
     let save_type = data[11];
     let payload = &data[12..];
@@ -163,10 +164,20 @@ pub fn decompress_sav(bytes: &[u8]) -> Result<DecompressedSave, ParseError> {
             ("PlZ_0x32", second)
         }
         (b"PlM", 0x31) => {
-            let max_plausible = payload
-                .len()
-                .saturating_mul(MAX_OODLE_EXPANSION_RATIO)
-                .clamp(MIN_OODLE_BUDGET_BYTES, MAX_UNCOMPRESSED_BYTES);
+            if compressed_len > payload.len().saturating_add(64) {
+                return Err(ParseError::DecompressFailed(format!(
+                    "Oodle 存档载荷已截断（头声明压缩长度 {compressed_len}，实际仅 {} 字节）",
+                    payload.len()
+                )));
+            }
+            let max_plausible = if payload.len() < 1024 {
+                TINY_OODLE_BUDGET_BYTES
+            } else {
+                payload
+                    .len()
+                    .saturating_mul(MAX_OODLE_EXPANSION_RATIO)
+                    .clamp(MIN_OODLE_BUDGET_BYTES, MAX_UNCOMPRESSED_BYTES)
+            };
             if uncompressed_len > max_plausible {
                 return Err(ParseError::DecompressFailed(format!(
                     "Oodle 声明解压长度 ({uncompressed_len}) 远超载荷比例安全上限 ({max_plausible}，原始载荷 {} 字节)",
