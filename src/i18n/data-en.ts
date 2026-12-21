@@ -736,12 +736,12 @@ export const ENDGAME_COMP_EN: Record<string, { label: string; styleTag: string; 
     label: 'Knocklem Ignis Fire (Comfiest Solo)',
     styleTag: 'Pal Carry Squad',
     summary: 'Self-buffing +210% ATK/DEF with Immortal sustain, backed by Orserk 30 stacks and Silvegis 80% shield.',
-    slotTags: ['Iron Carry', '30-Stack +150%', '80% Shield DR', 'Burn +65%', 'Partner CD -50%'],
+    slotTags: ['Iron Carry', '30-Stack +150%', '80% Shield DR', 'Fire +30% Aura', 'Partner CD -50%'],
     slotNotes: [
       'Double-Edged Blade, Demon God, Immortal, Serenity + Flame Funnel / Holy Blast',
       'Backline only; build 30 stacks via gunfire or drones',
       'Prevents player deaths from resetting 30 stacks',
-      'Amps Burn damage (flex: Celesdir Noct or Lapure)',
+      'Fire ATK +30% aura (flex: Jormuntide Ignis / Celesdir Noct)',
       'Cuts Iron Guard and Ult downtime',
     ],
   },
@@ -815,6 +815,11 @@ export const ENDGAME_COMP_EN: Record<string, { label: string; styleTag: string; 
       'Cuts rotation downtime',
     ],
   },
+  comp_zoe_norm_earth: {
+    label: 'Solenne Dual-Gobfin · Anubis Ground',
+    styleTag: 'Player-DPS Squad',
+    summary: 'Overkills cleanly when built; for early story prog a single Digtoise or Rushoar gets the job done.',
+  },
   comp_zoe_human_earth: {
     label: 'Solenne Dual-Gobfin · Anubis Ground',
     styleTag: 'Player-DPS Squad',
@@ -853,7 +858,7 @@ const HUMAN_SLOT_NOTES_EN = [
 export function getCompSlotNotesEn(compId: string, idx: number, fallback: string): string {
   const entry = ENDGAME_COMP_EN[compId];
   if (entry?.slotNotes?.[idx]) return entry.slotNotes[idx];
-  if (compId.includes('_human_') || compId === 'comp_whale_human_elec') {
+  if (compId.includes('_human_') || compId.includes('_norm_') || compId === 'comp_whale_human_elec') {
     return HUMAN_SLOT_NOTES_EN[idx] ?? fallback;
   }
   return fallback;
@@ -862,7 +867,7 @@ export function getCompSlotNotesEn(compId: string, idx: number, fallback: string
 export function getCompSlotTagEn(compId: string, idx: number, fallback: string): string {
   const entry = ENDGAME_COMP_EN[compId];
   if (entry?.slotTags?.[idx]) return entry.slotTags[idx];
-  if (compId.includes('_human_') || compId === 'comp_whale_human_elec') {
+  if (compId.includes('_human_') || compId.includes('_norm_') || compId === 'comp_whale_human_elec') {
     if (idx === 0) return 'Player ATK +80%';
     if (idx === 1 || idx === 2) return 'Player ATK +20%';
     if (idx === 3) return fallback.replace('转地', 'Gnd Convert').replace('转火', 'Fire Convert').replace('转冰', 'Ice Convert').replace('转水', 'Water Convert').replace('转雷', 'Elec Convert');
@@ -872,6 +877,11 @@ export function getCompSlotTagEn(compId: string, idx: number, fallback: string):
 }
 
 export const EXTERNAL_CHECK_EN: Record<string, string[]> = {
+  tower_normal: [
+    'Match the tier armor to the region temperature (Heat/Cold Resistant or Plasteel)',
+    'Bring type-advantage Pals or an elemental conversion gun squad to comfortably beat the 10-minute timer',
+    'Recall your Pal (press E) before telegraphed boss laser/slam bursts so it stays healthy',
+  ],
   tower_hard: [
     'Weapons: Legendary/Epic Plasma Rifle, Sky Assault Rifle, or Rocket Launcher',
     'Armor: Gold Ancient / Plasteel Armor + endgame shield + elemental accessories',
@@ -922,9 +932,17 @@ export const ENDGAME_BOSS_EN: Record<string, EndgameBossEnEntry> = {
   tower_hard_zoe: {
     shortName: 'Zoe · Grizzbolt',
     fullName: 'Hard · Zoe & Grizzbolt (Rayne Tower)',
-    location: 'Rayne Syndicate Tower · Hard Mode',
+    location: 'Rayne Syndicate Tower · Normal / Hard',
     rewardSummary: 'Hard Zoe Hat · High-tier schematics · Tower achievement',
     tiers: {
+      normal: {
+        label: 'Normal Mode',
+        badge: 'Rayne Story Tower',
+        hpLabel: '12.9K',
+        stageVerdict: 'First story tower (Lv.10 · 12.9K HP)—any Ground Pal like Dumud or Rushoar plus a Crossbow clears easily.',
+        mechanics: 'Pure Electric (2× weak to Ground); dodge telegraphed lasers around the stone pillars.',
+        checklistKey: 'tower_normal',
+      },
       hard: {
         label: 'Hard Mode',
         badge: 'Entry Hard Tower',
@@ -938,9 +956,17 @@ export const ENDGAME_BOSS_EN: Record<string, EndgameBossEnEntry> = {
   tower_hard_lily: {
     shortName: 'Lily · Lyleen',
     fullName: 'Hard · Lily & Lyleen (South Snow)',
-    location: 'Free Pal Alliance Tower · Hard Mode',
+    location: 'Free Pal Alliance Tower · Normal / Hard',
     rewardSummary: 'Hard Lily Hat · Legendary schematic pool',
     tiers: {
+      normal: {
+        label: 'Normal Mode',
+        badge: 'Alliance Story Tower',
+        hpLabel: '42.5K',
+        stageVerdict: 'Mid-game temperature check (Lv.20 · 42.5K HP); wear Cold Resistant Metal Armor and bring Fire Pals.',
+        mechanics: 'Pure Grass (2× weak to Fire); watch out for tracking seeds and Grass Tornado.',
+        checklistKey: 'tower_normal',
+      },
       hard: {
         label: 'Hard Mode',
         badge: 'Fire Speed-clear',
@@ -954,9 +980,17 @@ export const ENDGAME_BOSS_EN: Record<string, EndgameBossEnEntry> = {
   tower_hard_axel: {
     shortName: 'Axel · Orserk',
     fullName: 'Hard · Axel & Orserk (Volcano)',
-    location: 'Brothers of the Eternal Pyre Tower · Hard Mode',
+    location: 'Brothers of the Eternal Pyre Tower · Normal / Hard',
     rewardSummary: 'Hard Axel Hat · Legendary schematic pool',
     tiers: {
+      normal: {
+        label: 'Normal Mode',
+        badge: 'Volcano Story Tower',
+        hpLabel: '53.8K',
+        stageVerdict: 'Mt. Obsidian story tower (Lv.30 · 53.8K HP); Anubis or Ice Pals plus Heat Resistant Refined Armor breeze through.',
+        mechanics: 'Dragon/Electric (weak to Ice & Ground); recall your Pal when he winds up leaping spear slams.',
+        checklistKey: 'tower_normal',
+      },
       hard: {
         label: 'Hard Mode',
         badge: 'Dual Weak Ice/Gnd',
@@ -970,9 +1004,17 @@ export const ENDGAME_BOSS_EN: Record<string, EndgameBossEnEntry> = {
   tower_hard_marcus: {
     shortName: 'Marcus · Faleris',
     fullName: 'Hard · Marcus & Faleris (Desert)',
-    location: 'PIDF Tower · Hard Mode',
+    location: 'PIDF Tower · Normal / Hard',
     rewardSummary: 'Hard Marcus Hat · Legendary schematic pool',
     tiers: {
+      normal: {
+        label: 'Normal Mode',
+        badge: 'Desert Story Tower',
+        hpLabel: '72.9K',
+        stageVerdict: 'Desiccated Desert story tower (Lv.40 · 72.9K HP); Jormuntide or Gobfin Water conversion clears quickly.',
+        mechanics: 'Pure Fire (2× weak to Water); dodge dive-bombs and spinning fire tornadoes.',
+        checklistKey: 'tower_normal',
+      },
       hard: {
         label: 'Hard Mode',
         badge: 'Mobile Air Fight',
@@ -986,9 +1028,17 @@ export const ENDGAME_BOSS_EN: Record<string, EndgameBossEnEntry> = {
   tower_hard_victor: {
     shortName: 'Victor · Shadowbeak',
     fullName: 'Hard · Victor & Shadowbeak (Astral Mts)',
-    location: 'PAL Genetic Research Unit Tower · Hard Mode',
+    location: 'PAL Genetic Research Unit Tower · Normal / Hard',
     rewardSummary: 'Hard Victor Hat · Legendary schematic pool',
     tiers: {
+      normal: {
+        label: 'Normal Mode',
+        badge: 'Pre-Sakurajima Finale',
+        hpLabel: '105K',
+        stageVerdict: 'Original Palpagos finale tower (Lv.50 · 105K HP); Chillet Dragon conversion or Jetragon melts him.',
+        mechanics: 'Pure Dark (2× weak to Dragon); recall your Pal right before Divine Disaster sweeps the arena.',
+        checklistKey: 'tower_normal',
+      },
       hard: {
         label: 'Hard Mode',
         badge: 'Lv.80 Heavy Tower',
@@ -1002,9 +1052,17 @@ export const ENDGAME_BOSS_EN: Record<string, EndgameBossEnEntry> = {
   tower_hard_saya: {
     shortName: 'Saya · Selyne',
     fullName: 'Hard · Saya & Selyne (Sakurajima)',
-    location: 'Moonflower Tower · Hard Mode',
+    location: 'Moonflower Tower · Normal / Hard',
     rewardSummary: 'Hard Saya Hat · High-tier schematic pool',
     tiers: {
+      normal: {
+        label: 'Normal Mode',
+        badge: 'Sakurajima Story Tower',
+        hpLabel: '235K',
+        stageVerdict: 'Sakurajima story tower (Lv.55 · 235K HP); Plasteel Armor + Laser/Plasma Rifle with Dragon carries clears smoothly.',
+        mechanics: 'Dark/Neutral (weak to Dragon & Dark); kite cross-beams and crescent lunar slashes.',
+        checklistKey: 'tower_normal',
+      },
       hard: {
         label: 'Hard Mode',
         badge: 'Bullet Hell',
@@ -1018,9 +1076,17 @@ export const ENDGAME_BOSS_EN: Record<string, EndgameBossEnEntry> = {
   tower_hard_bjorn: {
     shortName: 'Bjorn · Bastigor',
     fullName: 'Hard · Bjorn & Bastigor (Feybreak)',
-    location: 'Feybreak Tower · Hard Mode',
+    location: 'Feybreak Tower · Normal / Hard',
     rewardSummary: 'Hard Bjorn Hat · Feybreak high-tier schematics',
     tiers: {
+      normal: {
+        label: 'Normal Mode',
+        badge: 'Feybreak Story Tower',
+        hpLabel: '310K',
+        stageVerdict: 'Feybreak story tower (Lv.60 · 310K HP); disable anti-air missiles first, then burn him with Knocklem Ignis or Wixen.',
+        mechanics: 'Pure Ice (2× weak to Fire); dodge Ice Hammer slams and recall Pals before Ice Age.',
+        checklistKey: 'tower_normal',
+      },
       hard: {
         label: 'Hard Mode',
         badge: 'Freeze Control',
@@ -1034,9 +1100,17 @@ export const ENDGAME_BOSS_EN: Record<string, EndgameBossEnEntry> = {
   tower_hard_auri: {
     shortName: 'Cangli · Shaolong',
     fullName: 'Hard · Cangli & Shaolong (Covenant)',
-    location: 'Covenant Tower · Hard Mode',
+    location: 'Covenant Tower · Normal / Hard',
     rewardSummary: 'Hard Cangli Hat · 1.0/1.1 endgame schematics',
     tiers: {
+      normal: {
+        label: 'Normal Mode',
+        badge: 'Sunlit Isles Story Tower',
+        hpLabel: '328K',
+        stageVerdict: 'Sunlit Isles story tower (Lv.68 · 328K HP); shut down all 6 defense turrets beforehand and push with Electric/Ice.',
+        mechanics: 'Dragon/Water (weak to Ice & Electric); overlapping water cyclones and dragon breath fill the room.',
+        checklistKey: 'tower_normal',
+      },
       hard: {
         label: 'Hard Mode',
         badge: '1.0 Sky Final Tower',
@@ -1463,11 +1537,11 @@ export const GUIDE_STAGE_EN: Record<string, GuideStageEnEntry> = {
     goalLine: 'Milestone: Lv.80 · Normal Astralym cleared + Hard Towers swept · Max souls & Gold Ancient gear',
     actions: [
       { title: 'Carry Sacred Water + farm 7 World Tree passives', cue: 'Bring Dimensional Leap & collect Ancient Relics for Double-Edged Blade / Demon Hand', jumpLabel: 'Tree Map' },
-      { title: 'Build Double-Egg + Babysitter & Nocturnal workforce', cue: 'Braloha + Dynamoff + Grintale accelerate breeding with Demon Hand', jumpLabel: 'Presets' },
+      { title: 'Build Double-Egg + Babysitter & Nocturnal workforce', cue: 'Braloha (75% egg pickup rate) + Dynamoff + Grintale (2× egg drop) + Demon Hand Dark workers', jumpLabel: 'Presets' },
       { title: 'Clear Normal Astralym & 8 Hard Towers at Lv.80', cue: '420K Normal Astralym & 464K–570K Hard Towers drop Astralym egg & blueprints', jumpLabel: 'Audit' },
       { title: 'Farm Normal Hartalis slab + Gold Ancient gear', cue: 'Lv.80 is only the entry ticket—stack +60% souls before Hard/Ultra/Supreme', jumpLabel: 'Schematics' },
     ],
-    keyPals: ['Normal Hartalis drop; Astralym killer', '75% double egg (Philanthropist)', 'Base hatch +40% (+Babysitter)', 'Dark Lv.7 Miner + Demon Hand'],
+    keyPals: ['Normal Hartalis drop; Astralym killer', '75% Alpha egg rate (Philanthropist)', 'Base hatch +40% (+Babysitter)', 'Breeding Farm double eggs (+Philanthropist)'],
     bosses: {
       boss_normal_worldtree_dragon: {
         name: 'Normal · Zenara & Astralym',

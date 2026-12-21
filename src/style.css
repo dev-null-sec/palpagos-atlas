@@ -103,7 +103,7 @@ body,
 /* 全局顶部居中胶囊消息提示（毛玻璃高对比度 + 语义微光） */
 .wb-toast-host {
   position: fixed;
-  top: 16px;
+  top: 66px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 9999;
@@ -261,6 +261,21 @@ body,
 }
 .wb-topbar-center::-webkit-scrollbar {
   display: none;
+}
+
+.wb-world-select-desktop {
+  width: clamp(224px, 19.5vw, 286px);
+  flex-shrink: 0;
+}
+
+.wb-mobile-world-select {
+  flex: 1 1 160px;
+  min-width: 140px;
+}
+
+.wb-mobile-player-select {
+  flex: 0 1 124px;
+  min-width: 96px;
 }
 
 .wb-topbar-meta {
@@ -1640,7 +1655,7 @@ body,
   display: flex;
   flex-direction: column;
   gap: 3px;
-  padding: 7px 9px;
+  padding: 7px 8px;
   border-radius: 8px;
   background: rgba(8, 13, 16, 0.48);
   border: 1px solid rgba(52, 211, 153, 0.18);
@@ -1829,7 +1844,7 @@ body,
   align-items: center;
   gap: 8px;
   width: 100%;
-  padding: 7px 9px;
+  padding: 7px 8px;
   border-radius: 8px;
   border: 1px solid transparent;
   background: transparent;
@@ -2229,15 +2244,15 @@ body,
   z-index: 10;
   display: flex;
   flex-wrap: wrap;
-  gap: 5px;
+  gap: 4px;
   max-width: calc(100% - 175px);
   pointer-events: none;
 }
 
 .wb-region-pill {
-  padding: 3px 9px;
+  padding: 2.5px 8px;
   border-radius: 999px;
-  font-size: 11.5px;
+  font-size: 11px;
   color: #d1e2de;
   background: rgba(8, 15, 17, 0.84);
   backdrop-filter: blur(10px);
@@ -2510,6 +2525,7 @@ body,
   position: relative;
   display: inline-flex;
   align-items: center;
+  flex-shrink: 0;
   gap: 7px;
   padding: 9px 14px;
   border: none;
@@ -3064,6 +3080,9 @@ body,
 }
 
 @media (max-width: 900px) {
+  .wb-toast-host {
+    top: 56px;
+  }
   .wb-topbar {
     height: 48px;
     padding: 0 12px;
@@ -3082,7 +3101,7 @@ body,
   .wb-body {
     flex-direction: column;
   }
-  /* 手机与小平板端升级为原生应用风格的固定底部导航栏 */
+  /* 手机与小平板端升级为原生应用风格的固定底部导航栏（8 个核心视图全数直达） */
   .wb-rail {
     position: fixed;
     left: 0;
@@ -3093,14 +3112,19 @@ body,
     height: auto;
     width: 100%;
     flex-direction: row;
-    overflow: hidden;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
     border-right: none;
     border-top: 1px solid rgba(45, 212, 191, 0.2);
     background: rgba(8, 14, 16, 0.96);
     backdrop-filter: blur(16px);
     padding: 4px 4px calc(5px + env(safe-area-inset-bottom, 0px));
-    gap: 0;
+    gap: 2px;
     box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.55);
+  }
+  .wb-rail::-webkit-scrollbar {
+    display: none;
   }
   .wb-rail-groups {
     display: contents;
@@ -3118,10 +3142,10 @@ body,
   }
   .wb-nav-btn {
     position: relative;
-    flex: 1 1 0;
-    min-width: 0;
+    flex: 1 0 46px;
+    min-width: 46px;
     justify-content: center;
-    padding: 6px 2px 5px;
+    padding: 6px 3px 5px;
     border-radius: 8px;
     border-color: transparent !important;
     background: transparent !important;
@@ -4247,7 +4271,7 @@ body,
 }
 
 .wb-era-segment.is-post {
-  flex: 1.15 1 0;
+  flex: 1.38 1 0;
 }
 
 .wb-era-label {
@@ -4277,7 +4301,7 @@ body,
   gap: 2px 5px;
   align-items: baseline;
   text-align: left;
-  padding: 7px 9px;
+  padding: 7px 8px;
   border-radius: 8px;
   border: 1px solid rgba(255, 255, 255, 0.07);
   background: rgba(10, 15, 19, 0.65);
@@ -4821,6 +4845,42 @@ body,
 .wb-avatar-click:hover {
   border-color: rgba(45, 212, 191, 0.65);
   transform: translateY(-2px);
+}
+
+.wb-book-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.wb-book-grid > .wb-book-card {
+  grid-column: span 2;
+}
+
+.wb-book-grid > .wb-book-card:nth-child(4),
+.wb-book-grid > .wb-book-card:nth-child(5) {
+  grid-column: span 3;
+}
+
+@media (max-width: 1080px) {
+  .wb-book-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .wb-book-grid > .wb-book-card,
+  .wb-book-grid > .wb-book-card:nth-child(4),
+  .wb-book-grid > .wb-book-card:nth-child(5) {
+    grid-column: span 1;
+  }
+}
+
+@media (max-width: 680px) {
+  .wb-book-grid {
+    grid-template-columns: 1fr;
+  }
+  .wb-subtab {
+    padding: 8px 11px;
+    font-size: 13px;
+  }
 }
 
 .wb-book-card {

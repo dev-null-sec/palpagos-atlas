@@ -151,16 +151,18 @@ function resetView(autoFrame = true) {
     if (y > maxY) maxY = y;
   }
   const span = Math.max(maxX - minX, maxY - minY, 160);
-  const targetZ = Math.max(1, Math.min(2.6, 820 / (span + 150)));
-  if (targetZ <= 1.18) {
+  const rawZ = Math.max(1, Math.min(2.5, 820 / (span + 150)));
+  if (rawZ <= 1.2) {
     zoom.value = 1;
     panX.value = 0;
     panY.value = 0;
     return;
   }
+  const cleanSteps = [1.25, 1.5, 1.75, 2, 2.25, 2.5];
+  const targetZ = cleanSteps.find((s) => s >= rawZ) ?? 2.5;
   const cx = (minX + maxX) / 2;
   const cy = (minY + maxY) / 2;
-  zoom.value = Number(targetZ.toFixed(2));
+  zoom.value = targetZ;
   const rawX = 50 - (cx / 1024) * 100;
   const rawY = 50 - (cy / 1024) * 100;
   const p = clampPan(rawX, rawY, zoom.value);

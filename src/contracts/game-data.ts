@@ -144,7 +144,7 @@ export interface SchematicDef {
   nameZh: string;
   nameEn: string;
   rarity: 'legendary' | 'epic';
-  slotType: 'weapon' | 'armor' | 'helm' | 'shield' | 'accessory';
+  slotType: 'weapon' | 'armor' | 'helm' | 'shield' | 'accessory' | 'other';
   /** 1.0/1.1 新增高阶设计图标注 */
   isNewEndgame?: boolean;
   /** 掉落来源提示（如油田大宝箱 / 世界树宝箱 / 某 Alpha 头目） */

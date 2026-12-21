@@ -25,6 +25,14 @@ export interface GuideBossPalChip {
   roleTagZh: string;
 }
 
+export interface GuideSubBossCheck {
+  labelZh: string;
+  labelEn?: string;
+  saveBossAliases?: string[];
+  saveQuestId?: string;
+  checkOwnedSpeciesId?: string;
+}
+
 export interface GuideBossPrepCard {
   id: string;
   nameZh: string;
@@ -37,6 +45,8 @@ export interface GuideBossPrepCard {
   saveBossAliases?: string[];
   saveQuestId?: string;
   checkOwnedSpeciesId?: string;
+  /** 多只 Boss 合并卡片的逐只独立通关校验（全部达成才算「已达成」，否则标「部分达成」） */
+  subBossChecks?: GuideSubBossCheck[];
   gearItems: GuideIconChip[];
   recommendedPals: GuideBossPalChip[];
   tacticsZh: string[];
@@ -190,6 +200,10 @@ export const STAGE_PLANS: GuideStagePlan[] = [
         bossElements: ['Ice', 'Dragon'],
         weakElements: ['Fire'],
         checkOwnedSpeciesId: 'WeaselDragon',
+        subBossChecks: [
+          { labelZh: '疾旋鼬', labelEn: 'Chillet', checkOwnedSpeciesId: 'WeaselDragon' },
+          { labelZh: '企丸王', labelEn: 'Penking', checkOwnedSpeciesId: 'CaptainPenguin' },
+        ],
         gearItems: [
           { labelZh: '火箭十字弓', iconPath: './icons/items/T_itemicon_Weapon_BowGun_Fire.webp' },
           { labelZh: '金属甲', iconPath: './icons/items/T_itemicon_Armor_CopperArmor.webp' },
@@ -374,6 +388,10 @@ export const STAGE_PLANS: GuideStagePlan[] = [
         weakElements: ['Water', 'Dragon'],
         saveBossAliases: ['DesertBoss', 'SnowBoss', 'SnowyMountainBoss'],
         saveQuestId: 'Sub_TowerBossAwaken_SnowBoss',
+        subBossChecks: [
+          { labelZh: '马库斯', labelEn: 'Marcus', saveBossAliases: ['DesertBoss'], saveQuestId: 'Sub_TowerBossAwaken_DesertBoss' },
+          { labelZh: '维克多', labelEn: 'Victor', saveBossAliases: ['SnowBoss', 'SnowyMountainBoss'], saveQuestId: 'Sub_TowerBossAwaken_SnowBoss' },
+        ],
         gearItems: [
           { labelZh: '突击步枪', iconPath: './icons/items/T_itemicon_Weapon_AssaultRifle_Default1.webp' },
           { labelZh: '耐寒帕鲁甲', iconPath: './icons/items/T_itemicon_Armor_StealArmorCold.webp' },
@@ -400,6 +418,12 @@ export const STAGE_PLANS: GuideStagePlan[] = [
         bossElements: ['Ice', 'Dragon', 'Dark'],
         weakElements: ['Fire', 'Ice', 'Dragon'],
         checkOwnedSpeciesId: 'JetDragon',
+        subBossChecks: [
+          { labelZh: '唤冬兽', labelEn: 'Frostallion', checkOwnedSpeciesId: 'IceHorse' },
+          { labelZh: '空涡龙', labelEn: 'Jetragon', checkOwnedSpeciesId: 'JetDragon' },
+          { labelZh: '圣光骑士', labelEn: 'Paladius', checkOwnedSpeciesId: 'SaintCentaur' },
+          { labelZh: '混沌骑士', labelEn: 'Necromus', checkOwnedSpeciesId: 'BlackCentaur' },
+        ],
         gearItems: [
           { labelZh: '火箭筒（强打断）', iconPath: './icons/items/T_itemicon_Weapon_Launcher_Default.webp' },
           { labelZh: '帕鲁金属甲', iconPath: './icons/items/T_itemicon_Armor_StealArmorHeat.webp' },
@@ -503,6 +527,10 @@ export const STAGE_PLANS: GuideStagePlan[] = [
         weakElements: ['Dragon', 'Fire'],
         saveBossAliases: ['SakurajimaBoss', 'VikingBoss'],
         saveQuestId: 'Sub_TowerBossAwaken_VikingBoss',
+        subBossChecks: [
+          { labelZh: '纱夜', labelEn: 'Saya', saveBossAliases: ['SakurajimaBoss'], saveQuestId: 'Sub_TowerBossAwaken_SakurajimaBoss' },
+          { labelZh: '比约恩', labelEn: 'Bjorn', saveBossAliases: ['VikingBoss'], saveQuestId: 'Sub_TowerBossAwaken_VikingBoss' },
+        ],
         gearItems: [
           { labelZh: '激光步枪 / 加特林', iconPath: './icons/items/T_itemicon_Weapon_LaserRifle.webp' },
           { labelZh: '六棱晶盔甲', iconPath: './icons/items/T_itemicon_Armor_SFArmorCold.webp' },
@@ -530,6 +558,10 @@ export const STAGE_PLANS: GuideStagePlan[] = [
         bossElements: ['Dark', 'Dragon'],
         weakElements: ['Ice', 'Water', 'Earth'],
         checkOwnedSpeciesId: 'DarkMechaDragon',
+        subBossChecks: [
+          { labelZh: '殁殃', labelEn: 'Blazamut Ryu', checkOwnedSpeciesId: 'KingBahamut_Dragon' },
+          { labelZh: '杰诺多兰', labelEn: 'Xenolord', checkOwnedSpeciesId: 'DarkMechaDragon' },
+        ],
         auditBossId: 'raid_xenolord',
         auditTierKey: 'normal',
         gearItems: [
@@ -560,6 +592,10 @@ export const STAGE_PLANS: GuideStagePlan[] = [
         weakElements: ['Electricity'],
         saveBossAliases: ['SorajimaBoss', 'Tower_Sorajima'],
         checkOwnedSpeciesId: 'KingWhale',
+        subBossChecks: [
+          { labelZh: '苍璃 · 霄龙', labelEn: 'Auri · Shaolong', saveBossAliases: ['SorajimaBoss', 'Tower_Sorajima'], saveQuestId: 'Sub_TowerBossAwaken_SorajimaBoss' },
+          { labelZh: '奥沧鲸', labelEn: 'Panthalus', checkOwnedSpeciesId: 'KingWhale' },
+        ],
         auditBossId: 'endgame_king_whale',
         auditTierKey: 'normal',
         gearItems: [
@@ -613,7 +649,7 @@ export const STAGE_PLANS: GuideStagePlan[] = [
         stepNo: '02',
         iconPath: './icons/base/mat_egg.webp',
         titleZh: '建「双蛋 + 育婴师」产线与夜行满书队',
-        cueZh: '梁叶龙+雷云鹫+笑魇猫提速孵蛋，恶魔手拉满全基地工速',
+        cueZh: '梁叶龙产蛋+50% · 雷云鹫孵蛋+40% · 笑魇猫捡蛋75%双蛋',
         jumpTab: 'breeding',
         jumpLabel: '配种预设',
       },

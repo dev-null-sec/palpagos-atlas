@@ -128,16 +128,44 @@ function getOwnedBest(speciesId: string): { count: number; maxStar: number } {
   return { count: list.length, maxStar: list[0]?.condensationStar ?? 0 };
 }
 
-function isBossCleared(boss: GuideBossPrepCard): boolean {
-  if (boss.saveBossAliases?.some((a) => defeatedBossSet.value.has(a.toLowerCase()))) return true;
-  if (boss.saveQuestId) {
-    const qp = props.player.questProgress[boss.saveQuestId];
+function isSingleTargetCleared(target: {
+  saveBossAliases?: string[];
+  saveQuestId?: string;
+  checkOwnedSpeciesId?: string;
+}): boolean {
+  if (target.saveBossAliases?.some((a) => defeatedBossSet.value.has(a.toLowerCase()))) return true;
+  if (target.saveQuestId) {
+    const qp = props.player.questProgress[target.saveQuestId];
     if (qp && (qp.status === 'completed' || qp.completedStepIds.includes('defeat_tower'))) return true;
   }
-  if (boss.checkOwnedSpeciesId) {
-    if (getCaptureCount(boss.checkOwnedSpeciesId) > 0 || getOwnedBest(boss.checkOwnedSpeciesId).count > 0) return true;
+  if (target.checkOwnedSpeciesId) {
+    if (getCaptureCount(target.checkOwnedSpeciesId) > 0 || getOwnedBest(target.checkOwnedSpeciesId).count > 0) return true;
   }
   return false;
+}
+
+function getBossClearDetail(boss: GuideBossPrepCard): {
+  state: 'cleared' | 'partial' | 'pending';
+  clearedCount: number;
+  totalCount: number;
+  items: Array<{ label: string; cleared: boolean }>;
+} {
+  if (boss.subBossChecks && boss.subBossChecks.length > 0) {
+    const items = boss.subBossChecks.map((sub) => ({
+      label: isZh.value ? sub.labelZh : (sub.labelEn ?? sub.labelZh),
+      cleared: isSingleTargetCleared(sub),
+    }));
+    const clearedCount = items.filter((x) => x.cleared).length;
+    const totalCount = items.length;
+    const state = clearedCount === totalCount ? 'cleared' : clearedCount > 0 ? 'partial' : 'pending';
+    return { state, clearedCount, totalCount, items };
+  }
+  const done = isSingleTargetCleared(boss);
+  return { state: done ? 'cleared' : 'pending', clearedCount: done ? 1 : 0, totalCount: 1, items: [] };
+}
+
+function isBossCleared(boss: GuideBossPrepCard): boolean {
+  return getBossClearDetail(boss).state === 'cleared';
 }
 
 function stageBossProgress(stage: GuideStagePlan): { cleared: number; total: number } {
@@ -394,15 +422,36 @@ const COMBAT_ARCHETYPES = [
                     {{ getElementLabel(el, lang) }}
                   </span>
                 </div>
+                <div v-if="getBossClearDetail(boss).items.length > 0" style="display: flex; align-items: center; gap: 5px; flex-wrap: wrap; margin-top: 6px;">
+                  <span
+                    v-for="sub in getBossClearDetail(boss).items"
+                    :key="sub.label"
+                    class="tabular-nums"
+                    style="display: inline-flex; align-items: center; gap: 3px; padding: 1px 6px; border-radius: 5px; font-size: 11px; border: 1px solid;"
+                    :style="
+                      sub.cleared
+                        ? 'background: rgba(52, 211, 153, 0.12); border-color: rgba(52, 211, 153, 0.35); color: #6ee7b7;'
+                        : 'background: rgba(148, 163, 184, 0.08); border-color: rgba(148, 163, 184, 0.22); color: #94a3b8;'
+                    "
+                  >
+                    {{ sub.cleared ? '✓' : '○' }} {{ sub.label }}
+                  </span>
+                </div>
               </div>
               <n-tag
                 size="small"
                 :bordered="false"
-                :type="isBossCleared(boss) ? 'success' : 'warning'"
+                :type="getBossClearDetail(boss).state === 'cleared' ? 'success' : getBossClearDetail(boss).state === 'partial' ? 'info' : 'warning'"
                 style="flex-shrink: 0;"
               >
-                <template v-if="isBossCleared(boss)" #icon><CheckCircle2 :size="13" /></template>
-                {{ isBossCleared(boss) ? (isZh ? '已达成' : 'Cleared') : (isZh ? '待挑战' : 'Pending') }}
+                <template v-if="getBossClearDetail(boss).state === 'cleared'" #icon><CheckCircle2 :size="13" /></template>
+                {{
+                  getBossClearDetail(boss).state === 'cleared'
+                    ? (isZh ? '已达成' : 'Cleared')
+                    : getBossClearDetail(boss).state === 'partial'
+                      ? (isZh ? `部分 ${getBossClearDetail(boss).clearedCount}/${getBossClearDetail(boss).totalCount}` : `${getBossClearDetail(boss).clearedCount}/${getBossClearDetail(boss).totalCount} Done`)
+                      : (isZh ? '待挑战' : 'Pending')
+                }}
               </n-tag>
             </div>
 
@@ -753,7 +802,7 @@ const COMBAT_ARCHETYPES = [
             {{ isZh ? '去地图看点位' : 'Open Map' }}
           </n-button>
         </div>
-        <div class="wb-card-grid-3">
+        <div class="wb-book-grid">
           <div v-for="(ch, idx) in WORK_BOOK_ACQUISITION_CHANNELS" :key="ch.titleZh" class="wb-book-card">
             <div style="display: flex; align-items: center; gap: 8px;">
               <img :src="WORK_BOOK_CHANNEL_ICONS[idx] || './icons/map/treasure_chest.webp'" alt="" style="width: 24px; height: 24px; object-fit: contain;" />

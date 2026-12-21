@@ -155,15 +155,17 @@ async function generatePoster() {
     for (const c of guildCamps) for (const s of c.storedSchematicItemIds) ownedBp.add(s);
     const bpCount = props.gameData.schematics.filter((s) => ownedBp.has(s.itemId)).length;
 
-    const towerDone = props.gameData.questChains.filter(
-      (q) => q.category === 'tower_recruit' && props.player.questProgress[q.id]?.status === 'completed'
-    ).length;
+    const towerDone = props.gameData.questChains.filter((q) => {
+      if (q.category !== 'tower_recruit') return false;
+      const qp = props.player.questProgress[q.id];
+      return qp?.status === 'completed' || qp?.completedStepIds?.includes('defeat_tower');
+    }).length;
     const towerTotal = props.gameData.questChains.filter((q) => q.category === 'tower_recruit').length || 8;
     const twelveMaxed = Object.values(props.player.palCaptureCounts).filter((c) => c >= 12).length;
 
     const kpis = [
       {
-        label: isZh.value ? '1.1 高塔首领招募' : '1.1 Tower Recruits',
+        label: isZh.value ? '1.1 高塔首领首通' : '1.1 Towers Cleared',
         val: `${towerDone} / ${towerTotal}`,
         accent: '#2dd4bf',
       },

@@ -53,8 +53,17 @@ const PLAYER_BUFFER_PASSIVES = new Set<string>([
   'ReloadSpeedUp_Passive',
   'MutationPal_Mutant',
   'TrainerWorkSpeed_UP_1',
-  'TrainerMining_up_1',
-  'TrainerLogging_up_1',
+  'TrainerMining_up1',
+  'TrainerLogging_up1',
+]);
+
+/** 纯打工工速词条集合（携 ≥2 条视为基地打工胚子，严禁误判为团本/终局战斗主力达标！） */
+const PURE_WORK_SPEED_PASSIVES = new Set<string>([
+  'WorldTree_CraftSpeed',
+  'CraftSpeed_up3',
+  'CraftSpeed_up2',
+  'CraftSpeed_up1',
+  'PAL_CorporateSlave',
 ]);
 
 /** 帕鲁体系后台保命/防暴毙词条 */
@@ -204,6 +213,8 @@ function gradePalForRole(
   }
 
   if (role === 'dps_pal') {
+    const workPassiveCount = pal.passiveIds.filter((id) => PURE_WORK_SPEED_PASSIVES.has(id)).length;
+    const isWorkerBuild = workPassiveCount >= 2;
     // 1. 等级 (24分)
     if (pal.level >= tier.minPalLevel) {
       passedChecks.push(`Lv.${pal.level}`);
@@ -274,7 +285,19 @@ function gradePalForRole(
       score = Math.max(0, score - 14 * trapSkillIds.length);
     }
 
-    const ready = score >= 82 && pal.level >= tier.minPalLevel && pal.condensationStar >= reqStar && trapSkillIds.length === 0;
+    if (isWorkerBuild) {
+      gaps.push(`打工配装（含 ${workPassiveCount} 条工速词条，需换战斗词条）`);
+      score = Math.max(0, score - 32);
+    }
+
+    const ready =
+      !isWorkerBuild &&
+      score >= 82 &&
+      pal.level >= tier.minPalLevel &&
+      pal.condensationStar >= reqStar &&
+      combatCount >= tier.minCombatPassives &&
+      rainbowCombatCount >= tier.minRainbowCombatPassives &&
+      trapSkillIds.length === 0;
     return { score: Math.min(100, score), ready, passedChecks, gaps, trapSkillIds };
   }
 
@@ -595,6 +618,13 @@ export function auditEndgameBoss(
       score = Math.min(100, score + 4);
     }
 
+    const workPassiveCount = pal.passiveIds.filter((id) => PURE_WORK_SPEED_PASSIVES.has(id)).length;
+    const isWorkerBuild = workPassiveCount >= 2;
+    if (isWorkerBuild) {
+      gaps.push(`打工配装（含 ${workPassiveCount} 条工速词条，非战斗主力）`);
+      score = Math.max(0, score - 32);
+    }
+
     for (const skId of skills) {
       if (TRAP_SKILL_ID_SET.has(skId)) trapSkillIds.push(skId);
     }
@@ -606,9 +636,12 @@ export function auditEndgameBoss(
 
     const capped = Math.min(100, score);
     const isReady =
+      !isWorkerBuild &&
       capped >= 78 &&
       pal.level >= tier.minPalLevel &&
       pal.condensationStar >= tier.minDpsStar &&
+      combatCount >= tier.minCombatPassives &&
+      rainbowCombatCount >= tier.minRainbowCombatPassives &&
       trapSkillIds.length === 0;
     const bucket: AuditedRaidFighter['bucket'] = isReady ? 'ready' : capped >= 55 ? 'partial' : 'weak';
 

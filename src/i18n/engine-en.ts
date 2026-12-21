@@ -117,8 +117,31 @@ export const FRIENDLY_FACILITY_EN: Record<string, string> = {
   Lab: 'Pal Labor Research Lab',
   Clinic: 'Pal Clinic',
   Ancient_Clinic: 'Ancient Civilization Clinic',
+  BaseCampWorkHard: 'Monitoring Stand',
   BaseCampWorkHard02: 'Advanced Monitoring Stand',
   BaseCampWorkHard03: 'Ancient Monitoring Stand',
+  CharacterRankUp: 'Pal Essence Condenser',
+  MedicalPalBed: 'Straw Pal Bed',
+  MedicalPalBed_02: 'Fluffy Pal Bed',
+  MedicalPalBed_03: 'Large Pal Bed',
+  MedicalPalBed_04: 'Luxury Pal Bed',
+  MedicalPalBed_05: 'Pal Pod',
+  PalBed: 'Straw Pal Bed',
+  PalBed_02: 'Fluffy Pal Bed',
+  PalBed_03: 'Large Pal Bed',
+  PalBed_04: 'Luxury Pal Bed',
+  PalBed_05: 'Pal Pod',
+  ItemChest: 'Wooden Chest',
+  ItemChest_02: 'Metal Chest',
+  ItemChest_03: 'Refined Metal Chest',
+  ItemChest_04: 'Pal Metal Chest',
+  BaseCampItemDispenser: 'Item Retrieval Machine',
+  BaseCampWorkerExtraStation: 'Pal Work Extension Station',
+  Container01_Iron: 'Metal Chest',
+  Container02_Iron: 'Large Metal Chest',
+  WoodCrusher: 'Wood Dismantling Table',
+  ManganesePit: 'Manganese Quarry',
+  ManganesePit_2: 'Coralum Quarry',
   Expedition: 'Pal Expedition Station',
   GlobalPalStorage: 'Global Palbox Terminal',
   WorkSpeedIncrease1: 'Beta Wave Generator',
@@ -154,9 +177,9 @@ const WORK_ZH_TO_EN: Record<string, string> = {
 
 const BUFF_FACILITY_EN: Record<string, { label: string; effect: string; note?: string }> = {
   beta_wave: { label: 'Beta Wave Generator', effect: 'Base work speed +20%', note: 'Does not stack' },
-  alpha_wave: { label: 'Alpha Wave Generator', effect: 'SAN drain -20%', note: 'Does not stack with Shroomer Noct' },
+  alpha_wave: { label: 'Alpha Wave Generator', effect: 'SAN drain -10% each (max 2 = -20%)', note: 'Stacks with Shroomer Noct (90% cap)' },
   adv_monitor: { label: 'Advanced / Ancient Monitor Stand', effect: 'Commands work & cuts SAN drain', note: '1.0/1.1 upgrade tiers' },
-  clinic: { label: 'Clinic / Ancient Clinic', effect: 'Assign Medicine Pal to cut SAN & illness', note: 'Requires active Medicine worker' },
+  clinic: { label: 'Clinic / Ancient Clinic', effect: 'Medicine Pal cuts SAN drain (up to -25% / -55%)', note: 'Scales with active Medicine Pal Lv.' },
   research_lab: { label: 'Pal Labor Research Lab', effect: 'Permanent guild-wide work bonuses', note: 'Shared across guild—build 1 total' },
   flame_cauldron: { label: 'Flame Cauldron', effect: 'Kindling +20%', note: 'Does not stack' },
   fountain: { label: 'Fountain', effect: 'Watering +20%', note: 'Does not stack' },
@@ -183,7 +206,7 @@ const AURA_PAL_EN: Record<string, { label: string; effect: string; stackRule: st
   aura_work_cool: { label: 'Smokie Cryst · Base Cooling +1', effect: 'Other base Pals gain +1 Cooling', stackRule: 'Does not stack' },
   aura_work_transport: { label: 'Wumpo · Base Transport +1', effect: 'Other base Pals gain +1 Transport', stackRule: 'Does not stack' },
   aura_work_monsterfarm: { label: 'Cinnamoth · Base Ranching +1', effect: 'Other base Pals gain +1 Ranching', stackRule: 'Does not stack' },
-  aura_shroomer_dark: { label: 'Shroomer Noct · Base SAN Drain Down', effect: 'Reduces base SAN drain by 10–15% each', stackRule: 'Stacks up to 90% (no Alpha Wave stack)' },
+  aura_shroomer_dark: { label: 'Shroomer Noct · Base SAN Drain Down', effect: 'Reduces base SAN drain by 10–15% each', stackRule: 'Stacks with Alpha Wave / Clinic (90% cap)' },
   aura_sweets_ground: { label: 'Woolipop Terra · Base Hunger Down', effect: 'Reduces base hunger drain by 15–25%', stackRule: 'Does not stack' },
   aura_sweets: { label: 'Woolipop · Base Hunger Down', effect: 'Reduces base hunger drain by 10–20%', stackRule: 'Does not stack' },
   aura_lullu: { label: 'Lullu · Crop Growth Speed', effect: 'Speeds up crop growth by 50–70%', stackRule: 'Diminishing returns past 2' },
@@ -264,6 +287,38 @@ const FACILITY_ZH_TO_EN_MAP: Record<string, string> = {
   电气孵蛋器: 'Electric Incubator',
   古代文明诊疗所: 'Ancient Clinic',
   诊疗所: 'Clinic',
+  古代文明监控台: 'Ancient Monitoring Stand',
+  优质监控台: 'Advanced Monitoring Stand',
+  监控台: 'Monitoring Stand',
+  帕鲁浓缩机: 'Pal Essence Condenser',
+  豪华帕鲁床: 'Luxury Pal Bed',
+  大型高阶帕鲁床: 'Pal Pod',
+  大型帕鲁床: 'Large Pal Bed',
+  松软帕鲁床: 'Fluffy Pal Bed',
+  简陋的帕鲁床: 'Straw Pal Bed',
+  物品提取机: 'Item Retrieval Machine',
+  据点增援终端: 'Pal Work Extension Station',
+  帕鲁金属箱: 'Pal Metal Chest',
+  精炼金属箱: 'Refined Metal Chest',
+  大型金属箱: 'Large Metal Chest',
+  金属箱: 'Metal Chest',
+  木箱: 'Wooden Chest',
+  木材粉碎台: 'Wood Dismantling Table',
+  珊瑚矿采矿场: 'Coralum Quarry',
+  锰矿采矿场: 'Manganese Quarry',
+  六棱晶矿场: 'Hexolite Mine',
+  纯水晶矿场: 'Pure Quartz Mine',
+  硫磺矿场: 'Sulfur Mine',
+  石炭矿场: 'Coal Mine',
+  '金属矿场 II': 'Ore Mining Site II',
+  金属矿场: 'Ore Mining Site',
+  采石场: 'Stone Pit',
+  高级伐木场: 'Advanced Logging Site',
+  '伐木场 II': 'Logging Site II',
+  伐木场: 'Logging Site',
+  圣火台: 'Olympic Cauldron',
+  魔女之釜: 'Witch Cauldron',
+  帕鲁工作研究所: 'Pal Labor Research Lab',
 };
 
 export function localizeBuffFacilityEn(b: BaseBuffFacility): BaseBuffFacility {
@@ -274,18 +329,18 @@ export function localizeBuffFacilityEn(b: BaseBuffFacility): BaseBuffFacility {
   if (b.id === 'adv_monitor') {
     if (b.labelZh === '古代文明监控台') {
       label = 'Ancient Monitoring Stand';
-      effect = 'Hologram command · Strong SAN relief (-15%)';
+      effect = 'Hologram command · SAN drain -15%';
     } else if (b.labelZh === '优质监控台') {
       label = 'Advanced Monitoring Stand';
-      effect = 'Work command · SAN relief (-10%)';
+      effect = 'Work command · SAN drain -5%';
     }
   } else if (b.id === 'clinic') {
     if (b.labelZh === '古代文明诊疗所') {
       label = 'Ancient Clinic';
-      effect = 'Top hygiene · Strong SAN/illness relief (-15%)';
+      effect = 'Top hygiene · up to -55% SAN by Med Lv.';
     } else if (b.labelZh === '诊疗所') {
       label = 'Pal Clinic';
-      effect = 'Basic hygiene · SAN/illness relief (-8%)';
+      effect = 'Basic hygiene · up to -25% SAN by Med Lv.';
     }
   }
   return { ...b, labelZh: label, effectZh: effect, noteZh: m.note };
@@ -298,7 +353,7 @@ export function localizeAuraEn(a: BaseAuraPalStatus): BaseAuraPalStatus {
   if (summary) {
     summary = summary
       .replace(/已生效 · 其余在岗帕鲁(.+) \+1 级/, (_, w) => `Active · Other Pals gain ${translateWorkListZh(w)} +1`)
-      .replace(/在岗 (\d+) 只 · SAN 消耗 -(\d+)%(（与α波取较大值）)?/, (_, n, pct, ov) => `Active (${n}) · SAN drain -${pct}%${ov ? ' (highest vs Alpha Wave)' : ''}`)
+      .replace(/在岗 (\d+) 只 · SAN 消耗 -(\d+)%(（与α波(取较大值|叠加，上限 90%)）)?/, (_, n, pct, ov) => `Active (${n}) · SAN drain -${pct}%${ov ? ' (stacks w/ Alpha, 90% cap)' : ''}`)
       .replace(/已生效 · 全据点饱腹消耗 -(\d+)%/, 'Active · Hunger drain -$1%')
       .replace(/在岗 (\d+) 只 · 农田综合提速约 \+(\d+)%/, 'Active ($1) · Crop speed +~$2%')
       .replace(/在岗 (\d+) 只 · 农田收获量 \+(\d+)%/, 'Active ($1) · Crop yield +$2%')
@@ -323,10 +378,10 @@ export function localizeProdEstimateEn(e: BaseProductionEstimate): BaseProductio
     .replace(/供电充足 · (\d+) 台采油机稳定运转/, 'Power sufficient · $1 extractors running smoothly')
     .replace(/无采矿在岗帕鲁，矿场闲置/, 'No Mining Pals stationed—site idle')
     .replace(/矿场多于矿工（平均每矿不足 1 槽），实际会在各矿间轮流开采/, 'More mines than miners (<1 slot/site)—workers rotate')
-    .replace(/共 (\d+) 只采矿宠分摊 (\d+) 座矿场（(\d+) 槽），均分约 ([\d.]+) 槽\/矿；搬运偏弱易积矿/, '$1 miners across $2 sites ($3 slots, ~$4/site); low Transport backs up drops')
-    .replace(/共 (\d+) 只采矿宠分摊 (\d+) 座矿场（(\d+) 槽），均分约 ([\d.]+) 槽\/矿 · 最高 Lv\.(\d+)/, '$1 miners across $2 sites ($3 slots, ~$4/site) · Max Lv.$5')
-    .replace(/(\d+) 只采矿帕鲁驻扎（上限 (\d+) 槽）；搬运偏弱易积矿/, '$1 miners stationed (cap $2 slots); low Transport backs up drops')
-    .replace(/(\d+) 只采矿帕鲁驻扎（上限 (\d+) 槽） · 最高 Lv\.(\d+)/, '$1 miners stationed (cap $2 slots) · Max Lv.$3')
+    .replace(/共 (\d+) 只矿工（兼职折算等效 ([\d.]+) 人 · (\d+)%）分摊 (\d+) 座矿场，均分 ([\d.]+) 槽\/矿；搬运偏弱易积矿/, '$1 miners (equiv $2 full-time · $3%) / $4 sites (~$5/site); low Transport')
+    .replace(/共 (\d+) 只矿工（兼职折算等效 ([\d.]+) 人 · (\d+)%）分摊 (\d+) 座矿场，均分 ([\d.]+) 槽\/矿 · 最高 Lv\.(\d+)/, '$1 miners (equiv $2 · $3%) / $4 sites (~$5/site) · Max Lv.$6')
+    .replace(/(\d+) 只采矿帕鲁（等效 ([\d.]+) 专职 · 上限 (\d+) 槽）；搬运偏弱易积矿/, '$1 miners (equiv $2 · cap $3 slots); low Transport')
+    .replace(/(\d+) 只采矿帕鲁（等效 ([\d.]+) 专职 · 上限 (\d+) 槽） · 最高 Lv\.(\d+)/, '$1 miners (equiv $2 · cap $3 slots) · Max Lv.$4')
     .replace(/无伐木在岗帕鲁/, 'No Lumbering Pals stationed')
     .replace(/在岗伐木最高 Lv\.(\d+)（(\d+) 只 · 占用 (\d+)\/(\d+) 槽）/, 'Max Lumbering Lv.$1 ($2 Pals · $3/$4 slots)')
     .replace(/农田链条缺少：(.+)，无法闭环收获/, (_, s) => `Missing farm link: ${translateWorkListZh(s)}`)
@@ -341,8 +396,8 @@ export function localizeProdEstimateEn(e: BaseProductionEstimate): BaseProductio
 
   const formula = (e.formulaZh ?? '')
     .replace(/(\d+) 台采油机上限 (\d+) 桶\/时 × 供电覆盖 (\d+)%（发电工力 (\d+) \/ 需 (\d+)，发电机 (\d+) · 蓄电池 (\d+)）/, '$1 extractors cap $2/hr × power $3% (gen power $4 / req $5, gens $6 · batteries $7)')
-    .replace(/共 (\d+) 只采矿宠分摊 (\d+) 座矿场（(\d+) 槽），均分约 ([\d.]+) 槽\/矿/, '$1 miners / $2 sites ($3 slots, ~$4/site)')
-    .replace(/(\d+) 只采矿帕鲁驻扎（上限 (\d+) 槽）/, '$1 miners ($2 slots cap)')
+    .replace(/共 (\d+) 只矿工（兼职折算等效 ([\d.]+) 人 · (\d+)%）分摊 (\d+) 座矿场，均分 ([\d.]+) 槽\/矿/, '$1 miners (equiv $2 · $3%) / $4 sites (~$5/site)')
+    .replace(/(\d+) 只采矿帕鲁（等效 ([\d.]+) 专职 · 上限 (\d+) 槽）/, '$1 miners (equiv $2 · $3 slots cap)')
     .replace(/均级 Lv\.([\d.]+) × /g, 'Avg Lv.$1 × ')
     .replace(/词条均速 ([\d.]+)× × 建筑增益 ([\d.]+)× × 档位 ([\d.]+)×/g, 'Passives $1× × Buffs $2× × Mode $3×')
     .replace(/(\d+) 有效工位 ×/, '$1 active slots ×')
@@ -465,6 +520,7 @@ export function localizeSustainabilityEn(s: BaseSustainabilityCheck): BaseSustai
         .replace(/入夜易断电/, 'Blackout risk at night')
         .replace(/24h 稳定供电/, '24h steady power')
         .replace(/搬运与产出匹配/, 'Transport keeps up')
+        .replace(/搬运显著富余（可调配人手）/, 'Transport surplus (free slots)')
         .replace(/无人搬运（必满地掉矿）/, 'No Transport Pals')
         .replace(/搬运速度偏慢/, 'Transport lags output'),
       metricText: (p.metricText ?? '')
@@ -484,7 +540,7 @@ export function localizeSustainabilityEn(s: BaseSustainabilityCheck): BaseSustai
           .replace(/床位 (\d+)\/(\d+)[、,，]\s*温泉 (\d+) 座( \+ 全据点降SAN -(\d+)%)?[、,，]满足当前强度挂机恢复。/, (_, b, w, sp, _x, pct) => `${b}/${w} beds, ${sp} springs${pct ? ` + base SAN -${pct}%` : ''}—sufficient for idling.`)
           .replace(/帕鲁无床睡觉会持续掉 SAN，很快引发抑郁、骨折或偷懒。/, 'Pals without beds drain SAN fast and develop injuries or slacking.')
           .replace(/残酷档 SAN 消耗翻倍，(\d+) 只在岗建议至少 (\d+) 座高阶温泉（当前 (\d+) 座）。/, 'Brutal mode doubles SAN drain; $1 Pals recommend ≥$2 springs (currently $3).')
-          .replace(/当前 (\d+) 座温泉，(卖力档下)?高强度挂机容易出现 SAN 偏低（建 α波\/诊疗所或放菇波可降低需求）。/, '$1 springs may struggle under load—add Alpha Wave, Clinic, or Shroomer Noct.')
+          .replace(/当前 (\d+) 座温泉(?:（折算 [\d.]+）)?，(卖力档下\s*)?高强度挂机容易出现 SAN 偏低（建 α波\/诊疗所或放菇波可降低需求）。/, '$1 springs may struggle under load—add Alpha Wave, Clinic, or Shroomer Noct.')
           .replace(/温泉与减 SAN 配置达标，但残酷超频仍会加速伤病，建议常备诊疗所\/药品柜并喂高级料理。/, 'Springs meet targets, but Brutal mode still causes illness—stock meds and high-tier food.')
           .replace(/该据点未放置耗电建筑，无断电停产风险。/, 'No powered buildings placed; zero blackout risk.')
           .replace(/实建 (\d+) 座耗电设施（(.+)），但未检测到发电机。/, '$1 powered buildings ($2), no generator found.')
@@ -492,6 +548,7 @@ export function localizeSustainabilityEn(s: BaseSustainabilityCheck): BaseSustai
           .replace(/有效发电工力 (\d+) \/ 估算需求 (\d+)，建议补高阶发电帕鲁或大型发电机。/, 'Gen power $1 / req $2—add higher-level Electric Pals or Large Generators.')
           .replace(/白昼供电充足，但发电夜班覆盖仅 (\d+)%(（当前有 (\d+) 座蓄电池缓冲）)?。/, (_, pct, _x, b) => `Day power OK, night Electric coverage only ${pct}%${b ? ` (${b} batteries buffer)` : ''}.`)
           .replace(/(\d+) 座发电机( \+ (\d+) 座蓄电池)? \+ 夜行发电覆盖 (\d+)%，驱动全部 (\d+) 座耗电建筑。/, (_, g, _x, b, pct, d) => `${g} gen(s)${b ? ` + ${b} battery` : ''} + ${pct}% night coverage powering all ${d} buildings.`)
+          .replace(/搬运权 (\d+) 远高于需求 (\d+)（约 (\d+)×），可匀出多余工位补其他缺口。/, 'Transport score $1 far exceeds target $2 (~$3×) — reassign surplus Pals to gaps.')
           .replace(/在岗 (\d+) 只搬运帕鲁（权重 (\d+) ≥ 需求 (\d+)），掉落物可及时入箱。/, '$1 Transport Pals (score $2 ≥ target $3) keep drops cleared.')
           .replace(/矿场\/农田\/牧场持续产出（权重 (\d+)），但搬运帕鲁为 0，挂机易堆积卡顿。/, 'Active output (score $1) with 0 Transport Pals will pile up on the ground.')
           .replace(/产出总权 (\d+) 需搬运权 ≥(\d+)（当前 (\d+)），建议增配高阶搬运工。/, 'Output score $1 needs Transport ≥$2 (currently $3).')
@@ -511,10 +568,12 @@ export function localizeSustainabilityEn(s: BaseSustainabilityCheck): BaseSustai
             .replace(/温泉 ×(\d+)（建议 ≥(\d+)）/, 'Springs ×$1 (rec ≥$2)')
             .replace(/古代文明温泉 ×/, 'Ancient Spring ×')
             .replace(/和风温泉 ×/, 'JP Spring ×')
-            .replace(/菇波光环（降SAN -(\d+)%( · 覆盖α波)?）/, (_, p1, ov) => `Shroomer Noct (-${p1}% SAN${ov ? ' · overrides Alpha' : ''})`)
+            .replace(/菇波光环（降SAN -(\d+)%( · 覆盖α波)?）/, 'Shroomer Noct (-$1% SAN)')
             .replace(/α波发生器（降SAN -(\d+)%）/, 'Alpha Wave (-$1% SAN)')
             .replace(/进阶监控台（降SAN -(\d+)%）/, 'Monitor Stand (-$1% SAN)')
+            .replace(/诊疗所卫生（制药Lv\.(\d+) · 降SAN -(\d+)%）/, 'Clinic (Med Lv.$1 · -$2% SAN)')
             .replace(/诊疗所卫生（降SAN -(\d+)%）/, 'Clinic (-$1% SAN)')
+            .replace(/诊疗所已建（缺制药宠驻守）/, 'Clinic built (assign Med Pal)')
             .replace(/高掉SAN词条\(恶魔之手等\) (\d+) 只/, 'High-SAN-drain Pals ×$1')
             .replace(/负面词条帕鲁 (\d+) 只/, 'Negative-passive Pals ×$1')
             .replace(/发电机 ×/, 'Generators ×')
@@ -625,6 +684,8 @@ export function localizeCheckTagEn(tag: string): string {
     .replace(/玩家增益词条不足（(\d+)\/(\d+)，推荐突袭\/铁壁\/装填\/特殊体质）/, 'Player buffs $1/$2 (Vanguard/Stronghold/Reload/Mutant)')
     .replace(/缺少突袭\/铁壁\/装填\/特殊体质等玩家光环词条/, 'Missing player aura passives')
     .replace(/保命词条偏少（(\d+)\/(\d+)，建议守护圣盾\/金刚\/特殊体质）/, 'Survival passives $1/$2 (Aegis/Diamond/Mutant)')
+    .replace(/打工配装（含 (\d+) 条工速词条，需换战斗词条）/, 'Worker build ($1 work passives—swap to combat)')
+    .replace(/打工配装（含 (\d+) 条工速词条，非战斗主力）/, 'Worker build ($1 work passives—not a fighter)')
     .replace(/含陷阱技（(.+)）/, 'Trap skill ($1)')
     .replace(/非克制属性（推荐 (.+)）/, (_, els) => `Off-element (rec ${translateElementsZh(els)})`)
     .replace(/缺克制输出（推荐 (.+) 或吃 T0 果实）/, (_, els) => `No counter (rec ${translateElementsZh(els)} or T0 fruit)`);
@@ -725,19 +786,19 @@ export function getEnglishVersionManifest(appVersion: string, base: VersionManif
   if (!isV1) return base;
   return {
     ...base,
-    title: 'Launch Release: Full 1.1 Support, Base Telemetry & Co-op / Mod Ready',
+    title: 'Launch Release: Full 1.1 Support, Boss Readiness & Bilingual UI',
     highlights: [
-      'Local Read-Only & One-Click Hot Update: Drop your world save folder in the browser (no uploads, never modifies saves); the Windows portable .exe bundles offline UI + live sync, with in-app one-click hot updates and silent restart.',
-      '1.1 Progress & Real-Box Breeding: Track 8 Tower Boss recruits, World Tree story, 280 Legendary/Epic schematics, and 12-capture bonuses; solve 1–4 gen breeding paths from your actual Palbox & Global Palbox slots.',
-      'Base Production & 8K Dual Maps: Auto-detects base roles with Normal / Hard / Brutal monitor stand simulation, hourly output estimates, and 24h idle checks; 8K Palpagos & World Tree maps group missing pins by nearest fast travel.',
-      'Co-op Guild Scoping & Mod Safety: Multiplayer saves isolate private boxes and bases to the active player/guild (one-click switch to Server View), while safely displaying custom Mod species, passives, and structures.',
+      'Local Read-Only & Online Update: Drop your world save folder in the browser (no uploads, never modifies saves); the Windows portable .exe bundles offline UI + live sync, checks CNB Mirror first for updates, and runs SHA-256 verified full-bundle hot restart.',
+      '1.1 Progress, 6-Stage Guide & Box Breeding: Track 8 Tower clears and recruit quests, World Tree story, 280 schematics, and 12-capture bonuses; solve 1–4 gen breeding paths from your Palbox & Global Palbox with Surgery Table hints.',
+      'Teams, Boss Audit & Base Telemetry: Includes 6 meta teams, drop-rate reference, and 14 boss checks (8 Normal/Hard Towers, 4 Raid Slabs, 2 Endgame); bases simulate Normal/Hard/Brutal work modes and 24h idle sustainability.',
+      'Dual Interactive Maps & Full ZH/EN: Explore Palpagos Islands (463 pins) and the World Tree (51 pins) with region quick-jumps, instant Simplified Chinese / English switching, co-op guild scoping, and Mod save compatibility.',
     ],
     history: [
       {
         version: appVersion,
-        date: base.releasedAt || '2026-12-18',
-        title: 'Launch Release: Full 1.1 Support, Base Telemetry & Co-op / Mod Ready',
-        summary: 'Shipped World Tree dark-emerald theme, hourly base production & work-mode simulation, 8K dual-map progress loading, co-op guild scoping, Mod compatibility, and Windows one-click CNB hot updates.',
+        date: base.releasedAt || '2026-12-21',
+        title: 'Launch Release: Full 1.1 Support, Boss Readiness & Bilingual UI',
+        summary: 'Shipped Ranch Overview, box-based Breeding Lab, 6 meta teams & 14 boss checks, Base Production & 24h telemetry, Palpagos/World Tree dual maps, 6-stage strategy guide, Palbox & 280 schematics, 290-species Codex, ZH/EN switching, and CNB mirror updates.',
       },
     ],
   };

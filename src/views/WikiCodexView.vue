@@ -460,7 +460,7 @@ const filteredPassives = computed(() => {
     if (!matchesPassiveAcquisitionFilter(p, passiveSourceFilter.value)) return false;
     if (!kw) return true;
     const acq = getPassiveAcquisition(p);
-    return `${p.nameZh} ${p.nameEn} ${p.descZh} ${p.descEn ?? ''} ${p.id} ${acq.shortTagZh} ${acq.methodZh}`.toLowerCase().includes(kw);
+    return `${p.nameZh} ${p.nameEn} ${stripUeRichText(p.descZh)} ${stripUeRichText(p.descEn ?? '')} ${p.id} ${acq.shortTagZh} ${acq.methodZh}`.toLowerCase().includes(kw);
   });
   return [...rows].sort((a, b) => {
     if (passiveSortBy.value === 'owned_desc') {
@@ -476,6 +476,20 @@ const filteredPassives = computed(() => {
     return (ownedPassiveCountMap.value.get(b.id) ?? 0) - (ownedPassiveCountMap.value.get(a.id) ?? 0);
   });
 });
+
+watch(
+  filteredPassives,
+  (list) => {
+    if (list.length === 0) {
+      focusedPassiveId.value = '';
+      return;
+    }
+    if (!list.some((p) => p.id === focusedPassiveId.value)) {
+      focusedPassiveId.value = list[0].id;
+    }
+  },
+  { immediate: true }
+);
 
 const palsWithFocusedPassive = computed(() => {
   if (!focusedPassiveId.value) return [];
@@ -1200,7 +1214,7 @@ const learnersOfSelectedSkill = computed(() => {
               {{ isZh ? '查看全部配方 ↗' : 'View All ↗' }}
             </n-button>
           </div>
-          <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 6px;">
+          <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(265px, 1fr)); gap: 6px;">
             <div
               v-for="pair in selectedSpeciesBreedingPreview.topPairs"
               :key="`${pair.a.id}|${pair.b.id}`"

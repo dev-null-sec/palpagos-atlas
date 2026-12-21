@@ -111,6 +111,7 @@ const FRIENDLY_NAMES: Record<string, string> = {
   ElectricGenerator: '发电机',
   ElectricGenerator_Large: '大型发电机',
   AncientElectricGenerator: '古代发电机',
+  ManualElectricGenerator: '手摇发电机',
   EnergyStorage_Electric: '蓄电池',
   MonsterFarm: '家畜牧场',
   BreedFarm: '配种牧场',
@@ -120,6 +121,7 @@ const FRIENDLY_NAMES: Record<string, string> = {
   BlastFurnace3: '电气炉',
   BlastFurnace4: '巨型熔炉',
   AncientBlastFurnace: '古代巨型熔炉',
+  HighTechKitchen: '高科技厨房',
   HugeKitchen: '巨大电气厨房',
   ElectricKitchen: '电气厨房',
   CookingStove: '料理锅',
@@ -139,6 +141,7 @@ const FRIENDLY_NAMES: Record<string, string> = {
   MedicineFacility_03: '高级制药台',
   StationDeforest: '伐木场',
   StationDeforest2: '伐木场 II',
+  StationDeforest3: '高级伐木场',
   CopperPit: '金属矿场',
   CopperPit_2: '金属矿场 II',
   Stonepit: '采石场',
@@ -147,19 +150,43 @@ const FRIENDLY_NAMES: Record<string, string> = {
   SulfurPit: '硫磺矿场',
   QuartzPit: '纯水晶矿场',
   CrystalPit: '六棱晶矿场',
+  ManganesePit: '锰矿采矿场',
+  ManganesePit_2: '珊瑚矿采矿场',
+  WoodCrusher: '木材粉碎台',
   Refrigerator: '冰箱',
   CoolerBox: '保冷箱',
   CoolerPalFoodBox: '保冷饲料箱',
   PalFoodBox: '饲料箱',
+  Container01_Iron: '金属箱',
+  Container02_Iron: '大型金属箱',
+  ItemChest: '木箱',
+  ItemChest_02: '金属箱',
+  ItemChest_03: '精炼金属箱',
+  ItemChest_04: '帕鲁金属箱',
+  BaseCampItemDispenser: '物品提取机',
+  BaseCampWorkerExtraStation: '据点增援终端',
   Spa: '温泉',
   Spa2: '高阶温泉',
   Spa3: '和风温泉',
   Ancient_Spa: '古代文明温泉',
+  MedicalPalBed: '简陋的帕鲁床',
+  MedicalPalBed_02: '松软帕鲁床',
+  MedicalPalBed_03: '大型帕鲁床',
+  MedicalPalBed_04: '豪华帕鲁床',
+  MedicalPalBed_05: '大型高阶帕鲁床',
+  PalBed: '简陋的帕鲁床',
+  PalBed_02: '松软帕鲁床',
+  PalBed_03: '大型帕鲁床',
+  PalBed_04: '豪华帕鲁床',
+  PalBed_05: '大型高阶帕鲁床',
   HatchingPalEgg: '孵蛋器',
   ElectricHatchingPalEgg: '电气孵蛋器',
+  MultiElectricHatching: '大型电气孵蛋器',
+  CharacterRankUp: '帕鲁浓缩机',
   Lab: '帕鲁工作研究所',
   Clinic: '诊疗所',
   Ancient_Clinic: '古代文明诊疗所',
+  BaseCampWorkHard: '监控台',
   BaseCampWorkHard02: '优质监控台',
   BaseCampWorkHard03: '古代文明监控台',
   Expedition: '远征站',
@@ -1251,8 +1278,8 @@ watch(
                 <span style="display: inline-flex; align-items: center; gap: 7px; flex-wrap: wrap;">
                   <img :src="WORK_META[gap.workType].icon" alt="" style="width: 18px; height: 18px; object-fit: contain;" />
                   <b>{{ getWorkLabel(gap.workType, lang) }}</b>
-                  <span class="wb-muted tabular-nums" style="font-size: 12px;">
-                    {{ isZh ? `需求 Lv.${gap.requiredMinLevel} / 当前最高 Lv.${gap.currentMaxLevel}` : `Req Lv.${gap.requiredMinLevel} / Max Lv.${gap.currentMaxLevel}` }}
+                  <span class="wb-muted tabular-nums" style="font-size: 12px;" :title="isZh ? '1.1 实机含 4★ 满星(+1)、全据点工种光环(+1)与工作适应性技能书，最高可突破 Lv.10' : '1.1 includes 4★ +1, base auras (+1), and Applied Books up to Lv.10'">
+                    {{ isZh ? `需求 Lv.${gap.requiredMinLevel} / 当前最高 Lv.${gap.currentMaxLevel}（上限10）` : `Req Lv.${gap.requiredMinLevel} / Max Lv.${gap.currentMaxLevel} (Cap 10)` }}
                   </span>
                 </span>
                 <span style="font-size: 12px; font-weight: 600;" :style="{ color: gap.status === 'missing' ? 'var(--wb-danger)' : 'var(--wb-gold)' }">

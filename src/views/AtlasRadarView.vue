@@ -72,6 +72,21 @@ const WORLD_REGIONS: Array<{
   { label: '天坠之地', labelEn: 'Feybreak', levelText: 'Lv.58-70', pixelX: 470, pixelY: 1545, zoom: 3.2 },
   { label: '天屿浮岛', labelEn: 'Sunlit Isles', levelText: 'Lv.65-70', pixelX: 975, pixelY: 1600, zoom: 4.2 },
 ];
+const TREE_REGIONS: Array<{
+  label: string;
+  labelEn: string;
+  levelText: string;
+  pixelX: number;
+  pixelY: number;
+  zoom: number;
+}> = [
+  { label: '全树', labelEn: 'All Tree', levelText: '', pixelX: 1024, pixelY: 1024, zoom: 1 },
+  { label: '圣绿麓原', labelEn: 'Verdant Foothills', levelText: 'Lv.70-75', pixelX: 1843, pixelY: 1061, zoom: 3.4 },
+  { label: '黄尘峡谷', labelEn: 'Amber Canyon', levelText: 'Lv.72-78', pixelX: 1556, pixelY: 710, zoom: 3.4 },
+  { label: '圣冰山岭', labelEn: 'Sacred Frost', levelText: 'Lv.74-80', pixelX: 825, pixelY: 517, zoom: 3.4 },
+  { label: '黄金废都', labelEn: 'Golden Ruins', levelText: 'Lv.75-80', pixelX: 876, pixelY: 1020, zoom: 3.4 },
+  { label: '燐光孢子', labelEn: 'Luminous Spores', levelText: 'Lv.76-80', pixelX: 533, pixelY: 1697, zoom: 3.2 },
+];
 const activeRegionLabel = ref<string>('全岛');
 
 function markerName(m: MapMarker): string {
@@ -841,6 +856,24 @@ const legacyEffigyExtra = computed(() =>
   Math.max(0, props.player.obtainedRelicGuids.length - matchedEffigyCount.value)
 );
 
+const layerTotalCounts = computed(() => {
+  const map: Record<string, number> = {};
+  for (const m of layerScopedMarkers.value) {
+    map[m.type] = (map[m.type] ?? 0) + 1;
+  }
+  return map;
+});
+
+const visibleLayerConfigs = computed(() =>
+  mapLayer.value === 'tree'
+    ? LAYER_CONFIG.filter((c) => (layerTotalCounts.value[c.type] ?? 0) > 0)
+    : LAYER_CONFIG
+);
+
+const activeRegionsList = computed(() =>
+  mapLayer.value === 'tree' ? TREE_REGIONS : WORLD_REGIONS
+);
+
 const typeCounts = computed(() => {
   const map: Record<string, number> = {};
   for (const m of layerScopedMarkers.value) {
@@ -1128,7 +1161,11 @@ const nearestFastTravelForSelected = computed(() => {
       <div style="display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap;">
         <h1 class="wb-page-title">{{ isZh ? '全岛收集地图' : 'Interactive World Map' }}</h1>
         <span class="wb-muted tabular-nums" style="font-size: 12px;">
-          {{ isZh ? `显示 ${visibleMarkers.length} 个标点` : `${visibleMarkers.length} pins` }}
+          {{
+            isZh
+              ? `显示 ${visibleMarkers.length} / ${layerScopedMarkers.length} 个本图层标点`
+              : `${visibleMarkers.length} / ${layerScopedMarkers.length} pins`
+          }}
         </span>
         <n-tooltip v-if="legacyEffigyExtra > 0" trigger="hover" placement="bottom">
           <template #trigger>
@@ -1137,7 +1174,7 @@ const nearestFastTravelForSelected = computed(() => {
               style="display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; cursor: help;"
             >
               <HelpCircle :size="13" />
-              {{ isZh ? `翠叶鼠已消 ${matchedEffigyCount}/${allEffigyMarkers.length}` : `Effigies ${matchedEffigyCount}/${allEffigyMarkers.length}` }}
+              {{ isZh ? `翠叶鼠已收集 ${matchedEffigyCount}/${allEffigyMarkers.length}` : `Effigies ${matchedEffigyCount}/${allEffigyMarkers.length}` }}
             </span>
           </template>
           <div style="max-width: 300px; font-size: 12px; line-height: 1.55;">
@@ -1163,7 +1200,7 @@ const nearestFastTravelForSelected = computed(() => {
     <div class="wb-toolbar wb-atlas-filter-card" style="flex-direction: column; align-items: stretch; gap: 8px; padding: 8px 0 10px;">
       <div class="wb-atlas-layers-strip wb-hscroll">
         <button
-          v-for="cfg in LAYER_CONFIG"
+          v-for="cfg in visibleLayerConfigs"
           :key="cfg.type"
           type="button"
           class="wb-layer-chip"
@@ -1212,7 +1249,7 @@ const nearestFastTravelForSelected = computed(() => {
             v-model:value="quickSearch"
             size="small"
             clearable
-            :placeholder="isZh ? '快搜头目 / 传送点 / 坐标…' : 'Search boss / waypoint / coords…'"
+            :placeholder="isZh ? '地图快搜跳点 / 坐标…' : 'Quick jump pin / coords…'"
             @focus="quickSearchOpen = true"
             @input="quickSearchOpen = true"
             @blur="quickSearchOpen = false"
@@ -1290,12 +1327,11 @@ const nearestFastTravelForSelected = computed(() => {
         >
           <!-- 左上角地区速跳条（手机端隐藏滚动条并带右缘淡出，绝不与缩放条重叠） -->
           <div
-            v-if="mapLayer === 'world'"
             class="wb-region-bar"
             data-map-ui
           >
             <button
-              v-for="reg in WORLD_REGIONS"
+              v-for="reg in activeRegionsList"
               :key="reg.label"
               type="button"
               class="wb-region-pill"
@@ -1711,7 +1747,7 @@ const nearestFastTravelForSelected = computed(() => {
           v-model:value="routeSearch"
           size="small"
           clearable
-          :placeholder="isZh ? '搜地名 / 头目 / 手记（如 疾旋鼬）' : 'Search pin / boss / journal…'"
+          :placeholder="isZh ? '过滤下方补漏清单（如 疾旋鼬）' : 'Filter checklist below…'"
         />
 
         <div style="flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding-right: 4px;">

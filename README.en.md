@@ -40,22 +40,24 @@ Open your local world save folder (or auto-refresh when the game saves on Window
 ---
 
 > [!IMPORTANT]
-> **Save Safety**: Palpagos Atlas only reads your local `.sav` files. It does not modify the game, write to your save folder, or upload any save data. (Note: the in-app UI is currently in Simplified Chinese.)
+> **Save Safety**: Palpagos Atlas only reads your local `.sav` files. It does not modify the game, write to your save folder, or upload any save data. The UI supports both **English** and **Simplified Chinese** via the top-bar language switch.
 
 ---
 
 ## Features
 
 - **Ranch Overview & Progression**
-  Track all 8 Tower Boss recruit quests, World Tree main quest steps, Lifmunk Effigy progress, high-tier schematic counts, and species close to the 12-capture EXP bonus, with shareable summary image export.
-- **Owned-Inventory Breeding Planner & Endgame Boss Check**
-  Plans 1–4 generation breeding chains directly from your Palbox and Global Pal Storage with exact box page/slot locations, alongside a forward/reverse breeding calculator and endgame raid/boss readiness checks.
+  Track both Tower Boss clears and recruit quests across all 8 towers, World Tree main quest steps, Lifmunk Effigy progress, high-tier schematic counts, and species close to the 12-capture EXP bonus, with shareable summary image export.
+- **Owned-Inventory Breeding Planner**
+  Plans 1–4 generation breeding chains directly from your Palbox and Global Pal Storage with exact box page/slot locations, alongside a forward/reverse formula lookup, chain-transfer planner, and Lv.38 Surgery Table implant hints.
+- **Meta Teams & 14 Boss Readiness Checks**
+  Includes 6 combat team archetypes, a drop-rate boost and utility Pal reference, and 14 save-based readiness checks (8 Normal/Hard Towers, 4 Raid Slabs, and 2 Endgame Bosses) that automatically filter out work-speed Pals.
 - **Base Production Estimates & 24h Sustainability Check**
-  Identifies each base's facilities and on-duty workers, simulates Monitoring Stand work speeds (Normal / Hard / Brutal), estimates hourly output, checks food, SAN, power, and transport balance, and recommends idle box replacements.
+  Identifies each base's facilities and on-duty workers (including 4★ +1 and high-tier work levels), simulates Monitoring Stand work modes (Normal / Hard / Brutal), estimates hourly output, checks food, SAN, power, and transport balance, and recommends idle box replacements.
 - **Interactive Palpagos & World Tree Maps**
-  High-resolution maps for both Palpagos Islands and the World Tree with official in-game icons for Lifmunk Effigies, Skill Fruit Trees, high-tier chests, fast travel points, field bosses, and journals—automatically hiding collected pins and grouping remaining stops by nearest unlocked fast travel point.
-- **Palbox, 280 Schematics & Codex Reference**
-  Filter Pals across your Palbox and Global Storage by location, gender, stars, IVs, Awakening, and Mutation; check missing Legendary/Epic schematics across inventory and guild chests; browse 290 species, passives, and active skills/fruits.
+  High-resolution maps for both Palpagos Islands (463 pins) and the World Tree (51 pins) with region quick-jumps and official in-game icons for Lifmunk Effigies, Skill Fruit Trees, high-tier chests, fast travel points, field bosses, and journals—automatically hiding collected pins and grouping remaining stops by nearest unlocked fast travel point.
+- **6-Stage Guide, Palbox, 280 Schematics & Bilingual Codex**
+  Offers a 6-stage Pre-Tree / World Tree progression roadmap with per-sub-boss checkboxes, 280 Legendary/Epic schematic checks (Weapon/Armor/Headgear/Accessory/Misc), 290-species Codex with habitat heatmaps, and live ZH/EN switching.
 - **Multiplayer Guild Isolation & Mod Compatibility**
   Isolates personal Palboxes and guild bases per selected player in co-op or dedicated server saves (with an optional full-server toggle), and safely displays modded species, passives, and custom base structures without breaking vanilla checks.
 

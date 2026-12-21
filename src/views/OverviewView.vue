@@ -157,6 +157,17 @@ const completedQuestCount = computed(
   () =>
     props.gameData.questChains.filter((qc) => props.player.questProgress[qc.id]?.status === 'completed').length
 );
+const towerDefeatedCount = computed(
+  () =>
+    props.gameData.questChains.filter((qc) => {
+      if (qc.category !== 'tower_recruit') return false;
+      const qp = props.player.questProgress[qc.id];
+      return qp?.status === 'completed' || qp?.completedStepIds?.includes('defeat_tower');
+    }).length
+);
+const towerRecruitTotal = computed(
+  () => props.gameData.questChains.filter((qc) => qc.category === 'tower_recruit').length || 8
+);
 
 const displayGuildName = computed(() => {
   const raw = (props.guild?.guildName ?? '').trim();
@@ -270,7 +281,11 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
             </span>
           </div>
           <div class="wb-muted" style="margin-top: 3px; font-size: 12.5px;">
-            {{ isZh ? `${player.nickname} · ${displayGuildName} · 已完成 ${completedQuestCount} / ${gameData.questChains.length} 条 1.1 核心支线` : `${player.nickname} · ${displayGuildName} · ${completedQuestCount}/${gameData.questChains.length} 1.1 quests` }}
+            {{
+              isZh
+                ? `${player.nickname} · ${displayGuildName} · 已破塔 ${towerDefeatedCount}/${towerRecruitTotal} · 1.1 招募全通 ${completedQuestCount}/${gameData.questChains.length}`
+                : `${player.nickname} · ${displayGuildName} · ${towerDefeatedCount}/${towerRecruitTotal} towers · ${completedQuestCount}/${gameData.questChains.length} quests`
+            }}
           </div>
         </div>
       </div>
@@ -304,8 +319,11 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
           </div>
         </div>
         <div class="wb-stat-foot">
-          <span class="wb-stat-meta" :title="legacyRelicOffset > 0 ? (isZh ? `背包未花 ${player.relicPossessNum} 个 · 含 ${legacyRelicOffset} 条旧版重置前记录` : `${player.relicPossessNum} unspent · +${legacyRelicOffset} legacy pre-reset records`) : ''">
-            {{ isZh ? `背包未花 ${player.relicPossessNum} 个` : `${player.relicPossessNum} unspent` }}<template v-if="legacyRelicOffset > 0"> · +{{ legacyRelicOffset }} {{ isZh ? '旧档记录' : 'legacy' }}</template>
+          <span
+            class="wb-stat-meta"
+            :title="legacyRelicOffset > 0 ? (isZh ? `背包未花 ${player.relicPossessNum} 个；+${legacyRelicOffset} 条为大版本更新或洗点重置前保留的旧版雕像记录` : `${player.relicPossessNum} unspent; +${legacyRelicOffset} pre-reset legacy effigy records from earlier patches`) : ''"
+          >
+            {{ isZh ? `未花 ${player.relicPossessNum}` : `${player.relicPossessNum} free` }}<template v-if="legacyRelicOffset > 0"> · +{{ legacyRelicOffset }} {{ isZh ? '旧档' : 'legacy' }}</template>
           </span>
           <span class="wb-stat-action">{{ isZh ? '补漏' : 'Track' }} <ArrowUpRight :size="13" /></span>
         </div>
@@ -368,7 +386,13 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
           </div>
         </div>
         <div class="wb-stat-foot">
-          <span class="wb-stat-meta">{{ isZh ? `含全局箱 ${globalBoxCount} 只 · 覆盖 ${speciesCoveragePct}% 图鉴` : `${globalBoxCount} global · ${speciesCoveragePct}% Paldeck` }}</span>
+          <span class="wb-stat-meta">
+            {{
+              isZh
+                ? (globalBoxCount > 0 ? `全局箱 ${globalBoxCount} · 覆盖 ${speciesCoveragePct}%` : `图鉴覆盖率 ${speciesCoveragePct}%`)
+                : (globalBoxCount > 0 ? `${globalBoxCount} global · ${speciesCoveragePct}% dex` : `${speciesCoveragePct}% Paldeck`)
+            }}
+          </span>
           <span class="wb-stat-action">{{ isZh ? '去配种' : 'Breed' }} <ArrowUpRight :size="13" /></span>
         </div>
       </div>
@@ -412,7 +436,16 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
           <strong style="font-size: 14.5px;">{{ isZh ? '1.1 高塔首领招募 & 世界树主线' : '1.1 Tower Boss Recruits & World Tree' }}</strong>
           <span class="wb-muted" style="font-size: 12px;">{{ isZh ? '完成委托可收编塔主入队并解锁服装' : 'Complete quests to recruit Tower Bosses & unlock outfits' }}</span>
         </div>
-        <span class="wb-muted" style="font-size: 12px;">{{ isZh ? '已完成' : 'Completed' }} <b class="tabular-nums" style="color: var(--wb-text);">{{ completedQuestCount }} / {{ gameData.questChains.length }}</b></span>
+        <span class="wb-muted" style="font-size: 12px;">
+          <template v-if="isZh">
+            已破塔 <b class="tabular-nums" style="color: var(--wb-text);">{{ towerDefeatedCount }} / {{ towerRecruitTotal }}</b>
+            · 支线全通 <b class="tabular-nums" style="color: var(--wb-text);">{{ completedQuestCount }} / {{ gameData.questChains.length }}</b>
+          </template>
+          <template v-else>
+            Towers <b class="tabular-nums" style="color: var(--wb-text);">{{ towerDefeatedCount }} / {{ towerRecruitTotal }}</b>
+            · Full Quests <b class="tabular-nums" style="color: var(--wb-text);">{{ completedQuestCount }} / {{ gameData.questChains.length }}</b>
+          </template>
+        </span>
       </div>
 
       <!-- 世界树主线独占一行横幅卡 -->
@@ -569,7 +602,7 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
     <div class="wb-card">
       <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
         <strong style="font-size: 15px;">{{ isZh ? '临门一脚 · 差几只拿满 12 捕经验加成' : 'Near 12-Capture EXP Bonus' }}</strong>
-        <span class="wb-muted">{{ isZh ? `共 ${nearTwelveSpecies.length} 种接近满捕` : `${nearTwelveSpecies.length} species remaining` }}</span>
+        <span class="wb-muted">{{ isZh ? `仅统计已抓 1–11 只 · 共 ${nearTwelveSpecies.length} 种` : `1–11 captures · ${nearTwelveSpecies.length} remaining` }}</span>
       </div>
       <div v-if="nearTwelveSpecies.length === 0" class="wb-muted">{{ isZh ? '当前可见图鉴均已抓满 12 只或尚未开抓。' : 'All visible species have hit 12 captures or none captured yet.' }}</div>
       <div v-else class="wb-grid-6">

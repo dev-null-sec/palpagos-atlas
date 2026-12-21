@@ -157,7 +157,10 @@ fn is_pal_bed(object_id: &str) -> bool {
 fn is_hot_spring(object_id: &str) -> bool {
     object_id == "Spa"
         || object_id.starts_with("Spa2")
+        || object_id.starts_with("Spa3")
         || object_id.starts_with("Spa_")
+        || object_id.starts_with("Ancient_Spa")
+        || object_id.starts_with("AncientSpa")
         || object_id.contains("HotSpring")
 }
 

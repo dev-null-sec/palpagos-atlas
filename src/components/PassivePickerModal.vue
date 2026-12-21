@@ -77,7 +77,7 @@ const filteredPassives = computed(() => {
       if (tagFilter.value !== 'all' && !p.tags.includes(tagFilter.value)) return false;
       if (ownedOnly.value && (props.ownedPassiveCounts[p.id] ?? 0) <= 0) return false;
       if (!kw) return true;
-      const hay = `${p.nameZh} ${p.nameEn} ${p.descZh} ${p.descEn} ${p.id}`.toLowerCase();
+      const hay = `${p.nameZh} ${p.nameEn} ${stripUeRichText(p.descZh)} ${stripUeRichText(p.descEn ?? '')} ${p.id}`.toLowerCase();
       return hay.includes(kw);
     })
     .sort((a, b) => {

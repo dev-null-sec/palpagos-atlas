@@ -193,6 +193,25 @@ export async function probeLocalBridge(
 }
 
 /**
+ * 通过本机桥接拉取远端版本清单（CNB 国内镜像优先 -> GitHub 回退，规避浏览器跨域限制）。
+ */
+export async function fetchBridgeRemoteManifest<T = Record<string, unknown>>(
+  baseUrl?: string,
+  timeoutMs = 14000
+): Promise<{ source: string; manifest: T } | null> {
+  const root = normalizeBaseUrl(baseUrl);
+  try {
+    const resp = await fetchWithTimeout(`${root}/api/update/manifest`, { method: 'GET' }, timeoutMs);
+    if (!resp.ok) return null;
+    const raw = (await resp.json()) as { ok?: boolean; source?: string; manifest?: T };
+    if (!raw?.ok || !raw.manifest) return null;
+    return { source: raw.source || 'CNB', manifest: raw.manifest };
+  } catch {
+    return null;
+  }
+}
+
+/**
  * 查询本机程序当前在线更新进度（下载字节、校验、替换、热重启状态）。
  */
 export async function fetchBridgeUpdateStatus(

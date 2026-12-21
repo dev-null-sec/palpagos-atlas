@@ -112,7 +112,7 @@ export const BREEDING_PRESETS: BreedingPreset[] = [
     featured: true,
     label: '夜行采矿 · 魔渊龙',
     roleTag: '暗系采矿7·4槽工速',
-    tip: '暗系最高基础采矿 Lv.7（4 星或 1 本技能书即满），比非暗系省下吸血鬼格，4 槽纯工速 +245% 全天候挖矿。',
+    tip: '暗系最高基础采矿 Lv.7（4★ 升至 Lv.8，再配合光环与技能书可冲满 Lv.10），比非暗系省下吸血鬼格，4 槽纯工速 +245% 全天候挖矿。',
     speciesId: 'BlackMetalDragon',
     passiveIds: ['WorldTree_CraftSpeed', 'CraftSpeed_up3', 'CraftSpeed_up2', 'PAL_CorporateSlave'],
   },

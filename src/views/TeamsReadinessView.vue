@@ -345,6 +345,9 @@ const ownedDropSpeciesCount = computed(() => {
   for (const d of DROP_BOOST_STRIP) {
     for (const sid of d.speciesIds) uniq.add(sid);
   }
+  for (const u of FARMING_UTILITY_PALS) {
+    uniq.add(u.speciesId);
+  }
   let hit = 0;
   for (const sid of uniq) {
     if ((ownedPalsByCanonical.value.get(sid)?.length ?? 0) > 0) hit++;
@@ -581,6 +584,9 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
                 >
                   {{ bestOwnedPal(entry.speciesIds[0]).best!.condensationStar }}★
                 </span>
+                <span v-else class="wb-muted" style="font-size: 10.5px;">
+                  {{ isZh ? '未抓' : 'Missing' }}
+                </span>
               </button>
             </div>
           </section>
@@ -733,8 +739,17 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
                     {{ slot.index + 1 }} · {{ isZh ? slot.member.roleLabel : (teamEn(activeTeamEval.team.id)?.members[slot.index]?.roleLabel ?? slot.member.roleLabel) }}
                   </span>
                 </span>
-                <span v-if="slot.isFlex" class="wb-slot-badge is-flex">
-                  {{ isZh ? `灵活 ${slot.flexOptions.length}选1` : `Flex (${slot.flexOptions.length})` }}
+                <span v-if="slot.isFlex" style="display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0;">
+                  <span
+                    style="display: inline-flex; align-items: center; gap: 4px; font-size: 11px;"
+                    :style="{ color: slot.assignedPal ? 'var(--wb-emerald)' : 'var(--wb-muted)' }"
+                  >
+                    <span class="wb-status-dot" :class="slot.assignedPal ? 'is-ok' : 'is-idle'" />
+                    {{ slot.assignedPal ? (isZh ? '已有' : 'Owned') : (isZh ? '未抓' : 'Miss') }}
+                  </span>
+                  <span class="wb-slot-badge is-flex">
+                    {{ isZh ? `灵活 ${slot.flexOptions.length}选1` : `Flex (${slot.flexOptions.length})` }}
+                  </span>
                 </span>
                 <span
                   v-else
@@ -871,7 +886,7 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
                   quaternary
                   @click="emit('lookup-species', slot.activeSpeciesId)"
                 >
-                  {{ isZh ? '查配方' : 'Formula' }}
+                  {{ isZh ? '配方' : 'Formula' }}
                 </n-button>
                 <div style="display: flex; gap: 4px; margin-left: auto;">
                   <n-button
@@ -1046,10 +1061,9 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
               </n-tag>
               <span style="font-size: 12.5px; color: #f1f5f9;">{{ activeVerdictDisplay.detail }}</span>
             </div>
-            <div class="wb-muted" style="font-size: 12px; line-height: 1.55; margin-top: 5px;">
-              <strong style="color: #fcd34d;">{{ isZh ? '难度梯度说明：' : 'Tier Note: ' }}</strong>{{ isZh ? endgameReport.tier.stageVerdictZh : (tierEn(endgameReport.boss.id, endgameReport.tier.key)?.stageVerdict ?? endgameReport.tier.stageVerdictZh) }}
-              <span style="margin: 0 6px; opacity: 0.4;">|</span>
-              <strong style="color: #94a3b8;">{{ isZh ? '实战机制：' : 'Mechanics: ' }}</strong>{{ isZh ? endgameReport.tier.mechanicsZh : (tierEn(endgameReport.boss.id, endgameReport.tier.key)?.mechanics ?? endgameReport.tier.mechanicsZh) }}
+            <div class="wb-muted" style="font-size: 12px; line-height: 1.55; margin-top: 6px; display: flex; flex-direction: column; gap: 3px;">
+              <div><strong style="color: #fcd34d;">{{ isZh ? '难度梯度说明：' : 'Tier Note: ' }}</strong>{{ isZh ? endgameReport.tier.stageVerdictZh : (tierEn(endgameReport.boss.id, endgameReport.tier.key)?.stageVerdict ?? endgameReport.tier.stageVerdictZh) }}</div>
+              <div><strong style="color: #94a3b8;">{{ isZh ? '实战机制：' : 'Mechanics: ' }}</strong>{{ isZh ? endgameReport.tier.mechanicsZh : (tierEn(endgameReport.boss.id, endgameReport.tier.key)?.mechanics ?? endgameReport.tier.mechanicsZh) }}</div>
             </div>
           </div>
 

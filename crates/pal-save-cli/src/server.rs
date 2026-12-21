@@ -646,6 +646,7 @@ fn handle_client_connection(mut stream: TcpStream, rt: &BridgeRuntime) {
         "/api/status" => handle_status(&mut stream, rt, &req, allowed_origin),
         "/api/save" | "/api/save/latest" => handle_save(&mut stream, rt, &req, allowed_origin),
         "/api/update/status" => handle_update_status(&mut stream, rt, allowed_origin),
+        "/api/update/manifest" => handle_update_manifest(&mut stream, allowed_origin),
         path if !path.starts_with("/api/") => {
             if let Some(ref web_dir) = rt.config.static_web_dir {
                 handle_static_file(&mut stream, web_dir, path, allowed_origin);
@@ -962,6 +963,85 @@ fn read_live_update_status(port: u16) -> Value {
         }
     }
     val
+}
+
+const REMOTE_MANIFEST_SOURCES: &[(&str, &str)] = &[
+    (
+        "CNB",
+        "https://cnb.cool/dev-null-sec/palpagos-atlas/-/git/raw/main/public/version.json",
+    ),
+    (
+        "GitHub Pages",
+        "https://dev-null-sec.github.io/palpagos-atlas/version.json",
+    ),
+    (
+        "GitHub Raw",
+        "https://raw.githubusercontent.com/dev-null-sec/palpagos-atlas/main/public/version.json",
+    ),
+];
+
+fn fetch_json_via_curl(url: &str) -> Option<Value> {
+    #[cfg(target_os = "windows")]
+    let mut cmd = {
+        let mut c = Command::new("curl.exe");
+        c.creation_flags(CREATE_NO_WINDOW);
+        c
+    };
+    #[cfg(not(target_os = "windows"))]
+    let mut cmd = Command::new("curl");
+    let output = cmd
+        .args(["-fsSL", "--connect-timeout", "3", "--max-time", "4", url])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    if !output.status.success() || output.stdout.len() > 256 * 1024 {
+        return None;
+    }
+    let val: Value = serde_json::from_slice(&output.stdout).ok()?;
+    let ver = val.get("version").and_then(Value::as_str)?;
+    if ver.trim().is_empty() {
+        return None;
+    }
+    Some(val)
+}
+
+fn handle_update_manifest(stream: &mut TcpStream, allowed_origin: Option<&str>) {
+    for (source, url) in REMOTE_MANIFEST_SOURCES {
+        if let Some(manifest) = fetch_json_via_curl(url) {
+            write_json(
+                stream,
+                &ResponseOptions {
+                    status: 200,
+                    reason: "OK",
+                    allowed_origin,
+                    include_pna: false,
+                    extra_headers: &[],
+                },
+                &json!({
+                    "ok": true,
+                    "source": source,
+                    "manifest": manifest,
+                }),
+            );
+            return;
+        }
+    }
+    write_json(
+        stream,
+        &ResponseOptions {
+            status: 502,
+            reason: "Bad Gateway",
+            allowed_origin,
+            include_pna: false,
+            extra_headers: &[],
+        },
+        &json!({
+            "ok": false,
+            "error": "MANIFEST_UNREACHABLE",
+            "message": "CNB 与 GitHub 版本清单均暂不可达。"
+        }),
+    );
 }
 
 fn handle_update_status(stream: &mut TcpStream, rt: &BridgeRuntime, allowed_origin: Option<&str>) {

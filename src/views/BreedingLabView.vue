@@ -624,6 +624,24 @@ const displayResultNote = computed(() => {
   const cleaned = raw.replace(/剪枝搜索中/g, '').replace(/，扩展 \d+ 节点/g, '');
   return isZh.value ? cleaned : localizeBreedingNoteEn(cleaned);
 });
+
+const bestRoutePassiveHits = computed(() => {
+  const first = result.value?.routes?.[0];
+  if (!first || first.nodes.length === 0) return 0;
+  const finalNode = first.nodes.reduce(
+    (best, cur) => (cur.generation >= best.generation ? cur : best),
+    first.nodes[0]
+  );
+  return finalNode.expectedPassives.filter((id) => requiredPassiveIds.value.includes(id)).length;
+});
+
+const isPartialPassiveResult = computed(() =>
+  Boolean(
+    result.value &&
+      requiredPassiveIds.value.length > 0 &&
+      (result.value.routes.length === 0 || bestRoutePassiveHits.value < requiredPassiveIds.value.length)
+  )
+);
 </script>
 
 <template>
@@ -820,7 +838,7 @@ const displayResultNote = computed(() => {
                   v-for="(item, idx) in surgeryDirectSelected"
                   :key="item.id"
                   style="color: #eef2f4; font-weight: 600;"
-                >{{ item.name }}<span class="wb-muted" style="font-weight: 400;">（{{ item.note }}）</span>{{ idx < surgeryDirectSelected.length - 1 ? '、' : '' }}</b>
+                >{{ item.name }}<span v-if="item.note" class="wb-muted" style="font-weight: 400;"> · {{ item.note }}</span>{{ idx < surgeryDirectSelected.length - 1 ? '、' : '' }}</b>
                 可在 Lv.38 帕鲁手术台直接植入。
                 <template v-if="nonSurgerySelectedCount > 0">
                   配种只需先锁住其余 <b>{{ nonSurgerySelectedCount }}</b> 条词条，成品再上手术台补齐即可大幅省蛋糕。
@@ -834,7 +852,7 @@ const displayResultNote = computed(() => {
                   v-for="(item, idx) in surgeryDirectSelected"
                   :key="item.id"
                   style="color: #eef2f4; font-weight: 600;"
-                >{{ item.name }} <span class="wb-muted" style="font-weight: 400;">({{ item.note }})</span>{{ idx < surgeryDirectSelected.length - 1 ? ', ' : '' }}</b>
+                >{{ item.name }}<span v-if="item.note" class="wb-muted" style="font-weight: 400;"> · {{ item.note }}</span>{{ idx < surgeryDirectSelected.length - 1 ? ', ' : '' }}</b>
                 can be implanted directly at the Lv.38 Surgery Table.
                 <template v-if="nonSurgerySelectedCount > 0">
                   Breed only the other <b>{{ nonSurgerySelectedCount }}</b> passive(s) and implant these afterward to save cakes.
@@ -912,11 +930,24 @@ const displayResultNote = computed(() => {
         />
 
         <n-alert
-          v-if="displayResultNote && result && (result.routes.length === 0 || result.truncatedByBudget)"
+          v-if="displayResultNote && result && (result.routes.length === 0 || result.truncatedByBudget || isPartialPassiveResult)"
           type="warning"
           :bordered="false"
         >
-          {{ displayResultNote }} ({{ result.elapsedMs }} ms{{ result.truncatedByBudget ? (isZh ? ' · 已返回当前最优方案' : ' · best found') : '' }})
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
+            <span>
+              {{ displayResultNote }} ({{ result.elapsedMs }} ms{{ result.truncatedByBudget ? (isZh ? ' · 已返回当前最优方案' : ' · best found') : '' }})
+            </span>
+            <n-button
+              v-if="inventoryOnly && (result.routes.length === 0 || isPartialPassiveResult)"
+              size="tiny"
+              secondary
+              type="warning"
+              @click="inventoryOnly = false"
+            >
+              {{ isZh ? '允许野外补抓重试' : 'Allow wild Pals & retry' }}
+            </n-button>
+          </div>
         </n-alert>
         <div
           v-else-if="displayResultNote && result"
@@ -1275,7 +1306,7 @@ const displayResultNote = computed(() => {
                   <n-tag v-if="row.ownedPairScore === 2" size="tiny" type="success" :bordered="false">{{ isZh ? '双亲已有' : 'Both Owned' }}</n-tag>
                   <n-tag v-else-if="row.ownedPairScore === 1" size="tiny" type="info" :bordered="false">{{ isZh ? '已有1亲' : '1 Owned' }}</n-tag>
                   <span class="wb-muted tabular-nums" style="font-size: 11px;">
-                    Rank {{ row.a.combiRank }} / {{ row.b.combiRank }}
+                    {{ isZh ? '配种值' : 'Rank' }} {{ row.a.combiRank }} / {{ row.b.combiRank }}
                   </span>
                 </div>
                 <n-button size="tiny" quaternary type="info" @click="loadPairIntoForward(row.a.id, row.b.id)">
@@ -1376,7 +1407,7 @@ const displayResultNote = computed(() => {
                         ? (isZh ? '特殊固定配方' : 'Unique Combo')
                         : forwardBreedingResult.isSameSpecies
                           ? (isZh ? '同种自交' : 'Same Species')
-                          : (isZh ? `均值 ${forwardBreedingResult.avgRank} → 最近 Rank ${forwardBreedingResult.child.combiRank}` : `Avg ${forwardBreedingResult.avgRank} → Rank ${forwardBreedingResult.child.combiRank}`)
+                          : (isZh ? `均值 ${forwardBreedingResult.avgRank} → 最近配种值 ${forwardBreedingResult.child.combiRank}` : `Avg ${forwardBreedingResult.avgRank} → Rank ${forwardBreedingResult.child.combiRank}`)
                     }}
                   </n-tag>
                   <span class="wb-muted tabular-nums" style="font-size: 11px;">#{{ forwardBreedingResult.child.zukanIndex }}</span>
@@ -1493,7 +1524,6 @@ const displayResultNote = computed(() => {
                 @click="comboParentB = row.partner.id"
               >
                 <div style="display: flex; align-items: center; gap: 6px; min-width: 0;">
-                  <span class="wb-muted" style="font-size: 11px;">+</span>
                   <PalAvatar :species="row.partner" :species-id="row.partner.id" :size="26" :lang="lang" />
                   <span class="wb-pal-name-row" style="min-width: 0;">
                     <PalElementIcons :elements="row.partner.elements" :size="11" :gap="1" :lang="lang" />

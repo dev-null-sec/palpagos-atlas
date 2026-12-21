@@ -119,8 +119,31 @@ const FRIENDLY_FACILITY_ZH: Record<string, string> = {
   StationDeforest3: '高级伐木场',
   Clinic: '诊疗所',
   Ancient_Clinic: '古代文明诊疗所',
+  BaseCampWorkHard: '监控台',
   BaseCampWorkHard02: '优质监控台',
   BaseCampWorkHard03: '古代文明监控台',
+  CharacterRankUp: '帕鲁浓缩机',
+  MedicalPalBed: '简陋的帕鲁床',
+  MedicalPalBed_02: '松软帕鲁床',
+  MedicalPalBed_03: '大型帕鲁床',
+  MedicalPalBed_04: '豪华帕鲁床',
+  MedicalPalBed_05: '大型高阶帕鲁床',
+  PalBed: '简陋的帕鲁床',
+  PalBed_02: '松软帕鲁床',
+  PalBed_03: '大型帕鲁床',
+  PalBed_04: '豪华帕鲁床',
+  PalBed_05: '大型高阶帕鲁床',
+  ItemChest: '木箱',
+  ItemChest_02: '金属箱',
+  ItemChest_03: '精炼金属箱',
+  ItemChest_04: '帕鲁金属箱',
+  BaseCampItemDispenser: '物品提取机',
+  BaseCampWorkerExtraStation: '据点增援终端',
+  Container01_Iron: '金属箱',
+  Container02_Iron: '大型金属箱',
+  WoodCrusher: '木材粉碎台',
+  ManganesePit: '锰矿采矿场',
+  ManganesePit_2: '珊瑚矿采矿场',
   OlympicCauldron: '圣火台',
   Cauldron: '魔女之釜',
   Lab: '帕鲁工作研究所',
@@ -166,10 +189,10 @@ const BUFF_FACILITY_SPECS: BuffFacilitySpec[] = [
     group: 'global',
     match: /^SanityDecrease/i,
     labelZh: 'α波发生器',
-    effectZh: 'SAN 消耗 -20%',
+    effectZh: 'SAN 消耗 -10%/座（最多 2 座 = -20%）',
     iconPath: './icons/base/buff_alpha.webp',
-    noteZh: '与菇波实机不叠加',
-    sanDrainReducePct: 20,
+    noteZh: '可与菇波叠加（总减免上限 90%）',
+    sanDrainReducePct: 10,
   },
   {
     id: 'adv_monitor',
@@ -183,16 +206,16 @@ const BUFF_FACILITY_SPECS: BuffFacilitySpec[] = [
       {
         match: /^BaseCampWorkHard03$/i,
         labelZh: '古代文明监控台',
-        effectZh: '全息指挥 · 强效降 SAN (-15%)',
+        effectZh: '全息指挥 · 降 SAN (-15%)',
         iconPath: './icons/base/buff_stand3.webp',
         sanDrainReducePct: 15,
       },
       {
         match: /^BaseCampWorkHard02$/i,
         labelZh: '优质监控台',
-        effectZh: '指挥工作 · 降 SAN (-10%)',
+        effectZh: '指挥工作 · 降 SAN (-5%)',
         iconPath: './icons/base/buff_stand2.webp',
-        sanDrainReducePct: 10,
+        sanDrainReducePct: 5,
       },
     ],
   },
@@ -201,23 +224,23 @@ const BUFF_FACILITY_SPECS: BuffFacilitySpec[] = [
     group: 'global',
     match: /^(Clinic|Ancient_Clinic)$/i,
     labelZh: '诊疗所 / 古代诊疗所',
-    effectZh: '派制药宠降 SAN 与伤病',
+    effectZh: '派制药宠按等级降 SAN（最高 -25% / -55%）',
     iconPath: './icons/base/buff_ancient_clinic.webp',
-    noteZh: '需制药宠驻守维持卫生',
+    noteZh: '需制药宠驻守，随制药等级动态提升',
     tiers: [
       {
         match: /^Ancient_Clinic$/i,
         labelZh: '古代文明诊疗所',
-        effectZh: '顶级卫生 · 强效降 SAN 防病 (-15%)',
+        effectZh: '顶级卫生 · 按制药等级降 SAN（最高 -55%）',
         iconPath: './icons/base/buff_ancient_clinic.webp',
-        sanDrainReducePct: 15,
+        sanDrainReducePct: 55,
       },
       {
         match: /^Clinic$/i,
         labelZh: '诊疗所',
-        effectZh: '基础卫生 · 降 SAN 防病 (-8%)',
+        effectZh: '基础卫生 · 按制药等级降 SAN（最高 -25%）',
         iconPath: './icons/base/buff_clinic.webp',
-        sanDrainReducePct: 8,
+        sanDrainReducePct: 25,
       },
     ],
   },
@@ -497,14 +520,15 @@ function pickTopIdleCandidates(
   idleCandidates: ParsedPalInstance[],
   speciesLookup: SpeciesLookup,
   passiveMap: Map<string, PassiveSkill>,
-  focus: BaseAuditRequest['focus']
+  focus: BaseAuditRequest['focus'],
+  preferNocturnal = false
 ): WorkSuitabilityGap['topIdleCandidates'] {
   // 对闲置候选池也按 instanceId 去重，避免全局箱与帕鲁箱重复出现同一只帕鲁
   const uniqueIdle = new Map<string, ParsedPalInstance>();
   for (const p of idleCandidates) {
     if (!uniqueIdle.has(p.instanceId)) uniqueIdle.set(p.instanceId, p);
   }
-  return Array.from(uniqueIdle.values())
+  const scored = Array.from(uniqueIdle.values())
     .map((pal) => {
       const sp = speciesLookup.get(pal.speciesId);
       if (!sp) return null;
@@ -514,13 +538,15 @@ function pickTopIdleCandidates(
       const workSpeedPct = getWorkSpeedBonusPct(pal, passiveMap);
       const weight = WORK_LEVEL_WEIGHT[effectiveLevel] ?? effectiveLevel;
       const nightBonus =
-        focus === 'nocturnal_24h'
-          ? (isNocturnal ? 28 : -10)
-          : NIGHT_CRITICAL_WORKS.has(workType) && isNocturnal
-            ? 24
-            : focus === 'balanced' && isNocturnal
-              ? 8
-              : 0;
+        preferNocturnal
+          ? (isNocturnal ? 260 : -80)
+          : focus === 'nocturnal_24h'
+            ? (isNocturnal ? 28 : -10)
+            : NIGHT_CRITICAL_WORKS.has(workType) && isNocturnal
+              ? 24
+              : focus === 'balanced' && isNocturnal
+                ? 8
+                : 0;
       const speedBonus = Math.max(-8, Math.min(12, Math.round(workSpeedPct / 15)));
       const boxBonus =
         pal.location.kind === 'palbox' || pal.location.kind === 'global_storage' ? 2 : 0;
@@ -529,6 +555,7 @@ function pickTopIdleCandidates(
       const tags: string[] = [`Lv.${effectiveLevel}`];
       if (workSpeedPct > 0) tags.push(`工速+${workSpeedPct}%`);
       if (isNocturnal) tags.push('夜行不断工');
+      else if (preferNocturnal) tags.push('非夜行·需补不眠/吸血鬼');
       return {
         pal,
         effectiveLevel,
@@ -538,14 +565,18 @@ function pickTopIdleCandidates(
       };
     })
     .filter((x): x is NonNullable<typeof x> => Boolean(x))
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 3)
-    .map(({ pal, effectiveLevel, isNocturnal, reason }) => ({
-      pal,
-      effectiveLevel,
-      isNocturnal,
-      reason,
-    }));
+    .sort((a, b) => {
+      if (preferNocturnal && a.isNocturnal !== b.isNocturnal) {
+        return a.isNocturnal ? -1 : 1;
+      }
+      return b.score - a.score;
+    });
+  return scored.slice(0, 3).map(({ pal, effectiveLevel, isNocturnal, reason }) => ({
+    pal,
+    effectiveLevel,
+    isNocturnal,
+    reason,
+  }));
 }
 
 function summarizeWorkersBySpecies(
@@ -721,9 +752,14 @@ export function auditBaseCampCore(req: BaseAuditRequest): BaseAuditResult {
     if (built) {
       activeBuffs.push(entry);
       if (spec.globalSpeedPct) globalSpeedBuffPct += spec.globalSpeedPct;
-      if (spec.id === 'alpha_wave') alphaWaveSanPct = Math.max(alphaWaveSanPct, tierSanPct);
-      else if (spec.id === 'adv_monitor') advMonitorSanPct = Math.max(advMonitorSanPct, tierSanPct);
-      else if (spec.id === 'clinic') clinicSanPct = Math.max(clinicSanPct, tierSanPct);
+      if (spec.id === 'alpha_wave') {
+        // 1.0/1.1 实机：α波单座 -10%，最多叠加 2 座 = -20%，且可与菇波叠加（总 SAN 减免硬上限 90%）
+        alphaWaveSanPct = Math.min(20, alphaWaveSanPct + Math.min(2, cnt) * tierSanPct);
+      } else if (spec.id === 'adv_monitor') {
+        advMonitorSanPct = Math.max(advMonitorSanPct, tierSanPct);
+      } else if (spec.id === 'clinic') {
+        clinicSanPct = Math.max(clinicSanPct, tierSanPct);
+      }
       if (spec.workType && spec.workBonusPct) {
         workBuffPctMap.set(spec.workType, (workBuffPctMap.get(spec.workType) ?? 0) + spec.workBonusPct);
       }
@@ -793,13 +829,13 @@ export function auditBaseCampCore(req: BaseAuditRequest): BaseAuditResult {
     speciesId: 'MushroomDragon_Dark',
     labelZh: '菇波 · 全据点减 SAN 消耗',
     effectZh: '全据点 SAN 下降速度 -10~15%（每只按星级）',
-    stackRuleZh: '可叠加（上限 90% · 与α波不叠加）',
+    stackRuleZh: '可与α波/监控台/诊疗所叠加（总上限 90%）',
     relevant: currentWorkers.length >= 4 || shroomerDeployed.length > 0,
     active: shroomerDeployed.length > 0,
     activeCount: shroomerDeployed.length,
     activeEffectSummaryZh:
       shroomerDeployed.length > 0
-        ? `在岗 ${shroomerDeployed.length} 只 · SAN 消耗 -${shroomerSanReducePct}%${alphaWaveSanPct > 0 ? '（与α波取较大值）' : ''}`
+        ? `在岗 ${shroomerDeployed.length} 只 · SAN 消耗 -${shroomerSanReducePct}%${alphaWaveSanPct > 0 ? '（与α波叠加，上限 90%）' : ''}`
         : undefined,
     deployedPals: shroomerDeployed,
     ownedIdlePals: findIdleBySpecies('MushroomDragon_Dark'),
@@ -1037,9 +1073,22 @@ export function auditBaseCampCore(req: BaseAuditRequest): BaseAuditResult {
     ownedIdlePals: babysitterIdle,
   });
 
-  // 合并最终 SAN 减免（按 1.1 实机规则：α波发生器与菇波不叠加取较大值；进阶监控台与诊疗所独立加算）
-  const waveOrShroomerSanPct = Math.max(alphaWaveSanPct, shroomerSanReducePct);
-  const totalBaseSanReducePct = Math.min(90, waveOrShroomerSanPct + advMonitorSanPct + clinicSanPct);
+  // 诊疗所 / 古代文明诊疗所按实机最高在岗制药等级动态折算（无制药宠驻守时效果为 0）
+  const maxMedicineLv = currentWorkers.reduce((mx, w) => {
+    const sp = speciesLookup.get(w.speciesId);
+    if (!sp) return mx;
+    return Math.max(mx, getEffectiveWorkLevel(w, sp, 'ProductMedicine', workPlus1Providers));
+  }, 0);
+  const effectiveClinicSanPct =
+    clinicSanPct <= 0 || maxMedicineLv <= 0
+      ? 0
+      : clinicSanPct >= 50
+        ? Math.min(55, Math.round(maxMedicineLv * 5.5))
+        : Math.min(25, Math.round(maxMedicineLv * 2.5));
+  clinicSanPct = effectiveClinicSanPct;
+
+  // 合并最终 SAN 减免（1.1 实机规则：α波单座 -10% 最多 2 座、菇波每只 -10~15%、监控台 -5/-15%、诊疗所随制药等级最高 -25/-55%，全部加算并硬封顶 90%）
+  const totalBaseSanReducePct = Math.min(90, alphaWaveSanPct + shroomerSanReducePct + advMonitorSanPct + clinicSanPct);
 
   function measureWorkType(workType: WorkSuitabilityType) {
     let maxLv = 0;
@@ -1072,7 +1121,7 @@ export function auditBaseCampCore(req: BaseAuditRequest): BaseAuditResult {
           if (sp.id.toLowerCase() === 'jellyfishfairy') speedPct += jellyFairyBoostPct;
           if (sp.id.toLowerCase() === 'jellyfishghost') speedPct += jellyGhostBoostPct;
         }
-        const speedMult = Math.max(0.5, 1 + Math.min(260, speedPct) / 100);
+        const speedMult = Math.max(0.5, 1 + Math.min(600, speedPct) / 100);
         sumSpeedMult += speedMult;
         const nocturnal = isPalNocturnal(worker, sp, passiveMap);
         const uptime = nocturnal ? 1.0 : 0.72;
@@ -1142,7 +1191,8 @@ export function auditBaseCampCore(req: BaseAuditRequest): BaseAuditResult {
         idleCandidates,
         speciesLookup,
         passiveMap,
-        focus
+        focus,
+        status === 'night_halt'
       ),
     });
   }
@@ -1155,7 +1205,7 @@ export function auditBaseCampCore(req: BaseAuditRequest): BaseAuditResult {
       if (!sp) continue;
       let bestWeight = 0;
       for (const wt of activeHarvestWorkTypes) {
-        const lv = getEffectiveWorkLevel(worker, sp, wt);
+        const lv = getEffectiveWorkLevel(worker, sp, wt, workPlus1Providers);
         if (lv > 0) {
           bestWeight = Math.max(bestWeight, WORK_LEVEL_WEIGHT[lv] ?? 1);
         }
@@ -1294,8 +1344,22 @@ export function auditBaseCampCore(req: BaseAuditRequest): BaseAuditResult {
     .map((sp) => ({ ...sp, count: countMatching(sp.match) }))
     .filter((g) => g.count > 0);
   const totalMiningPits = activeMiningGroups.reduce((sum, g) => sum + g.count, 0);
-  const totalMineSlots = totalMiningPits * 3;
-  const activeSlotsPerPit = totalMiningPits > 0 ? Math.min(3, miningStats.dayWorkers / totalMiningPits) : 0;
+  // 按多工种并发折算每位采矿帕鲁的实际采矿工时占比（避免兼职浇水/手工/制药的全能宠被当成 100% 专职矿工）
+  const activeDemandedJobs = Array.from(demandMap.keys()).filter((wt) => wt !== 'Transport' && wt !== 'GenerateElectricity');
+  let effectiveMinerCount = 0;
+  for (const mw of miningStats.matchedWorkers) {
+    let competingJobs = 0;
+    for (const jt of activeDemandedJobs) {
+      if (getEffectiveWorkLevel(mw.pal, mw.sp, jt, workPlus1Providers) > 0) {
+        competingJobs++;
+      }
+    }
+    const share = competingJobs <= 1 ? 1.0 : Math.max(0.35, 1 / (1 + (competingJobs - 1) * 0.55));
+    effectiveMinerCount += share;
+  }
+  const effectiveMinerSharePct =
+    miningStats.dayWorkers > 0 ? Math.round((effectiveMinerCount / miningStats.dayWorkers) * 100) : 0;
+  const activeSlotsPerPit = totalMiningPits > 0 ? Math.min(3, effectiveMinerCount / totalMiningPits) : 0;
   const minerSingleBasePower =
     miningStats.dayWorkers > 0
       ? miningStats.effectiveHourlyPower / miningStats.dayWorkers / gearOutputMult
@@ -1303,7 +1367,7 @@ export function auditBaseCampCore(req: BaseAuditRequest): BaseAuditResult {
   const miningWorkersSummary = summarizeWorkersBySpecies(miningStats.matchedWorkers);
 
   for (const grp of activeMiningGroups) {
-    // 单矿按均摊工位数（最多 3 槽）× 单矿工基础实效倍率 × 监控台档位倍率估算，确保换挡 1.0×/1.25×/1.5× 严格生效
+    // 单矿按并发折算有效工位数（最多 3 槽）× 单矿工基础实效倍率 × 监控台档位倍率估算，确保换挡 1.0×/1.25×/1.5× 严格生效
     const effRatio = Math.min(1.6, minerSingleBasePower / 18);
     const rawEst = Math.round(grp.count * activeSlotsPerPit * grp.basePerSlotPerHr * effRatio * gearOutputMult);
     const est =
@@ -1312,8 +1376,8 @@ export function auditBaseCampCore(req: BaseAuditRequest): BaseAuditResult {
         : Math.min(Math.round(grp.count * grp.capPerPit * gearOutputMult), Math.max(12, rawEst));
     const slotNote =
       totalMiningPits > 1
-        ? `共 ${miningStats.dayWorkers} 只采矿宠分摊 ${totalMiningPits} 座矿场（${totalMineSlots} 槽），均分约 ${activeSlotsPerPit.toFixed(1)} 槽/矿`
-        : `${miningStats.dayWorkers} 只采矿帕鲁驻扎（上限 ${grp.count * 3} 槽）`;
+        ? `共 ${miningStats.dayWorkers} 只矿工（兼职折算等效 ${effectiveMinerCount.toFixed(1)} 人 · ${effectiveMinerSharePct}%）分摊 ${totalMiningPits} 座矿场，均分 ${activeSlotsPerPit.toFixed(1)} 槽/矿`
+        : `${miningStats.dayWorkers} 只采矿帕鲁（等效 ${effectiveMinerCount.toFixed(1)} 专职 · 上限 ${grp.count * 3} 槽）`;
     productionEstimates.push({
       key: `mine_${grp.key}`,
       labelZh: grp.labelZh,
@@ -1589,11 +1653,14 @@ export function auditBaseCampCore(req: BaseAuditRequest): BaseAuditResult {
       ? 100
       : Math.min(100, Math.round((estimatedFoodOutputPerHour / totalFoodDemandPerHour) * 100));
 
-  // SAN 与心理（计入 Spa3 和风/古代温泉、α波/菇波不叠加取大、进阶监控台、诊疗所与恶魔之手/仙人等个体词条！）
-  const spa3Count = facilityCounts.get('Spa3') ?? 0;
-  const ancientSpaCount = facilityCounts.get('Ancient_Spa') ?? 0;
+  // SAN 与心理（兼容旧/新解析器，统一按实建全部温泉总数 + Spa3/Ancient_Spa 品质加成计算）
+  const spaStdCount = facilityCounts.get('Spa') ?? 0;
+  const spa2Count = countMatching((id) => /^Spa2/i.test(id));
+  const spa3Count = countMatching((id) => /^Spa3/i.test(id));
+  const ancientSpaCount = countMatching((id) => /^(Ancient_Spa|AncientSpa)/i.test(id));
+  const totalSpringCount = Math.max(baseCamp.hotSpringCount, spaStdCount + spa2Count + spa3Count + ancientSpaCount);
   const effectiveSpringPower =
-    baseCamp.hotSpringCount + spa3Count * 0.25 + ancientSpaCount * 0.5;
+    totalSpringCount + spa3Count * 0.25 + ancientSpaCount * 0.5;
   const baseWorkersPerSpring = workGear === 'brutal' ? 4 : workGear === 'hard' ? 5 : 7;
   const sanReliefMult = 1 + Math.min(1.5, totalBaseSanReducePct / 60);
   const effectiveWorkersPerSpring = Math.max(baseWorkersPerSpring, Math.round(baseWorkersPerSpring * sanReliefMult));
@@ -1602,19 +1669,21 @@ export function auditBaseCampCore(req: BaseAuditRequest): BaseAuditResult {
 
   const sanEvidence: string[] = [
     `帕鲁床 ${baseCamp.palBedCount}/${currentWorkers.length}`,
-    `温泉 ×${baseCamp.hotSpringCount}（建议 ≥${recommendedSprings}）`,
+    `温泉 ×${totalSpringCount}（建议 ≥${recommendedSprings}）`,
   ];
   if (ancientSpaCount > 0) sanEvidence.push(`古代文明温泉 ×${ancientSpaCount}`);
   if (spa3Count > 0) sanEvidence.push(`和风温泉 ×${spa3Count}`);
-  if (alphaWaveSanPct > 0 || shroomerSanReducePct > 0) {
-    if (shroomerSanReducePct >= alphaWaveSanPct && shroomerSanReducePct > 0) {
-      sanEvidence.push(`菇波光环（降SAN -${shroomerSanReducePct}%${alphaWaveSanPct > 0 ? ' · 覆盖α波' : ''}）`);
-    } else {
-      sanEvidence.push(`α波发生器（降SAN -${alphaWaveSanPct}%）`);
-    }
+  if (shroomerSanReducePct > 0) {
+    sanEvidence.push(`菇波光环（降SAN -${shroomerSanReducePct}%）`);
+  }
+  if (alphaWaveSanPct > 0) {
+    sanEvidence.push(`α波发生器（降SAN -${alphaWaveSanPct}%）`);
   }
   if (advMonitorSanPct > 0) sanEvidence.push(`进阶监控台（降SAN -${advMonitorSanPct}%）`);
-  if (clinicSanPct > 0) sanEvidence.push(`诊疗所卫生（降SAN -${clinicSanPct}%）`);
+  if (clinicSanPct > 0) sanEvidence.push(`诊疗所卫生（制药Lv.${maxMedicineLv} · 降SAN -${clinicSanPct}%）`);
+  else if (countMatching((id) => /^(Clinic|Ancient_Clinic)$/i.test(id)) > 0) {
+    sanEvidence.push('诊疗所已建（缺制药宠驻守）');
+  }
   const highSanDrainCount = currentWorkers.filter((w) => getIndividualSanDrainDeltaPct(w) > 0).length;
   if (highSanDrainCount > 0) sanEvidence.push(`高掉SAN词条(恶魔之手等) ${highSanDrainCount} 只`);
 
@@ -1627,7 +1696,7 @@ export function auditBaseCampCore(req: BaseAuditRequest): BaseAuditResult {
 
   let sanStatus: 'ok' | 'warn' | 'error' = 'ok';
   let sanHeadline = '食宿与回 SAN 稳健';
-  let sanDetail = `床位 ${baseCamp.palBedCount}/${currentWorkers.length}、温泉 ${baseCamp.hotSpringCount} 座${totalBaseSanReducePct > 0 ? ` + 全据点降SAN -${totalBaseSanReducePct}%` : ''}，满足当前强度挂机恢复。`;
+  let sanDetail = `床位 ${baseCamp.palBedCount}/${currentWorkers.length}、温泉 ${totalSpringCount} 座${totalBaseSanReducePct > 0 ? ` + 全据点降SAN -${totalBaseSanReducePct}%` : ''}，满足当前强度挂机恢复。`;
   if (baseCamp.palBedCount < currentWorkers.length) {
     sanStatus = 'error';
     sanHeadline = `床位不足（缺 ${currentWorkers.length - baseCamp.palBedCount} 张）`;
@@ -1635,11 +1704,11 @@ export function auditBaseCampCore(req: BaseAuditRequest): BaseAuditResult {
   } else if (workGear === 'brutal' && effectiveSpringPower < recommendedSprings) {
     sanStatus = 'error';
     sanHeadline = '「残酷」超频下温泉严重不足';
-    sanDetail = `残酷档 SAN 消耗翻倍，${currentWorkers.length} 只在岗建议至少 ${recommendedSprings} 座高阶温泉（当前 ${baseCamp.hotSpringCount} 座）。`;
+    sanDetail = `残酷档 SAN 消耗翻倍，${currentWorkers.length} 只在岗建议至少 ${recommendedSprings} 座高阶温泉（当前折算 ${effectiveSpringPower.toFixed(1)} 座）。`;
   } else if (recommendedSprings > 0 && effectiveSpringPower < recommendedSprings) {
     sanStatus = 'warn';
     sanHeadline = `温泉偏少（建议 ${recommendedSprings} 座）`;
-    sanDetail = `当前 ${baseCamp.hotSpringCount} 座温泉，${workGear === 'hard' ? '卖力档下 ' : ''}高强度挂机容易出现 SAN 偏低（建 α波/诊疗所或放菇波可降低需求）。`;
+    sanDetail = `当前 ${totalSpringCount} 座温泉（折算 ${effectiveSpringPower.toFixed(1)}），${workGear === 'hard' ? '卖力档下 ' : ''}高强度挂机容易出现 SAN 偏低（建 α波/诊疗所或放菇波可降低需求）。`;
   } else if (workGear === 'brutal') {
     sanStatus = 'warn';
     sanHeadline = '「残酷」档需常备药品与熟食';
@@ -1710,6 +1779,9 @@ export function auditBaseCampCore(req: BaseAuditRequest): BaseAuditResult {
     logisticsStatus = 'warn';
     logisticsHeadline = '搬运速度偏慢';
     logisticsDetail = `产出总权 ${harvestWorkerScore.toFixed(0)} 需搬运权 ≥${transportTargetScore}（当前 ${transportStats.totalScore.toFixed(0)}），建议增配高阶搬运工。`;
+  } else if (hasHeavyHarvest && transportStats.totalScore >= transportTargetScore * 6) {
+    logisticsHeadline = '搬运显著富余（可调配人手）';
+    logisticsDetail = `搬运权 ${transportStats.totalScore.toFixed(0)} 远高于需求 ${transportTargetScore}（约 ${Math.round(transportStats.totalScore / Math.max(1, transportTargetScore))}×），可匀出多余工位补其他缺口。`;
   }
 
   // === 生成分级硬伤告警 + 100 分起评透明扣分账单 ===
@@ -1746,15 +1818,15 @@ export function auditBaseCampCore(req: BaseAuditRequest): BaseAuditResult {
     });
   }
 
-  if (recommendedSprings > 0 && baseCamp.hotSpringCount < recommendedSprings) {
-    const pen = workGear === 'brutal' ? 10 : baseCamp.hotSpringCount === 0 ? 8 : 5;
+  if (recommendedSprings > 0 && effectiveSpringPower < recommendedSprings) {
+    const pen = workGear === 'brutal' ? 10 : totalSpringCount === 0 ? 8 : 5;
     scoreBreakdown.push({
-      labelZh: baseCamp.hotSpringCount === 0 ? '缺少温泉设施' : `温泉数量偏少（${baseCamp.hotSpringCount}/${recommendedSprings} 座）`,
+      labelZh: totalSpringCount === 0 ? '缺少温泉设施' : `温泉数量偏少（${totalSpringCount}/${recommendedSprings} 座）`,
       delta: -pen,
-      reasonZh: `${currentWorkers.length} 只在岗在当前档位下建议 ≥${recommendedSprings} 座温泉`,
+      reasonZh: `${currentWorkers.length} 只在岗在当前档位下建议 ≥${recommendedSprings} 座温泉（当前折算 ${effectiveSpringPower.toFixed(1)} 座）`,
       category: 'bed_san',
     });
-    if (baseCamp.hotSpringCount === 0 && currentWorkers.length >= 6) {
+    if (totalSpringCount === 0 && currentWorkers.length >= 6) {
       alerts.push({
         severity: 'warn',
         title: '缺少温泉设施',
@@ -1886,7 +1958,7 @@ export function auditBaseCampCore(req: BaseAuditRequest): BaseAuditResult {
       iconPath: './icons/base/spa.webp',
       status: sanStatus,
       headlineZh: sanHeadline,
-      metricText: `床位 ${baseCamp.palBedCount}/${currentWorkers.length} · 温泉 ${baseCamp.hotSpringCount}`,
+      metricText: `床位 ${baseCamp.palBedCount}/${currentWorkers.length} · 温泉 ${totalSpringCount}`,
       ratioPercent: sanRatioPct,
       detailZh: sanDetail,
       evidenceTags: sanEvidence,

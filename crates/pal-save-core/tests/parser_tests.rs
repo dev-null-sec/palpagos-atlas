@@ -1125,3 +1125,87 @@ fn mod_save_and_dedicated_server_dps_file_are_safely_handled() {
     );
     assert!(out.players.is_empty());
 }
+
+#[test]
+fn hot_spring_variants_spa3_and_ancient_spa_are_counted() {
+    let base_id = guid_from_u32s(0x3100, 0, 0, 1);
+    let guild_id = guid_from_u32s(0x3200, 0, 0, 1);
+    let worker_cid = guid_from_u32s(0x3300, 0, 0, 1);
+
+    let mut wsd = Vec::new();
+    let mut bc_body = Vec::new();
+    bc_body.extend_from_slice(&base_id);
+    let mut wd_raw = Vec::new();
+    wd_raw.extend_from_slice(&base_id);
+    push_ftransform(&mut wd_raw, 0.0, 0.0, 0.0);
+    wd_raw.extend_from_slice(&[0u8, 0u8]);
+    wd_raw.extend_from_slice(&worker_cid);
+    wd_raw.extend_from_slice(&[0u8; 4]);
+    let mut wd_struct = Vec::new();
+    push_prop_byte_array(&mut wd_struct, "RawData", &wd_raw);
+    push_none(&mut wd_struct);
+    push_prop_struct(&mut bc_body, "WorkerDirector", "PalBaseCampSaveData_WorkerDirector", &wd_struct);
+
+    let mut bc_raw = Vec::new();
+    bc_raw.extend_from_slice(&base_id);
+    push_fstring_ascii(&mut bc_raw, "SpringBase");
+    bc_raw.push(1);
+    push_ftransform(&mut bc_raw, -134_358.0, -59_190.0, 1000.0);
+    bc_raw.extend_from_slice(&3500.0f32.to_le_bytes());
+    bc_raw.extend_from_slice(&guild_id);
+    push_ftransform(&mut bc_raw, 0.0, 0.0, 0.0);
+    bc_raw.extend_from_slice(&[0u8; 16]);
+    push_prop_byte_array(&mut bc_body, "RawData", &bc_raw);
+    push_none(&mut bc_body);
+    push_prop_map(&mut wsd, "BaseCampSaveData", "StructProperty", "StructProperty", 1, &bc_body);
+
+    let make_mo = |oid: &str, inst: [u8; 16]| -> Vec<u8> {
+        let mut el = Vec::new();
+        let mut s = Vec::new();
+        push_fstring_ascii(&mut s, oid);
+        push_prop_plain(&mut el, "MapObjectId", "NameProperty", &s);
+        let mut mraw = Vec::new();
+        mraw.extend_from_slice(&inst);
+        mraw.extend_from_slice(&[0u8; 16]);
+        mraw.extend_from_slice(&base_id);
+        mraw.extend_from_slice(&guild_id);
+        mraw.extend_from_slice(&1000i32.to_le_bytes());
+        mraw.extend_from_slice(&1000i32.to_le_bytes());
+        push_ftransform(&mut mraw, -134_358.0, -59_190.0, 1000.0);
+        let mut model = Vec::new();
+        push_prop_byte_array(&mut model, "RawData", &mraw);
+        let mut bp = Vec::new();
+        push_prop_byte_array(&mut bp, "RawData", &[1u8; 17]);
+        push_none(&mut bp);
+        push_prop_struct(&mut model, "BuildProcess", "PalMapObjectBuildProcessSaveData", &bp);
+        push_none(&mut model);
+        push_prop_struct(&mut el, "Model", "PalMapObjectModelSaveData", &model);
+        push_none(&mut el);
+        el
+    };
+
+    let mos = vec![
+        make_mo("Spa", guid_from_u32s(0x7000, 0, 0, 1)),
+        make_mo("Spa2", guid_from_u32s(0x7000, 0, 0, 2)),
+        make_mo("Spa3", guid_from_u32s(0x7000, 0, 0, 3)),
+        make_mo("Ancient_Spa", guid_from_u32s(0x7000, 0, 0, 4)),
+        make_mo("PalBed_03", guid_from_u32s(0x7000, 0, 0, 5)),
+    ];
+    push_prop_struct_array(&mut wsd, "MapObjectSaveData", "PalMapObjectSaveData", &mos);
+    push_none(&mut wsd);
+
+    let mut gvas = Vec::new();
+    push_gvas_header(&mut gvas, "/Script/Pal.PalWorldSaveGame");
+    push_prop_struct(&mut gvas, "worldSaveData", "PalWorldSaveData", &wsd);
+    push_none(&mut gvas);
+    gvas.extend_from_slice(&0u32.to_le_bytes());
+
+    let out = parse_save_bundle(&SaveBundleInput {
+        level_sav: Some(&gvas),
+        ..Default::default()
+    })
+    .unwrap();
+    assert_eq!(out.base_camps.len(), 1);
+    assert_eq!(out.base_camps[0].hot_spring_count, 4);
+    assert_eq!(out.base_camps[0].pal_bed_count, 1);
+}

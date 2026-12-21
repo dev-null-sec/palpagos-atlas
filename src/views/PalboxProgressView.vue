@@ -310,6 +310,8 @@ function slotLabel(slot: SchematicDef['slotType']): string {
       return isZh.value ? '护盾' : 'Shield';
     case 'accessory':
       return isZh.value ? '饰品' : 'Accessory';
+    case 'other':
+      return isZh.value ? '杂项' : 'Misc';
     default:
       return isZh.value ? '装备' : 'Gear';
   }
@@ -337,18 +339,35 @@ function ivColor(v: number): string {
   return '#2dd4bf';
 }
 
+const STAR_EQUIV_COUNT = [1, 5, 21, 53, 117];
+
 const condensationSummary = computed(() => {
   const counts = new Map<string, number>();
+  const fourStars = new Map<string, number>();
+  const nonFourWeight = new Map<string, number>();
   for (const p of props.save.pals) {
     const key = speciesMap.value.get(p.speciesId)?.id ?? p.speciesId;
     counts.set(key, (counts.get(key) ?? 0) + 1);
+    const star = Math.max(0, Math.min(4, p.condensationStar ?? 0));
+    if (star >= 4) {
+      fourStars.set(key, (fourStars.get(key) ?? 0) + 1);
+    } else {
+      nonFourWeight.set(key, (nonFourWeight.get(key) ?? 0) + (STAR_EQUIV_COUNT[star] ?? 1));
+    }
   }
   return props.gameData.species
-    .map((s) => ({
-      species: s,
-      owned: counts.get(s.id) ?? 0,
-      captured: props.player.palCaptureCounts[s.id] ?? 0,
-    }))
+    .map((s) => {
+      const owned = counts.get(s.id) ?? 0;
+      const fourStarCount = fourStars.get(s.id) ?? 0;
+      const weight = nonFourWeight.get(s.id) ?? 0;
+      return {
+        species: s,
+        owned,
+        fourStarCount,
+        leftForNext4Star: Math.max(0, 117 - weight),
+        captured: props.player.palCaptureCounts[s.id] ?? 0,
+      };
+    })
     .filter((x) => x.owned > 0 || x.captured > 0);
 });
 </script>
@@ -673,12 +692,14 @@ const condensationSummary = computed(() => {
               { label: '防具', value: 'armor' },
               { label: '头盔', value: 'helm' },
               { label: '饰品', value: 'accessory' },
+              { label: '杂项', value: 'other' },
             ] : [
               { label: 'All Slots', value: 'all' },
               { label: 'Weapon', value: 'weapon' },
               { label: 'Armor', value: 'armor' },
               { label: 'Headgear', value: 'helm' },
               { label: 'Accessory', value: 'accessory' },
+              { label: 'Misc', value: 'other' },
             ]"
           />
           <n-select
@@ -816,7 +837,15 @@ const condensationSummary = computed(() => {
                   </span>
                 </div>
                 <div class="wb-muted" style="margin-top: 3px;">
-                  {{ isZh ? `现存 ${row.owned} 只 · 差 ${Math.max(0, 116 - row.owned)} 只满 4 星` : `${row.owned} owned · ${Math.max(0, 116 - row.owned)} left for 4★` }}
+                  <template v-if="row.fourStarCount > 0">
+                    <span style="color: var(--wb-emerald); font-weight: 600;">
+                      {{ isZh ? `已满 4★ (×${row.fourStarCount})` : `4★ Max (×${row.fourStarCount})` }}
+                    </span>
+                    <span class="wb-muted"> · {{ isZh ? `现存 ${row.owned} 只` : `${row.owned} owned` }}</span>
+                  </template>
+                  <template v-else>
+                    {{ isZh ? `现存 ${row.owned} 只 · 差 ${row.leftForNext4Star} 只满 4 星` : `${row.owned} owned · ${row.leftForNext4Star} left for 4★` }}
+                  </template>
                 </div>
               </div>
             </div>

@@ -38,6 +38,7 @@ import { DEMO_GAME_DATA, DEMO_SAVE_SNAPSHOT } from '@/services/demo-data';
 import { collectSaveBundleFromDataTransfer } from '@/services/workbench-engine';
 import { scopeSaveForPlayer } from '@/services/save-scoping';
 import {
+  fetchBridgeRemoteManifest,
   fetchBridgeSave,
   fetchBridgeUpdateStatus,
   listBridgeWorlds,
@@ -548,14 +549,27 @@ async function checkRemoteVersion(preferRemote = false) {
 
     if (preferRemote || isLocalHost) {
       const currentKnownVer = remoteManifest.value?.version ?? APP_VERSION;
-      for (const ep of REMOTE_VERSION_ENDPOINTS.slice(1)) {
-        const remote = await fetchJsonWithTimeout<VersionManifest>(ep.url, 3800);
-        if (remote && remote.version) {
-          remoteSourceHit = ep.label;
-          if (compareSemver(remote.version, currentKnownVer) > 0 || !remoteManifest.value) {
-            remoteManifest.value = remote;
+      // 本机服务已连接时优先通过本地桥接拉取 CNB 国内镜像（规避浏览器 CORS 拦截），失败再回退网页直连源
+      if (bridgeConnected.value) {
+        const viaBridge = await fetchBridgeRemoteManifest<VersionManifest>();
+        if (viaBridge?.manifest?.version) {
+          remoteSourceHit =
+            viaBridge.source === 'CNB' ? (isZh.value ? 'CNB 国内镜像' : 'CNB Mirror') : viaBridge.source;
+          if (compareSemver(viaBridge.manifest.version, currentKnownVer) > 0 || !remoteManifest.value) {
+            remoteManifest.value = viaBridge.manifest;
           }
-          break;
+        }
+      }
+      if (!remoteSourceHit) {
+        for (const ep of REMOTE_VERSION_ENDPOINTS.slice(1)) {
+          const remote = await fetchJsonWithTimeout<VersionManifest>(ep.url, 3800);
+          if (remote && remote.version) {
+            remoteSourceHit = ep.label;
+            if (compareSemver(remote.version, currentKnownVer) > 0 || !remoteManifest.value) {
+              remoteManifest.value = remote;
+            }
+            break;
+          }
         }
       }
     }
@@ -868,12 +882,13 @@ const playerOptions = computed(() =>
 );
 
 const coreNavItems = computed(() => [
-  { id: 'overview' as WorkbenchTab, labelZh: '牧场总览', shortZh: '总览', labelEn: 'Overview', icon: LayoutDashboard, badge: undefined, hideMobile: false },
+  { id: 'overview' as WorkbenchTab, labelZh: '牧场总览', shortZh: '总览', labelEn: 'Overview', shortEn: 'Home', icon: LayoutDashboard, badge: undefined, hideMobile: false },
   {
     id: 'breeding' as WorkbenchTab,
     labelZh: '配种计算器',
     shortZh: '配种',
     labelEn: 'Breeding',
+    shortEn: 'Breed',
     icon: GitFork,
     badge: `${gameData.value.uniqueCombos.length}`,
     hideMobile: false,
@@ -883,6 +898,7 @@ const coreNavItems = computed(() => [
     labelZh: '配队与备战',
     shortZh: '配队',
     labelEn: 'Teams & Prep',
+    shortEn: 'Teams',
     icon: Swords,
     badge: `${TEAM_PRESETS.length}`,
     hideMobile: false,
@@ -892,6 +908,7 @@ const coreNavItems = computed(() => [
     labelZh: '据点产能检查',
     shortZh: '据点',
     labelEn: 'Base Check',
+    shortEn: 'Base',
     icon: Factory,
     badge: `${scopedSave.value.baseCamps.length}`,
     hideMobile: false,
@@ -904,6 +921,7 @@ const atlasNavItems = computed(() => [
     labelZh: '全岛收集地图',
     shortZh: '地图',
     labelEn: 'World Map',
+    shortEn: 'Map',
     icon: Compass,
     badge: `${gameData.value.markers.length}`,
     hideMobile: false,
@@ -913,27 +931,30 @@ const atlasNavItems = computed(() => [
     labelZh: '游玩攻略',
     shortZh: '攻略',
     labelEn: 'Strategy Guide',
+    shortEn: 'Guide',
     icon: BookMarked,
     badge: isZh.value ? '6阶段' : '6',
-    hideMobile: true,
+    hideMobile: false,
   },
   {
     id: 'palbox' as WorkbenchTab,
     labelZh: '帕鲁箱与图纸',
     shortZh: '帕鲁箱',
     labelEn: 'Palbox & Schematics',
+    shortEn: 'Box',
     icon: Database,
     badge: `${gameData.value.schematics.length}`,
-    hideMobile: true,
+    hideMobile: false,
   },
   {
     id: 'codex' as WorkbenchTab,
     labelZh: '帕鲁百科图鉴',
     shortZh: '图鉴',
     labelEn: 'Wiki & Codex',
+    shortEn: 'Codex',
     icon: BookOpen,
     badge: `${gameData.value.species.length}`,
-    hideMobile: true,
+    hideMobile: false,
   },
 ]);
 
@@ -1493,7 +1514,7 @@ onBeforeUnmount(() => {
               v-if="bridgeConnected && bridgeWorldOptions.length > 0"
               :value="selectedBridgeWorldId"
               size="small"
-              style="width: 224px; flex-shrink: 0;"
+              class="wb-world-select-desktop"
               :options="bridgeWorldOptions"
               @update:value="onBridgeWorldChange"
             />
@@ -1501,7 +1522,7 @@ onBeforeUnmount(() => {
               v-else-if="snapshotWorldOptions.length > 1"
               :value="selectedSnapshotId"
               size="small"
-              style="width: 224px; flex-shrink: 0;"
+              class="wb-world-select-desktop"
               :options="snapshotWorldOptions"
               @update:value="onSnapshotWorldChange"
             />
@@ -1679,7 +1700,7 @@ onBeforeUnmount(() => {
               v-if="bridgeConnected && bridgeWorldOptions.length > 0"
               :value="selectedBridgeWorldId"
               size="small"
-              style="width: 196px; flex-shrink: 0;"
+              class="wb-mobile-world-select"
               :options="bridgeWorldOptions"
               @update:value="onBridgeWorldChange"
             />
@@ -1687,7 +1708,7 @@ onBeforeUnmount(() => {
               v-else-if="snapshotWorldOptions.length > 1"
               :value="selectedSnapshotId"
               size="small"
-              style="width: 196px; flex-shrink: 0;"
+              class="wb-mobile-world-select"
               :options="snapshotWorldOptions"
               @update:value="onSnapshotWorldChange"
             />
@@ -1695,7 +1716,7 @@ onBeforeUnmount(() => {
               v-if="playerOptions.length > 1"
               v-model:value="selectedPlayerUid"
               size="small"
-              style="width: 136px; flex-shrink: 0;"
+              class="wb-mobile-player-select"
               :options="playerOptions"
             />
             <button
@@ -1728,7 +1749,7 @@ onBeforeUnmount(() => {
                   <span class="wb-nav-inner">
                     <component :is="item.icon" :size="17" />
                     <span class="wb-nav-label-full">{{ isZh ? item.labelZh : item.labelEn }}</span>
-                    <span class="wb-nav-label-short">{{ isZh ? item.shortZh : item.labelEn }}</span>
+                    <span class="wb-nav-label-short">{{ isZh ? item.shortZh : item.shortEn }}</span>
                   </span>
                   <span v-if="item.badge" class="wb-nav-badge">{{ item.badge }}</span>
                 </button>
@@ -1749,7 +1770,7 @@ onBeforeUnmount(() => {
                   <span class="wb-nav-inner">
                     <component :is="item.icon" :size="17" />
                     <span class="wb-nav-label-full">{{ isZh ? item.labelZh : item.labelEn }}</span>
-                    <span class="wb-nav-label-short">{{ isZh ? item.shortZh : item.labelEn }}</span>
+                    <span class="wb-nav-label-short">{{ isZh ? item.shortZh : item.shortEn }}</span>
                   </span>
                   <span v-if="item.badge" class="wb-nav-badge">{{ item.badge }}</span>
                 </button>
