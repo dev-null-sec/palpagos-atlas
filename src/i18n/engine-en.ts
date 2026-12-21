@@ -797,14 +797,14 @@ export function getEnglishVersionManifest(appVersion: string, base: VersionManif
       'Local Read-Only & Incremental Update: Drop your world save folder in the browser (no uploads, never modifies saves); Windows portable downloads only what changed with per-file integrity checks (UI/data patches reload with no restart; full-zip fallback for older builds).',
       'Live Lab Research, Inventory Linkage & Pinyin Search: Reads all 168 Pal Labor Research Lab nodes and real bag/guild/base chest item counts straight from your save, syncing bonuses into base output estimates, cake stock in Breeding, Resource Strategy, and Item Codex; supports Chinese Pinyin search with strict ZH/EN isolation.',
       '280 Calibrated Schematics, Resource Guide & Box Breeding: Calibrated every Epic/Legendary schematic to its exact 1.1 Alpha Boss (with map pin jump), Hard Tower, Oil Rig/World Tree chest, or Arena/Medal shop; paired with Resource & Butcher pipelines and 1,100+ items/recipes/food buffs.',
-      'Combat Audits, Dual Interactive Maps & Full ZH/EN: Includes 6 combat teams, 14 boss checks, Palpagos Islands (534 pins incl. 29 Predators & 33 Bounties) & World Tree (60 pins) maps, instant EN/ZH switching, co-op guild scoping, and Mod save compatibility.',
+      'Combat Audits, Dual Interactive Maps, HD Profile Posters & Full ZH/EN: Includes 6 combat teams, 14 boss checks, Palpagos Islands (534 pins incl. 29 Predators & 33 Bounties) & World Tree (60 pins) maps, Landscape/Portrait HD Save Profile Posters & Single-Pal Build Cards (with privacy toggle), instant EN/ZH switching, co-op guild scoping, and Mod save compatibility.',
     ],
     history: [
       {
         version: appVersion,
         date: base.releasedAt || '2026-12-21',
         title: 'Launch Release: Full 1.1 Support, Boss Readiness & Bilingual UI',
-        summary: 'Shipped Ranch Overview, box-based Breeding Lab, 6 meta teams & 14 boss checks, Base Production & 24h telemetry, Palpagos/World Tree dual maps (with Predator & Bounty layers), 6-stage & Resource/Butcher guides, Palbox & 280 schematics, 290-species + 1,100+ items/recipes Codex, ZH/EN switching, and CNB mirror updates.',
+        summary: 'Shipped Ranch Overview, box-based Breeding Lab, 6 meta teams & 14 boss checks, Base Production & 24h telemetry, Palpagos/World Tree dual maps (with Predator & Bounty layers), 6-stage & Resource/Butcher guides, Palbox & 280 schematics, 290-species + 1,100+ items/recipes Codex, Landscape/Portrait HD Profile Posters & Single-Pal Build Cards, ZH/EN switching, and CNB mirror updates.',
       },
     ],
   };

@@ -164,6 +164,17 @@ const crossNavTick = ref(0);
 const atlasFocusMarkerGuid = ref<string | undefined>(undefined);
 const atlasFocusLayer = ref<MapMarkerType | undefined>(undefined);
 const showPosterModal = ref(false);
+const posterTargetPal = ref<ParsedPalInstance | null>(null);
+
+function openRanchPoster() {
+  posterTargetPal.value = null;
+  showPosterModal.value = true;
+}
+
+function openSinglePalCard(pal: ParsedPalInstance) {
+  posterTargetPal.value = pal;
+  showPosterModal.value = true;
+}
 const showChangelogModal = ref(false);
 const remoteManifest = ref<VersionManifest | null>(null);
 const checkingUpdate = ref(false);
@@ -1245,7 +1256,7 @@ function onMoreToolsSelect(key: string) {
     return;
   }
   if (key === 'poster') {
-    showPosterModal.value = true;
+    openRanchPoster();
     return;
   }
   if (key === 'changelog') {
@@ -1677,7 +1688,7 @@ onBeforeUnmount(() => {
             <button
               type="button"
               class="wb-tool-btn is-ghost wb-desktop-only"
-              @click="showPosterModal = true"
+              @click="openRanchPoster"
             >
               <ImageIcon :size="14" />
               <span>{{ isZh ? '一图流' : 'Poster' }}</span>
@@ -1881,7 +1892,7 @@ onBeforeUnmount(() => {
             :tech-filter-enabled="techFilterEnabled"
             :lang="lang"
             @navigate="(tab) => switchTab(tab)"
-            @export-poster="showPosterModal = true"
+            @export-poster="openRanchPoster"
             @open-codex="handleOpenCodexSpecies"
           />
           <BreedingLabView
@@ -1966,6 +1977,7 @@ onBeforeUnmount(() => {
             @breed-target="handleCodexBreedTarget"
             @breed-as-parent="(id) => handleOpenBreedingLookup(id, 'forward')"
             @locate-marker="(guid) => { atlasFocusMarkerGuid = guid; crossNavTick++; switchTab('atlas', true); }"
+            @export-pal-card="openSinglePalCard"
           />
           <WikiCodexView
             v-else-if="activeTab === 'codex'"
@@ -1994,6 +2006,8 @@ onBeforeUnmount(() => {
         :guild="activeGuild"
         :game-data="gameData"
         :lang="lang"
+        :pal="posterTargetPal"
+        :app-version="APP_VERSION"
       />
 
       <ChangelogModal

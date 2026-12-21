@@ -61,8 +61,8 @@ Open your local world save folder (with live auto-refresh on Windows) to plan br
   High-resolution maps for Palpagos Islands (534 pins, including toggleable 29 Predators and 33 Bounties) and the World Tree (60 pins) with region quick-jumps and in-game icons for Lifmunk Effigies, Skill Fruit Trees, high-tier chests, fast travel points, field bosses, predators, bounties, and journals; hides collected pins and groups remaining stops by nearest fast travel point (showing unlocked/locked status).
 - **Base Production, Research Lab & 24h Sustainability Check**
   Inspects each base's facilities, all 168 guild-wide Pal Labor Research Lab bonuses, and stationed workers (including 4★ +1, 15 buff buildings, and base-wide aura Pals), toggles Monitoring Stand work speeds (1.0× / 1.25× / 1.5×), separates edible ranch food from crafting materials, breaks down every score deduction, and suggests idle box replacements.
-- **Ranch Overview & 1.1 Progression**
-  Separately tracks Tower Boss clears and 1.1 recruit quests across all 8 towers, World Tree main story steps, Lifmunk Effigies, 280 Legendary/Epic schematics, and species short of 12 captures, with summary image export.
+- **Ranch Overview, 1.1 Progression & HD Profile / Single-Pal Posters**
+  Separately tracks Tower Boss clears and 1.1 recruit quests across all 8 towers, World Tree main story steps, Lifmunk Effigies, 280 Legendary/Epic schematics, and species short of 12 captures; exports HD Save Profile Posters (Landscape 1600×1000 & Portrait 1080×1620 featuring your active 5-Pal party, 8 Tower badges, role-separated Combat/Work/Mount Aces, base & live stock summary, and one-click privacy mask) plus 1200×675 Single-Pal Build Cards right from your Palbox.
 - **Combat Teams & 14 Boss Readiness Checks**
   Includes 6 combat team archetypes, a drop-rate boost reference, and 14 save-based readiness checks (8 Hard Towers, 4 Raid Slabs, and 2 multi-tier Endgame Bosses), evaluating main DPS vs. support/aura slots by role and filtering out work-passive Pals.
 - **6-Stage & Resource Guide, Calibrated Schematics & Bilingual Codex**

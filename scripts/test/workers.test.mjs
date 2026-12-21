@@ -15,6 +15,14 @@ import { inspectSaveModStats, scopeSaveForPlayer } from '../../src/services/save
 import { LAB_RESEARCH_CATALOG, evaluateGuildLabResearch } from '../../src/data/lab-research.ts';
 import { buildInventoryCountsMap, getCakeBreakdown } from '../../src/utils/save-inventory.ts';
 import { matchesLocalizedSearch, startsWithLocalizedSearch } from '../../src/utils/search-match.ts';
+import {
+  detectPalRole,
+  getPalIvGrade,
+  scorePalForCombat,
+  selectHallOfFamePals,
+  selectPartyOrFallback,
+  stripRichMarkup,
+} from '../../src/utils/poster-scoring.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '../..');
@@ -1115,4 +1123,89 @@ test('全站拼音搜索与中英文严格隔离：中文支持全拼/简拼/混
   assert.equal(countZh('Coal'), 0, '中文模式下搜 Coal 应 0 命中');
   assert.equal(countZh('Rifle'), 0, '中文模式下搜 Rifle 应 0 命中');
   assert.ok(countZh('dangao') >= 5, '中文模式下搜 dangao 应命中 5 种蛋糕');
+});
+
+test('poster-scoring separates Combat/Work/Mount aces, deduplicates species, and strips UE markup', () => {
+  const passiveMap = new Map(gameData.passives.map((p) => [p.id, p]));
+  const speciesMap = buildSpeciesLookup(gameData.species);
+
+  const combatFrost = makePal({
+    instanceId: 'combat-1',
+    speciesId: 'SnowTigerBeastMan',
+    level: 65,
+    condensationStar: 4,
+    ivs: { hp: 100, shot: 100, melee: 100, defense: 100 },
+    passiveIds: ['Legend', 'PAL_ALLAttack_up3', 'Nushi', 'Witch'],
+    location: { kind: 'palbox', boxPage: 1, boxSlot: 1 },
+  });
+  const mountDeer = makePal({
+    instanceId: 'mount-1',
+    speciesId: 'Deer',
+    level: 65,
+    condensationStar: 4,
+    ivs: { hp: 100, shot: 100, melee: 100, defense: 100 },
+    passiveIds: ['Legend', 'MoveSpeed_up_3', 'Stamina_Up_3', 'MoveSpeed_up_2'],
+    location: { kind: 'palbox', boxPage: 1, boxSlot: 2 },
+  });
+  const combatDeerDup = makePal({
+    instanceId: 'combat-deer-2',
+    speciesId: 'Deer',
+    level: 65,
+    condensationStar: 4,
+    ivs: { hp: 100, shot: 100, melee: 100, defense: 100 },
+    passiveIds: ['Legend', 'PAL_ALLAttack_up3', 'Salvation', 'CoolTimeReduction_Up_1'],
+    location: { kind: 'palbox', boxPage: 1, boxSlot: 3 },
+  });
+  const workAnubis = makePal({
+    instanceId: 'work-1',
+    speciesId: 'Anubis',
+    level: 60,
+    condensationStar: 4,
+    ivs: { hp: 80, shot: 80, melee: 80, defense: 80 },
+    passiveIds: ['CraftSpeed_up3', 'CraftSpeed_up2', 'Vampire', 'PAL_corporate_slave'],
+    location: { kind: 'base', baseCampId: 'camp-1' },
+  });
+  const partyShark = makePal({
+    instanceId: 'party-1',
+    speciesId: 'SharkKid',
+    level: 65,
+    condensationStar: 4,
+    passiveIds: ['TrainerATK_UP_1', 'TrainerDEF_UP_1', 'ReloadSpeedUp_Passive'],
+    location: { kind: 'party' },
+  });
+
+  // 跑图坐骑绝对不能在战斗评分里压过正经战斗宠
+  assert.ok(
+    scorePalForCombat(combatFrost, passiveMap, speciesMap.get(combatFrost.speciesId)) >
+      scorePalForCombat(mountDeer, passiveMap, speciesMap.get(mountDeer.speciesId)) + 100,
+    'Combat build must heavily outscore pure speed mount'
+  );
+
+  // 三项之最按定位独立评定且严格去重
+  const hof = selectHallOfFamePals([combatFrost, mountDeer, combatDeerDup, workAnubis, partyShark], passiveMap, speciesMap);
+  assert.equal(hof.combatAce?.instanceId, 'combat-1');
+  assert.equal(hof.mountAce?.instanceId, 'mount-1');
+  assert.equal(hof.workAce?.instanceId, 'work-1');
+  const uniqueSpecies = new Set([hof.combatAce?.speciesId, hof.workAce?.speciesId, hof.mountAce?.speciesId]);
+  assert.equal(uniqueSpecies.size, 3, 'Hall of Fame slots must not duplicate species');
+
+  // 单宠定位识别
+  assert.equal(detectPalRole(combatFrost, passiveMap, speciesMap.get(combatFrost.speciesId)), 'combat');
+  assert.equal(detectPalRole(mountDeer, passiveMap, speciesMap.get(mountDeer.speciesId)), 'mount');
+  assert.equal(detectPalRole(workAnubis, passiveMap, speciesMap.get(workAnubis.speciesId)), 'work');
+  assert.equal(detectPalRole(partyShark, passiveMap, speciesMap.get(partyShark.speciesId)), 'support');
+
+  // 随身阵容优先真随身，空随身自动按物种去重补位
+  const realP = selectPartyOrFallback([combatFrost, partyShark], passiveMap, speciesMap);
+  assert.equal(realP.isRealParty, true);
+  assert.equal(realP.pals.length, 1);
+  assert.equal(realP.pals[0].instanceId, 'party-1');
+
+  const fallbackP = selectPartyOrFallback([combatFrost, mountDeer, combatDeerDup, workAnubis], passiveMap, speciesMap);
+  assert.equal(fallbackP.isRealParty, false);
+  assert.equal(fallbackP.pals.length, 3, 'Fallback squad deduplicates species');
+
+  // IV 评级与 UE 富文本清洗
+  assert.equal(getPalIvGrade(combatFrost).grade, 'S+');
+  assert.equal(stripRichMarkup('减少SAN值下降速度<NumBlue_13>+20.0%</> <Status_Up>免疫</>爆破'), '减少SAN值下降速度+20.0% 免疫爆破');
 });

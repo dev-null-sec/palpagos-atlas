@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, h, ref, watch } from 'vue';
 import { NButton, NCollapse, NCollapseItem, NInput, NPagination, NRadioButton, NRadioGroup, NSelect, NTag, NSpace } from 'naive-ui';
-import { ArrowUpDown, BookOpen, Compass, GitFork, RotateCcw, Search, Sparkles } from 'lucide-vue-next';
+import { ArrowUpDown, BookOpen, Compass, GitFork, Image as ImageIcon, RotateCcw, Search, Sparkles } from 'lucide-vue-next';
 import type { GameDataBundle, PalElementType, SchematicDef, WorkSuitabilityType } from '@/contracts/game-data';
 import type { GuildSummary, ParsedPalInstance, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
 import { buildSpeciesLookup } from '@/workers/base-audit.core';
@@ -29,6 +29,7 @@ const emit = defineEmits<{
   (e: 'breed-target', speciesId: string): void;
   (e: 'breed-as-parent', speciesId: string): void;
   (e: 'locate-marker', guid: string): void;
+  (e: 'export-pal-card', pal: ParsedPalInstance): void;
 }>();
 
 const isZh = computed(() => props.lang === 'zh');
@@ -615,19 +616,30 @@ const condensationSummary = computed(() => {
           </n-space>
 
           <div
-            style="display: flex; justify-content: flex-end; gap: 4px; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--wb-border);"
+            style="display: flex; justify-content: space-between; align-items: center; gap: 4px; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--wb-border);"
           >
-            <n-button size="tiny" quaternary @click="emit('open-codex', speciesMap.get(pal.speciesId)?.id ?? pal.speciesId)">
-              <template #icon><BookOpen :size="11" /></template>
-              {{ isZh ? '图鉴' : 'Codex' }}
+            <n-button
+              size="tiny"
+              quaternary
+              :title="isZh ? '生成该帕鲁的高清毕业展示卡' : 'Export HD build card for this Pal'"
+              @click="emit('export-pal-card', pal)"
+            >
+              <template #icon><ImageIcon :size="11" /></template>
+              {{ isZh ? '晒卡' : 'Card' }}
             </n-button>
-            <n-button size="tiny" quaternary type="info" @click="emit('breed-as-parent', speciesMap.get(pal.speciesId)?.id ?? pal.speciesId)">
-              <template #icon><GitFork :size="11" /></template>
-              {{ isZh ? '当亲代' : 'Parent' }}
-            </n-button>
-            <n-button size="tiny" secondary type="primary" @click="emit('breed-target', speciesMap.get(pal.speciesId)?.id ?? pal.speciesId)">
-              {{ isZh ? '做目标' : 'Target' }}
-            </n-button>
+            <div style="display: flex; gap: 4px;">
+              <n-button size="tiny" quaternary @click="emit('open-codex', speciesMap.get(pal.speciesId)?.id ?? pal.speciesId)">
+                <template #icon><BookOpen :size="11" /></template>
+                {{ isZh ? '图鉴' : 'Codex' }}
+              </n-button>
+              <n-button size="tiny" quaternary type="info" @click="emit('breed-as-parent', speciesMap.get(pal.speciesId)?.id ?? pal.speciesId)">
+                <template #icon><GitFork :size="11" /></template>
+                {{ isZh ? '当亲代' : 'Parent' }}
+              </n-button>
+              <n-button size="tiny" secondary type="primary" @click="emit('breed-target', speciesMap.get(pal.speciesId)?.id ?? pal.speciesId)">
+                {{ isZh ? '做目标' : 'Target' }}
+              </n-button>
+            </div>
           </div>
         </div>
       </div>
