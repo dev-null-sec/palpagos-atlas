@@ -87,9 +87,15 @@ const extra = JSON.parse(fs.readFileSync(path.join(PUBLIC_DIR, 'data', 'game', '
 assert(extra.palExtra && Object.keys(extra.palExtra).length >= 285, `Expected >=285 palExtra entries, got ${Object.keys(extra.palExtra || {}).length}`);
 assert(Array.isArray(extra.items) && extra.items.length >= 800, `Expected >=800 item codex entries, got ${extra.items?.length}`);
 const extraItemSet = new Set(extra.items.map((x) => x.id));
+let extraMissingIconCount = 0;
 for (const it of extra.items) {
-  if (it.iconPath) checkRelAsset(it.iconPath);
+  if (!it.iconPath) {
+    extraMissingIconCount++;
+  } else {
+    checkRelAsset(it.iconPath);
+  }
 }
+assert(extraMissingIconCount === 0, `Expected 100% item sprite coverage in encyclopedia_extra.json, missing iconPath on ${extraMissingIconCount} items`);
 for (const [spId, info] of Object.entries(extra.palExtra)) {
   for (const d of [...(info.drops || []), ...(info.specialDrops || [])]) {
     assert(extraItemSet.has(d.itemId), `Drop itemId missing from encyclopedia_extra.items: ${spId} -> ${d.itemId}`);

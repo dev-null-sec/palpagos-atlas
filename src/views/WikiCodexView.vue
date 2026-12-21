@@ -1382,6 +1382,12 @@ const learnersOfSelectedSkill = computed(() => {
               class="wb-mat-chip"
               @click="jumpToItemCodex(d.itemId)"
             >
+              <img
+                v-if="extraItemMap.get(d.itemId)?.iconPath"
+                :src="extraItemMap.get(d.itemId)!.iconPath"
+                alt=""
+                style="width: 16px; height: 16px; object-fit: contain; flex-shrink: 0;"
+              />
               <span>{{ extraItemMap.get(d.itemId) ? (isZh ? extraItemMap.get(d.itemId)!.nameZh : extraItemMap.get(d.itemId)!.nameEn) : d.itemId }}</span>
               <b class="tabular-nums" :style="{ color: d.rate >= 100 ? '#34d399' : '#fcd34d' }">
                 {{ formatDropQty(d.minQty, d.maxQty) }} · {{ d.rate }}%
@@ -1403,7 +1409,13 @@ const learnersOfSelectedSkill = computed(() => {
               class="wb-mat-chip"
               @click="jumpToItemCodex(rid)"
             >
-              {{ extraItemMap.get(rid) ? (isZh ? extraItemMap.get(rid)!.nameZh : extraItemMap.get(rid)!.nameEn) : rid }}
+              <img
+                v-if="extraItemMap.get(rid)?.iconPath"
+                :src="extraItemMap.get(rid)!.iconPath"
+                alt=""
+                style="width: 16px; height: 16px; object-fit: contain; flex-shrink: 0;"
+              />
+              <span>{{ extraItemMap.get(rid) ? (isZh ? extraItemMap.get(rid)!.nameZh : extraItemMap.get(rid)!.nameEn) : rid }}</span>
             </button>
           </div>
 
@@ -1427,6 +1439,12 @@ const learnersOfSelectedSkill = computed(() => {
                 class="wb-mat-chip"
                 @click="jumpToItemCodex(d.itemId)"
               >
+                <img
+                  v-if="extraItemMap.get(d.itemId)?.iconPath"
+                  :src="extraItemMap.get(d.itemId)!.iconPath"
+                  alt=""
+                  style="width: 16px; height: 16px; object-fit: contain; flex-shrink: 0;"
+                />
                 <span class="wb-muted" style="font-size: 10.5px;">[{{ formatDropCond(d.condition) }}]</span>
                 <span>{{ extraItemMap.get(d.itemId) ? (isZh ? extraItemMap.get(d.itemId)!.nameZh : extraItemMap.get(d.itemId)!.nameEn) : d.itemId }}</span>
                 <b class="tabular-nums" style="color: #fcd34d;">{{ formatDropQty(d.minQty, d.maxQty) }} · {{ d.rate }}%</b>

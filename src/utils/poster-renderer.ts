@@ -72,18 +72,18 @@ const TOWER_BADGE_ORDER: Array<{
 ];
 
 const STOCK_ICON_FALLBACK: Record<string, string> = {
-  money: './icons/map/treasure_chest.webp',
-  cakes: './icons/base/kitchen.webp',
-  crude_oil: './icons/base/mat_oil.webp',
-  hexolite: './icons/base/mat_hexolite.webp',
-  chromium: './icons/base/mat_copper.webp',
-  coralum: './icons/base/mat_quartz.webp',
-  sky_ore: './icons/base/mat_skyore.webp',
-  ancient_core: './icons/base/buff_lab.webp',
-  pal_souls: './icons/map/lifmunk_effigy.webp',
-  predator_core: './icons/map/tower_boss.webp',
-  bounty_token: './icons/map/tower_boss.webp',
-  dog_coin: './icons/map/treasure_chest.webp',
+  money: './icons/items/T_itemicon_Material_Money.webp',
+  cakes: './icons/items/T_itemicon_Food_Cake.webp',
+  crude_oil: './icons/items/T_itemicon_Material_CrudeOil.webp',
+  hexolite: './icons/items/T_itemicon_Material_RainbowCrystal.webp',
+  chromium: './icons/items/T_itemicon_Material_Chromium.webp',
+  coralum: './icons/items/T_itemicon_Material_ManganeseOre.webp',
+  sky_ore: './icons/items/T_itemicon_Material_SkyIslandOre.webp',
+  ancient_core: './icons/items/T_itemicon_Material_AncientParts2.webp',
+  pal_souls: './icons/items/T_itemicon_PalUpgradeStone4.webp',
+  predator_core: './icons/items/T_itemicon_Material_PredatorCrystal.webp',
+  bounty_token: './icons/items/T_icon_item_Jewelry_BountyProof_1.webp',
+  dog_coin: './icons/items/T_itemicon_Material_DogCoin.webp',
 };
 
 const imageCache = new Map<string, Promise<HTMLImageElement | null>>();
@@ -554,7 +554,7 @@ function buildRanchContext(opts: RanchPosterOptions): ComputedRanchContext {
       qty,
       qtyText: formatCompactStock(qty, lang),
       accent: accentHex[spec.accent ?? 'cyan'] ?? '#38bdf8',
-      iconPath: STOCK_ICON_FALLBACK[spec.id] ?? './icons/base/container.webp',
+      iconPath: spec.iconPath || STOCK_ICON_FALLBACK[spec.id] || './icons/base/container.webp',
     };
   });
 

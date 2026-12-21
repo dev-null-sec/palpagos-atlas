@@ -165,7 +165,15 @@ function handleScarceJump(item: ScarceBottleneckGuide) {
           :class="[row.qty > 0 ? `is-${row.accent ?? 'cyan'}` : 'is-zero']"
           @click="emit('open-codex-item', row.jumpItemId)"
         >
-          <span class="wb-stock-chip-label">{{ isZh ? row.labelZh : row.labelEn }}</span>
+          <span style="display: inline-flex; align-items: center; gap: 6px; min-width: 0;">
+            <img
+              v-if="row.iconPath"
+              :src="row.iconPath"
+              alt=""
+              style="width: 20px; height: 20px; object-fit: contain; flex-shrink: 0;"
+            />
+            <span class="wb-stock-chip-label">{{ isZh ? row.labelZh : row.labelEn }}</span>
+          </span>
           <strong class="wb-stock-chip-val tabular-nums">
             {{ formatCompactStock(row.qty, lang) }}
           </strong>

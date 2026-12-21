@@ -641,6 +641,12 @@ function resetFilters() {
                       class="wb-mat-chip"
                       @click="focusItemById(mat.itemId)"
                     >
+                      <img
+                        v-if="itemMap.get(mat.itemId)?.iconPath"
+                        :src="itemMap.get(mat.itemId)!.iconPath"
+                        alt=""
+                        style="width: 16px; height: 16px; object-fit: contain; flex-shrink: 0;"
+                      />
                       <span>{{ itemMap.get(mat.itemId) ? (isZh ? itemMap.get(mat.itemId)!.nameZh : itemMap.get(mat.itemId)!.nameEn) : mat.itemId }}</span>
                       <b class="tabular-nums" style="color: #5eead4;">×{{ mat.count }}</b>
                       <span v-if="itemStock(mat.itemId) > 0" class="wb-inline-stock tabular-nums">
@@ -747,6 +753,12 @@ function resetFilters() {
                   class="wb-mat-chip"
                   @click="focusItemById(u.product.id)"
                 >
+                  <img
+                    v-if="u.product.iconPath"
+                    :src="u.product.iconPath"
+                    alt=""
+                    style="width: 16px; height: 16px; object-fit: contain; flex-shrink: 0;"
+                  />
                   <span>{{ isZh ? u.product.nameZh : u.product.nameEn }}</span>
                   <span class="wb-muted tabular-nums" style="font-size: 10.5px;">({{ isZh ? '需' : '×' }}{{ u.count }})</span>
                 </button>

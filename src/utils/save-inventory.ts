@@ -112,27 +112,29 @@ export interface CoreStockMetricSpec {
   jumpItemId: string;
   labelZh: string;
   labelEn: string;
+  iconPath: string;
   accent?: 'gold' | 'emerald' | 'cyan' | 'purple';
 }
 
 export const CORE_STOCK_METRICS: CoreStockMetricSpec[] = [
-  { id: 'money', itemIds: ['Money'], jumpItemId: 'Money', labelZh: '金币', labelEn: 'Gold', accent: 'gold' },
+  { id: 'money', itemIds: ['Money'], jumpItemId: 'Money', labelZh: '金币', labelEn: 'Gold', iconPath: './icons/items/T_itemicon_Material_Money.webp', accent: 'gold' },
   {
     id: 'cakes',
     itemIds: ['Cake', 'Cake02', 'Cake03', 'Cake04', 'Cake05'],
     jumpItemId: 'Cake',
     labelZh: '蛋糕合计',
     labelEn: 'Cakes',
+    iconPath: './icons/items/T_itemicon_Food_Cake.webp',
     accent: 'emerald',
   },
-  { id: 'crude_oil', itemIds: ['CrudeOil'], jumpItemId: 'CrudeOil', labelZh: '原油', labelEn: 'Crude Oil', accent: 'cyan' },
-  { id: 'hexolite', itemIds: ['RainbowCrystal', 'StainlessSteel'], jumpItemId: 'RainbowCrystal', labelZh: '六棱晶矿/锭', labelEn: 'Hexolite', accent: 'purple' },
-  { id: 'chromium', itemIds: ['Chromium'], jumpItemId: 'Chromium', labelZh: '铬铁矿', labelEn: 'Chromite', accent: 'cyan' },
-  { id: 'coralum', itemIds: ['ManganeseOre', 'ManganeseIngot'], jumpItemId: 'ManganeseOre', labelZh: '珊瑚矿/锭', labelEn: 'Coralum', accent: 'cyan' },
-  { id: 'sky_ore', itemIds: ['SkyIslandOre', 'SkyislandIngot'], jumpItemId: 'SkyIslandOre', labelZh: '烈阳金属', labelEn: 'Soralite', accent: 'gold' },
-  { id: 'ancient_core', itemIds: ['AncientParts2'], jumpItemId: 'AncientParts2', labelZh: '古代核心', labelEn: 'Ancient Core', accent: 'purple' },
-  { id: 'pal_souls', itemIds: ['PalUpgradeStone3', 'PalUpgradeStone4'], jumpItemId: 'PalUpgradeStone4', labelZh: '大/究极魂', labelEn: 'Lg/Gt Souls', accent: 'emerald' },
-  { id: 'predator_core', itemIds: ['PredatorCrystal'], jumpItemId: 'PredatorCrystal', labelZh: '捕食者核心', labelEn: 'Predator Core', accent: 'gold' },
-  { id: 'bounty_token', itemIds: ['BountyProof_1'], jumpItemId: 'BountyProof_1', labelZh: '讨伐证明', labelEn: 'Bounty Token', accent: 'gold' },
-  { id: 'dog_coin', itemIds: ['DogCoin'], jumpItemId: 'DogCoin', labelZh: '汪汪币', labelEn: 'Dog Coin', accent: 'gold' },
+  { id: 'crude_oil', itemIds: ['CrudeOil'], jumpItemId: 'CrudeOil', labelZh: '原油', labelEn: 'Crude Oil', iconPath: './icons/items/T_itemicon_Material_CrudeOil.webp', accent: 'cyan' },
+  { id: 'hexolite', itemIds: ['RainbowCrystal', 'StainlessSteel'], jumpItemId: 'RainbowCrystal', labelZh: '六棱晶矿/锭', labelEn: 'Hexolite', iconPath: './icons/items/T_itemicon_Material_RainbowCrystal.webp', accent: 'purple' },
+  { id: 'chromium', itemIds: ['Chromium'], jumpItemId: 'Chromium', labelZh: '铬铁矿', labelEn: 'Chromite', iconPath: './icons/items/T_itemicon_Material_Chromium.webp', accent: 'cyan' },
+  { id: 'coralum', itemIds: ['ManganeseOre', 'ManganeseIngot'], jumpItemId: 'ManganeseOre', labelZh: '珊瑚矿/锭', labelEn: 'Coralum', iconPath: './icons/items/T_itemicon_Material_ManganeseOre.webp', accent: 'cyan' },
+  { id: 'sky_ore', itemIds: ['SkyIslandOre', 'SkyislandIngot'], jumpItemId: 'SkyIslandOre', labelZh: '烈阳金属', labelEn: 'Soralite', iconPath: './icons/items/T_itemicon_Material_SkyIslandOre.webp', accent: 'gold' },
+  { id: 'ancient_core', itemIds: ['AncientParts2'], jumpItemId: 'AncientParts2', labelZh: '古代核心', labelEn: 'Ancient Core', iconPath: './icons/items/T_itemicon_Material_AncientParts2.webp', accent: 'purple' },
+  { id: 'pal_souls', itemIds: ['PalUpgradeStone3', 'PalUpgradeStone4'], jumpItemId: 'PalUpgradeStone4', labelZh: '大/究极魂', labelEn: 'Lg/Gt Souls', iconPath: './icons/items/T_itemicon_PalUpgradeStone4.webp', accent: 'emerald' },
+  { id: 'predator_core', itemIds: ['PredatorCrystal'], jumpItemId: 'PredatorCrystal', labelZh: '捕食者核心', labelEn: 'Predator Core', iconPath: './icons/items/T_itemicon_Material_PredatorCrystal.webp', accent: 'gold' },
+  { id: 'bounty_token', itemIds: ['BountyProof_1'], jumpItemId: 'BountyProof_1', labelZh: '讨伐证明', labelEn: 'Bounty Token', iconPath: './icons/items/T_icon_item_Jewelry_BountyProof_1.webp', accent: 'gold' },
+  { id: 'dog_coin', itemIds: ['DogCoin'], jumpItemId: 'DogCoin', labelZh: '汪汪币', labelEn: 'Dog Coin', iconPath: './icons/items/T_itemicon_Material_DogCoin.webp', accent: 'gold' },
 ];
