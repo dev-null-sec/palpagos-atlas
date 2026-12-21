@@ -83,8 +83,8 @@ jobs:
 
           ASSET_LIST=""
           for i in $(seq 1 18); do
-            ASSET_LIST="$(gh release view "$TAG" --repo "${{ github.repository }}" --json assets --jq '[.assets[] | select(((.name | endswith(".zip")) or (.name | endswith(".sha256"))) and (.state // "uploaded") == "uploaded") | .name] | join("\n")')"
-            if echo "$ASSET_LIST" | grep -q '\.zip$'; then
+            ASSET_LIST="$(gh release view "$TAG" --repo "${{ github.repository }}" --json assets --jq '[.assets[] | select(((.name | endswith(".zip")) or (.name | endswith(".sha256")) or (.name == "update-manifest.json")) and (.state // "uploaded") == "uploaded") | .name] | join("\n")')"
+            if echo "$ASSET_LIST" | grep -q 'windows-x64\.zip$' && echo "$ASSET_LIST" | grep -q '^update-manifest\.json$'; then
               break
             fi
             echo "Waiting for uploaded .zip asset on $TAG (attempt $i/18)..."

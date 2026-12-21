@@ -786,6 +786,13 @@ fn handle_static_file(
 
     match fs::read(&canon_target) {
         Ok(bytes) => {
+            // 增量更新可能会在不重启进程的情况下替换 web/ 文件；对入口 HTML/JSON 禁强缓存，确保刷新立即生效
+            let cache_val = match canon_target.extension().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase().as_str() {
+                "html" | "json" => "no-cache",
+                "js" | "mjs" | "css" if rel.starts_with("assets/") => "public, max-age=31536000, immutable",
+                _ => "public, max-age=3600",
+            };
+            let cache_hdr = [("Cache-Control", cache_val.to_string())];
             write_http_response(
                 stream,
                 &ResponseOptions {
@@ -793,7 +800,7 @@ fn handle_static_file(
                     reason: "OK",
                     allowed_origin,
                     include_pna: false,
-                    extra_headers: &[],
+                    extra_headers: &cache_hdr,
                 },
                 Some(guess_content_type(&canon_target)),
                 &bytes,
