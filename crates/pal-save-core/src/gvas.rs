@@ -506,6 +506,12 @@ pub fn read_byte_array<'a>(prop: &RawProperty<'a>) -> Result<&'a [u8], ParseErro
 pub fn read_string_array(prop: &RawProperty<'_>) -> Result<Vec<String>, ParseError> {
     let mut c = CursorReader::new(prop.payload);
     let count = c.read_u32()? as usize;
+    if count > c.remaining() / 4 {
+        return Err(ParseError::GvasScanFailed(format!(
+            "字符串数组 count={count} 超出剩余字节上界 ({})",
+            c.remaining()
+        )));
+    }
     let mut out = Vec::with_capacity(count.min(4096));
     for _ in 0..count {
         out.push(c.read_fstring()?);
@@ -528,6 +534,12 @@ pub fn enter_struct_array<'a>(
     let struct_type = c.read_fstring()?;
     let _struct_id = c.read_guid_raw()?;
     skip_optional_property_guid(&mut c)?;
+    if count > c.remaining() / 4 {
+        return Err(ParseError::GvasScanFailed(format!(
+            "StructArray({struct_type}) count={count} 超出剩余字节上界 ({})",
+            c.remaining()
+        )));
+    }
     Ok((struct_type, count, c))
 }
 
@@ -536,6 +548,13 @@ pub fn enter_map<'a>(prop: &RawProperty<'a>) -> Result<(usize, CursorReader<'a>)
     let mut c = CursorReader::new(prop.payload);
     let _reserved = c.read_i32()?;
     let count = c.read_u32()? as usize;
+    if count > c.remaining() / 4 {
+        return Err(ParseError::GvasScanFailed(format!(
+            "MapProperty({}) count={count} 超出剩余字节上界 ({})",
+            prop.name,
+            c.remaining()
+        )));
+    }
     Ok((count, c))
 }
 
@@ -595,6 +614,9 @@ pub fn ue_ticks_to_iso8601(ticks: i64) -> Option<String> {
 pub const WORLD_MAP_SIZE_PX: f64 = 2048.0;
 
 pub fn ue_to_pixel(world_x: f64, world_y: f64) -> (f32, f32) {
+    if !world_x.is_finite() || !world_y.is_finite() {
+        return (0.0, 0.0);
+    }
     let u = (world_y + 724_400.0) / 1_448_800.0;
     let v = (349_400.0 - world_x) / 1_448_800.0;
     let px = ((u * WORLD_MAP_SIZE_PX * 10.0).round() / 10.0).clamp(0.0, WORLD_MAP_SIZE_PX);
@@ -603,6 +625,9 @@ pub fn ue_to_pixel(world_x: f64, world_y: f64) -> (f32, f32) {
 }
 
 pub fn ue_to_game_coords(world_x: f64, world_y: f64) -> (f32, f32) {
+    if !world_x.is_finite() || !world_y.is_finite() {
+        return (0.0, 0.0);
+    }
     // Palworld UI 右下角实机坐标公式（与 scripts/unpack/build_static_bundle.py 实机校准一致）
     let gx = ((world_y - 157_664.0) / 459.0).round();
     let gy = ((world_x + 123_888.0) / 459.0).round();

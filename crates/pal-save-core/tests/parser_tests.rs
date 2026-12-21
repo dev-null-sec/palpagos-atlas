@@ -1425,3 +1425,96 @@ fn lab_research_and_inventory_counts_are_parsed_and_isolated() {
     assert!(!res.base_camps[0].stored_item_counts.contains_key("DogCoin"));
     assert!(!res.guilds[0].guild_chest_item_counts.contains_key("DogCoin"));
 }
+
+#[test]
+fn malformed_oodle_and_truncated_map_count_fail_fast() {
+    // 1) 16 字节 PlM1 头伪造 512 MiB 解压长度必须在分配前被比例预算立即拦截
+    let mut bad_oodle = Vec::new();
+    bad_oodle.extend_from_slice(&(512u32 * 1024 * 1024).to_le_bytes());
+    bad_oodle.extend_from_slice(&4u32.to_le_bytes());
+    bad_oodle.extend_from_slice(b"PlM");
+    bad_oodle.push(0x31);
+    bad_oodle.extend_from_slice(&[0u8; 4]);
+    let err = decompress_sav(&bad_oodle).expect_err("16B 膨胀 PlM1 头应被快速拒绝");
+    assert!(matches!(err, ParseError::DecompressFailed(_)));
+
+    // 2) 畸形 CharacterSaveParameterMap 声明 count = 0xFFFFFFFF 必须在毫秒内中止，不得空转 42.9 亿次
+    let mut wsd = Vec::new();
+    push_prop_map(
+        &mut wsd,
+        "CharacterSaveParameterMap",
+        "StructProperty",
+        "StructProperty",
+        u32::MAX,
+        &[],
+    );
+    push_none(&mut wsd);
+    let mut level_gvas = Vec::new();
+    push_gvas_header(&mut level_gvas, "/Script/Pal.PalWorldSaveGame");
+    push_prop_struct(&mut level_gvas, "worldSaveData", "PalWorldSaveData", &wsd);
+    push_none(&mut level_gvas);
+    let start = std::time::Instant::now();
+    let res = parse_level_sav_only(&level_gvas);
+    assert!(res.is_err(), "伪造超大 count 的截断 Map 应报错");
+    assert!(start.elapsed().as_secs() < 2, "解析畸形 count 不得挂死");
+
+    // 3) NaN 坐标返回有限默认值而非 NaN（避免序列化为 JSON null）
+    let (px, py) = ue_to_pixel(f64::NAN, 100.0);
+    assert!(px.is_finite() && py.is_finite());
+    let (gx, gy) = ue_to_game_coords(f64::INFINITY, f64::NAN);
+    assert!(gx.is_finite() && gy.is_finite());
+
+    // 4) StackCount = 0 的槽位应被忽略而非按 1 计入
+    let mut item_id_struct = Vec::new();
+    let mut static_id_val = Vec::new();
+    push_fstring_ascii(&mut static_id_val, "Cake");
+    push_prop_plain(&mut item_id_struct, "StaticId", "NameProperty", &static_id_val);
+    push_none(&mut item_id_struct);
+    assert_eq!(parse_item_slot_entry(Some(&item_id_struct), Some(0), None), None);
+    assert_eq!(
+        parse_item_slot_entry(Some(&item_id_struct), Some(3), None),
+        Some(("Cake".to_string(), 3))
+    );
+}
+
+#[test]
+fn corrupted_single_character_rawdata_degrades_with_warning() {
+    // 第 1 条角色 RawData 长度越界损坏，第 2 条角色正常，验证不会导致整份 Level.sav 解析失败
+    let mut map_body = Vec::new();
+    // entry 1: key + corrupted RawData byte array (declares length 999999 inside 8-byte payload)
+    let inst1 = guid_from_u32s(1, 2, 3, 4);
+    push_prop_struct(&mut map_body, "InstanceId", "Guid", &inst1);
+    push_none(&mut map_body);
+    let mut bad_raw_payload = Vec::new();
+    bad_raw_payload.extend_from_slice(&999_999u32.to_le_bytes());
+    bad_raw_payload.extend_from_slice(&[0u8; 4]);
+    push_fstring_ascii(&mut map_body, "RawData");
+    push_fstring_ascii(&mut map_body, "ArrayProperty");
+    map_body.extend_from_slice(&(bad_raw_payload.len() as u64).to_le_bytes());
+    push_fstring_ascii(&mut map_body, "ByteProperty");
+    map_body.push(0);
+    map_body.extend_from_slice(&bad_raw_payload);
+    push_none(&mut map_body);
+
+    let mut wsd = Vec::new();
+    push_prop_map(
+        &mut wsd,
+        "CharacterSaveParameterMap",
+        "StructProperty",
+        "StructProperty",
+        1,
+        &map_body,
+    );
+    push_none(&mut wsd);
+
+    let mut level_gvas = Vec::new();
+    push_gvas_header(&mut level_gvas, "/Script/Pal.PalWorldSaveGame");
+    push_prop_struct(&mut level_gvas, "worldSaveData", "PalWorldSaveData", &wsd);
+    push_none(&mut level_gvas);
+
+    let parsed = parse_level_sav_only(&level_gvas).expect("单条角色 RawData 损坏应降级告警而非整包失败");
+    assert!(
+        parsed.warnings.iter().any(|w| w.code == "CHAR_RAWDATA_SKIP" && w.recoverable),
+        "应产出可恢复的 CHAR_RAWDATA_SKIP 告警"
+    );
+}
