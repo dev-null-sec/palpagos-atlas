@@ -128,11 +128,19 @@ const extraItemMap = computed(() => {
   return m;
 });
 
+const palExtraLowerMap = computed(() => {
+  const m = new Map<string, PalExtraInfo>();
+  for (const [k, v] of Object.entries(extraData.value?.palExtra ?? {})) {
+    m.set(k.toLowerCase(), v);
+  }
+  return m;
+});
+
 const selectedSpeciesExtra = computed<PalExtraInfo | null>(() => {
   const sp = selectedSpecies.value;
   const ex = extraData.value;
   if (!sp || !ex) return null;
-  return ex.palExtra[sp.id] ?? null;
+  return ex.palExtra[sp.id] ?? palExtraLowerMap.value.get(sp.id.toLowerCase()) ?? null;
 });
 
 function jumpToItemCodex(itemId: string) {

@@ -187,15 +187,35 @@ function pairKey(a: number, b: number): string {
   return a <= b ? `${a}:${b}` : `${b}:${a}`;
 }
 
+function fnv1aHashStr(hash: number, str: string): number {
+  let h = hash;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  h ^= 0xff;
+  return Math.imul(h, 0x01000193);
+}
+
 function buildGraphCacheKey(
   speciesList: PalSpecies[],
   uniqueCombos: UniqueBreedingCombo[]
 ): string {
-  const firstSp = speciesList[0]?.id ?? '';
-  const lastSp = speciesList[speciesList.length - 1]?.id ?? '';
-  const firstCb = uniqueCombos[0]?.id ?? '';
-  const lastCb = uniqueCombos[uniqueCombos.length - 1]?.id ?? '';
-  return `${speciesList.length}:${firstSp}:${lastSp}|${uniqueCombos.length}:${firstCb}:${lastCb}`;
+  let h1 = 0x811c9dc5;
+  for (const s of speciesList) {
+    h1 = fnv1aHashStr(
+      h1,
+      `${s.id}|${s.combiRank}|${s.allowRegularBreeding ? 1 : 0}|${s.combiDuplicatePriority ?? ''}|${s.indexOrder}`
+    );
+  }
+  let h2 = 0x811c9dc5;
+  for (const u of uniqueCombos) {
+    h2 = fnv1aHashStr(
+      h2,
+      `${u.id}|${u.parentA}|${u.parentB}|${u.child}|${u.parentAGender ?? ''}|${u.parentBGender ?? ''}`
+    );
+  }
+  return `${speciesList.length}:${(h1 >>> 0).toString(16)}|${uniqueCombos.length}:${(h2 >>> 0).toString(16)}`;
 }
 
 function isRegularResultSpecies(s: PalSpecies): boolean {
@@ -457,8 +477,8 @@ export function estimateStepInheritance(
       prob += weight * (comb(u - k, actualN - k) / totalWays);
     }
   }
-  // 极罕见边界兜底（保持数值稳定与合理区间）
-  let finalProb = Math.max(0.02, Math.min(0.95, prob));
+  // 极罕见边界兜底（保持数值稳定，允许必出概率 1.0 不被强压至 0.95）
+  let finalProb = Math.max(0.02, Math.min(1, prob));
   if (needsSpecificGender) {
     finalProb = Math.max(0.015, finalProb * 0.5);
   }
@@ -847,6 +867,8 @@ export function solveBreedingCore(
       if (sp.combiRank >= SENTINEL_COMBI_RANK_THRESHOLD) continue;
       const hasMale = statesBySpecies[spIdx].some((s) => s.gender === 'Male');
       const hasFemale = statesBySpecies[spIdx].some((s) => s.gender === 'Female');
+      // 玩家完全未持有目标物种时，不注入野生目标自交废路线（仅当已有目标某性别时允许补抓异性）
+      if (spIdx === targetIdx && !hasMale && !hasFemale) continue;
       if (!hasMale || !hasFemale) {
         statesBySpecies[spIdx].push({
           id: nextStateId++,
@@ -892,7 +914,10 @@ export function solveBreedingCore(
     isFinalStep: boolean
   ): SearchState | null {
     if (!gendersCompatible(a.gender, b.gender)) return null;
-    // 禁止单只 G0 实体自己和自己配种
+    // 禁止单只 G0 实体或单只孵化中间子代（generation > 0）自己和自己配种
+    if (a.id === b.id && (a.generation > 0 || Boolean(a.sourcePal))) {
+      return null;
+    }
     if (a.sourcePal && b.sourcePal && a.sourcePal.instanceId === b.sourcePal.instanceId) {
       return null;
     }
@@ -954,8 +979,8 @@ export function solveBreedingCore(
       const sameSpecies = edge.parentAIdx === edge.parentBIdx;
       for (let i = 0; i < listA.length; i++) {
         const stA = listA[i];
-        // 允许野生白板种（无 sourcePal）同种自配，禁止单只 G0 实体自配
-        const jStart = sameSpecies ? (stA.sourcePal ? i + 1 : i) : 0;
+        // 仅允许 G0 野生白板模板（generation === 0 且无 sourcePal）同种自配，禁止实体或孵化中间子代自配
+        const jStart = sameSpecies ? (stA.generation === 0 && !stA.sourcePal ? i : i + 1) : 0;
         for (let j = jStart; j < listB.length; j++) {
           const stB = listB[j];
           // 必须至少有一侧是 gen - 1 代，才能真正构成第 gen 代方案
@@ -1061,16 +1086,28 @@ export function solveBreedingCore(
           const sameSp = edge.parentAIdx === edge.parentBIdx;
           for (let i = 0; i < listA.length; i++) {
             const stA = listA[i];
-            const jStart = sameSp ? i + 1 : 0;
+            const jStart = sameSp ? (stA.generation === 0 && !stA.sourcePal ? i : i + 1) : 0;
             for (let j = jStart; j < listB.length; j++) {
               const stB = listB[j];
               if (Math.max(stA.generation, stB.generation) !== gen - 1) continue;
-              // 至少推进词条或产出新物种，跳过原地空转
+              // 倒数第二代同样严格校验性别限定特殊配方（如 暗巫猫×火绒狐）
+              if (
+                (edge.requiredParentAGender && stA.gender !== 'Any' && stA.gender !== edge.requiredParentAGender) ||
+                (edge.requiredParentBGender && stB.gender !== 'Any' && stB.gender !== edge.requiredParentBGender)
+              ) {
+                continue;
+              }
+              // 至少推进词条、产出新物种，或补齐可刷任意性别的中间种（防库存仅剩单一性别导致无解）
               const combinedMask = stA.mask | stB.mask;
               const improvesPassives = combinedMask > stA.mask && combinedMask > stB.mask;
-              const createsMissingSp =
-                !ownedSpeciesSet.has(childSp) ||
-                !statesBySpecies[childSp].some((x) => x.mask === combinedMask && x.wildSpeciesIds.length === 0);
+              const sameMaskOwned = statesBySpecies[childSp].filter(
+                (x) => x.mask === combinedMask && x.wildSpeciesIds.length === 0
+              );
+              const alreadyHasAnyGender =
+                sameMaskOwned.some((x) => x.gender === 'Any') ||
+                (sameMaskOwned.some((x) => x.gender === 'Male') &&
+                  sameMaskOwned.some((x) => x.gender === 'Female'));
+              const createsMissingSp = !ownedSpeciesSet.has(childSp) || !alreadyHasAnyGender;
               if (!improvesPassives && !createsMissingSp) continue;
 
               nodesExpanded++;

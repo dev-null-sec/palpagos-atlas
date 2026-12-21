@@ -722,7 +722,7 @@ const isPartialPassiveResult = computed(() =>
         <span class="wb-sep">·</span>
         <span><b>{{ gameData.species.length }}</b> {{ isZh ? '物种配方' : 'Species' }}</span>
         <span class="wb-sep">·</span>
-        <span><b>{{ gameData.uniqueCombos.length }}</b> {{ isZh ? '固定组合' : 'Unique Combos' }}</span>
+        <span><b>{{ breedingIndex.uniqueCombosResolved.length }}</b> {{ isZh ? '固定组合' : 'Unique Combos' }}</span>
       </div>
     </div>
 

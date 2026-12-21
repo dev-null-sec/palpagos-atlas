@@ -41,14 +41,14 @@ const COMBAT_PASSIVE_WEIGHTS: Record<string, number> = {
   Deffence_up2_2: 14,
   Rare: 14,
   PAL_ALLAttack_up1: 10,
-  CoolTimeReduction_Up_0: 12,
+  CoolTimeReduction_Up_2: 12,
 };
 
 const WORK_PASSIVE_WEIGHTS: Record<string, number> = {
   WorldTree_CraftSpeed: 42,
   CraftSpeed_up3: 38,
   CraftSpeed_up2: 28,
-  PAL_corporate_slave: 22,
+  PAL_CorporateSlave: 22,
   Vampire: 24,
   Nocturnal: 20,
   CraftSpeed_up1: 14,

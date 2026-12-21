@@ -44,6 +44,18 @@ const emit = defineEmits<{
 const isZh = computed(() => props.lang === 'zh');
 
 const speciesMap = computed(() => new Map(props.gameData.species.map((s) => [s.id, s])));
+const speciesLowerSet = computed(() => new Set(props.gameData.species.map((s) => s.id.toLowerCase())));
+const captureCountLower = computed(() => {
+  const m = new Map<string, number>();
+  for (const [k, v] of Object.entries(props.player.palCaptureCounts ?? {})) {
+    const low = k.toLowerCase();
+    m.set(low, Math.max(m.get(low) ?? 0, v));
+  }
+  return m;
+});
+function getCaptureCount(speciesId: string): number {
+  return props.player.palCaptureCounts[speciesId] ?? captureCountLower.value.get(speciesId.toLowerCase()) ?? 0;
+}
 
 const relicMarkers = computed(() => props.gameData.markers.filter((m) => m.type === 'lifmunk_effigy'));
 const obtainedRelicGuidSet = computed(
@@ -64,17 +76,17 @@ const nearTwelveSpecies = computed(() => {
     .filter((s) => !props.techFilterEnabled || (s.unlockTechLevel ?? 1) <= props.player.level + 5)
     .map((s) => ({
       species: s,
-      count: props.player.palCaptureCounts[s.id] ?? 0,
+      count: getCaptureCount(s.id),
     }))
     .filter((row) => row.count > 0 && row.count < 12)
     .sort((a, b) => b.count - a.count);
 });
 
-const guildCamps = computed(() =>
-  props.guild
-    ? props.save.baseCamps.filter((b) => b.guildId === props.guild?.guildId)
-    : props.save.baseCamps
-);
+const guildCamps = computed(() => {
+  if (!props.guild) return props.save.baseCamps;
+  const gLower = props.guild.guildId.toLowerCase();
+  return props.save.baseCamps.filter((b) => b.guildId.toLowerCase() === gLower);
+});
 
 const ownedSchematicSet = computed(() => {
   const set = new Set<string>(props.player.ownedSchematicItemIds);
@@ -100,7 +112,11 @@ const schematicPct = computed(() =>
 );
 const ownedUniqueSpeciesCount = computed(() => {
   const set = new Set<string>();
-  for (const p of props.save.pals) set.add(p.speciesId.toLowerCase());
+  const valid = speciesLowerSet.value;
+  for (const p of props.save.pals) {
+    const low = p.speciesId.toLowerCase();
+    if (valid.has(low)) set.add(low);
+  }
   return set.size;
 });
 const speciesCoveragePct = computed(() =>

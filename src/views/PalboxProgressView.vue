@@ -390,6 +390,11 @@ const condensationSummary = computed(() => {
       nonFourWeight.set(key, (nonFourWeight.get(key) ?? 0) + (STAR_EQUIV_COUNT[star] ?? 1));
     }
   }
+  const captureLower = new Map<string, number>();
+  for (const [k, v] of Object.entries(props.player.palCaptureCounts ?? {})) {
+    const low = k.toLowerCase();
+    captureLower.set(low, Math.max(captureLower.get(low) ?? 0, v));
+  }
   return props.gameData.species
     .map((s) => {
       const owned = counts.get(s.id) ?? 0;
@@ -400,7 +405,7 @@ const condensationSummary = computed(() => {
         owned,
         fourStarCount,
         leftForNext4Star: Math.max(0, 117 - weight),
-        captured: props.player.palCaptureCounts[s.id] ?? 0,
+        captured: props.player.palCaptureCounts[s.id] ?? captureLower.get(s.id.toLowerCase()) ?? 0,
       };
     })
     .filter((x) => x.owned > 0 || x.captured > 0);

@@ -84,9 +84,26 @@ test('predictBreedingChild & findAllParentPairsForTarget: 特殊固定配方与�
   const catFoxChildren = new Set(catFox.genderSpecificOutcomes.map((g) => g.child.id));
   assert.ok(catFoxChildren.has('FoxMage_Dark') && catFoxChildren.has('CatMage_Fire'));
   const foxDarkParents = findAllParentPairsForTarget('FoxMage_Dark', index, {});
-  assert.ok(foxDarkParents.some((p) => p.isUnique && p.a.id === 'CatMage' && p.b.id === 'FoxMage'));
+  const foxDarkCatFoxRows = foxDarkParents.filter(
+    (p) => (p.a.id === 'CatMage' && p.b.id === 'FoxMage') || (p.a.id === 'FoxMage' && p.b.id === 'CatMage')
+  );
+  assert.equal(foxDarkCatFoxRows.length, 1, '幽巫狐反向配方中 暗巫猫×火绒狐 不得出现重复无性别行');
+  assert.ok(foxDarkCatFoxRows[0].isUnique && foxDarkCatFoxRows[0].parentAGender && foxDarkCatFoxRows[0].parentBGender);
   const catFireParents = findAllParentPairsForTarget('CatMage_Fire', index, {});
   assert.ok(catFireParents.some((p) => p.isUnique && p.a.id === 'CatMage' && p.b.id === 'FoxMage'));
+
+  // 大小写不敏感库存统计（如 BluePlatypus 命中图鉴键 Blueplatypus）
+  const ciPairs = findAllParentPairsForTarget('Blueplatypus', index, { BluePlatypus: 2 });
+  const selfDuck = ciPairs.find((p) => p.a.id === 'Blueplatypus' && p.b.id === 'Blueplatypus');
+  assert.ok(selfDuck && selfDuck.ownedA === 2 && selfDuck.ownedPairScore === 2, 'ownedCounts 查表应大小写不敏感');
+
+  // 帕鲁手术台 1.1 芯片归属回归（含 8 枚补齐芯片与游泳健将/悠然泳姿纠偏）
+  assert.equal(getPassiveAcquisition({ id: 'SwimSpeed_up_1', tier: 'white' }).channel, 'surgery_default');
+  assert.equal(getPassiveAcquisition({ id: 'SwimSpeed_up_2', tier: 'gold' }).channel, 'surgery_arena');
+  assert.equal(getPassiveAcquisition({ id: 'SalePrice_Up_1', tier: 'gold' }).channel, 'surgery_arena');
+  assert.equal(getPassiveAcquisition({ id: 'SalePrice_Up_2', tier: 'gold' }).channel, 'surgery_default');
+  assert.equal(getPassiveAcquisition({ id: 'TrainerATK_UP_1', tier: 'gold' }).channel, 'surgery_bounty');
+  assert.equal(getPassiveAcquisition({ id: 'ReloadSpeedUp_Passive', tier: 'gold' }).channel, 'surgery_arena');
 
   // 校准后的实机性别比抽检（三方一致）
   const spById = new Map(gameData.species.map((s) => [s.id, s]));
