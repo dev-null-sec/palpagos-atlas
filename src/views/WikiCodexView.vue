@@ -12,7 +12,7 @@ import {
   Swords,
 } from 'lucide-vue-next';
 import type { ActiveSkillDef, GameDataBundle, PalElementType, PalSpecies, PassiveRankTier, WorkSuitabilityType } from '@/contracts/game-data';
-import type { ParsedPalInstance, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
+import type { GuildSummary, ParsedPalInstance, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
 import { buildSpeciesLookup } from '@/workers/base-audit.core';
 import {
   createBreedingIndex,
@@ -39,6 +39,7 @@ import {
   WORK_BOOK_CHANNEL_EN,
 } from '@/i18n/data-en';
 import { useToast } from '@/utils/toast';
+import { matchesLocalizedSearch } from '@/utils/search-match';
 import PalAvatar from '@/components/PalAvatar.vue';
 import PalElementIcons from '@/components/PalElementIcons.vue';
 import PassiveBadge from '@/components/PassiveBadge.vue';
@@ -54,6 +55,7 @@ import {
 const props = defineProps<{
   save: ParsedSaveContract;
   player: PlayerProgressSummary;
+  guild?: GuildSummary;
   gameData: GameDataBundle;
   initialSpeciesId?: string;
   initialItemId?: string;
@@ -373,11 +375,7 @@ function getPalWorkScore(sp: PalSpecies): number {
 }
 
 const filteredSpecies = computed(() => {
-  const tokens = palSearch.value
-    .trim()
-    .toLowerCase()
-    .split(/\s+/)
-    .filter(Boolean);
+  const kw = palSearch.value.trim();
   const elSel = palElementFilters.value;
   const wkSel = palWorkFilters.value;
   const rows = props.gameData.species.filter((sp) => {
@@ -388,9 +386,16 @@ const filteredSpecies = computed(() => {
       return false;
     }
     if (palIncompleteTwelveOnly.value && getCaptureCount(sp.id) >= 12) return false;
-    if (tokens.length === 0) return true;
-    const hay = `${sp.zukanIndex} #${sp.zukanIndex} ${sp.id} ${sp.nameZh} ${sp.nameEn} ${sp.partnerSkillNameZh ?? ''} ${sp.partnerSkillNameEn ?? ''}`.toLowerCase();
-    return tokens.every((t) => hay.includes(t));
+    if (!kw) return true;
+    return matchesLocalizedSearch(
+      kw,
+      {
+        zh: [sp.nameZh, sp.partnerSkillNameZh],
+        en: [sp.nameEn, sp.partnerSkillNameEn],
+        common: [sp.zukanIndex, `#${sp.zukanIndex}`],
+      },
+      props.lang
+    );
   });
 
   return [...rows].sort((a, b) => {
@@ -534,13 +539,26 @@ const ownedPassiveCountMap = computed(() => {
 });
 
 const filteredPassives = computed(() => {
-  const kw = passiveSearch.value.trim().toLowerCase();
+  const kw = passiveSearch.value.trim();
   const rows = props.gameData.passives.filter((p) => {
     if (passiveTierFilter.value !== 'all' && p.tier !== passiveTierFilter.value) return false;
     if (!matchesPassiveAcquisitionFilter(p, passiveSourceFilter.value)) return false;
     if (!kw) return true;
     const acq = getPassiveAcquisition(p);
-    return `${p.nameZh} ${p.nameEn} ${stripUeRichText(p.descZh)} ${stripUeRichText(p.descEn ?? '')} ${p.id} ${acq.shortTagZh} ${acq.methodZh}`.toLowerCase().includes(kw);
+    return matchesLocalizedSearch(
+      kw,
+      {
+        zh: [p.nameZh, acq.shortTagZh],
+        zhDesc: [stripUeRichText(p.descZh), acq.methodZh],
+        en: [
+          p.nameEn,
+          stripUeRichText(p.descEn ?? ''),
+          PASSIVE_ACQ_CHANNEL_EN[acq.channel]?.shortTag,
+          PASSIVE_ACQ_BOSS_EN[p.id] ?? PASSIVE_ACQ_CHANNEL_EN[acq.channel]?.method,
+        ],
+      },
+      props.lang
+    );
   });
   return [...rows].sort((a, b) => {
     if (passiveSortBy.value === 'owned_desc') {
@@ -588,7 +606,7 @@ const showActiveSkillModal = ref(false);
 const skillModalOpenedFromPal = ref(false);
 
 const filteredActiveSkills = computed<ActiveSkillDef[]>(() => {
-  const kw = activeSearch.value.trim().toLowerCase();
+  const kw = activeSearch.value.trim();
   const rows = (props.gameData.activeSkills ?? []).filter((s) => {
     if (activeElementFilter.value !== 'all' && s.element !== activeElementFilter.value) {
       return false;
@@ -602,7 +620,15 @@ const filteredActiveSkills = computed<ActiveSkillDef[]>(() => {
       if (ACTIVE_SKILL_META_MAP.get(s.id)?.tier !== 'trap') return false;
     }
     if (!kw) return true;
-    return `${s.nameZh} ${s.nameEn} ${s.descZh} ${s.descEn ?? ''} ${s.id}`.toLowerCase().includes(kw);
+    return matchesLocalizedSearch(
+      kw,
+      {
+        zh: [s.nameZh],
+        zhDesc: [s.descZh],
+        en: [s.nameEn, s.descEn],
+      },
+      props.lang
+    );
   });
   return [...rows].sort((a, b) => {
     if (activeSortBy.value === 'ct_asc') {
@@ -707,7 +733,7 @@ const learnersOfSelectedSkill = computed(() => {
             size="small"
             clearable
             style="width: 260px;"
-            :placeholder="isZh ? '搜名称 / 编号 / 伙伴技能...' : 'Search Pal / # / Partner Skill…'"
+            :placeholder="isZh ? '搜帕鲁名 / 拼音 / 编号 / 伙伴技…' : 'Search Pal / # / Partner Skill…'"
             @update:value="paldexPage = 1"
           >
             <template #prefix><Search :size="13" /></template>
@@ -901,6 +927,9 @@ const learnersOfSelectedSkill = computed(() => {
       <ItemCodexTab
         :extra="extraData"
         :loading="extraLoading"
+        :save="save"
+        :player="player"
+        :guild="guild"
         :game-data="gameData"
         :species-map="speciesMap"
         :initial-item-id="focusedItemTargetId"

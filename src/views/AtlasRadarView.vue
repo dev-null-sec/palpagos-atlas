@@ -23,6 +23,7 @@ import type { BaseCampSummary, ParsedSaveContract, PlayerProgressSummary } from 
 import { groupMarkersByFastTravel } from '@/services/workbench-engine';
 import { formatBaseCampName } from '@/utils/display-names';
 import { useToast } from '@/utils/toast';
+import { matchesLocalizedSearch, startsWithLocalizedSearch } from '@/utils/search-match';
 
 const props = defineProps<{
   save: ParsedSaveContract;
@@ -757,17 +758,23 @@ function isCollected(m: MapMarker): boolean {
 }
 
 const quickSearchMatches = computed(() => {
-  const kw = quickSearch.value.trim().toLowerCase();
+  const kw = quickSearch.value.trim();
   if (!kw) return [];
-  const tokens = kw.split(/\s+/).filter(Boolean);
   return props.gameData.markers
-    .filter((m) => {
-      const hay = `${m.nameZh} ${m.nameEn ?? ''} ${m.regionZh} ${m.regionEn ?? ''} ${markerTypeLabel(m.type)} ${m.gameX},${m.gameY}`.toLowerCase();
-      return tokens.every((t) => hay.includes(t));
-    })
+    .filter((m) =>
+      matchesLocalizedSearch(
+        kw,
+        {
+          zh: [m.nameZh, m.regionZh, isZh.value ? markerTypeLabel(m.type) : undefined],
+          en: [m.nameEn, m.regionEn, !isZh.value ? markerTypeLabel(m.type) : undefined],
+          common: [`${m.gameX},${m.gameY}`, `${Math.round(m.gameX)},${Math.round(m.gameY)}`],
+        },
+        props.lang
+      )
+    )
     .sort((a, b) => {
-      const aExact = a.nameZh.toLowerCase().startsWith(kw) ? 0 : 1;
-      const bExact = b.nameZh.toLowerCase().startsWith(kw) ? 0 : 1;
+      const aExact = startsWithLocalizedSearch(kw, a.nameZh, a.nameEn, props.lang) ? 0 : 1;
+      const bExact = startsWithLocalizedSearch(kw, b.nameZh, b.nameEn, props.lang) ? 0 : 1;
       if (aExact !== bExact) return aExact - bExact;
       const aSameLayer = (mapLayer.value === 'tree') === (a.regionEn === 'World Tree') ? 0 : 1;
       const bSameLayer = (mapLayer.value === 'tree') === (b.regionEn === 'World Tree') ? 0 : 1;
@@ -919,11 +926,19 @@ const fastTravelMarkers = computed(() =>
 );
 
 const groupedStops = computed(() => {
-  const kw = routeSearch.value.trim().toLowerCase();
+  const kw = routeSearch.value.trim();
   const targetMarkers = visibleMarkers.value.filter((m) => {
     if (m.type === 'fast_travel') return false;
     if (!kw) return true;
-    return `${m.nameZh} ${m.regionZh} ${m.gameX},${m.gameY}`.toLowerCase().includes(kw);
+    return matchesLocalizedSearch(
+      kw,
+      {
+        zh: [m.nameZh, m.regionZh],
+        en: [m.nameEn, m.regionEn],
+        common: [`${m.gameX},${m.gameY}`, `${Math.round(m.gameX)},${Math.round(m.gameY)}`],
+      },
+      props.lang
+    );
   });
   return groupMarkersByFastTravel({
     includeTypes: selectedTypes.value,

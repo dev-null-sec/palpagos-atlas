@@ -4,6 +4,7 @@ import { NButton, NInput, NModal, NPagination, NSelect, NSwitch, NTag } from 'na
 import { ArrowUpDown, Check, Lock, RotateCcw, Search, Trash2, X } from 'lucide-vue-next';
 import type { PassiveRankTier, PassiveSkill } from '@/contracts/game-data';
 import { stripUeRichText } from '@/utils/display-names';
+import { matchesLocalizedSearch } from '@/utils/search-match';
 import PassiveBadge from '@/components/PassiveBadge.vue';
 
 const props = withDefaults(
@@ -70,7 +71,7 @@ const TIER_ORDER: Record<PassiveRankTier, number> = {
 };
 
 const filteredPassives = computed(() => {
-  const kw = keyword.value.trim().toLowerCase();
+  const kw = keyword.value.trim();
   return [...props.passives]
     .filter((p) => {
       if (p.nonBreedable && !props.selectedIds.includes(p.id)) return false;
@@ -78,8 +79,15 @@ const filteredPassives = computed(() => {
       if (tagFilter.value !== 'all' && !p.tags.includes(tagFilter.value)) return false;
       if (ownedOnly.value && (props.ownedPassiveCounts[p.id] ?? 0) <= 0) return false;
       if (!kw) return true;
-      const hay = `${p.nameZh} ${p.nameEn} ${stripUeRichText(p.descZh)} ${stripUeRichText(p.descEn ?? '')} ${p.id}`.toLowerCase();
-      return hay.includes(kw);
+      return matchesLocalizedSearch(
+        kw,
+        {
+          zh: [p.nameZh],
+          zhDesc: [stripUeRichText(p.descZh)],
+          en: [p.nameEn, stripUeRichText(p.descEn ?? '')],
+        },
+        props.lang
+      );
     })
     .sort((a, b) => {
       const aSel = props.selectedIds.includes(a.id) ? 0 : 1;

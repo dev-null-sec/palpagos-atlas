@@ -56,6 +56,15 @@ pub struct GuildSummary {
     pub admin_player_uid: String,
     pub member_player_uids: Vec<String>,
     pub base_camp_ids: Vec<String>,
+    /// 1.1 帕鲁工作研究所进度（仅保留 work_amount > 0 的研究条目：`researchId -> workAmount`）
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub lab_research_progress: BTreeMap<String, f32>,
+    /// 当前正在进行的研究 ID（来自 GuildExtraSaveDataMap.Lab.RawData）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current_lab_research_id: Option<String>,
+    /// 公会共享储物箱（GuildItemStorage）内的非设计图物品汇总数量
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub guild_chest_item_counts: BTreeMap<String, u32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -100,6 +109,9 @@ pub struct PlayerProgressSummary {
     pub quest_progress: HashMap<String, QuestStepProgress>,
     pub pal_capture_counts: HashMap<String, i32>,
     pub owned_schematic_item_ids: Vec<String>,
+    /// 玩家个人背包/随身容器中的非设计图物品汇总数量
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub inventory_item_counts: BTreeMap<String, u32>,
     pub guild_id: Option<String>,
 }
 
@@ -172,6 +184,9 @@ pub struct BaseCampSummary {
     pub worker_pal_ids: Vec<String>,
     pub facilities: Vec<BasePlacedObject>,
     pub stored_schematic_item_ids: Vec<String>,
+    /// 据点储物箱/饲料箱/冰箱内扫描到的非设计图物品汇总数量
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub stored_item_counts: BTreeMap<String, u32>,
     pub pal_bed_count: u32,
     pub hot_spring_count: u32,
     pub food_box_count: u32,

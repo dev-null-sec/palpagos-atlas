@@ -5,8 +5,8 @@ use pal_save_core::gvas::{
     format_ue_guid_upper, ue_ticks_to_iso8601, ue_to_game_coords, ue_to_pixel,
 };
 use pal_save_core::rawdata::{
-    parse_character_container_slot_rawdata, parse_guild_rawdata, parse_item_slot_static_id,
-    parse_save_parameter_props,
+    parse_character_container_slot_rawdata, parse_guild_lab_rawdata, parse_guild_rawdata,
+    parse_item_slot_entry, parse_item_slot_static_id, parse_save_parameter_props,
 };
 use pal_save_core::{
     parse_level_sav_only, parse_save_bundle, ParseError, PlayerSavInput, SaveBundleInput,
@@ -1208,4 +1208,220 @@ fn hot_spring_variants_spa3_and_ancient_spa_are_counted() {
     assert_eq!(out.base_camps.len(), 1);
     assert_eq!(out.base_camps[0].hot_spring_count, 4);
     assert_eq!(out.base_camps[0].pal_bed_count, 1);
+}
+
+#[test]
+fn lab_research_and_inventory_counts_are_parsed_and_isolated() {
+    // 1. 直接单测 parse_guild_lab_rawdata 二进制布局
+    let mut lab_raw = Vec::new();
+    lab_raw.extend_from_slice(&3u32.to_le_bytes());
+    push_fstring_ascii(&mut lab_raw, "Mining1");
+    lab_raw.extend_from_slice(&2000.0f32.to_le_bytes());
+    push_fstring_ascii(&mut lab_raw, "Mining4");
+    lab_raw.extend_from_slice(&15000.0f32.to_le_bytes());
+    push_fstring_ascii(&mut lab_raw, "Mining1_5");
+    lab_raw.extend_from_slice(&450.5f32.to_le_bytes());
+    push_fstring_ascii(&mut lab_raw, "Mining1_5");
+    lab_raw.extend_from_slice(&0u32.to_le_bytes());
+
+    let (prog, cur) = parse_guild_lab_rawdata(&lab_raw).expect("lab rawdata 应解析成功");
+    assert_eq!(prog.len(), 3);
+    assert_eq!(prog.get("Mining1").copied(), Some(2000.0));
+    assert_eq!(prog.get("Mining4").copied(), Some(15000.0));
+    assert_eq!(prog.get("Mining1_5").copied(), Some(450.5));
+    assert_eq!(cur.as_deref(), Some("Mining1_5"));
+
+    // 2. 直接单测 parse_item_slot_entry（2026 RawData + 旧版 GVAS ItemId/StackCount 双布局）
+    let mut modern_slot = Vec::new();
+    modern_slot.extend_from_slice(&0u32.to_le_bytes()); // slot_index
+    modern_slot.extend_from_slice(&42u32.to_le_bytes()); // stack_count
+    push_fstring_ascii(&mut modern_slot, "Cake");
+    modern_slot.extend_from_slice(&[0u8; 16]); // dynamic_item_id
+    assert_eq!(
+        parse_item_slot_entry(None, None, Some(&modern_slot)),
+        Some(("Cake".to_string(), 42))
+    );
+
+    let mut legacy_item_id = Vec::new();
+    let mut sid_val = Vec::new();
+    push_fstring_ascii(&mut sid_val, "CrudeOil");
+    push_prop_plain(&mut legacy_item_id, "StaticId", "NameProperty", &sid_val);
+    push_none(&mut legacy_item_id);
+    assert_eq!(
+        parse_item_slot_entry(Some(&legacy_item_id), Some(180), None),
+        Some(("CrudeOil".to_string(), 180))
+    );
+
+    // 3. 合成完整 Level.sav + Player.sav：验证公会研究所、公会箱、据点箱、玩家背包各自归属，且野外未开宝箱不混入库存
+    let guild_id = guid_from_u32s(0x8100, 0, 0, 1);
+    let player_uid = guid_from_u32s(0x0000, 0, 0, 1);
+    let base_id = guid_from_u32s(0x8200, 0, 0, 1);
+    let base_cid = guid_from_u32s(0x8300, 0, 0, 1);
+    let guild_chest_cid = guid_from_u32s(0x8300, 0, 0, 2);
+    let player_bag_cid = guid_from_u32s(0x8300, 0, 0, 3);
+    let wild_chest_cid = guid_from_u32s(0x8300, 0, 0, 9);
+
+    let mut wsd = Vec::new();
+
+    // GroupSaveDataMap (v1 guild layout)
+    let mut g_raw = Vec::new();
+    g_raw.extend_from_slice(&guild_id);
+    push_fstring_ascii(&mut g_raw, "TestGuild");
+    g_raw.extend_from_slice(&0u32.to_le_bytes()); // handle_count
+    g_raw.push(0); // org_type
+    g_raw.extend_from_slice(&1u32.to_le_bytes()); // base_camp_ids len
+    g_raw.extend_from_slice(&base_id);
+    g_raw.extend_from_slice(&10i32.to_le_bytes()); // base_camp_level
+    g_raw.extend_from_slice(&0u32.to_le_bytes()); // map_object_ids len
+    push_fstring_ascii(&mut g_raw, "TestGuild");
+    g_raw.extend_from_slice(&player_uid); // admin
+    g_raw.extend_from_slice(&1u32.to_le_bytes()); // player_cnt
+    g_raw.extend_from_slice(&player_uid);
+    g_raw.extend_from_slice(&0i64.to_le_bytes());
+    push_fstring_ascii(&mut g_raw, "Tester");
+    let mut grp_entry = Vec::new();
+    grp_entry.extend_from_slice(&guild_id);
+    push_prop_enum(&mut grp_entry, "GroupType", "EPalGroupType", "EPalGroupType::Guild");
+    push_prop_byte_array(&mut grp_entry, "RawData", &g_raw);
+    push_none(&mut grp_entry);
+    push_prop_map(&mut wsd, "GroupSaveDataMap", "StructProperty", "StructProperty", 1, &grp_entry);
+
+    // GuildExtraSaveDataMap (GuildItemStorage + Lab)
+    let mut ge_entry = Vec::new();
+    ge_entry.extend_from_slice(&guild_id);
+    let mut gis_struct = Vec::new();
+    let mut gis_raw = Vec::new();
+    gis_raw.extend_from_slice(&guild_chest_cid);
+    gis_raw.extend_from_slice(&0u32.to_le_bytes());
+    push_prop_byte_array(&mut gis_struct, "RawData", &gis_raw);
+    push_none(&mut gis_struct);
+    push_prop_struct(&mut ge_entry, "GuildItemStorage", "PalGuildItemStorage", &gis_struct);
+    let mut lab_struct = Vec::new();
+    push_prop_byte_array(&mut lab_struct, "RawData", &lab_raw);
+    push_none(&mut lab_struct);
+    push_prop_struct(&mut ge_entry, "Lab", "PalGuildLab", &lab_struct);
+    push_none(&mut ge_entry);
+    push_prop_map(&mut wsd, "GuildExtraSaveDataMap", "StructProperty", "StructProperty", 1, &ge_entry);
+
+    // BaseCampSaveData
+    let mut bc_body = Vec::new();
+    bc_body.extend_from_slice(&base_id);
+    let mut bc_raw = Vec::new();
+    bc_raw.extend_from_slice(&base_id);
+    push_fstring_ascii(&mut bc_raw, "MainBase");
+    bc_raw.push(1);
+    push_ftransform(&mut bc_raw, 0.0, 0.0, 0.0);
+    bc_raw.extend_from_slice(&3500.0f32.to_le_bytes());
+    bc_raw.extend_from_slice(&guild_id);
+    push_ftransform(&mut bc_raw, 0.0, 0.0, 0.0);
+    bc_raw.extend_from_slice(&[0u8; 16]);
+    push_prop_byte_array(&mut bc_body, "RawData", &bc_raw);
+    push_none(&mut bc_body);
+    push_prop_map(&mut wsd, "BaseCampSaveData", "StructProperty", "StructProperty", 1, &bc_body);
+
+    // MapObjectSaveData: 1 chest attached to base_id with base_cid
+    let mut chest_mo = Vec::new();
+    let mut oid_s = Vec::new();
+    push_fstring_ascii(&mut oid_s, "ItemChest_04");
+    push_prop_plain(&mut chest_mo, "MapObjectId", "NameProperty", &oid_s);
+    let mut mraw = Vec::new();
+    mraw.extend_from_slice(&guid_from_u32s(0x8400, 0, 0, 1));
+    mraw.extend_from_slice(&[0u8; 16]);
+    mraw.extend_from_slice(&base_id);
+    mraw.extend_from_slice(&guild_id);
+    mraw.extend_from_slice(&1000i32.to_le_bytes());
+    mraw.extend_from_slice(&1000i32.to_le_bytes());
+    push_ftransform(&mut mraw, 0.0, 0.0, 0.0);
+    let mut model = Vec::new();
+    push_prop_byte_array(&mut model, "RawData", &mraw);
+    push_none(&mut model);
+    push_prop_struct(&mut chest_mo, "Model", "PalMapObjectModelSaveData", &model);
+    let mut cm = Vec::new();
+    let mut mod_entry = Vec::new();
+    push_fstring_ascii(&mut mod_entry, "EPalMapObjectConcreteModelModuleType::ItemContainer");
+    let mut ic_mraw = Vec::new();
+    ic_mraw.extend_from_slice(&base_cid);
+    ic_mraw.extend_from_slice(&[0u8; 17]);
+    push_prop_byte_array(&mut mod_entry, "RawData", &ic_mraw);
+    push_none(&mut mod_entry);
+    push_prop_map(&mut cm, "ModuleMap", "EnumProperty", "StructProperty", 1, &mod_entry);
+    push_none(&mut cm);
+    push_prop_struct(&mut chest_mo, "ConcreteModel", "PalMapObjectConcreteModelSaveData", &cm);
+    push_none(&mut chest_mo);
+    push_prop_struct_array(&mut wsd, "MapObjectSaveData", "PalMapObjectSaveData", &[chest_mo]);
+
+    // ItemContainerSaveData: base chest, guild chest, player bag, and an unowned wild treasure chest
+    let make_ic_entry = |cid: [u8; 16], items: &[(&str, u32)]| -> Vec<u8> {
+        let mut entry = Vec::new();
+        push_prop_struct(&mut entry, "ID", "Guid", &cid);
+        push_none(&mut entry);
+        let mut slots = Vec::new();
+        for (idx, (sid, qty)) in items.iter().enumerate() {
+            let mut sraw = Vec::new();
+            sraw.extend_from_slice(&(idx as u32).to_le_bytes());
+            sraw.extend_from_slice(&qty.to_le_bytes());
+            push_fstring_ascii(&mut sraw, sid);
+            sraw.extend_from_slice(&[0u8; 16]);
+            let mut sl = Vec::new();
+            push_prop_byte_array(&mut sl, "RawData", &sraw);
+            push_none(&mut sl);
+            slots.push(sl);
+        }
+        push_prop_struct_array(&mut entry, "Slots", "PalItemSlotSaveData", &slots);
+        push_none(&mut entry);
+        entry
+    };
+    let mut ic_map_body = Vec::new();
+    ic_map_body.extend_from_slice(&make_ic_entry(base_cid, &[("Cake", 15), ("Salad", 200)]));
+    ic_map_body.extend_from_slice(&make_ic_entry(guild_chest_cid, &[("CrudeOil", 500), ("bone", 88)]));
+    ic_map_body.extend_from_slice(&make_ic_entry(player_bag_cid, &[("Money", 12345), ("DogCoin", 50)]));
+    ic_map_body.extend_from_slice(&make_ic_entry(wild_chest_cid, &[("DogCoin", 9999), ("Money", 888888)]));
+    push_prop_map(&mut wsd, "ItemContainerSaveData", "StructProperty", "StructProperty", 4, &ic_map_body);
+    push_none(&mut wsd);
+
+    let mut level_gvas = Vec::new();
+    push_gvas_header(&mut level_gvas, "/Script/Pal.PalWorldSaveGame");
+    push_prop_struct(&mut level_gvas, "worldSaveData", "PalWorldSaveData", &wsd);
+    push_none(&mut level_gvas);
+    level_gvas.extend_from_slice(&0u32.to_le_bytes());
+
+    // Player.sav referencing player_bag_cid
+    let mut psd = Vec::new();
+    push_prop_struct(&mut psd, "PlayerUId", "Guid", &player_uid);
+    let mut inv_info = Vec::new();
+    let mut cid_struct = Vec::new();
+    push_prop_struct(&mut cid_struct, "ID", "Guid", &player_bag_cid);
+    push_none(&mut cid_struct);
+    push_prop_struct(&mut inv_info, "CommonContainerId", "PalContainerId", &cid_struct);
+    push_none(&mut inv_info);
+    push_prop_struct(&mut psd, "InventoryInfo", "PalPlayerInventoryData", &inv_info);
+    push_none(&mut psd);
+    let mut player_gvas = Vec::new();
+    push_gvas_header(&mut player_gvas, "/Script/Pal.PalWorldPlayerSaveGame");
+    push_prop_struct(&mut player_gvas, "SaveData", "PalWorldPlayerSaveData", &psd);
+    push_none(&mut player_gvas);
+    player_gvas.extend_from_slice(&0u32.to_le_bytes());
+
+    let res = parse_save_bundle(&SaveBundleInput {
+        level_sav: Some(&level_gvas),
+        player_savs: vec![PlayerSavInput {
+            file_name: "00000000000000000000000000000001.sav",
+            bytes: &player_gvas,
+        }],
+        ..Default::default()
+    })
+    .unwrap();
+
+    assert_eq!(res.guilds.len(), 1);
+    assert_eq!(res.guilds[0].lab_research_progress.get("Mining4").copied(), Some(15000.0));
+    assert_eq!(res.guilds[0].current_lab_research_id.as_deref(), Some("Mining1_5"));
+    assert_eq!(res.guilds[0].guild_chest_item_counts.get("CrudeOil").copied(), Some(500));
+    assert_eq!(res.guilds[0].guild_chest_item_counts.get("bone").copied(), Some(88));
+    assert_eq!(res.base_camps[0].stored_item_counts.get("Cake").copied(), Some(15));
+    assert_eq!(res.base_camps[0].stored_item_counts.get("Salad").copied(), Some(200));
+    assert_eq!(res.players[0].inventory_item_counts.get("Money").copied(), Some(12345));
+    assert_eq!(res.players[0].inventory_item_counts.get("DogCoin").copied(), Some(50));
+    // 确认野外未开宝箱未混入任何库存
+    assert!(!res.base_camps[0].stored_item_counts.contains_key("DogCoin"));
+    assert!(!res.guilds[0].guild_chest_item_counts.contains_key("DogCoin"));
 }

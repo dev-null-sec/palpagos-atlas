@@ -7,7 +7,7 @@ use crate::gvas::{
 };
 use crate::rawdata::{
     guild_member_name_map, parse_base_camp_rawdata, parse_character_container_slot_rawdata,
-    parse_character_rawdata, parse_guild_rawdata, parse_item_slot_static_id,
+    parse_character_rawdata, parse_guild_lab_rawdata, parse_guild_rawdata, parse_item_slot_entry,
     parse_map_object_model_rawdata, parse_save_parameter_props, parse_worker_director_container_id,
     RawBaseCamp, RawGuild, RawSaveParameter,
 };
@@ -16,7 +16,7 @@ use crate::{
     ParseError, ParseWarning, ParsedPalInstance, ParsedSaveContract, PlayerProgressSummary,
     QuestStepProgress, SaveHealthDiagnostics, SaveWorldMeta, SAVE_SCHEMA_VERSION,
 };
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 /// 单个玩家存档输入（对应 `Players/<PlayerGUID>.sav`）。
 #[derive(Debug, Clone, Copy)]
@@ -98,6 +98,12 @@ struct ParsedLevelData {
     guild_storage_container_to_guild: HashMap<String, String>,
     /// `item_container_id -> Vec<Blueprint_* static_id>`
     blueprint_items_by_container: HashMap<String, Vec<String>>,
+    /// `item_container_id -> (item_static_id -> total_stack_count)`（全部非设计图物品）
+    item_counts_by_container: HashMap<String, BTreeMap<String, u32>>,
+    /// `guild_id -> (research_id -> work_amount)`（仅非零研究条目）
+    guild_lab_progress: HashMap<String, BTreeMap<String, f32>>,
+    /// `guild_id -> current_lab_research_id`
+    guild_current_lab_research: HashMap<String, String>,
     map_object_count: usize,
     dynamic_dropped_item_count: usize,
 }
@@ -126,6 +132,7 @@ fn default_player_summary(player_uid: String) -> PlayerProgressSummary {
         quest_progress: HashMap::new(),
         pal_capture_counts: HashMap::new(),
         owned_schematic_item_ids: Vec::new(),
+        inventory_item_counts: BTreeMap::new(),
         guild_id: None,
     }
 }
@@ -1038,7 +1045,7 @@ fn parse_level_sav(
                             }
                         }
 
-                        // 白名单 5：储物箱轻量扫描（仅提取 Blueprint_* 设计图静态 ID）
+                        // 白名单 5：储物箱轻量扫描（同时提取 Blueprint_* 设计图与非设计图物品库存数量）
                         "ItemContainerSaveData" => {
                             let (count, mut c) = enter_map(&prop)?;
                             for _ in 0..count {
@@ -1049,31 +1056,47 @@ fn parse_level_sav(
                                     }
                                 }
                                 let mut bps: Vec<String> = Vec::new();
+                                let mut counts: BTreeMap<String, u32> = BTreeMap::new();
                                 while let Some(vp) = next_property(&mut c)? {
                                     if vp.name == "Slots" {
                                         let (_st, n, mut sc) = enter_struct_array(&vp)?;
                                         for _ in 0..n {
                                             let mut item_id_struct: Option<&[u8]> = None;
+                                            let mut stack_count: Option<i32> = None;
                                             let mut slot_raw: Option<&[u8]> = None;
                                             while let Some(sp) = next_property(&mut sc)? {
                                                 if sp.name == "ItemId" {
                                                     item_id_struct = Some(sp.payload);
+                                                } else if sp.name == "StackCount" {
+                                                    stack_count = read_prop_i32(&sp).ok();
                                                 } else if sp.name == "RawData" {
                                                     slot_raw = read_byte_array(&sp).ok();
                                                 }
                                             }
-                                            if let Some(static_id) =
-                                                parse_item_slot_static_id(item_id_struct, slot_raw)
-                                            {
+                                            if let Some((static_id, qty)) = parse_item_slot_entry(
+                                                item_id_struct,
+                                                stack_count,
+                                                slot_raw,
+                                            ) {
                                                 if static_id.starts_with("Blueprint_") {
                                                     bps.push(static_id);
+                                                } else if qty > 0 {
+                                                    counts
+                                                        .entry(static_id)
+                                                        .and_modify(|v| *v = v.saturating_add(qty))
+                                                        .or_insert(qty);
                                                 }
                                             }
                                         }
                                     }
                                 }
-                                if !cid.is_empty() && !bps.is_empty() {
-                                    out.blueprint_items_by_container.insert(cid, bps);
+                                if !cid.is_empty() {
+                                    if !bps.is_empty() {
+                                        out.blueprint_items_by_container.insert(cid.clone(), bps);
+                                    }
+                                    if !counts.is_empty() {
+                                        out.item_counts_by_container.insert(cid, counts);
+                                    }
                                 }
                             }
                         }
@@ -1109,7 +1132,7 @@ fn parse_level_sav(
                             }
                         }
 
-                        // 轻量元数据：公会共享储物箱容器 ID（用于设计图查漏不漏公会箱）
+                        // 轻量元数据：公会共享储物箱容器 ID 与帕鲁工作研究所进度（Lab.RawData）
                         "GuildExtraSaveDataMap" => {
                             let (count, mut c) = enter_map(&prop)?;
                             for _ in 0..count {
@@ -1133,6 +1156,26 @@ fn parse_level_sav(
                                                                         guild_id.clone(),
                                                                     );
                                                             }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    } else if vp.name == "Lab" {
+                                        let mut lc = CursorReader::new(vp.payload);
+                                        while let Ok(Some(lp)) = next_property(&mut lc) {
+                                            if lp.name == "RawData" {
+                                                if let Ok(rb) = read_byte_array(&lp) {
+                                                    if let Some((prog, cur)) =
+                                                        parse_guild_lab_rawdata(rb)
+                                                    {
+                                                        if !prog.is_empty() {
+                                                            out.guild_lab_progress
+                                                                .insert(guild_id.clone(), prog);
+                                                        }
+                                                        if let Some(cur_id) = cur {
+                                                            out.guild_current_lab_research
+                                                                .insert(guild_id.clone(), cur_id);
                                                         }
                                                     }
                                                 }
@@ -1326,12 +1369,39 @@ pub fn parse_save_bundle(input: &SaveBundleInput<'_>) -> Result<ParsedSaveContra
             for bc_id in &rg.base_camp_ids {
                 base_camp_level_map.insert(bc_id.clone(), rg.base_camp_level);
             }
+            // 汇总该公会共享储物箱内的物品数量
+            let mut guild_chest_items: BTreeMap<String, u32> = BTreeMap::new();
+            for (cid, counts) in &ld.item_counts_by_container {
+                if ld
+                    .guild_storage_container_to_guild
+                    .get(cid)
+                    .map(|g| g.as_str())
+                    == Some(rg.guild_id.as_str())
+                {
+                    for (k, &v) in counts {
+                        guild_chest_items
+                            .entry(k.clone())
+                            .and_modify(|cur| *cur = cur.saturating_add(v))
+                            .or_insert(v);
+                    }
+                }
+            }
             guilds.push(GuildSummary {
                 guild_id: rg.guild_id.clone(),
                 guild_name: rg.guild_name.clone(),
                 admin_player_uid: rg.admin_player_uid.clone(),
                 member_player_uids: member_uids,
                 base_camp_ids: rg.base_camp_ids.clone(),
+                lab_research_progress: ld
+                    .guild_lab_progress
+                    .get(&rg.guild_id)
+                    .cloned()
+                    .unwrap_or_default(),
+                current_lab_research_id: ld
+                    .guild_current_lab_research
+                    .get(&rg.guild_id)
+                    .cloned(),
+                guild_chest_item_counts: guild_chest_items,
             });
         }
     }
@@ -1392,7 +1462,7 @@ pub fn parse_save_bundle(input: &SaveBundleInput<'_>) -> Result<ParsedSaveContra
         }
     }
 
-    // 将玩家个人背包中的设计图聚合到 player.owned_schematic_item_ids
+    // 将玩家个人背包中的设计图与物品库存分别聚合到 player
     if let Some(ref ld) = level_data {
         let mut player_bps: HashMap<String, BTreeSet<String>> = HashMap::new();
         for (cid, bps) in &ld.blueprint_items_by_container {
@@ -1408,12 +1478,30 @@ pub fn parse_save_bundle(input: &SaveBundleInput<'_>) -> Result<ParsedSaveContra
                 p.owned_schematic_item_ids = bps.into_iter().collect();
             }
         }
+
+        let mut player_items: HashMap<String, BTreeMap<String, u32>> = HashMap::new();
+        for (cid, counts) in &ld.item_counts_by_container {
+            if let Some(uid) = item_container_to_player.get(cid) {
+                let map = player_items.entry(uid.clone()).or_default();
+                for (k, &v) in counts {
+                    map.entry(k.clone())
+                        .and_modify(|cur| *cur = cur.saturating_add(v))
+                        .or_insert(v);
+                }
+            }
+        }
+        for (uid, items) in player_items {
+            if let Some(p) = players_map.get_mut(&uid) {
+                p.inventory_item_counts = items;
+            }
+        }
     }
 
-    // 7. 构建据点列表与据点/公会共享储物箱设计图聚合
+    // 7. 构建据点列表与据点/公会共享储物箱设计图及物品库存聚合
     let mut base_camps_by_id: HashMap<String, BaseCampSummary> = HashMap::new();
     let mut base_camp_order: Vec<String> = Vec::new();
     let mut base_bps: HashMap<String, BTreeSet<String>> = HashMap::new();
+    let mut base_items: HashMap<String, BTreeMap<String, u32>> = HashMap::new();
     let mut guild_chest_bps: HashMap<String, BTreeSet<String>> = HashMap::new();
 
     if let Some(ref ld) = level_data {
@@ -1427,6 +1515,16 @@ pub fn parse_save_bundle(input: &SaveBundleInput<'_>) -> Result<ParsedSaveContra
                 let set = guild_chest_bps.entry(gid.clone()).or_default();
                 for bp in bps {
                     set.insert(bp.clone());
+                }
+            }
+        }
+        for (cid, counts) in &ld.item_counts_by_container {
+            if let Some(bc_id) = ld.item_container_to_base.get(cid) {
+                let map = base_items.entry(bc_id.clone()).or_default();
+                for (k, &v) in counts {
+                    map.entry(k.clone())
+                        .and_modify(|cur| *cur = cur.saturating_add(v))
+                        .or_insert(v);
                 }
             }
         }
@@ -1463,6 +1561,7 @@ pub fn parse_save_bundle(input: &SaveBundleInput<'_>) -> Result<ParsedSaveContra
                     worker_pal_ids: Vec::new(),
                     facilities: agg.map(|a| a.facilities.clone()).unwrap_or_default(),
                     stored_schematic_item_ids: stored_schematics,
+                    stored_item_counts: base_items.remove(&bc.id).unwrap_or_default(),
                     pal_bed_count: agg.map(|a| a.pal_bed_count).unwrap_or(0),
                     hot_spring_count: agg.map(|a| a.hot_spring_count).unwrap_or(0),
                     food_box_count: agg.map(|a| a.food_box_count).unwrap_or(0),

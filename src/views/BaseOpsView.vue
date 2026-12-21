@@ -535,8 +535,63 @@ const issueCount = computed(
   () => (result.value?.workBreakdown.filter((w) => w.status !== 'ok').length ?? 0)
 );
 
+const labSummary = computed(() => displayResult.value?.labSummary ?? null);
+
+const labTopBonusChips = computed(() => {
+  const lab = labSummary.value;
+  if (!lab) return [] as Array<{ label: string; accent: 'cyan' | 'emerald' | 'gold' | 'purple' }>;
+  const chips: Array<{ label: string; accent: 'cyan' | 'emerald' | 'gold' | 'purple' }> = [];
+  if (lab.oilExtractionBonusPct > 0) {
+    chips.push({
+      label: isZh.value ? `采油速度 +${lab.oilExtractionBonusPct}%` : `Oil Speed +${lab.oilExtractionBonusPct}%`,
+      accent: 'gold',
+    });
+  }
+  if (lab.farmYieldBonusPct > 0) {
+    chips.push({
+      label: isZh.value ? `农田收成 +${lab.farmYieldBonusPct}%` : `Crop Yield +${lab.farmYieldBonusPct}%`,
+      accent: 'emerald',
+    });
+  }
+  if (lab.farmGrowthBonusPct > 0) {
+    chips.push({
+      label: isZh.value ? `农田生长 +${lab.farmGrowthBonusPct}%` : `Crop Growth +${lab.farmGrowthBonusPct}%`,
+      accent: 'emerald',
+    });
+  }
+  if (lab.powerConsumptionReducePct > 0) {
+    chips.push({
+      label: isZh.value ? `据点省电 -${lab.powerConsumptionReducePct}%` : `Power Use -${lab.powerConsumptionReducePct}%`,
+      accent: 'cyan',
+    });
+  }
+  if (lab.expeditionTimeReducePct > 0) {
+    chips.push({
+      label: isZh.value ? `远征省时 -${lab.expeditionTimeReducePct}%` : `Exped. Time -${lab.expeditionTimeReducePct}%`,
+      accent: 'purple',
+    });
+  }
+  if (lab.expeditionRewardBonusPct > 0) {
+    chips.push({
+      label: isZh.value ? `远征奖励 +${lab.expeditionRewardBonusPct}%` : `Exped. Loot +${lab.expeditionRewardBonusPct}%`,
+      accent: 'purple',
+    });
+  }
+  for (const br of lab.branches) {
+    if (br.workSpeedBonusPct > 0) {
+      chips.push({
+        label: isZh.value
+          ? `${getWorkLabel(br.workType, 'zh')} +${br.workSpeedBonusPct}%`
+          : `${getWorkLabel(br.workType, 'en')} +${br.workSpeedBonusPct}%`,
+        accent: 'cyan',
+      });
+    }
+  }
+  return chips;
+});
+
 watch(
-  () => [selectedBaseId.value, focus.value, workGear.value, guildCamps.value, props.gameData.facilities],
+  () => [selectedBaseId.value, focus.value, workGear.value, guildCamps.value, props.guild, props.gameData.facilities],
   async () => {
     const camp = guildCamps.value.find((b) => b.baseCampId === selectedBaseId.value) ?? guildCamps.value[0];
     if (!camp) {
@@ -549,6 +604,7 @@ watch(
       .flatMap((b) => b.workerPalIds);
     result.value = await auditBaseCamp({
       baseCamp: camp,
+      guild: props.guild,
       focus: focus.value,
       workGear: workGear.value,
       candidatePals: props.save.pals,
@@ -686,7 +742,11 @@ watch(
           </div>
           <div class="wb-stat-foot">
             <span class="wb-stat-meta">
-              {{ isZh ? `增益建筑 ${buffWallSummary.built}/${buffWallSummary.total} · 光环 ${auraSummary.active} 项` : `Buffs ${buffWallSummary.built}/${buffWallSummary.total} · Auras ${auraSummary.active}` }}
+              {{
+                isZh
+                  ? `增益 ${buffWallSummary.built}/${buffWallSummary.total} · 光环 ${auraSummary.active}${labSummary?.completedCount ? ` · 研究所 ${labSummary.completedCount}/${labSummary.totalCount}` : ''}`
+                  : `Buffs ${buffWallSummary.built}/${buffWallSummary.total} · Auras ${auraSummary.active}${labSummary?.completedCount ? ` · Lab ${labSummary.completedCount}/${labSummary.totalCount}` : ''}`
+              }}
             </span>
             <span class="wb-stat-action">{{ isZh ? '增益 ↗' : 'Buffs ↗' }}</span>
           </div>
@@ -824,8 +884,10 @@ watch(
             :class="{ 'is-active': activeSubTab === 'buffs' }"
             @click="activeSubTab = 'buffs'"
           >
-            <span>{{ isZh ? '增益建筑与光环' : 'Buffs & Auras' }}</span>
-            <span class="wb-subtab-count">{{ buffWallSummary.built }}/{{ buffWallSummary.total }}</span>
+            <span>{{ isZh ? '增益、研究所与光环' : 'Buffs, Lab & Auras' }}</span>
+            <span class="wb-subtab-count">
+              {{ buffWallSummary.built }}/{{ buffWallSummary.total }}<template v-if="labSummary?.completedCount"> · {{ isZh ? '研' : 'Lab' }} {{ labSummary.completedCount }}</template>
+            </span>
           </button>
           <button
             type="button"
@@ -942,15 +1004,23 @@ watch(
         <!-- 预估每小时产能（无外层大框，平铺 2 列，公式按需展开） -->
         <div style="display: flex; flex-direction: column; gap: 10px;">
           <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
-            <div style="display: flex; align-items: baseline; gap: 10px;">
+            <div style="display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap;">
               <strong style="font-size: 14px; color: #eef2f4;">{{ isZh ? '预估每小时产能' : 'Est. Hourly Output' }}</strong>
               <span class="wb-muted" style="font-size: 12px;">
                 {{
                   isZh
-                    ? `监控台 ${workGear === 'brutal' ? '残酷 1.5×' : workGear === 'hard' ? '卖力 1.25×' : '正常 1.0×'} · 含增益雕像与光环宠`
-                    : `Mode: ${workGear === 'brutal' ? 'Brutal 1.5×' : workGear === 'hard' ? 'Hard 1.25×' : 'Normal 1.0×'} · incl. buff structures & auras`
+                    ? `监控台 ${workGear === 'brutal' ? '残酷 1.5×' : workGear === 'hard' ? '卖力 1.25×' : '正常 1.0×'} · 含增益雕像、研究所与光环宠`
+                    : `Mode: ${workGear === 'brutal' ? 'Brutal 1.5×' : workGear === 'hard' ? 'Hard 1.25×' : 'Normal 1.0×'} · incl. statues, Lab & auras`
                 }}
               </span>
+              <button
+                v-if="labSummary && labSummary.completedCount > 0"
+                type="button"
+                class="wb-res-link-chip tabular-nums"
+                @click="activeSubTab = 'buffs'"
+              >
+                {{ isZh ? `研究所 ${labSummary.completedCount}/${labSummary.totalCount}` : `Lab ${labSummary.completedCount}/${labSummary.totalCount}` }} ↗
+              </button>
             </div>
             <n-button size="tiny" quaternary @click="showFormulas = !showFormulas">
               <template #icon><component :is="showFormulas ? EyeOff : Eye" :size="13" /></template>
@@ -1086,8 +1156,8 @@ watch(
           <div class="wb-muted" style="font-size: 11px; color: var(--wb-dim);">
             {{
               isZh
-                ? '口径说明：计入每矿 3 槽均摊、增益雕像、在岗光环宠、满星 +1/技能书、词条工速、昼夜出勤与监控台档位；未计入研究所已解锁节点加成与寻路卡顿。'
-                : 'Notes: Accounts for 3-slot mines, buff statues, base auras, 4★ +1/Applied Books, work passives, day/night uptime, and monitor mode. Excludes Lab node research & pathing stuck time.'
+                ? '口径说明：计入每矿 3 槽均摊、增益雕像、帕鲁工作研究所永久加成、在岗光环宠、满星 +1/技能书、词条工速、昼夜出勤与监控台档位；未计入寻路卡顿。'
+                : 'Notes: Accounts for 3-slot mines, buff statues, Pal Labor Research Lab bonuses, base auras, 4★ +1/Applied Books, work passives, day/night uptime, and monitor mode. Excludes pathing stuck time.'
             }}
           </div>
         </div>
@@ -1155,6 +1225,101 @@ watch(
                   </div>
                   <div class="wb-muted" style="font-size: 11px; margin-top: 2px; line-height: 1.35;">{{ b.effectZh }}</div>
                   <div v-if="b.noteZh && b.group === 'global'" style="font-size: 10px; color: var(--wb-dim); margin-top: 1px;">{{ b.noteZh }}</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 帕鲁工作研究所进度（全公会共享 · 168 项永久加成实档同步） -->
+          <div
+            v-if="labSummary"
+            style="display: flex; flex-direction: column; gap: 10px; padding-top: 6px; border-top: 1px solid var(--wb-border);"
+          >
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
+              <div class="wb-inline-metrics" style="align-items: center;">
+                <img :src="'./icons/base/buff_lab.webp'" alt="" style="width: 20px; height: 20px; object-fit: contain;" />
+                <strong style="font-size: 14px; color: #eef2f4;">
+                  {{ isZh ? '帕鲁工作研究所进度（全公会永久加成）' : 'Pal Labor Research Lab (Guild Permanent Bonuses)' }}
+                </strong>
+                <span class="tabular-nums">
+                  {{ isZh ? '已完成' : 'Completed' }}
+                  <b style="color: var(--wb-accent);">{{ labSummary.completedCount }}</b> / {{ labSummary.totalCount }}
+                </span>
+              </div>
+              <span v-if="labSummary.currentResearch" class="wb-lab-active-pill tabular-nums">
+                {{
+                  isZh
+                    ? `正在研究：${labSummary.currentResearch.def.nameZh} (${labSummary.currentResearch.progressPct}%)`
+                    : `Researching: ${labSummary.currentResearch.def.nameEn} (${labSummary.currentResearch.progressPct}%)`
+                }}
+              </span>
+              <span v-else class="wb-muted" style="font-size: 11.5px;">
+                {{
+                  labSummary.completedCount > 0
+                    ? (isZh ? '当前无进行中研究项目' : 'No active research queued')
+                    : (isZh ? '尚未开启研究 · 任一据点建 1 座研究所即全公会共享' : 'No research completed yet · 1 Lab serves the whole guild')
+                }}
+              </span>
+            </div>
+
+            <div v-if="labTopBonusChips.length > 0" style="display: flex; flex-wrap: wrap; gap: 6px;">
+              <span
+                v-for="chip in labTopBonusChips"
+                :key="chip.label"
+                class="wb-lab-bonus-chip tabular-nums"
+                :class="`is-${chip.accent}`"
+              >
+                {{ chip.label }}
+              </span>
+            </div>
+
+            <div class="wb-lab-branch-grid">
+              <div
+                v-for="br in labSummary.branches"
+                :key="br.workType"
+                class="wb-lab-branch-card"
+                :class="{ 'is-started': br.completedCount > 0 }"
+              >
+                <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px;">
+                  <span style="display: inline-flex; align-items: center; gap: 6px; min-width: 0;">
+                    <img :src="getWorkIcon(br.workType)" alt="" style="width: 16px; height: 16px; object-fit: contain; flex-shrink: 0;" />
+                    <strong style="font-size: 12.5px; color: #f4f7f9;">{{ getWorkLabel(br.workType, lang) }}</strong>
+                  </span>
+                  <span class="tabular-nums" style="font-size: 11.5px;" :style="{ color: br.completedCount > 0 ? 'var(--wb-emerald)' : 'var(--wb-dim)' }">
+                    {{ br.completedCount }}/{{ br.totalCount }}
+                  </span>
+                </div>
+
+                <div class="wb-pillar-bar" style="height: 4px;">
+                  <div
+                    class="wb-pillar-bar-fill"
+                    :style="{
+                      width: `${Math.round((br.completedCount / Math.max(1, br.totalCount)) * 100)}%`,
+                      background: br.completedCount > 0 ? 'var(--wb-accent)' : 'rgba(255,255,255,0.12)',
+                    }"
+                  />
+                </div>
+
+                <div class="tabular-nums" style="display: flex; flex-wrap: wrap; gap: 5px; font-size: 11px;">
+                  <span :style="{ color: br.workSpeedBonusPct > 0 ? '#5eead4' : 'var(--wb-dim)' }">
+                    {{ isZh ? `工速 +${br.workSpeedBonusPct}%/${br.maxWorkSpeedBonusPct}%` : `Speed +${br.workSpeedBonusPct}%/${br.maxWorkSpeedBonusPct}%` }}
+                  </span>
+                  <span
+                    v-for="eb in (isZh ? br.extraBonusesZh : br.extraBonusesEn).slice(0, 2)"
+                    :key="eb"
+                    style="color: #fcd34d;"
+                  >
+                    · {{ eb }}
+                  </span>
+                </div>
+
+                <div v-if="br.nextRecommended" class="wb-muted" style="font-size: 10.5px; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;" :title="isZh ? `${br.nextRecommended.nameZh}：${br.nextRecommended.effectZh}` : `${br.nextRecommended.nameEn}: ${br.nextRecommended.effectEn}`">
+                  <span style="color: var(--wb-dim);">{{ isZh ? '优先：' : 'Next: ' }}</span>
+                  <span style="color: #cbd5e1;">{{ isZh ? br.nextRecommended.nameZh : br.nextRecommended.nameEn }}</span>
+                  <span class="wb-muted"> · {{ isZh ? br.nextRecommended.effectZh : br.nextRecommended.effectEn }}</span>
+                </div>
+                <div v-else style="font-size: 10.5px; color: var(--wb-emerald);">
+                  {{ isZh ? '✓ 本分支核心研究已全部完成' : '✓ Branch complete' }}
                 </div>
               </div>
             </div>

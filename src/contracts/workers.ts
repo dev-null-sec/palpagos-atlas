@@ -10,7 +10,8 @@ import type {
   SupremeBossAuditProfile,
   WorkSuitabilityType,
 } from './game-data';
-import type { BaseCampSummary, ParsedPalInstance, ParsedSaveContract } from './save-schema';
+import type { BaseCampSummary, GuildSummary, ParsedPalInstance, ParsedSaveContract } from './save-schema';
+import type { GuildLabSummary } from '../data/lab-research';
 
 // 1. 存档解析引擎契约（支持多文件/文件夹累积导入）
 export interface SaveInputFileBundle {
@@ -74,6 +75,7 @@ export type BaseWorkGear = 'normal' | 'hard' | 'brutal';
 
 export interface BaseAuditRequest {
   baseCamp: BaseCampSummary;
+  guild?: GuildSummary;
   focus: BaseAuditFocus;
   /** 监控台工作强度模拟换挡（默认 normal） */
   workGear?: BaseWorkGear;
@@ -194,6 +196,8 @@ export interface BaseAuditResult {
   buffFacilityChecklist?: BaseBuffFacility[];
   /** 全部 24 项 1.1 全据点光环帕鲁与「育婴师」光环词条清查（含在岗与箱内可用提示） */
   baseAuraChecklist?: BaseAuraPalStatus[];
+  /** 全公会共享的帕鲁工作研究所进度与已生效永久加成汇总 */
+  labSummary?: GuildLabSummary;
   alerts: Array<{ severity: 'error' | 'warn' | 'info'; title: string; detail: string }>;
   workBreakdown: WorkSuitabilityGap[];
   productionEstimates?: BaseProductionEstimate[];

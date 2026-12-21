@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { NAlert, NButton, NEmpty, NInput, NPagination, NRadioButton, NRadioGroup, NSelect, NSwitch, NTag, NSpace } from 'naive-ui';
 import { ArrowLeftRight, ArrowRight, ArrowUpDown, ChevronDown, Filter, GitFork, Plus, Search, SlidersHorizontal, Sparkles, X } from 'lucide-vue-next';
 import type { GameDataBundle, PalSpecies, WorkSuitabilityType } from '@/contracts/game-data';
-import type { ParsedPalInstance, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
+import type { GuildSummary, ParsedPalInstance, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
 import type { BreedingSolveResult, BreedingStepNode } from '@/contracts/workers';
 import { solveBreedingPath } from '@/services/workbench-engine';
 import { buildSpeciesLookup } from '@/workers/base-audit.core';
@@ -30,6 +30,8 @@ import {
   PASSIVE_ACQ_CHANNEL_EN,
 } from '@/i18n/data-en';
 import { localizeBreedingNoteEn } from '@/i18n/engine-en';
+import { buildInventoryCountsMap, getCakeBreakdown } from '@/utils/save-inventory';
+import { matchesLocalizedSearch } from '@/utils/search-match';
 import PassiveBadge from '@/components/PassiveBadge.vue';
 import PalAvatar from '@/components/PalAvatar.vue';
 import PalElementIcons from '@/components/PalElementIcons.vue';
@@ -39,6 +41,7 @@ import PassivePickerModal from '@/components/PassivePickerModal.vue';
 const props = defineProps<{
   save: ParsedSaveContract;
   player: PlayerProgressSummary;
+  guild?: GuildSummary;
   gameData: GameDataBundle;
   techFilterEnabled: boolean;
   initialTargetSpeciesId?: string;
@@ -55,6 +58,18 @@ const emit = defineEmits<{
 }>();
 
 const isZh = computed(() => props.lang === 'zh');
+const inventoryIndex = computed(() => buildInventoryCountsMap(props.save, props.player, props.guild));
+const cakeStock = computed(() => getCakeBreakdown(inventoryIndex.value));
+const cakeBreakdownDetail = computed(() => {
+  const c = cakeStock.value;
+  const parts: string[] = [];
+  if (c.regular > 0) parts.push(isZh.value ? `普通 ${c.regular}` : `Regular ${c.regular}`);
+  if (c.vegetable > 0) parts.push(isZh.value ? `蔬菜 ${c.vegetable}` : `Veg ${c.vegetable}`);
+  if (c.mushroom > 0) parts.push(isZh.value ? `蘑菇 ${c.mushroom}` : `Mushroom ${c.mushroom}`);
+  if (c.deluxeVegetable > 0) parts.push(isZh.value ? `豪华蔬菜 ${c.deluxeVegetable}` : `Deluxe ${c.deluxeVegetable}`);
+  if (c.special > 0) parts.push(isZh.value ? `特制 ${c.special}` : `Special ${c.special}`);
+  return parts.join(' · ');
+});
 
 function presetCategoryLabel(cat: { key: BreedingPresetCategory; label: string }): string {
   return isZh.value ? cat.label : (BREEDING_PRESET_CAT_EN[cat.key] ?? cat.label);
@@ -338,7 +353,7 @@ const reverseOwnedBothCount = computed(
 );
 
 const filteredReverseRecipes = computed(() => {
-  const kw = reverseKeyword.value.trim().toLowerCase();
+  const kw = reverseKeyword.value.trim();
   const reqId = reverseRequiredParentId.value;
   const rows = allReverseRecipes.value.filter((row) => {
     if (reqId && row.a.id !== reqId && row.b.id !== reqId) return false;
@@ -347,8 +362,15 @@ const filteredReverseRecipes = computed(() => {
     if (reverseOwnedFilter.value === 'unique' && !row.isUnique) return false;
     if (reverseExcludeEndgame.value && row.hasEndgameParent && row.ownedPairScore < 2) return false;
     if (!kw) return true;
-    const hay = `${row.a.nameZh} ${row.a.nameEn} #${row.a.zukanIndex} ${row.b.nameZh} ${row.b.nameEn} #${row.b.zukanIndex}`.toLowerCase();
-    return hay.includes(kw);
+    return matchesLocalizedSearch(
+      kw,
+      {
+        zh: [row.a.nameZh, row.b.nameZh],
+        en: [row.a.nameEn, row.b.nameEn],
+        common: [`#${row.a.zukanIndex}`, row.a.zukanIndex, `#${row.b.zukanIndex}`, row.b.zukanIndex],
+      },
+      props.lang
+    );
   });
 
   return [...rows].sort((x, y) => {
@@ -385,13 +407,20 @@ const allSingleParentOffspring = computed(() =>
 );
 
 const filteredSingleParentOffspring = computed(() => {
-  const kw = singleParentKeyword.value.trim().toLowerCase();
+  const kw = singleParentKeyword.value.trim();
   const rows = allSingleParentOffspring.value.filter((row) => {
     if (singleParentOwnedOnly.value && row.partnerOwnedCount <= 0) return false;
     if (singleParentExcludeEndgame.value && row.hasEndgamePartner && row.partnerOwnedCount <= 0) return false;
     if (!kw) return true;
-    const hay = `${row.partner.nameZh} ${row.partner.nameEn} #${row.partner.zukanIndex} ${row.child.nameZh} ${row.child.nameEn} #${row.child.zukanIndex}`.toLowerCase();
-    return hay.includes(kw);
+    return matchesLocalizedSearch(
+      kw,
+      {
+        zh: [row.partner.nameZh, row.child.nameZh],
+        en: [row.partner.nameEn, row.child.nameEn],
+        common: [`#${row.partner.zukanIndex}`, row.partner.zukanIndex, `#${row.child.zukanIndex}`, row.child.zukanIndex],
+      },
+      props.lang
+    );
   });
 
   return [...rows].sort((x, y) => {
@@ -662,6 +691,14 @@ const isPartialPassiveResult = computed(() =>
       <h1 class="wb-page-title">{{ isZh ? '配种计算器' : 'Breeding Calculator' }}</h1>
       <div class="wb-inline-metrics">
         <span>{{ isZh ? '仓库' : 'Box' }} <b>{{ save.pals.length }}</b> {{ isZh ? '只可配' : 'Pals' }}</span>
+        <template v-if="inventoryIndex.hasAnyInventory">
+          <span class="wb-sep">·</span>
+          <span :title="cakeBreakdownDetail || undefined">
+            {{ isZh ? '箱内蛋糕' : 'Cakes in Box' }}
+            <b class="tabular-nums" :style="{ color: cakeStock.total > 0 ? 'var(--wb-emerald)' : 'var(--wb-gold)' }">{{ cakeStock.total }}</b>
+            <span v-if="cakeBreakdownDetail" class="wb-muted" style="font-size: 11px;"> ({{ cakeBreakdownDetail }})</span>
+          </span>
+        </template>
         <span class="wb-sep">·</span>
         <span><b>{{ gameData.species.length }}</b> {{ isZh ? '物种配方' : 'Species' }}</span>
         <span class="wb-sep">·</span>
@@ -990,6 +1027,20 @@ const isPartialPassiveResult = computed(() =>
                 <span><b>{{ route.totalGenerations }}</b> {{ isZh ? '代' : 'gen' }}</span>
                 <span class="wb-sep">·</span>
                 <span>{{ isZh ? '预估' : 'Est.' }} <b style="color: var(--wb-gold);">{{ route.estimatedTotalCakes }}</b> {{ isZh ? '蛋糕' : 'cakes' }}</span>
+                <template v-if="inventoryIndex.hasAnyInventory">
+                  <span class="wb-sep">·</span>
+                  <span
+                    class="wb-cake-stock-pill tabular-nums"
+                    :class="{ 'is-short': cakeStock.total < route.estimatedTotalCakes }"
+                    :title="cakeBreakdownDetail || undefined"
+                  >
+                    {{
+                      cakeStock.total >= route.estimatedTotalCakes
+                        ? (isZh ? `箱内蛋糕 ${cakeStock.total}（够用）` : `${cakeStock.total} cakes in box (ready)`)
+                        : (isZh ? `箱内 ${cakeStock.total}（缺 ${route.estimatedTotalCakes - cakeStock.total}）` : `${cakeStock.total} in box (-${route.estimatedTotalCakes - cakeStock.total})`)
+                    }}
+                  </span>
+                </template>
                 <span class="wb-sep">·</span>
                 <span>{{ isZh ? '综合评分' : 'Score' }} <b style="color: var(--wb-emerald);">{{ route.overallScore }}</b></span>
                 <template v-if="route.missingWildSpeciesIds.length > 0">

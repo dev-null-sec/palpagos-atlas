@@ -492,20 +492,22 @@ pub fn parse_map_object_model_rawdata(raw: &[u8]) -> Option<RawMapObjectModel> {
     })
 }
 
-/// 从 `ItemContainerSaveData` 单条槽位提取物品静态 ID：
-/// - 旧版存档：`ItemId` GVAS 结构体内 `StaticId` 属性；
+/// 从 `ItemContainerSaveData` 单条槽位提取物品静态 ID 与堆叠数量：
+/// - 旧版存档：`ItemId` GVAS 结构体内 `StaticId` 属性 + `StackCount` 属性；
 /// - 2026 新版存档：`RawData` 内 `[slot_index: i32, count: i32, static_id: FString, ...]`。
-pub fn parse_item_slot_static_id(
+pub fn parse_item_slot_entry(
     item_id_struct: Option<&[u8]>,
+    stack_count: Option<i32>,
     raw_data: Option<&[u8]>,
-) -> Option<String> {
+) -> Option<(String, u32)> {
     if let Some(struct_bytes) = item_id_struct {
         let mut sc = CursorReader::new(struct_bytes);
         while let Ok(Some(p)) = next_property(&mut sc) {
             if p.name == "StaticId" {
                 if let Ok(s) = read_prop_string(&p) {
                     if !s.is_empty() && s != "None" {
-                        return Some(s);
+                        let cnt = stack_count.unwrap_or(1).max(1) as u32;
+                        return Some((s, cnt));
                     }
                 }
             }
@@ -524,11 +526,52 @@ pub fn parse_item_slot_static_id(
             }
             let sid = c.read_fstring().ok()?;
             if !sid.is_empty() && sid != "None" {
-                return Some(sid);
+                return Some((sid, count as u32));
             }
         }
     }
     None
+}
+
+/// 兼容旧调用：仅返回物品静态 ID。
+pub fn parse_item_slot_static_id(
+    item_id_struct: Option<&[u8]>,
+    raw_data: Option<&[u8]>,
+) -> Option<String> {
+    parse_item_slot_entry(item_id_struct, Some(1), raw_data).map(|(sid, _)| sid)
+}
+
+/// 解析 `GuildExtraSaveDataMap[*].Lab.RawData`：
+/// `[count: u32, (research_id: FString, work_amount: f32) * count, current_research_id: FString, trailing_4b]`
+/// 仅保留 `work_amount > 0` 的已推进/已完成研究，返回 `(progress_map, current_research_id)`。
+pub fn parse_guild_lab_rawdata(raw: &[u8]) -> Option<(BTreeMap<String, f32>, Option<String>)> {
+    if raw.len() < 4 {
+        return None;
+    }
+    let mut c = CursorReader::new(raw);
+    let count = c.read_u32().ok()? as usize;
+    if count > 4096 {
+        return None;
+    }
+    let mut progress = BTreeMap::new();
+    for _ in 0..count {
+        let id = c.read_fstring().ok()?;
+        let work_amount = c.read_f32().ok()?;
+        if !id.is_empty() && id != "None" && work_amount.is_finite() && work_amount > 0.0 {
+            let rounded = (work_amount * 10.0).round() / 10.0;
+            progress.insert(id, rounded);
+        }
+    }
+    let mut current_research = None;
+    if c.remaining() >= 4 {
+        if let Ok(cur) = c.read_fstring() {
+            let trimmed = cur.trim();
+            if !trimmed.is_empty() && trimmed != "None" {
+                current_research = Some(trimmed.to_string());
+            }
+        }
+    }
+    Some((progress, current_research))
 }
 
 fn read_guid_array(c: &mut CursorReader<'_>, max_count: usize) -> Result<Vec<String>, ParseError> {

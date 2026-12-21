@@ -23,13 +23,19 @@ import type {
   MerchantSourceType,
 } from '@/contracts/encyclopedia';
 import type { GameDataBundle, PalSpecies } from '@/contracts/game-data';
+import type { GuildSummary, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
 import type { SpeciesLookup } from '@/workers/base-audit.core';
+import { buildInventoryCountsMap, formatCompactStock } from '@/utils/save-inventory';
+import { matchesLocalizedSearch } from '@/utils/search-match';
 import PalAvatar from '@/components/PalAvatar.vue';
 import PalElementIcons from '@/components/PalElementIcons.vue';
 
 const props = defineProps<{
   extra: EncyclopediaExtraBundle | null;
   loading: boolean;
+  save?: ParsedSaveContract;
+  player?: PlayerProgressSummary;
+  guild?: GuildSummary;
   gameData: GameDataBundle;
   speciesMap: SpeciesLookup;
   initialItemId?: string;
@@ -43,11 +49,16 @@ const emit = defineEmits<{
 }>();
 
 const isZh = computed(() => props.lang === 'zh');
+const inventoryIndex = computed(() => buildInventoryCountsMap(props.save, props.player, props.guild));
+
+function itemStock(itemId: string): number {
+  return inventoryIndex.value.getCount(itemId);
+}
 
 const search = ref('');
 const categoryFilter = ref<'all' | ItemEncyclopediaCategory>('all');
-const quickFilter = ref<'all' | 'has_drop' | 'has_ranch' | 'has_recipe' | 'has_buff' | 'has_merchant'>('all');
-const sortBy = ref<'default' | 'rarity_desc' | 'price_desc' | 'name'>('default');
+const quickFilter = ref<'all' | 'in_save' | 'has_drop' | 'has_ranch' | 'has_recipe' | 'has_buff' | 'has_merchant'>('all');
+const sortBy = ref<'default' | 'stock_desc' | 'rarity_desc' | 'price_desc' | 'name'>('default');
 const page = ref(1);
 const PAGE_SIZE = 28;
 const focusedItemId = ref('');
@@ -62,14 +73,22 @@ const CATEGORY_TABS: Array<{ id: 'all' | ItemEncyclopediaCategory; zh: string; e
   { id: 'key_misc', zh: '植入体与杂项', en: 'Implants & Misc' },
 ];
 
-const QUICK_FILTERS: Array<{ id: typeof quickFilter.value; zh: string; en: string }> = [
-  { id: 'all', zh: '不限来源', en: 'Any Source' },
-  { id: 'has_drop', zh: '帕鲁可掉落/解体', en: 'Pal Drops' },
-  { id: 'has_ranch', zh: '牧场可产出', en: 'Ranch Output' },
-  { id: 'has_buff', zh: '含料理增益', en: 'Food Buffs' },
-  { id: 'has_recipe', zh: '可工作台合成', en: 'Craftable' },
-  { id: 'has_merchant', zh: '商人可直买', en: 'Buyable' },
-];
+const QUICK_FILTERS = computed<Array<{ id: typeof quickFilter.value; zh: string; en: string }>>(() => {
+  const list: Array<{ id: typeof quickFilter.value; zh: string; en: string }> = [
+    { id: 'all', zh: '不限来源', en: 'Any Source' },
+  ];
+  if (inventoryIndex.value.hasAnyInventory) {
+    list.push({ id: 'in_save', zh: '存档已有', en: 'In My Save' });
+  }
+  list.push(
+    { id: 'has_drop', zh: '帕鲁可掉落/解体', en: 'Pal Drops' },
+    { id: 'has_ranch', zh: '牧场可产出', en: 'Ranch Output' },
+    { id: 'has_buff', zh: '含料理增益', en: 'Food Buffs' },
+    { id: 'has_recipe', zh: '可工作台合成', en: 'Craftable' },
+    { id: 'has_merchant', zh: '商人可直买', en: 'Buyable' }
+  );
+  return list;
+});
 
 const RARITY_META: Record<number, { zh: string; en: string; color: string; bg: string; border: string }> = {
   0: { zh: '普通', en: 'Common', color: '#cbd5e1', bg: 'rgba(148,163,184,0.12)', border: 'rgba(148,163,184,0.25)' },
@@ -194,32 +213,42 @@ const reverseIndex = computed(() => {
 
 const filteredItems = computed(() => {
   const all = props.extra?.items ?? [];
-  const kw = search.value.trim().toLowerCase();
-  const tokens = kw ? kw.split(/\s+/).filter(Boolean) : [];
+  const kw = search.value.trim();
   const idx = reverseIndex.value;
+  const inv = inventoryIndex.value;
 
   const rows = all.filter((it) => {
     if (categoryFilter.value !== 'all' && it.category !== categoryFilter.value) return false;
+    if (quickFilter.value === 'in_save' && inv.getCount(it.id) <= 0) return false;
     if (quickFilter.value === 'has_drop' && !(idx.normalDrops.get(it.id)?.length || idx.specialDrops.get(it.id)?.length)) return false;
     if (quickFilter.value === 'has_ranch' && !idx.ranchPals.get(it.id)?.length) return false;
     if (quickFilter.value === 'has_recipe' && !it.recipes?.length) return false;
     if (quickFilter.value === 'has_buff' && !it.buffEffects?.length) return false;
     if (quickFilter.value === 'has_merchant' && !it.merchants?.length) return false;
 
-    if (tokens.length === 0) return true;
-    const dropPalNames = (idx.normalDrops.get(it.id) ?? [])
-      .slice(0, 12)
-      .map((d) => `${d.sp.nameZh} ${d.sp.nameEn}`)
-      .join(' ');
-    const ranchPalNames = (idx.ranchPals.get(it.id) ?? [])
-      .map((s) => `${s.nameZh} ${s.nameEn}`)
-      .join(' ');
-    const hay = `${it.id} ${it.nameZh} ${it.nameEn} ${it.descZh} ${it.descEn} ${dropPalNames} ${ranchPalNames}`.toLowerCase();
-    return tokens.every((t) => hay.includes(t));
+    if (!kw) return true;
+    const dropZh = (idx.normalDrops.get(it.id) ?? []).slice(0, 12).map((d) => d.sp.nameZh);
+    const dropEn = (idx.normalDrops.get(it.id) ?? []).slice(0, 12).map((d) => d.sp.nameEn);
+    const ranchZh = (idx.ranchPals.get(it.id) ?? []).map((s) => s.nameZh);
+    const ranchEn = (idx.ranchPals.get(it.id) ?? []).map((s) => s.nameEn);
+    return matchesLocalizedSearch(
+      kw,
+      {
+        zh: [it.nameZh, ...dropZh, ...ranchZh],
+        zhDesc: [it.descZh],
+        en: [it.nameEn, it.descEn, ...dropEn, ...ranchEn],
+      },
+      props.lang
+    );
   });
 
   if (sortBy.value === 'default') return rows;
   return [...rows].sort((a, b) => {
+    if (sortBy.value === 'stock_desc') {
+      const diff = inv.getCount(b.id) - inv.getCount(a.id);
+      if (diff !== 0) return diff;
+      return b.rarity - a.rarity || b.price - a.price;
+    }
     if (sortBy.value === 'rarity_desc') return b.rarity - a.rarity || b.price - a.price;
     if (sortBy.value === 'price_desc') return b.price - a.price || b.rarity - a.rarity;
     return isZh.value ? a.nameZh.localeCompare(b.nameZh, 'zh-Hans-CN') : a.nameEn.localeCompare(b.nameEn, 'en');
@@ -343,8 +372,8 @@ function resetFilters() {
             v-model:value="search"
             size="small"
             clearable
-            style="width: 280px;"
-            :placeholder="isZh ? '搜物品名、料理效果或掉落帕鲁…' : 'Search item, food buff, or Pal…'"
+            style="width: 300px;"
+            :placeholder="isZh ? '搜物品 / 拼音 / 料理效果或帕鲁…' : 'Search item, food buff, or Pal…'"
           >
             <template #prefix><Search :size="13" /></template>
           </n-input>
@@ -358,11 +387,13 @@ function resetFilters() {
               style="width: 146px;"
               :options="isZh ? [
                 { label: '官方默认排序', value: 'default' },
+                ...(inventoryIndex.hasAnyInventory ? [{ label: '存档持有最多', value: 'stock_desc' }] : []),
                 { label: '品质从高到低', value: 'rarity_desc' },
                 { label: '售价从高到低', value: 'price_desc' },
                 { label: '按名称排序', value: 'name' },
               ] : [
                 { label: 'Default Order', value: 'default' },
+                ...(inventoryIndex.hasAnyInventory ? [{ label: 'In-Save Stock Desc', value: 'stock_desc' }] : []),
                 { label: 'Rarity Desc', value: 'rarity_desc' },
                 { label: 'Price Desc', value: 'price_desc' },
                 { label: 'Name A–Z', value: 'name' },
@@ -440,9 +471,14 @@ function resetFilters() {
                   <strong style="font-size: 13px; color: #f8fafc; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
                     {{ isZh ? it.nameZh : it.nameEn }}
                   </strong>
-                  <span v-if="it.price > 0" class="wb-muted tabular-nums" style="font-size: 11px; flex-shrink: 0;">
-                    {{ it.price.toLocaleString() }} G
-                  </span>
+                  <div style="display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0;">
+                    <span v-if="itemStock(it.id) > 0" class="wb-inline-stock tabular-nums">
+                      {{ isZh ? `库 ${formatCompactStock(itemStock(it.id), 'zh')}` : `×${formatCompactStock(itemStock(it.id), 'en')}` }}
+                    </span>
+                    <span v-if="it.price > 0" class="wb-muted tabular-nums" style="font-size: 11px;">
+                      {{ it.price.toLocaleString() }} G
+                    </span>
+                  </div>
                 </div>
                 <div style="display: flex; align-items: center; gap: 4px; flex-wrap: wrap; margin-top: 3px;">
                   <span v-if="reverseIndex.normalDrops.get(it.id)?.length" class="wb-item-micro-tag is-drop">
@@ -498,6 +534,18 @@ function resetFilters() {
                     :style="{ color: rarityInfo(focusedItem.rarity).color, background: rarityInfo(focusedItem.rarity).bg, borderColor: rarityInfo(focusedItem.rarity).border }"
                   >
                     {{ isZh ? rarityInfo(focusedItem.rarity).zh : rarityInfo(focusedItem.rarity).en }}
+                  </span>
+                  <span
+                    v-if="inventoryIndex.hasAnyInventory"
+                    class="wb-inline-stock tabular-nums"
+                    :class="{ 'is-empty': itemStock(focusedItem.id) === 0 }"
+                    style="padding: 1px 7px; font-size: 11.5px;"
+                  >
+                    {{
+                      itemStock(focusedItem.id) > 0
+                        ? (isZh ? `存档现有 ${itemStock(focusedItem.id).toLocaleString()}` : `In Save: ${itemStock(focusedItem.id).toLocaleString()}`)
+                        : (isZh ? '存档暂缺' : 'Not in save')
+                    }}
                   </span>
                 </div>
                 <div class="wb-muted" style="font-size: 11.5px; margin-top: 2px;">
@@ -595,6 +643,9 @@ function resetFilters() {
                     >
                       <span>{{ itemMap.get(mat.itemId) ? (isZh ? itemMap.get(mat.itemId)!.nameZh : itemMap.get(mat.itemId)!.nameEn) : mat.itemId }}</span>
                       <b class="tabular-nums" style="color: #5eead4;">×{{ mat.count }}</b>
+                      <span v-if="itemStock(mat.itemId) > 0" class="wb-inline-stock tabular-nums">
+                        {{ isZh ? `库 ${formatCompactStock(itemStock(mat.itemId), 'zh')}` : `×${formatCompactStock(itemStock(mat.itemId), 'en')}` }}
+                      </span>
                     </button>
                   </div>
                 </div>

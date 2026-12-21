@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, h, ref, watch } from 'vue';
 import { NButton, NCollapse, NCollapseItem, NInput, NPagination, NRadioButton, NRadioGroup, NSelect, NTag, NSpace } from 'naive-ui';
-import { ArrowUpDown, BookOpen, GitFork, RotateCcw, Search, Sparkles } from 'lucide-vue-next';
+import { ArrowUpDown, BookOpen, Compass, GitFork, RotateCcw, Search, Sparkles } from 'lucide-vue-next';
 import type { GameDataBundle, PalElementType, SchematicDef, WorkSuitabilityType } from '@/contracts/game-data';
 import type { GuildSummary, ParsedPalInstance, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
 import { buildSpeciesLookup } from '@/workers/base-audit.core';
 import { parseZukanSortKey } from '@/utils/breeding-lookup';
+import { matchesLocalizedSearch } from '@/utils/search-match';
 import { formatSpeciesDisplayName } from '@/utils/display-names';
 import { ELEMENT_META, WORK_META } from '@/utils/work-icons';
 import { useToast } from '@/utils/toast';
@@ -27,6 +28,7 @@ const emit = defineEmits<{
   (e: 'open-codex', speciesId: string): void;
   (e: 'breed-target', speciesId: string): void;
   (e: 'breed-as-parent', speciesId: string): void;
+  (e: 'locate-marker', guid: string): void;
 }>();
 
 const isZh = computed(() => props.lang === 'zh');
@@ -147,11 +149,7 @@ function slotSortRank(p: ParsedPalInstance): number {
 }
 
 const filteredPals = computed(() => {
-  const tokens = keyword.value
-    .trim()
-    .toLowerCase()
-    .split(/\s+/)
-    .filter(Boolean);
+  const kw = keyword.value.trim();
   const rows = props.save.pals.filter((p) => {
     if (locationFilter.value !== 'all' && p.location.kind !== locationFilter.value) return false;
     if (genderFilter.value !== 'all' && p.gender !== genderFilter.value) return false;
@@ -169,14 +167,23 @@ const filteredPals = computed(() => {
     if (workFilters.value.length > 0) {
       if (!sp || !workFilters.value.every((wk) => (sp.workSuitability[wk] ?? 0) > 0)) return false;
     }
-    if (tokens.length === 0) return true;
-    const displayName = formatSpeciesDisplayName(p.speciesId, speciesMap.value, props.lang);
-    const passiveNames = p.passiveIds.map((pid) => {
-      const def = passiveMap.value.get(pid);
-      return def ? `${def.nameZh} ${def.nameEn}` : pid;
-    }).join(' ');
-    const hay = `${displayName} ${sp?.nameEn ?? ''} #${sp?.zukanIndex ?? ''} ${p.speciesId} ${p.nickname ?? ''} ${p.mutationTag ?? ''} ${passiveNames} ${formatLoc(p)}`.toLowerCase();
-    return tokens.every((t) => hay.includes(t));
+    if (!kw) return true;
+    const passiveZh = p.passiveIds.map((pid) => passiveMap.value.get(pid)?.nameZh);
+    const passiveEn = p.passiveIds.map((pid) => passiveMap.value.get(pid)?.nameEn);
+    const locStr = formatLoc(p);
+    const slotCode =
+      p.location.boxPage != null && p.location.boxSlot != null
+        ? `P${p.location.boxPage}-${p.location.boxSlot}`
+        : undefined;
+    return matchesLocalizedSearch(
+      kw,
+      {
+        zh: [sp?.nameZh, p.nickname, p.mutationTag, ...passiveZh, isZh.value ? locStr : undefined],
+        en: [sp?.nameEn, p.nickname, p.mutationTag, ...passiveEn, !isZh.value ? locStr : undefined],
+        common: [sp?.zukanIndex, sp ? `#${sp.zukanIndex}` : undefined, slotCode],
+      },
+      props.lang
+    );
   });
   return [...rows].sort((a, b) => {
     if (palSortBy.value === 'slot') return slotSortRank(a) - slotSortRank(b);
@@ -242,18 +249,14 @@ function matchesSchematicSourceGroup(sc: SchematicDef, grp: typeof schematicSour
   if (grp === 'all') return true;
   const s = `${sc.dropSourceZh} ${sc.nameZh}`.toLowerCase();
   if (grp === 'oilrig') return /油田|钻井/.test(s);
-  if (grp === 'worldtree') return /世界树|天坠|樱岛/.test(s);
-  if (grp === 'boss') return /头目|首领|高塔|alpha|boss/.test(s);
-  if (grp === 'chest') return /宝箱|地下城|禁猎/.test(s);
+  if (grp === 'worldtree') return /世界树|天坠|樱岛|天屿/.test(s);
+  if (grp === 'boss') return /头目|首领|高塔|高难|团本|alpha|boss/.test(s);
+  if (grp === 'chest') return /宝箱|遗迹|地下城|禁猎|藏宝图|打捞|兑换|商人/.test(s);
   return true;
 }
 
 const filteredSchematics = computed(() => {
-  const tokens = schematicKeyword.value
-    .trim()
-    .toLowerCase()
-    .split(/\s+/)
-    .filter(Boolean);
+  const kw = schematicKeyword.value.trim();
   const rows = props.gameData.schematics.filter((sc) => {
     if (props.techFilterEnabled && sc.unlockTechLevel && sc.unlockTechLevel > props.player.level + 5) return false;
     const owned = ownedSchematicSet.value.has(sc.itemId);
@@ -262,9 +265,16 @@ const filteredSchematics = computed(() => {
     if (schematicRarity.value !== 'all' && sc.rarity !== schematicRarity.value) return false;
     if (schematicSlot.value !== 'all' && sc.slotType !== schematicSlot.value) return false;
     if (!matchesSchematicSourceGroup(sc, schematicSourceGroup.value)) return false;
-    if (tokens.length === 0) return true;
-    const hay = `${sc.nameZh} ${sc.nameEn} ${sc.itemId} ${sc.dropSourceZh} ${sc.dropSourceEn ?? ''}`.toLowerCase();
-    return tokens.every((t) => hay.includes(t));
+    if (!kw) return true;
+    return matchesLocalizedSearch(
+      kw,
+      {
+        zh: [sc.nameZh, sc.dropSourceZh],
+        en: [sc.nameEn, sc.dropSourceEn],
+        common: [sc.unlockTechLevel ? `Lv.${sc.unlockTechLevel}` : undefined],
+      },
+      props.lang
+    );
   });
 
   return [...rows].sort((a, b) => {
@@ -417,7 +427,7 @@ const condensationSummary = computed(() => {
             <n-input
               v-model:value="keyword"
               size="small"
-              :placeholder="isZh ? '多词空格搜（如 阿努比斯 工匠 认真）' : 'Multi-keyword (e.g. Anubis Artisan Serious)'"
+              :placeholder="isZh ? '支持拼音与空格多词（如 kwl zjjy / 阿努比斯 工匠）' : 'Multi-keyword (e.g. Anubis Artisan Serious)'"
               clearable
               style="width: 295px;"
             >
@@ -796,6 +806,16 @@ const condensationSummary = computed(() => {
             </div>
             <div class="wb-muted" style="font-size: 11.5px; line-height: 1.45;">
               {{ isZh ? sc.dropSourceZh : (sc.dropSourceEn || sc.dropSourceZh) }}
+            </div>
+            <div v-if="sc.relatedMarkerGuid" style="margin-top: 6px;">
+              <button
+                type="button"
+                class="wb-res-link-chip"
+                @click="emit('locate-marker', sc.relatedMarkerGuid!)"
+              >
+                <Compass :size="11" />
+                {{ isZh ? '在地图定位头目' : 'Locate Boss on Map' }} ↗
+              </button>
             </div>
           </div>
         </div>

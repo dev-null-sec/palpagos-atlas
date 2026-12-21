@@ -3,9 +3,14 @@ import { computed } from 'vue';
 import { NButton, NTag } from 'naive-ui';
 import { CheckCircle2, Compass, Factory, Flame, GitFork, Package, Sparkles, Store } from 'lucide-vue-next';
 import type { GameDataBundle, MapMarkerType } from '@/contracts/game-data';
-import type { ParsedPalInstance, ParsedSaveContract } from '@/contracts/save-schema';
+import type { GuildSummary, ParsedPalInstance, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
 import type { WorkbenchTab } from '@/views/OverviewView.vue';
 import type { SpeciesLookup } from '@/workers/base-audit.core';
+import {
+  CORE_STOCK_METRICS,
+  buildInventoryCountsMap,
+  formatCompactStock,
+} from '@/utils/save-inventory';
 import {
   BUTCHER_PARENT_PASSIVES,
   TIER1_INFINITE_STATIONS,
@@ -24,6 +29,8 @@ import PassiveBadge from '@/components/PassiveBadge.vue';
 
 const props = defineProps<{
   save: ParsedSaveContract;
+  player?: PlayerProgressSummary;
+  guild?: GuildSummary;
   gameData: GameDataBundle;
   speciesMap: SpeciesLookup;
   lang: 'zh' | 'en';
@@ -39,6 +46,25 @@ const emit = defineEmits<{
 
 const isZh = computed(() => props.lang === 'zh');
 const passiveMap = computed(() => new Map(props.gameData.passives.map((p) => [p.id, p])));
+const inventoryIndex = computed(() => buildInventoryCountsMap(props.save, props.player, props.guild));
+
+const coreStockRows = computed(() => {
+  const inv = inventoryIndex.value;
+  return CORE_STOCK_METRICS.map((spec) => {
+    const qty = spec.itemIds.reduce((sum, id) => sum + inv.getCount(id), 0);
+    return { ...spec, qty };
+  });
+});
+
+function stockCount(itemId?: string): number {
+  return inventoryIndex.value.getCount(itemId);
+}
+
+function stockBadge(itemId?: string): string {
+  const n = stockCount(itemId);
+  if (n <= 0) return '';
+  return isZh.value ? `库 ${formatCompactStock(n, 'zh')}` : `×${formatCompactStock(n, 'en')}`;
+}
 
 // 实时汇总玩家全部据点已建基础设施数量（按 objectId 匹配）
 const builtObjectCounts = computed(() => {
@@ -110,6 +136,43 @@ function handleScarceJump(item: ScarceBottleneckGuide) {
 
 <template>
   <div style="display: flex; flex-direction: column; gap: 14px;">
+    <!-- ==================== 当前存档核心库存速览（点击直跳物品图鉴） ==================== -->
+    <section v-if="inventoryIndex.hasAnyInventory" class="wb-card" style="display: flex; flex-direction: column; gap: 10px; padding: 12px 14px;">
+      <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
+        <div style="display: flex; align-items: center; gap: 7px;">
+          <Package :size="16" style="color: var(--wb-accent);" />
+          <strong style="font-size: 13.5px; color: #f8fafc;">
+            {{ isZh ? '当前存档核心材料库存速览' : 'Live Save Core Stock Overview' }}
+          </strong>
+          <span class="wb-muted tabular-nums" style="font-size: 11.5px;">
+            {{
+              isZh
+                ? `已合并背包 + 公会箱 + ${save.baseCamps.length} 座据点箱（共 ${inventoryIndex.uniqueItemCount} 种物品）`
+                : `Bag + Guild Chest + ${save.baseCamps.length} base(s) (${inventoryIndex.uniqueItemCount} unique items)`
+            }}
+          </span>
+        </div>
+        <span class="wb-muted" style="font-size: 11px;">
+          {{ isZh ? '点击任意材料直查掉落与配方' : 'Click any item to inspect sources' }}
+        </span>
+      </div>
+      <div class="wb-stock-overview-grid">
+        <button
+          v-for="row in coreStockRows"
+          :key="row.id"
+          type="button"
+          class="wb-stock-chip"
+          :class="[row.qty > 0 ? `is-${row.accent ?? 'cyan'}` : 'is-zero']"
+          @click="emit('open-codex-item', row.jumpItemId)"
+        >
+          <span class="wb-stock-chip-label">{{ isZh ? row.labelZh : row.labelEn }}</span>
+          <strong class="wb-stock-chip-val tabular-nums">
+            {{ formatCompactStock(row.qty, lang) }}
+          </strong>
+        </button>
+      </div>
+    </section>
+
     <!-- ==================== 一、据点自动化矿场与终局设施（无限挂机） ==================== -->
     <section class="wb-card" style="display: flex; flex-direction: column; gap: 12px;">
       <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
@@ -172,7 +235,9 @@ function handleScarceJump(item: ScarceBottleneckGuide) {
                   class="wb-res-link-chip"
                   @click="emit('open-codex-item', st.outputItemId)"
                 >
-                  {{ isZh ? st.outputZh : st.outputEn }} ↗
+                  {{ isZh ? st.outputZh : st.outputEn }}
+                  <span v-if="stockBadge(st.outputItemId)" class="wb-inline-stock tabular-nums">{{ stockBadge(st.outputItemId) }}</span>
+                  ↗
                 </button>
                 <span v-else style="font-size: 11px; color: #5eead4;">{{ isZh ? st.outputZh : st.outputEn }}</span>
               </div>
@@ -219,6 +284,7 @@ function handleScarceJump(item: ScarceBottleneckGuide) {
                     <strong style="font-size: 12.5px; color: #f8fafc;">{{ formatSpeciesDisplayName(r.speciesId, speciesMap, lang) }}</strong>
                     <span class="wb-res-link-chip" @click.stop="emit('open-codex-item', r.itemId)">
                       {{ isZh ? r.outputZh : r.outputEn }}
+                      <span v-if="stockBadge(r.itemId)" class="wb-inline-stock tabular-nums">{{ stockBadge(r.itemId) }}</span>
                     </span>
                   </div>
                   <div class="wb-muted" style="font-size: 11px; margin-top: 2px;">{{ isZh ? r.noteZh : r.noteEn }}</div>
@@ -340,6 +406,7 @@ function handleScarceJump(item: ScarceBottleneckGuide) {
               <b class="tabular-nums" :style="{ color: d.rate >= 100 ? '#34d399' : '#fcd34d' }">
                 {{ d.qtyText }} · {{ d.rate }}%
               </b>
+              <span v-if="stockBadge(d.itemId)" class="wb-inline-stock tabular-nums">{{ stockBadge(d.itemId) }}</span>
             </button>
           </div>
 
@@ -377,7 +444,12 @@ function handleScarceJump(item: ScarceBottleneckGuide) {
           <div style="display: flex; align-items: center; gap: 9px;">
             <img :src="sc.iconPath" alt="" style="width: 30px; height: 30px; border-radius: 7px; object-fit: contain; flex-shrink: 0;" />
             <div style="flex: 1; min-width: 0;">
-              <strong style="font-size: 13px; color: #f8fafc;">{{ isZh ? sc.titleZh : sc.titleEn }}</strong>
+              <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px;">
+                <strong style="font-size: 13px; color: #f8fafc;">{{ isZh ? sc.titleZh : sc.titleEn }}</strong>
+                <span v-if="sc.itemId && inventoryIndex.hasAnyInventory" class="wb-inline-stock tabular-nums" :class="{ 'is-empty': stockCount(sc.itemId) === 0 }">
+                  {{ isZh ? `库 ${formatCompactStock(stockCount(sc.itemId), 'zh')}` : `Stock ${formatCompactStock(stockCount(sc.itemId), 'en')}` }}
+                </span>
+              </div>
               <div style="font-size: 11px; color: #fcd34d; margin-top: 1px;">{{ isZh ? sc.tagZh : sc.tagEn }}</div>
             </div>
           </div>

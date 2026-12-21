@@ -5643,3 +5643,185 @@ body,
   padding: 3.5px 8px;
   font-size: 11.5px;
 }
+
+/* ==================== 帕鲁工作研究所进度面板 ==================== */
+.wb-lab-active-pill {
+  font-size: 11.5px;
+  font-weight: 500;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(45, 212, 191, 0.12);
+  border: 1px solid rgba(45, 212, 191, 0.36);
+  color: #5eead4;
+}
+
+.wb-lab-bonus-chip {
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.04);
+  color: #e2e8ec;
+}
+
+.wb-lab-bonus-chip.is-gold {
+  border-color: rgba(234, 182, 77, 0.38);
+  background: rgba(234, 182, 77, 0.12);
+  color: #fcd34d;
+}
+
+.wb-lab-bonus-chip.is-emerald {
+  border-color: rgba(52, 211, 153, 0.38);
+  background: rgba(52, 211, 153, 0.12);
+  color: #6ee7b7;
+}
+
+.wb-lab-bonus-chip.is-cyan {
+  border-color: rgba(45, 212, 191, 0.34);
+  background: rgba(45, 212, 191, 0.1);
+  color: #5eead4;
+}
+
+.wb-lab-bonus-chip.is-purple {
+  border-color: rgba(192, 132, 252, 0.36);
+  background: rgba(192, 132, 252, 0.12);
+  color: #d8b4fe;
+}
+
+.wb-lab-branch-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.wb-lab-branch-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 11px;
+  border-radius: 9px;
+  background: var(--wb-surface-2);
+  border: 1px solid var(--wb-border);
+}
+
+.wb-lab-branch-card.is-started {
+  border-color: rgba(45, 212, 191, 0.3);
+}
+
+/* ==================== 全站实时库存速览与内联库存角标 ==================== */
+.wb-stock-overview-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.wb-stock-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(10, 16, 19, 0.72);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.wb-stock-chip:hover {
+  border-color: rgba(45, 212, 191, 0.55);
+  background: rgba(45, 212, 191, 0.1);
+}
+
+.wb-stock-chip-label {
+  font-size: 11px;
+  color: var(--wb-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wb-stock-chip-val {
+  font-size: 12.5px;
+  color: #f8fafc;
+  flex-shrink: 0;
+}
+
+.wb-stock-chip.is-gold .wb-stock-chip-val {
+  color: #fcd34d;
+}
+
+.wb-stock-chip.is-emerald .wb-stock-chip-val {
+  color: #6ee7b7;
+}
+
+.wb-stock-chip.is-cyan .wb-stock-chip-val {
+  color: #5eead4;
+}
+
+.wb-stock-chip.is-purple .wb-stock-chip-val {
+  color: #d8b4fe;
+}
+
+.wb-stock-chip.is-zero {
+  opacity: 0.56;
+}
+
+.wb-inline-stock {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: rgba(52, 211, 153, 0.14);
+  color: #6ee7b7;
+  flex-shrink: 0;
+}
+
+.wb-inline-stock.is-empty {
+  background: rgba(148, 163, 184, 0.12);
+  color: var(--wb-dim);
+}
+
+.wb-cake-stock-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  border: 1px solid rgba(52, 211, 153, 0.36);
+  background: rgba(52, 211, 153, 0.1);
+  color: #a7f3d0;
+}
+
+.wb-cake-stock-pill.is-short {
+  border-color: rgba(234, 182, 77, 0.42);
+  background: rgba(234, 182, 77, 0.11);
+  color: #fde68a;
+}
+
+@media (max-width: 1200px) {
+  .wb-stock-overview-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 960px) {
+  .wb-lab-branch-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .wb-stock-overview-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .wb-lab-branch-grid {
+    grid-template-columns: 1fr;
+  }
+  .wb-stock-overview-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

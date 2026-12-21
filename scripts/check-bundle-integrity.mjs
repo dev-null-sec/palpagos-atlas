@@ -40,6 +40,10 @@ assert(Array.isArray(bundle.passives) && bundle.passives.length >= 100 && bundle
 assert(!bundle.passives.some((p) => p.id.startsWith('AirDash_') || p.id.includes('_ACC_')), 'Found leaked non-Pal equipment/cut-content passives in bundle.passives');
 assert(Array.isArray(bundle.activeSkills) && bundle.activeSkills.length >= 250, `Expected >=250 activeSkills, got ${bundle.activeSkills?.length}`);
 assert(Array.isArray(bundle.schematics) && bundle.schematics.length >= 200, `Expected >=200 schematics, got ${bundle.schematics?.length}`);
+const ar5 = bundle.schematics.find((s) => s.itemId === 'Blueprint_AssaultRifle_Default5');
+assert(ar5 && ar5.dropSourceZh.includes('焰煌') && ar5.dropSourceEn?.includes('Blazamut'), 'Expected calibrated 1-to-1 Boss drop for Assault Rifle Schematic 4');
+const bossLinkedSchems = bundle.schematics.filter((s) => Boolean(s.relatedMarkerGuid));
+assert(bossLinkedSchems.length >= 20, `Expected >=20 Boss-marker-linked schematics, got ${bossLinkedSchems.length}`);
 assert(Array.isArray(bundle.markers) && bundle.markers.length >= 580, `Expected >=580 markers, got ${bundle.markers?.length}`);
 const predatorMarkers = bundle.markers.filter((m) => m.type === 'predator_boss');
 const bountyMarkers = bundle.markers.filter((m) => m.type === 'bounty_target');
@@ -98,6 +102,9 @@ for (const [spId, info] of Object.entries(extra.palExtra)) {
 const demoSave = JSON.parse(fs.readFileSync(path.join(PUBLIC_DIR, 'data', 'game', 'demo_save.json'), 'utf8'));
 assert(Array.isArray(demoSave.pals) && demoSave.pals.length >= 100, `Expected real demo_save.json with >=100 pals, got ${demoSave.pals?.length}`);
 assert(Array.isArray(demoSave.baseCamps) && demoSave.baseCamps.length >= 2, `Expected real demo_save.json with >=2 bases, got ${demoSave.baseCamps?.length}`);
+assert(Object.keys(demoSave.guilds?.[0]?.labResearchProgress || {}).length >= 15, 'Expected demo_save.json to contain real Lab research progress');
+assert(Object.keys(demoSave.players?.[0]?.inventoryItemCounts || {}).length >= 50, 'Expected demo_save.json to contain real player inventory counts');
+assert(demoSave.baseCamps.some((b) => Object.keys(b.storedItemCounts || {}).length >= 50), 'Expected demo_save.json to contain real base chest item counts');
 
 const habitats = JSON.parse(fs.readFileSync(path.join(PUBLIC_DIR, 'data', 'game', 'habitats.json'), 'utf8'));
 assert(habitats.species && Object.keys(habitats.species).length >= 250, `Expected >=250 habitat species, got ${Object.keys(habitats.species || {}).length}`);

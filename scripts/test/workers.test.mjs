@@ -12,6 +12,9 @@ import {
 } from '../../src/workers/breeding-solver.core.ts';
 import { auditBaseCampCore, buildSpeciesLookup, dedupeBaseWorkers } from '../../src/workers/base-audit.core.ts';
 import { inspectSaveModStats, scopeSaveForPlayer } from '../../src/services/save-scoping.ts';
+import { LAB_RESEARCH_CATALOG, evaluateGuildLabResearch } from '../../src/data/lab-research.ts';
+import { buildInventoryCountsMap, getCakeBreakdown } from '../../src/utils/save-inventory.ts';
+import { matchesLocalizedSearch, startsWithLocalizedSearch } from '../../src/utils/search-match.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '../..');
@@ -988,4 +991,128 @@ test('1.1 全据点光环与词条物理：重岩龟采矿+1、梅莉姆农田�
   const normalFoodDemand = makeCraftAudit([]).sustainability?.totalFoodDemandPerHour ?? 0;
   const seedlingFoodDemand = makeCraftAudit(['WorldTree_FullStomach']).sustainability?.totalFoodDemandPerHour ?? 0;
   assert.ok(seedlingFoodDemand < normalFoodDemand, `神树苗床应显著降低口粮消耗 (${seedlingFoodDemand} < ${normalFoodDemand})`);
+});
+
+test('1.1 帕鲁工作研究所 168 项目录解析与据点产能真实乘入', () => {
+  assert.equal(LAB_RESEARCH_CATALOG.length, 168, '1.1 研究所应完整收录 168 项研究');
+  const demoSave = JSON.parse(
+    fs.readFileSync(path.join(repoRoot, 'public/data/game/demo_save.json'), 'utf-8')
+  );
+  const guild = demoSave.guilds[0];
+  const lab = evaluateGuildLabResearch(guild);
+  assert.equal(lab.completedCount, 20, `示范档应完成 20 项研究所节点，实际=${lab.completedCount}`);
+  assert.equal(lab.oilExtractionBonusPct, 50, '示范档应累计采油效率 +50% (Mining4 + Mining4_2)');
+  assert.equal(lab.workSpeedBonusPct.Mining, 35, '示范档采矿工速加成应为 +35%');
+  assert.equal(lab.currentResearch?.def.id, 'Mining1_5');
+
+  // 对比同一油田基地在「无研究所」vs「带示范档研究所」时的原油预估产量
+  const oilCamp = demoSave.baseCamps[2];
+  const noLabAudit = auditBaseCampCore({
+    baseCamp: oilCamp,
+    focus: 'balanced',
+    workGear: 'normal',
+    candidatePals: demoSave.pals,
+    lockedOtherBasePalIds: [],
+    gameData,
+  });
+  const withLabAudit = auditBaseCampCore({
+    baseCamp: oilCamp,
+    guild,
+    focus: 'balanced',
+    workGear: 'normal',
+    candidatePals: demoSave.pals,
+    lockedOtherBasePalIds: [],
+    gameData,
+  });
+  const oilNoLab = noLabAudit.productionEstimates?.find((e) => e.key === 'oil')?.estimatedPerHour ?? 0;
+  const oilWithLab = withLabAudit.productionEstimates?.find((e) => e.key === 'oil')?.estimatedPerHour ?? 0;
+  assert.ok(oilWithLab > oilNoLab, `计入研究所 +50% 采油后原油产能应提升 (${oilWithLab} > ${oilNoLab})`);
+  assert.ok(
+    withLabAudit.productionEstimates?.find((e) => e.key === 'oil')?.formulaZh?.includes('研究所采油 +50%'),
+    '原油推导公式应透明列出研究所采油加成'
+  );
+});
+
+test('实时存档物品库存：大小写不敏感归一化、蛋糕细分统计与联机公会隔离', () => {
+  const mockSave = {
+    guilds: [
+      { guildId: 'G1', guildChestItemCounts: { bone: 100, Cake03: 15 } },
+      { guildId: 'G2', guildChestItemCounts: { Bone: 9999, Cake: 500 } },
+    ],
+    baseCamps: [
+      { baseCampId: 'B1', guildId: 'G1', storedItemCounts: { Bone: 50, Cake: 12, CrudeOil: 800 } },
+      { baseCampId: 'B2', guildId: 'G2', storedItemCounts: { CrudeOil: 99999 } },
+    ],
+  };
+  const player = { inventoryItemCounts: { Money: 5000, Cake02: 3 } };
+  const g1 = mockSave.guilds[0];
+  const inv = buildInventoryCountsMap(mockSave, player, g1);
+
+  assert.equal(inv.getCount('Bone'), 150, '小写 bone 与大写 Bone 应自动合并');
+  assert.equal(inv.getCount('bone'), 150);
+  assert.equal(inv.getCount('CrudeOil'), 800, '应仅统计本公会据点箱，隔离 G2 据点库存');
+  assert.equal(inv.getCount('Money'), 5000);
+
+  const cakes = getCakeBreakdown(inv);
+  assert.equal(cakes.total, 30);
+  assert.equal(cakes.regular, 12);
+  assert.equal(cakes.mushroom, 3);
+  assert.equal(cakes.vegetable, 15);
+});
+
+test('全站拼音搜索与中英文严格隔离：中文支持全拼/简拼/混拼并阻断英文，英文阻断中文与拼音', () => {
+  const jetFields = {
+    zh: ['空涡龙', '导弹发射器'],
+    en: ['Jetragon', 'Aerial Missile'],
+    common: ['135', '#135'],
+  };
+  const passiveFields = {
+    zh: ['卓绝技艺', '工作速度 +75% (SAN 不变)'],
+    en: ['Remarkable Craftsmanship', 'Work Speed +75%'],
+  };
+  const lvFields = {
+    zh: ['绿苔绒怪'],
+    en: ['Mossanda'],
+    common: ['033', '#033'],
+  };
+
+  // 中文模式：汉字 / 全拼 / 首字母 / 混拼 / ü→v / 编号全部命中
+  assert.equal(matchesLocalizedSearch('空涡龙', jetFields, 'zh'), true);
+  assert.equal(matchesLocalizedSearch('kongwolong', jetFields, 'zh'), true);
+  assert.equal(matchesLocalizedSearch('kwl', jetFields, 'zh'), true);
+  assert.equal(matchesLocalizedSearch('kongwl', jetFields, 'zh'), true);
+  assert.equal(matchesLocalizedSearch('#135', jetFields, 'zh'), true);
+  assert.equal(matchesLocalizedSearch('zjjy', passiveFields, 'zh'), true);
+  assert.equal(matchesLocalizedSearch('zhuojuejiyi', passiveFields, 'zh'), true);
+  assert.equal(matchesLocalizedSearch('lv', lvFields, 'zh'), true);
+  assert.equal(startsWithLocalizedSearch('kwl', '空涡龙', 'Jetragon', 'zh'), true);
+
+  // 中文模式：严格阻断英文名与夹带英文单词
+  assert.equal(matchesLocalizedSearch('Jetragon', jetFields, 'zh'), false);
+  assert.equal(matchesLocalizedSearch('missile', jetFields, 'zh'), false);
+  assert.equal(matchesLocalizedSearch('Remarkable', passiveFields, 'zh'), false);
+  assert.equal(matchesLocalizedSearch('SAN', passiveFields, 'zh'), false);
+  assert.equal(matchesLocalizedSearch('Mossanda', lvFields, 'zh'), false);
+
+  // 英文模式：英文命中，严格阻断中文汉字与拼音
+  assert.equal(matchesLocalizedSearch('jetragon', jetFields, 'en'), true);
+  assert.equal(matchesLocalizedSearch('remarkable', passiveFields, 'en'), true);
+  assert.equal(matchesLocalizedSearch('#135', jetFields, 'en'), true);
+  assert.equal(matchesLocalizedSearch('空涡龙', jetFields, 'en'), false);
+  assert.equal(matchesLocalizedSearch('kwl', jetFields, 'en'), false);
+  assert.equal(matchesLocalizedSearch('kongwolong', jetFields, 'en'), false);
+  assert.equal(matchesLocalizedSearch('zjjy', passiveFields, 'en'), false);
+
+  // 全量 1,104 物品实测：中文模式下输入 Cake / Coal / Rifle 必须 0 命中，dangao 命中蛋糕
+  const extra = JSON.parse(
+    fs.readFileSync(path.join(repoRoot, 'public/data/game/encyclopedia_extra.json'), 'utf-8')
+  );
+  const countZh = (q) =>
+    extra.items.filter((it) =>
+      matchesLocalizedSearch(q, { zh: [it.nameZh], zhDesc: [it.descZh], en: [it.nameEn, it.descEn] }, 'zh')
+    ).length;
+  assert.equal(countZh('Cake'), 0, '中文模式下搜 Cake 应 0 命中（不得误撞长句拼音）');
+  assert.equal(countZh('Coal'), 0, '中文模式下搜 Coal 应 0 命中');
+  assert.equal(countZh('Rifle'), 0, '中文模式下搜 Rifle 应 0 命中');
+  assert.ok(countZh('dangao') >= 5, '中文模式下搜 dangao 应命中 5 种蛋糕');
 });

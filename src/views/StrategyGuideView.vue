@@ -11,7 +11,7 @@ import { computed, ref, watch } from 'vue';
 import { NButton, NTag } from 'naive-ui';
 import { ArrowRight, CheckCircle2, Compass, Factory, GitFork, Swords } from 'lucide-vue-next';
 import type { GameDataBundle, MapMarkerType } from '@/contracts/game-data';
-import type { ParsedPalInstance, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
+import type { GuildSummary, ParsedPalInstance, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
 import type { WorkbenchTab } from '@/views/OverviewView.vue';
 import { buildSpeciesLookup } from '@/workers/base-audit.core';
 import { formatSpeciesDisplayName } from '@/utils/display-names';
@@ -52,6 +52,7 @@ import type { EndgameDifficultyKey } from '@/data/endgame-bosses';
 const props = defineProps<{
   save: ParsedSaveContract;
   player: PlayerProgressSummary;
+  guild?: GuildSummary;
   gameData: GameDataBundle;
   lang: 'zh' | 'en';
 }>();
@@ -525,6 +526,8 @@ const COMBAT_ARCHETYPES = [
     <template v-else-if="activeChapter === 'resource_plan'">
       <ResourceStrategyTab
         :save="save"
+        :player="player"
+        :guild="guild"
         :game-data="gameData"
         :species-map="speciesMap"
         :lang="lang"

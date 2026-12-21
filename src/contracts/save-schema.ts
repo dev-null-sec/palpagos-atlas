@@ -40,6 +40,12 @@ export interface GuildSummary {
   adminPlayerUid: string;
   memberPlayerUids: string[];
   baseCampIds: string[];
+  /** 1.1 帕鲁工作研究所进度（非零条目：`researchId -> workAmount`） */
+  labResearchProgress?: Record<string, number>;
+  /** 当前正在进行的研究 ID */
+  currentLabResearchId?: string;
+  /** 公会共享箱（GuildItemStorage）非设计图物品汇总 */
+  guildChestItemCounts?: Record<string, number>;
 }
 
 /** 存档健康度诊断（服主/多周目刚需：地面掉落物堆积、幽灵实体膨胀） */
@@ -68,6 +74,8 @@ export interface PlayerProgressSummary {
   palCaptureCounts: Record<string, number>;
   /** 玩家个人背包及随身装备中的设计图 ID（与所属公会据点箱子合并统计） */
   ownedSchematicItemIds: string[];
+  /** 玩家个人背包/随身容器中的非设计图物品汇总数量 */
+  inventoryItemCounts?: Record<string, number>;
   guildId?: string;
 }
 
@@ -133,6 +141,8 @@ export interface BaseCampSummary {
   facilities: BasePlacedObject[];
   /** 据点储物箱内扫描到的设计图物品 ID（来自 ItemContainerSaveData） */
   storedSchematicItemIds: string[];
+  /** 据点储物箱/饲料箱/冰箱内的非设计图物品汇总数量 */
+  storedItemCounts?: Record<string, number>;
   palBedCount: number;
   hotSpringCount: number;
   foodBoxCount: number;

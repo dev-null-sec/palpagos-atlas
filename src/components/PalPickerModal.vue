@@ -6,6 +6,7 @@ import type { PalElementType, PalSpecies, WorkSuitabilityType } from '@/contract
 import { ELEMENT_META, WORK_META } from '@/utils/work-icons';
 import { parseZukanSortKey } from '@/utils/breeding-lookup';
 import { useToast } from '@/utils/toast';
+import { matchesLocalizedSearch } from '@/utils/search-match';
 import PalAvatar from '@/components/PalAvatar.vue';
 import PalElementIcons from '@/components/PalElementIcons.vue';
 
@@ -133,11 +134,7 @@ function getWorkScore(sp: PalSpecies): number {
 }
 
 const filteredSpecies = computed(() => {
-  const tokens = keyword.value
-    .trim()
-    .toLowerCase()
-    .split(/\s+/)
-    .filter(Boolean);
+  const kw = keyword.value.trim();
   const elSel = elementFilters.value;
   const wkSel = workFilters.value;
 
@@ -150,9 +147,16 @@ const filteredSpecies = computed(() => {
     }
     if (ownedOnly.value && (props.ownedCounts[sp.id] ?? 0) <= 0) return false;
     if (regularOnly.value && !sp.allowRegularBreeding) return false;
-    if (tokens.length === 0) return true;
-    const hay = `${sp.zukanIndex} #${sp.zukanIndex} ${sp.nameZh} ${sp.nameEn} ${sp.id} ${sp.partnerSkillNameZh ?? ''}`.toLowerCase();
-    return tokens.every((t) => hay.includes(t));
+    if (!kw) return true;
+    return matchesLocalizedSearch(
+      kw,
+      {
+        zh: [sp.nameZh, sp.partnerSkillNameZh],
+        en: [sp.nameEn, sp.partnerSkillNameEn],
+        common: [sp.zukanIndex, `#${sp.zukanIndex}`],
+      },
+      props.lang
+    );
   });
 
   return [...list].sort((a, b) => {
@@ -261,7 +265,7 @@ function topWorks(sp: PalSpecies): Array<{ type: WorkSuitabilityType; level: num
           v-model:value="keyword"
           clearable
           size="small"
-          :placeholder="isZh ? '搜名称 / 编号 / 英文名（支持空格多词，如 阿努比斯、100）' : 'Search name, #No., or skill (e.g. Anubis 100)'"
+          :placeholder="isZh ? '搜名称 / 拼音 / 编号（支持空格多词，如 空涡龙、kwl、100）' : 'Search name, #No., or skill (e.g. Jetragon 135)'"
           style="flex: 1; min-width: min(220px, 100%);"
         >
           <template #prefix><Search :size="14" style="color: var(--wb-muted);" /></template>

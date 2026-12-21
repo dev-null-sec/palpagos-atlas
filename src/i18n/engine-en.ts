@@ -395,11 +395,16 @@ export function localizeProdEstimateEn(e: BaseProductionEstimate): BaseProductio
     .replace(/最高生火 Lv\.(\d+) · (\d+) 只在岗（按需烧锭\/做料理）/, 'Max Kindling Lv.$1 · $2 Pals (on-demand smelting/cooking)');
 
   const formula = (e.formulaZh ?? '')
-    .replace(/(\d+) 台采油机上限 (\d+) 桶\/时 × 供电覆盖 (\d+)%（发电工力 (\d+) \/ 需 (\d+)，发电机 (\d+) · 蓄电池 (\d+)）/, '$1 extractors cap $2/hr × power $3% (gen power $4 / req $5, gens $6 · batteries $7)')
+    .replace(/（含研究所采油 \+(\d+)%）/g, ' (incl. Lab Oil +$1%)')
+    .replace(/ · 研究所省电 -(\d+)%/g, ' · Lab Power -$1%')
+    .replace(/（含研究所 \+(\d+)%）/g, ' (incl. Lab +$1%)')
+    .replace(/研究所收成\+(\d+)%/g, 'Lab Yield +$1%')
+    .replace(/研究所生长\+(\d+)%/g, 'Lab Growth +$1%')
+    .replace(/(\d+) 台采油机上限 (\d+) 桶\/时(\s*\([^)]+\))? × 供电覆盖 (\d+)%（发电工力 (\d+) \/ 需 (\d+)，发电机 (\d+) · 蓄电池 (\d+)([^）]*)）/g, '$1 extractors cap $2/hr$3 × power $4% (gen power $5 / req $6, gens $7 · batteries $8$9)')
     .replace(/共 (\d+) 只矿工（兼职折算等效 ([\d.]+) 人 · (\d+)%）分摊 (\d+) 座矿场，均分 ([\d.]+) 槽\/矿/, '$1 miners (equiv $2 · $3%) / $4 sites (~$5/site)')
     .replace(/(\d+) 只采矿帕鲁（等效 ([\d.]+) 专职 · 上限 (\d+) 槽）/, '$1 miners (equiv $2 · $3 slots cap)')
     .replace(/均级 Lv\.([\d.]+) × /g, 'Avg Lv.$1 × ')
-    .replace(/词条均速 ([\d.]+)× × 建筑增益 ([\d.]+)× × 档位 ([\d.]+)×/g, 'Passives $1× × Buffs $2× × Mode $3×')
+    .replace(/词条均速 ([\d.]+)× × 建筑增益 ([\d.]+)×(\s*\([^)]+\))? × 档位 ([\d.]+)×/g, 'Passives $1× × Buffs $2×$3 × Mode $4×')
     .replace(/(\d+) 有效工位 ×/, '$1 active slots ×')
     .replace(/三环缺项：(.+)/, (_, s) => `Missing links: ${translateWorkListZh(s)}`)
     .replace(/× 农田光环 ([\d.]+)×/, '× Farm aura $1×')
@@ -578,6 +583,7 @@ export function localizeSustainabilityEn(s: BaseSustainabilityCheck): BaseSustai
             .replace(/负面词条帕鲁 (\d+) 只/, 'Negative-passive Pals ×$1')
             .replace(/发电机 ×/, 'Generators ×')
             .replace(/蓄电池 ×/, 'Batteries ×')
+            .replace(/研究所省电 -(\d+)%/, 'Lab Power -$1%')
             .replace(/发电帕鲁 (\d+) 只（夜行 (\d+)）/, 'Electric Pals $1 (nocturnal $2)')
             .replace(/等共 (\d+) 座耗电/, ' ($1 powered total)')
             .replace(/搬运帕鲁 (\d+) 只（最高 Lv\.(\d+)）/, 'Transport Pals $1 (max Lv.$2)')
@@ -789,9 +795,9 @@ export function getEnglishVersionManifest(appVersion: string, base: VersionManif
     title: 'Launch Release: Full 1.1 Support, Boss Readiness & Bilingual UI',
     highlights: [
       'Local Read-Only & Incremental Update: Drop your world save folder in the browser (no uploads, never modifies saves); Windows portable downloads only what changed with per-file integrity checks (UI/data patches reload with no restart; full-zip fallback for older builds).',
-      '1.1 Progress, Resource & Butcher Guide & Box Breeding: Track 8 Tower clears and recruit quests, World Tree story, 280 schematics, and 12-capture bonuses; solve 1–4 gen breeding paths from your Palbox & Global Palbox, plan quarry/butcher pipelines, and reverse-lookup 1,100+ items, recipes & food buffs.',
-      'Teams, Boss Audit & Base Telemetry: Includes 6 combat teams, drop-rate reference, and 14 boss checks (8 Hard Towers, 4 Raid Slabs, 2 multi-tier Endgame Bosses); bases simulate Normal/Hard/Brutal work modes and 24h idle sustainability.',
-      'Dual Interactive Maps & Full ZH/EN: Explore Palpagos Islands (534 pins incl. 29 Predators & 33 Bounties) and the World Tree (60 pins) with region quick-jumps, instant Simplified Chinese / English switching, co-op guild scoping, and Mod save compatibility.',
+      'Live Lab Research, Inventory Linkage & Pinyin Search: Reads all 168 Pal Labor Research Lab nodes and real bag/guild/base chest item counts straight from your save, syncing bonuses into base output estimates, cake stock in Breeding, Resource Strategy, and Item Codex; supports Chinese Pinyin search with strict ZH/EN isolation.',
+      '280 Calibrated Schematics, Resource Guide & Box Breeding: Calibrated every Epic/Legendary schematic to its exact 1.1 Alpha Boss (with map pin jump), Hard Tower, Oil Rig/World Tree chest, or Arena/Medal shop; paired with Resource & Butcher pipelines and 1,100+ items/recipes/food buffs.',
+      'Combat Audits, Dual Interactive Maps & Full ZH/EN: Includes 6 combat teams, 14 boss checks, Palpagos Islands (534 pins incl. 29 Predators & 33 Bounties) & World Tree (60 pins) maps, instant EN/ZH switching, co-op guild scoping, and Mod save compatibility.',
     ],
     history: [
       {

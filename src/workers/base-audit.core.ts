@@ -11,6 +11,7 @@ import type {
   BaseWorkGear,
   WorkSuitabilityGap,
 } from '../contracts/workers';
+import { evaluateGuildLabResearch } from '../data/lab-research.ts';
 
 /** 工作等级权重表（适配 1.0/1.1 突破 Lv.5 上限至 Lv.6–10 的实机效率曲线） */
 export const WORK_LEVEL_WEIGHT: Record<number, number> = {
@@ -609,6 +610,7 @@ export function auditBaseCampCore(req: BaseAuditRequest): BaseAuditResult {
   const workGear: BaseWorkGear = req.workGear ?? 'normal';
   const gearOutputMult = workGear === 'brutal' ? 1.5 : workGear === 'hard' ? 1.25 : 1.0;
   const gearHungerMult = workGear === 'brutal' ? 1.5 : workGear === 'hard' ? 1.25 : 1.0;
+  const labSummary = evaluateGuildLabResearch(req.guild);
 
   const speciesLookup = buildSpeciesLookup(gameData.species);
   const passiveMap = new Map(gameData.passives.map((p) => [p.id, p]));
@@ -1099,7 +1101,8 @@ export function auditBaseCampCore(req: BaseAuditRequest): BaseAuditResult {
     let sumSpeedMult = 0;
     let sumLv = 0;
     const matchedWorkers: Array<{ pal: ParsedPalInstance; sp: PalSpecies; effectiveLv: number; speedMult: number; nocturnal: boolean }> = [];
-    const workStructMult = (1 + (workBuffPctMap.get(workType) ?? 0) / 100) * globalSpeedMult;
+    const labWorkPct = labSummary.workSpeedBonusPct[workType] ?? 0;
+    const workStructMult = (1 + ((workBuffPctMap.get(workType) ?? 0) + labWorkPct) / 100) * globalSpeedMult;
 
     for (const worker of currentWorkers) {
       const sp = speciesLookup.get(worker.speciesId);
@@ -1145,6 +1148,7 @@ export function auditBaseCampCore(req: BaseAuditRequest): BaseAuditResult {
       nightRatio,
       avgSpeedMult,
       workStructMult,
+      labWorkPct,
       matchedWorkers,
     };
   }
@@ -1279,8 +1283,12 @@ export function auditBaseCampCore(req: BaseAuditRequest): BaseAuditResult {
       electricDrainList.push(c > 1 ? `${labelFacility(oid)} ×${c}` : labelFacility(oid));
     }
   }
-  const requiredElectricPower =
+  const rawRequiredElectricPower =
     oilStdCount * 24 + oilHighCount * 34 + Math.max(0, electricDrainCount - oilTotalCount) * 8;
+  const requiredElectricPower = Math.max(
+    0,
+    Math.round(rawRequiredElectricPower * (1 - labSummary.powerConsumptionReducePct / 100))
+  );
   const powerFulfillment =
     electricDrainCount === 0
       ? 1
@@ -1288,18 +1296,21 @@ export function auditBaseCampCore(req: BaseAuditRequest): BaseAuditResult {
         ? 0
         : Math.min(1, electricStats.effectiveHourlyPower / Math.max(12, requiredElectricPower));
 
-  // === 预估每小时产能（严格遵循实机槽位竞争、放牧物种食材/素材分流与增益乘数） ===
+  // === 预估每小时产能（严格遵循实机槽位竞争、放牧物种食材/素材分流与增益/研究所乘数） ===
   const productionEstimates: BaseProductionEstimate[] = [];
 
-  // 1) 原油提炼机产能
+  // 1) 原油提炼机产能（计入研究所采油效率加成，最高 +90%）
   if (oilTotalCount > 0) {
-    const maxOilPerHour = Math.round((oilStdCount * 20 + oilHighCount * 28) * gearOutputMult);
+    const oilLabMult = 1 + labSummary.oilExtractionBonusPct / 100;
+    const maxOilPerHour = Math.round((oilStdCount * 20 + oilHighCount * 28) * oilLabMult * gearOutputMult);
     const estOil = Math.round(maxOilPerHour * powerFulfillment);
     const powerStatus: BaseProductionEstimate['status'] =
       powerFulfillment === 0 ? 'stalled' : powerFulfillment < 0.78 || electricStats.nightRatio < 0.5 ? 'limited' : 'optimal';
+    const oilLabTag = labSummary.oilExtractionBonusPct > 0 ? `（含研究所采油 +${labSummary.oilExtractionBonusPct}%）` : '';
+    const powerSaveTag = labSummary.powerConsumptionReducePct > 0 ? ` · 研究所省电 -${labSummary.powerConsumptionReducePct}%` : '';
     const powerFormula =
-      `${oilTotalCount} 台采油机上限 ${maxOilPerHour} 桶/时 × 供电覆盖 ${Math.round(powerFulfillment * 100)}%` +
-      `（发电工力 ${Math.round(electricStats.effectiveHourlyPower)} / 需 ${requiredElectricPower}，发电机 ${generatorCount} · 蓄电池 ${batteryCount}）`;
+      `${oilTotalCount} 台采油机上限 ${maxOilPerHour} 桶/时${oilLabTag} × 供电覆盖 ${Math.round(powerFulfillment * 100)}%` +
+      `（发电工力 ${Math.round(electricStats.effectiveHourlyPower)} / 需 ${requiredElectricPower}，发电机 ${generatorCount} · 蓄电池 ${batteryCount}${powerSaveTag}）`;
     productionEstimates.push({
       key: 'oil',
       labelZh: '原油提炼',
@@ -1397,7 +1408,7 @@ export function auditBaseCampCore(req: BaseAuditRequest): BaseAuditResult {
               ? `${slotNote}；搬运偏弱易积矿`
               : `${slotNote} · 最高 Lv.${miningStats.maxLv}`,
       formulaZh:
-        `${slotNote} × 均级 Lv.${miningStats.avgLv.toFixed(1)} × 词条均速 ${miningStats.avgSpeedMult.toFixed(2)}× × 建筑增益 ${miningStats.workStructMult.toFixed(2)}× × 档位 ${gearOutputMult}×`,
+        `${slotNote} × 均级 Lv.${miningStats.avgLv.toFixed(1)} × 词条均速 ${miningStats.avgSpeedMult.toFixed(2)}× × 建筑增益 ${miningStats.workStructMult.toFixed(2)}×${miningStats.labWorkPct > 0 ? `（含研究所 +${miningStats.labWorkPct}%）` : ''} × 档位 ${gearOutputMult}×`,
       workerBreakdown: miningWorkersSummary,
     });
   }
@@ -1432,7 +1443,7 @@ export function auditBaseCampCore(req: BaseAuditRequest): BaseAuditResult {
           ? '无伐木在岗帕鲁'
           : `在岗伐木最高 Lv.${deforestStats.maxLv}（${deforestStats.dayWorkers} 只 · 占用 ${lumberSlots}/${lumberCount * 3} 槽）`,
       formulaZh:
-        `${lumberSlots} 有效工位 × 均级 Lv.${deforestStats.avgLv.toFixed(1)} × 词条均速 ${deforestStats.avgSpeedMult.toFixed(2)}× × 建筑增益 ${deforestStats.workStructMult.toFixed(2)}× × 档位 ${gearOutputMult}×`,
+        `${lumberSlots} 有效工位 × 均级 Lv.${deforestStats.avgLv.toFixed(1)} × 词条均速 ${deforestStats.avgSpeedMult.toFixed(2)}× × 建筑增益 ${deforestStats.workStructMult.toFixed(2)}×${deforestStats.labWorkPct > 0 ? `（含研究所 +${deforestStats.labWorkPct}%）` : ''} × 档位 ${gearOutputMult}×`,
       workerBreakdown: summarizeWorkersBySpecies(deforestStats.matchedWorkers),
     });
   }
@@ -1451,7 +1462,9 @@ export function auditBaseCampCore(req: BaseAuditRequest): BaseAuditResult {
     if (wateringStats.dayWorkers === 0) missingLinks.push('浇水');
     if (collectionStats.dayWorkers === 0) missingLinks.push('采集');
 
-    const farmAuraMult = lulluGrowthMult * pruneliaYieldMult;
+    const labFarmMult =
+      (1 + labSummary.farmYieldBonusPct / 100) * (1 + (labSummary.farmGrowthBonusPct * 0.5) / 100);
+    const farmAuraMult = lulluGrowthMult * pruneliaYieldMult * labFarmMult;
     cropFoodOutputPerHour =
       missingLinks.length > 0
         ? 0
@@ -1465,9 +1478,12 @@ export function auditBaseCampCore(req: BaseAuditRequest): BaseAuditResult {
       ...wateringStats.matchedWorkers,
       ...collectionStats.matchedWorkers,
     ];
+    const labFarmParts: string[] = [];
+    if (labSummary.farmYieldBonusPct > 0) labFarmParts.push(`研究所收成+${labSummary.farmYieldBonusPct}%`);
+    if (labSummary.farmGrowthBonusPct > 0) labFarmParts.push(`研究所生长+${labSummary.farmGrowthBonusPct}%`);
     const farmAuraNote =
       farmAuraMult > 1.001
-        ? ` × 农田光环 ${farmAuraMult.toFixed(2)}×${lulluDeployed.length > 0 ? `(春彩娘×${lulluDeployed.length})` : ''}${pruneliaDeployed.length > 0 ? `(梅莉姆×${pruneliaDeployed.length})` : ''}`
+        ? ` × 农田光环 ${farmAuraMult.toFixed(2)}×${lulluDeployed.length > 0 ? `(春彩娘×${lulluDeployed.length})` : ''}${pruneliaDeployed.length > 0 ? `(梅莉姆×${pruneliaDeployed.length})` : ''}${labFarmParts.length > 0 ? `(${labFarmParts.join(' · ')})` : ''}`
         : '';
     productionEstimates.push({
       key: 'food_crop',
@@ -1568,7 +1584,7 @@ export function auditBaseCampCore(req: BaseAuditRequest): BaseAuditResult {
           ? '无手工在岗帕鲁，流水线队列无人推进'
           : `最高手工 Lv.${handcraftStats.maxLv} · ${handcraftStats.dayWorkers} 只在岗（按需制作球/武器/弹药）`,
       formulaZh:
-        `${handcraftStats.dayWorkers} 只手工宠累计等级权重 ${Math.round(handcraftStats.totalScore)} × 词条均速 ${handcraftStats.avgSpeedMult.toFixed(2)}× × 建筑增益 ${handcraftStats.workStructMult.toFixed(2)}× × 档位 ${gearOutputMult}×`,
+        `${handcraftStats.dayWorkers} 只手工宠累计等级权重 ${Math.round(handcraftStats.totalScore)} × 词条均速 ${handcraftStats.avgSpeedMult.toFixed(2)}× × 建筑增益 ${handcraftStats.workStructMult.toFixed(2)}×${handcraftStats.labWorkPct > 0 ? `（含研究所 +${handcraftStats.labWorkPct}%）` : ''} × 档位 ${gearOutputMult}×`,
       workerBreakdown: summarizeWorkersBySpecies(handcraftStats.matchedWorkers),
     });
   }
@@ -1591,7 +1607,7 @@ export function auditBaseCampCore(req: BaseAuditRequest): BaseAuditResult {
           ? '无生火帕鲁，熔炉与厨房无法运作'
           : `最高生火 Lv.${flameStats.maxLv} · ${flameStats.dayWorkers} 只在岗（按需烧锭/做料理）`,
       formulaZh:
-        `${flameStats.dayWorkers} 只生火宠累计等级权重 ${Math.round(flameStats.totalScore)} × 词条均速 ${flameStats.avgSpeedMult.toFixed(2)}× × 建筑增益 ${flameStats.workStructMult.toFixed(2)}× × 档位 ${gearOutputMult}×`,
+        `${flameStats.dayWorkers} 只生火宠累计等级权重 ${Math.round(flameStats.totalScore)} × 词条均速 ${flameStats.avgSpeedMult.toFixed(2)}× × 建筑增益 ${flameStats.workStructMult.toFixed(2)}×${flameStats.labWorkPct > 0 ? `（含研究所 +${flameStats.labWorkPct}%）` : ''} × 档位 ${gearOutputMult}×`,
       workerBreakdown: summarizeWorkersBySpecies(flameStats.matchedWorkers),
     });
   }
@@ -1726,6 +1742,7 @@ export function auditBaseCampCore(req: BaseAuditRequest): BaseAuditResult {
   if (generatorCount > 0) powerEvidence.push(`发电机 ×${generatorCount}`);
   else if (electricDrainCount > 0) powerEvidence.push('发电机 ×0');
   if (batteryCount > 0) powerEvidence.push(`蓄电池 ×${batteryCount}`);
+  if (labSummary.powerConsumptionReducePct > 0) powerEvidence.push(`研究所省电 -${labSummary.powerConsumptionReducePct}%`);
   if (electricDrainCount > 0) {
     powerEvidence.push(`发电帕鲁 ${electricStats.dayWorkers} 只（夜行 ${electricStats.nightWorkers}）`);
     for (const dn of electricDrainList.slice(0, 4)) powerEvidence.push(dn);
@@ -2015,6 +2032,7 @@ export function auditBaseCampCore(req: BaseAuditRequest): BaseAuditResult {
     activeBuffs,
     buffFacilityChecklist,
     baseAuraChecklist,
+    labSummary,
     alerts,
     workBreakdown,
     productionEstimates,
