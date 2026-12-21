@@ -228,8 +228,8 @@ function openExternal(url: string) {
           <template v-if="bridgeConnected && bridgeSupportsSelfUpdate">
             {{
               isZh
-                ? '已连接支持增量热更新的本机服务：会自动对比文件指纹，仅下载有变动的分包（纯前端/数据更新无需重启主程序），必要时自动回退完整便携包。'
-                : 'Connected with incremental update support: downloads only changed packs (core / wasm / media / exe), skips unchanged assets, and falls back to the full zip when needed.'
+                ? '已连接支持增量更新的本机服务：会自动对比变动文件，仅下载有更新的部分（纯界面或数据改动无需重启程序），异常时自动回退完整包。'
+                : 'Connected with incremental updates: downloads only what changed (UI/data patches reload with no restart) and falls back to the full bundle if needed.'
             }}
           </template>
           <template v-else-if="bridgeConnected && !bridgeSupportsSelfUpdate && hasCliUpdate">

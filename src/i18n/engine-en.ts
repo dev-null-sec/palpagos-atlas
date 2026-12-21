@@ -788,9 +788,9 @@ export function getEnglishVersionManifest(appVersion: string, base: VersionManif
     ...base,
     title: 'Launch Release: Full 1.1 Support, Boss Readiness & Bilingual UI',
     highlights: [
-      'Local Read-Only & Incremental Update: Drop your world save folder in the browser (no uploads, never modifies saves); Windows portable updates incrementally by core / wasm / media / exe pack via CNB Mirror first with per-file SHA-256 checks (UI/data patches reload with no exe restart; full-zip fallback for legacy installs).',
+      'Local Read-Only & Incremental Update: Drop your world save folder in the browser (no uploads, never modifies saves); Windows portable downloads only what changed with per-file integrity checks (UI/data patches reload with no restart; full-zip fallback for older builds).',
       '1.1 Progress, 6-Stage Guide & Box Breeding: Track 8 Tower clears and recruit quests, World Tree story, 280 schematics, and 12-capture bonuses; solve 1–4 gen breeding paths from your Palbox & Global Palbox with Surgery Table hints.',
-      'Teams, Boss Audit & Base Telemetry: Includes 6 meta teams, drop-rate reference, and 14 boss checks (8 Normal/Hard Towers, 4 Raid Slabs, 2 Endgame); bases simulate Normal/Hard/Brutal work modes and 24h idle sustainability.',
+      'Teams, Boss Audit & Base Telemetry: Includes 6 combat teams, drop-rate reference, and 14 boss checks (8 Hard Towers, 4 Raid Slabs, 2 multi-tier Endgame Bosses); bases simulate Normal/Hard/Brutal work modes and 24h idle sustainability.',
       'Dual Interactive Maps & Full ZH/EN: Explore Palpagos Islands (463 pins) and the World Tree (51 pins) with region quick-jumps, instant Simplified Chinese / English switching, co-op guild scoping, and Mod save compatibility.',
     ],
     history: [

@@ -6,8 +6,8 @@
   <img src="docs/logo.en.png" alt="Palpagos Atlas" width="540" />
 </picture>
 
-<p><strong>A read-only save inspector, breeding planner, base check, and interactive map companion for <em>Palworld</em>.</strong><br/>
-Open your local world save folder (or auto-refresh when the game saves on Windows) to track tower boss recruits, Lifmunk Effigies, high-tier schematics, owned-inventory breeding routes, base production, and map collectibles.</p>
+<p><strong>A read-only save viewer, breeding planner, base checker, and interactive map companion for <em>Palworld</em> 1.0 / 1.1.</strong><br/>
+Open your local world save folder (with live auto-refresh on Windows) to plan breeding paths from your own Palbox, clear map collectibles, inspect base production, and track 1.1 Tower recruits and World Tree progress.</p>
 
 <p>
   <a href="https://github.com/dev-null-sec/palpagos-atlas/releases/latest">
@@ -34,32 +34,41 @@ Open your local world save folder (or auto-refresh when the game saves on Window
   &nbsp;&nbsp;|&nbsp;&nbsp;
   <a href="https://github.com/dev-null-sec/palpagos-atlas/issues"><strong>🐛 Issues</strong></a>
 </p>
+<p>
+  <a href="#features">Features</a>
+  &nbsp;&nbsp;·&nbsp;&nbsp;
+  <a href="#how-to-use">How to Use</a>
+  &nbsp;&nbsp;·&nbsp;&nbsp;
+  <a href="#screenshots">Screenshots</a>
+  &nbsp;&nbsp;·&nbsp;&nbsp;
+  <a href="#faq">FAQ</a>
+</p>
 
 </div>
 
 ---
 
 > [!IMPORTANT]
-> **Save Safety**: Palpagos Atlas only reads your local `.sav` files. It does not modify the game, write to your save folder, or upload any save data. The UI supports both **English** and **Simplified Chinese** via the top-bar language switch.
+> **Save Safety**: Palpagos Atlas only reads your local `.sav` files. It never edits the game or your saves, and nothing is ever uploaded. Switch between **English** and **Simplified Chinese** anytime in the top bar.
 
 ---
 
 ## Features
 
-- **Ranch Overview & Progression**
-  Track both Tower Boss clears and recruit quests across all 8 towers, World Tree main quest steps, Lifmunk Effigy progress, high-tier schematic counts, and species close to the 12-capture EXP bonus, with shareable summary image export.
 - **Owned-Inventory Breeding Planner**
-  Plans 1–4 generation breeding chains directly from your Palbox and Global Pal Storage with exact box page/slot locations, alongside a forward/reverse formula lookup, chain-transfer planner, and Lv.38 Surgery Table implant hints.
-- **Meta Teams & 14 Boss Readiness Checks**
-  Includes 6 combat team archetypes, a drop-rate boost and utility Pal reference, and 14 save-based readiness checks (8 Normal/Hard Towers, 4 Raid Slabs, and 2 Endgame Bosses) that automatically filter out work-speed Pals.
-- **Base Production Estimates & 24h Sustainability Check**
-  Identifies each base's facilities and on-duty workers (including 4★ +1 and high-tier work levels), simulates Monitoring Stand work modes (Normal / Hard / Brutal), estimates hourly output, checks food, SAN, power, and transport balance, and recommends idle box replacements.
+  Reads both your current world Palbox and Global Pal Storage to plan 1–4 generation chains with exact box page/slot locations, paired with 32 common 1.1 build presets, forward/reverse formula lookup, chain transfer, and Surgery Table passive-implant hints.
 - **Interactive Palpagos & World Tree Maps**
-  High-resolution maps for both Palpagos Islands (463 pins) and the World Tree (51 pins) with region quick-jumps and official in-game icons for Lifmunk Effigies, Skill Fruit Trees, high-tier chests, fast travel points, field bosses, and journals—automatically hiding collected pins and grouping remaining stops by nearest unlocked fast travel point.
-- **6-Stage Guide, Palbox, 280 Schematics & Bilingual Codex**
-  Offers a 6-stage Pre-Tree / World Tree progression roadmap with per-sub-boss checkboxes, 280 Legendary/Epic schematic checks (Weapon/Armor/Headgear/Accessory/Misc), 290-species Codex with habitat heatmaps, and live ZH/EN switching.
+  High-resolution maps for Palpagos Islands (463 pins) and the World Tree (51 pins) with region quick-jumps and in-game icons for Lifmunk Effigies, Skill Fruit Trees, high-tier chests, fast travel points, field bosses, and journals; hides collected pins and groups remaining stops by nearest fast travel point (showing unlocked/locked status).
+- **Base Production & 24h Sustainability Check**
+  Inspects each base's facilities and workers (including 4★ +1, 15 buff buildings, and base-wide aura Pals), toggles Monitoring Stand work speeds (1.0× / 1.25× / 1.5×), separates edible ranch food from crafting materials, breaks down every score deduction, and suggests idle box replacements.
+- **Ranch Overview & 1.1 Progression**
+  Separately tracks Tower Boss clears and 1.1 recruit quests across all 8 towers, World Tree main story steps, Lifmunk Effigies, 280 Legendary/Epic schematics, and species short of 12 captures, with summary image export.
+- **Combat Teams & 14 Boss Readiness Checks**
+  Includes 6 combat team archetypes, a drop-rate boost reference, and 14 save-based readiness checks (8 Hard Towers, 4 Raid Slabs, and 2 multi-tier Endgame Bosses), evaluating main DPS vs. support/aura slots by role and filtering out work-passive Pals.
+- **6-Stage Guide, 280 Schematics & Bilingual Codex**
+  Provides a 6-stage Pre-Tree / World Tree progression roadmap synced with your save, 280 high-tier schematic filters, a 290-species Codex with habitat maps, and instant EN / ZH switching.
 - **Multiplayer Guild Isolation & Mod Compatibility**
-  Isolates personal Palboxes and guild bases per selected player in co-op or dedicated server saves (with an optional full-server toggle), and safely displays modded species, passives, and custom base structures without breaking vanilla checks.
+  Isolates personal Palboxes and guild bases per player in co-op or dedicated server saves (with a full-server toggle), and keeps modded species, passives, and custom buildings visible while skipping them in vanilla breeding calculations.
 
 ---
 
@@ -67,13 +76,21 @@ Open your local world save folder (or auto-refresh when the game saves on Window
 
 ### Option A: Online Web App (Windows / Mac / Linux, No Install)
 1. Open the **[Online Web App](https://dev-null-sec.github.io/palpagos-atlas/)**.
-2. Drag your entire world save folder onto the page (or use **Import Save** in the toolbar).
+2. Drag your **entire world save folder** onto the page (or use **Import Save** in the toolbar)—avoid dropping only `Level.sav`, or personal collectibles and tower progress will show as 0.
 3. To include Global Pal Storage Pals, drop `GlobalPalStorage.sav` from the parent SteamID directory as well.
+
+<details>
+<summary>📂 Default Steam Save Location (Windows)</summary>
+
+- **World folder**: `%LOCALAPPDATA%\Pal\Saved\SaveGames\<YourSteamID>\<WorldFolder>`
+- **Global Pal Storage**: `GlobalPalStorage.sav` inside `<YourSteamID>`.
+
+</details>
 
 ### Option B: Windows Portable Bundle (Offline UI + Auto-Refresh)
 1. Download and extract the latest `.zip` from **[GitHub Releases](https://github.com/dev-null-sec/palpagos-atlas/releases/latest)** (or **[CNB Mirror](https://cnb.cool/dev-null-sec/palpagos-atlas/-/releases)**).
-2. Double-click **`palpagos-atlas.exe`** to auto-detect local Palworld saves and open the local workbench; the page refreshes automatically as the game saves.
-3. When a new version is released, click the version badge in the top bar and use **Online Update** to incrementally download only changed packs (`core` / `wasm` / `media` / `exe`) with per-file SHA-256 verification and automatic full-zip fallback (or run the included updater batch file).
+2. Double-click **`palpagos-atlas.exe`** to auto-detect local Palworld saves and open the workbench; the page refreshes automatically whenever the game saves.
+3. When updates arrive, click the version badge in the top-left and choose **Online Update** to download only what changed (UI/data patches are under 1 MB and reload without restarting the app; older builds fall back cleanly to the full zip once).
 
 ---
 
@@ -81,13 +98,52 @@ Open your local world save folder (or auto-refresh when the game saves on Window
 
 <div align="center">
 
-| Overview & Tower Boss Recruits | Owned-Inventory Breeding Planner |
+| Owned-Inventory Breeding Planner | Interactive World & World Tree Map |
 | :---: | :---: |
-| ![Overview](docs/screenshots/overview.png) | ![Breeding](docs/screenshots/breeding.png) |
-| **Base Production & Sustainability Check** | **Interactive World & World Tree Map** |
-| ![Base Ops](docs/screenshots/base_ops.png) | ![Atlas Map](docs/screenshots/atlas_map.png) |
+| ![Breeding](docs/screenshots/breeding.png) | ![Atlas Map](docs/screenshots/atlas_map.png) |
+| **Base Production & Sustainability Check** | **Overview & 1.1 Tower Boss Recruits** |
+| ![Base Ops](docs/screenshots/base_ops.png) | ![Overview](docs/screenshots/overview.png) |
 
 </div>
+
+---
+
+## FAQ
+
+<details>
+<summary><strong>1. Why do Lifmunk Effigies, Fast Travel points, and Tower progress show 0 after dropping only Level.sav?</strong></summary>
+
+*Palworld* splits world data and player progress across two locations: Pals and bases live in `Level.sav`, while Lifmunk Effigies, fast travel points, 12-capture counts, and personal quests live in `Players/<PlayerID>.sav`. Drop the entire world folder (or also drop your file inside `Players/`) to load everything.
+
+</details>
+
+<details>
+<summary><strong>2. Why does the Lifmunk Effigy counter show "+XX legacy records"?</strong></summary>
+
+Saves carried over from earlier major updates can retain outdated effigy IDs that were relocated or reset. Palpagos Atlas separates those legacy records and tracks map progress strictly against the 155 effigies currently present on the map.
+
+</details>
+
+<details>
+<summary><strong>3. Windows SmartScreen warns when opening palpagos-atlas.exe for the first time—why?</strong></summary>
+
+This is a personal open-source build without a paid code-signing certificate. Click **More info → Run anyway**, or use the zero-install Online Web App instead.
+
+</details>
+
+<details>
+<summary><strong>4. Can I try it without importing my own save first?</strong></summary>
+
+Yes. Opening the app loads a built-in 1.1 sample save by default so you can explore every view right away.
+
+</details>
+
+<details>
+<summary><strong>5. How do I report a parsing issue or data mismatch?</strong></summary>
+
+Click **More Tools → Export Diagnostic Log** in the top-right corner (the exported file contains no local file paths or SteamID) and attach it on **[GitHub Issues](https://github.com/dev-null-sec/palpagos-atlas/issues/new/choose)**.
+
+</details>
 
 ---
 
