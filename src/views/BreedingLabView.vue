@@ -313,6 +313,18 @@ const reverseRequiredParentObj = computed(() =>
 const chainSourceObj = computed(() => speciesMap.value.get(chainSourceId.value));
 const chainTargetObj = computed(() => speciesMap.value.get(chainTargetId.value));
 
+const uniqueChildIdSet = computed(
+  () => new Set(props.gameData.uniqueCombos.map((u) => u.child.toLowerCase()))
+);
+
+function isSpeciesUnbreedable(sp: PalSpecies | undefined): boolean {
+  if (!sp) return false;
+  return !sp.allowRegularBreeding && !uniqueChildIdSet.value.has(sp.id.toLowerCase());
+}
+
+const isTargetUnbreedable = computed(() => isSpeciesUnbreedable(targetSpeciesObj.value));
+const isComboTargetUnbreedable = computed(() => isSpeciesUnbreedable(comboTargetObj.value));
+
 const forwardBreedingResult = computed(() =>
   predictBreedingChild(comboParentA.value, comboParentB.value, breedingIndex.value)
 );
@@ -772,8 +784,8 @@ const isPartialPassiveResult = computed(() =>
                     <div class="wb-muted" style="font-size: 12px; margin-top: 2px;">
                       {{
                         isZh
-                          ? `仓库现有 ${ownedSpeciesCounts[targetSpeciesObj?.id ?? targetSpeciesId] ?? 0} 只 · 配种值 ${targetSpeciesObj?.combiRank ?? '?'} · ${targetSpeciesObj?.allowRegularBreeding ? '常规可合成' : '仅限同种/固定配方'}`
-                          : `${ownedSpeciesCounts[targetSpeciesObj?.id ?? targetSpeciesId] ?? 0} owned · Rank ${targetSpeciesObj?.combiRank ?? '?'} · ${targetSpeciesObj?.allowRegularBreeding ? 'Regular breeding' : 'Same/Unique only'}`
+                          ? `仓库现有 ${ownedSpeciesCounts[targetSpeciesObj?.id ?? targetSpeciesId] ?? 0} 只 · 配种值 ${targetSpeciesObj?.combiRank ?? '?'} · ${isTargetUnbreedable ? '不可配种孵化（仅捕获/兑换）' : targetSpeciesObj?.allowRegularBreeding ? '常规可合成' : '仅限同种/固定配方'}`
+                          : `${ownedSpeciesCounts[targetSpeciesObj?.id ?? targetSpeciesId] ?? 0} owned · Rank ${targetSpeciesObj?.combiRank ?? '?'} · ${isTargetUnbreedable ? 'Unbreedable (capture/exchange only)' : targetSpeciesObj?.allowRegularBreeding ? 'Regular breeding' : 'Same/Unique only'}`
                       }}
                     </div>
                   </div>
@@ -827,6 +839,18 @@ const isPartialPassiveResult = computed(() =>
                 </span>
               </div>
             </div>
+          </div>
+
+          <!-- 不可配种物种实机说明（枯星龙 / 奥沧鲸 / 黄金皮皮鸡 / 花朵叶泥泥） -->
+          <div
+            v-if="isTargetUnbreedable"
+            style="padding: 10px 14px; border-radius: 10px; background: rgba(234, 182, 77, 0.1); border: 1px solid rgba(234, 182, 77, 0.3); font-size: 12.5px; color: #fde68a; line-height: 1.55;"
+          >
+            {{
+              isZh
+                ? `实机提示：「${targetSpeciesObj?.nameZh}」无法通过配种牧场孵出（即使两只同种放入也会按配种值落到常规种，如双枯星龙/双奥沧鲸会产出盾甲龙）。请通过捕获或世界树复生兑换获取，并在帕鲁手术台搭配芯片/古代遗物植入体打齐上方推荐词条。`
+                : `In-game rule: ${targetSpeciesObj?.nameEn} cannot be hatched via breeding (even same-species pairs fall back to the nearest regular Pal, e.g. two Astralyms/Panthalus hatch Aegidron). Obtain via capture or World Tree rebirth exchange, then apply the recommended passives at the Pal Surgery Table using chips/implants.`
+            }}
           </div>
 
           <!-- 帕鲁手术台省蛋糕智能提示：自动识别可手术台直打词条 -->
@@ -1134,7 +1158,7 @@ const isPartialPassiveResult = computed(() =>
                   </div>
                   <div class="wb-muted" style="font-size: 12px; margin-top: 3px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
                     <span>{{ isZh ? '配种值' : 'Rank' }} <b class="tabular-nums">{{ comboTargetObj?.combiRank ?? '--' }}</b></span>
-                    <span>{{ comboTargetObj?.allowRegularBreeding ? (isZh ? '常规可合成' : 'Regular breeding') : (isZh ? '仅限固定/同种' : 'Fixed / Same only') }}</span>
+                    <span>{{ isComboTargetUnbreedable ? (isZh ? '不可配种孵化' : 'Unbreedable') : comboTargetObj?.allowRegularBreeding ? (isZh ? '常规可合成' : 'Regular breeding') : (isZh ? '仅限固定/同种' : 'Fixed / Same only') }}</span>
                     <span
                       v-for="wk in topSpeciesWorks(comboTargetObj)"
                       :key="wk.type"
@@ -1282,7 +1306,9 @@ const isPartialPassiveResult = computed(() =>
                   >
                     <PalAvatar :species="row.a" :species-id="row.a.id" :size="28" :lang="lang" />
                     <PalElementIcons :elements="row.a.elements" :size="12" :gap="1" :lang="lang" />
-                    <span class="wb-inline-pal-name">{{ isZh ? row.a.nameZh : row.a.nameEn }}</span>
+                    <span class="wb-inline-pal-name">
+                      {{ row.parentAGender === 'Male' ? '♂ ' : row.parentAGender === 'Female' ? '♀ ' : '' }}{{ isZh ? row.a.nameZh : row.a.nameEn }}
+                    </span>
                     <span v-if="row.ownedA > 0" class="wb-owned-dot" :title="isZh ? `仓库已有 ${row.ownedA} 只` : `${row.ownedA} owned`" />
                   </button>
                   <span class="wb-muted" style="flex-shrink: 0;">×</span>
@@ -1294,7 +1320,9 @@ const isPartialPassiveResult = computed(() =>
                   >
                     <PalAvatar :species="row.b" :species-id="row.b.id" :size="28" :lang="lang" />
                     <PalElementIcons :elements="row.b.elements" :size="12" :gap="1" :lang="lang" />
-                    <span class="wb-inline-pal-name">{{ isZh ? row.b.nameZh : row.b.nameEn }}</span>
+                    <span class="wb-inline-pal-name">
+                      {{ row.parentBGender === 'Male' ? '♂ ' : row.parentBGender === 'Female' ? '♀ ' : '' }}{{ isZh ? row.b.nameZh : row.b.nameEn }}
+                    </span>
                     <span v-if="row.ownedB > 0" class="wb-owned-dot" :title="isZh ? `仓库已有 ${row.ownedB} 只` : `${row.ownedB} owned`" />
                   </button>
                 </div>
@@ -1428,6 +1456,19 @@ const isPartialPassiveResult = computed(() =>
                         <img :src="wk.icon" alt="" style="width: 12px; height: 12px;" />{{ wk.level }}
                       </span>
                     </div>
+                  </div>
+                </div>
+                <div
+                  v-if="forwardBreedingResult.genderSpecificOutcomes?.length"
+                  style="margin-top: 8px; padding: 6px 8px; border-radius: 6px; background: rgba(234, 182, 77, 0.1); border: 1px solid rgba(234, 182, 77, 0.25); font-size: 11.5px; color: #fde68a; line-height: 1.5;"
+                >
+                  <div style="font-weight: 600; margin-bottom: 2px;">
+                    {{ isZh ? '性别限定双分支配方：' : 'Gender-specific outcomes:' }}
+                  </div>
+                  <div v-for="go in forwardBreedingResult.genderSpecificOutcomes" :key="go.child.id">
+                    {{ go.parentAGender === 'Male' ? '♂' : '♀' }} {{ formatSpeciesDisplayName(comboParentA, speciesMap, lang) }} ×
+                    {{ go.parentBGender === 'Male' ? '♂' : '♀' }} {{ formatSpeciesDisplayName(comboParentB, speciesMap, lang) }} →
+                    <b>{{ isZh ? go.child.nameZh : go.child.nameEn }}</b>
                   </div>
                 </div>
                 <div style="display: flex; gap: 6px; margin-top: 10px; justify-content: flex-end; flex-wrap: wrap;">

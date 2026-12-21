@@ -1,17 +1,27 @@
 import type { PalSpecies, UniqueBreedingCombo } from '../contracts/game-data.ts';
 import { buildSpeciesLookup } from '../workers/base-audit.core.ts';
 
+export interface GenderSpecificBreedingOutcome {
+  child: PalSpecies;
+  parentAGender: 'Male' | 'Female';
+  parentBGender: 'Male' | 'Female';
+}
+
 export interface ForwardBreedingPrediction {
   child: PalSpecies | null;
   isUnique: boolean;
   avgRank: number | null;
   isSameSpecies: boolean;
+  /** 性别限定组合（如 暗巫猫×火绒狐 依公母产出不同子代）时列出全部分支 */
+  genderSpecificOutcomes?: GenderSpecificBreedingOutcome[];
 }
 
 export interface ReverseBreedingPair {
   a: PalSpecies;
   b: PalSpecies;
   isUnique: boolean;
+  parentAGender?: 'Male' | 'Female';
+  parentBGender?: 'Male' | 'Female';
   ownedA: number;
   ownedB: number;
   ownedPairScore: 0 | 1 | 2;
@@ -45,12 +55,20 @@ export interface BreedingShortestChain {
   hasEndgamePartner: boolean;
 }
 
+export interface ResolvedUniqueCombo {
+  parentA: PalSpecies;
+  parentB: PalSpecies;
+  child: PalSpecies;
+  parentAGender?: 'Male' | 'Female';
+  parentBGender?: 'Male' | 'Female';
+}
+
 export interface BreedingIndex {
   speciesMap: ReturnType<typeof buildSpeciesLookup>;
   allBreedableParents: PalSpecies[];
   regularChildrenPool: PalSpecies[];
-  uniquePairMap: Map<string, PalSpecies>;
-  uniqueCombosResolved: Array<{ parentA: PalSpecies; parentB: PalSpecies; child: PalSpecies }>;
+  uniquePairMap: Map<string, ResolvedUniqueCombo[]>;
+  uniqueCombosResolved: ResolvedUniqueCombo[];
 }
 
 /** 判定物种是否属于传说/高难终局/联动物种（用于「排除难抓传说亲代」开关） */
@@ -71,6 +89,15 @@ export function parseZukanSortKey(zukanIndex: string | undefined, fallbackOrder 
   return base + suffix;
 }
 
+function isBetterTiePriority(cand: PalSpecies, best: PalSpecies): boolean {
+  const cp = cand.combiDuplicatePriority;
+  const bp = best.combiDuplicatePriority;
+  if (typeof cp === 'number' && typeof bp === 'number' && cp !== bp) {
+    return cp > bp;
+  }
+  return cand.indexOrder < best.indexOrder;
+}
+
 export function createBreedingIndex(
   speciesList: PalSpecies[],
   uniqueCombos: UniqueBreedingCombo[]
@@ -79,18 +106,44 @@ export function createBreedingIndex(
   const allBreedableParents = speciesList.filter((s) => s.combiRank < 9000);
   const regularChildrenPool = speciesList
     .filter((s) => s.allowRegularBreeding && s.combiRank < 9000)
-    .sort((a, b) => a.combiRank - b.combiRank || a.indexOrder - b.indexOrder);
+    .sort((a, b) => {
+      if (a.combiRank !== b.combiRank) return a.combiRank - b.combiRank;
+      return isBetterTiePriority(a, b) ? -1 : 1;
+    });
 
-  const uniquePairMap = new Map<string, PalSpecies>();
-  const uniqueCombosResolved: Array<{ parentA: PalSpecies; parentB: PalSpecies; child: PalSpecies }> = [];
+  const uniquePairMap = new Map<string, ResolvedUniqueCombo[]>();
+  const uniqueCombosResolved: ResolvedUniqueCombo[] = [];
   for (const u of uniqueCombos) {
     const a = speciesMap.get(u.parentA);
     const b = speciesMap.get(u.parentB);
     const c = speciesMap.get(u.child);
     if (!a || !b || !c) continue;
-    uniquePairMap.set(`${a.id.toLowerCase()}|${b.id.toLowerCase()}`, c);
-    uniquePairMap.set(`${b.id.toLowerCase()}|${a.id.toLowerCase()}`, c);
-    uniqueCombosResolved.push({ parentA: a, parentB: b, child: c });
+    const entry: ResolvedUniqueCombo = {
+      parentA: a,
+      parentB: b,
+      child: c,
+      parentAGender: u.parentAGender,
+      parentBGender: u.parentBGender,
+    };
+    const keyAB = `${a.id.toLowerCase()}|${b.id.toLowerCase()}`;
+    const arrAB = uniquePairMap.get(keyAB);
+    if (arrAB) arrAB.push(entry);
+    else uniquePairMap.set(keyAB, [entry]);
+
+    if (a.id.toLowerCase() !== b.id.toLowerCase()) {
+      const keyBA = `${b.id.toLowerCase()}|${a.id.toLowerCase()}`;
+      const swapped: ResolvedUniqueCombo = {
+        parentA: b,
+        parentB: a,
+        child: c,
+        parentAGender: u.parentBGender,
+        parentBGender: u.parentAGender,
+      };
+      const arrBA = uniquePairMap.get(keyBA);
+      if (arrBA) arrBA.push(swapped);
+      else uniquePairMap.set(keyBA, [swapped]);
+    }
+    uniqueCombosResolved.push(entry);
   }
 
   return {
@@ -102,7 +155,7 @@ export function createBreedingIndex(
   };
 }
 
-/** 正向试配：已知亲代 A 与亲代 B，依据特殊配方与 CombiRank 均值规则计算子代 */
+/** 正向试配：已知亲代 A 与亲代 B，严格按 UE5 1.0/1.1 特殊配方与 CombiRank + CombiDuplicatePriority 规则计算子代 */
 export function predictBreedingChild(
   idA: string,
   idB: string,
@@ -113,32 +166,42 @@ export function predictBreedingChild(
   if (!a || !b) {
     return { child: null, isUnique: false, avgRank: null, isSameSpecies: false };
   }
-  const uniq = index.uniquePairMap.get(`${a.id.toLowerCase()}|${b.id.toLowerCase()}`);
-  if (uniq) {
+  const uniqList = index.uniquePairMap.get(`${a.id.toLowerCase()}|${b.id.toLowerCase()}`);
+  if (uniqList && uniqList.length > 0) {
+    const genderSpecificOutcomes =
+      uniqList.length > 1
+        ? uniqList
+            .filter((u): u is ResolvedUniqueCombo & { parentAGender: 'Male' | 'Female'; parentBGender: 'Male' | 'Female' } =>
+              Boolean(u.parentAGender && u.parentBGender)
+            )
+            .map((u) => ({
+              child: u.child,
+              parentAGender: u.parentAGender,
+              parentBGender: u.parentBGender,
+            }))
+        : undefined;
     return {
-      child: uniq,
+      child: uniqList[0].child,
       isUnique: true,
       avgRank: Math.floor((a.combiRank + b.combiRank + 1) / 2),
       isSameSpecies: a.id === b.id,
+      genderSpecificOutcomes: genderSpecificOutcomes?.length ? genderSpecificOutcomes : undefined,
     };
   }
-  if (a.id === b.id) {
-    return { child: a, isUnique: false, avgRank: a.combiRank, isSameSpecies: true };
-  }
   if (a.combiRank >= 9000 || b.combiRank >= 9000) {
-    return { child: null, isUnique: false, avgRank: null, isSameSpecies: false };
+    return { child: null, isUnique: false, avgRank: null, isSameSpecies: a.id === b.id };
   }
   const avgRank = Math.floor((a.combiRank + b.combiRank + 1) / 2);
   let best: PalSpecies | null = null;
   let bestDist = Infinity;
   for (const cand of index.regularChildrenPool) {
     const d = Math.abs(cand.combiRank - avgRank);
-    if (d < bestDist) {
+    if (d < bestDist || (d === bestDist && (!best || isBetterTiePriority(cand, best)))) {
       bestDist = d;
       best = cand;
     }
   }
-  return { child: best, isUnique: false, avgRank, isSameSpecies: false };
+  return { child: best, isUnique: false, avgRank, isSameSpecies: a.id === b.id && best?.id === a.id };
 }
 
 /** 反向全量查双亲：返回全部可行 (A, B) 组合（不截断） */
@@ -153,9 +216,19 @@ export function findAllParentPairsForTarget(
   const rows: ReverseBreedingPair[] = [];
   const seen = new Set<string>();
 
-  const pushPair = (a: PalSpecies, b: PalSpecies, isUnique: boolean) => {
-    const [first, second] = a.id <= b.id ? [a, b] : [b, a];
-    const key = `${first.id}|${second.id}`;
+  const pushPair = (
+    a: PalSpecies,
+    b: PalSpecies,
+    isUnique: boolean,
+    parentAGender?: 'Male' | 'Female',
+    parentBGender?: 'Male' | 'Female'
+  ) => {
+    const swapped = a.id > b.id;
+    const first = swapped ? b : a;
+    const second = swapped ? a : b;
+    const firstGender = swapped ? parentBGender : parentAGender;
+    const secondGender = swapped ? parentAGender : parentBGender;
+    const key = `${first.id}|${second.id}|${firstGender ?? ''}|${secondGender ?? ''}`;
     if (seen.has(key)) return;
     seen.add(key);
     const ownedA = ownedCounts[first.id] ?? 0;
@@ -165,6 +238,8 @@ export function findAllParentPairsForTarget(
       a: first,
       b: second,
       isUnique,
+      parentAGender: firstGender,
+      parentBGender: secondGender,
       ownedA,
       ownedB,
       ownedPairScore: score,
@@ -174,22 +249,14 @@ export function findAllParentPairsForTarget(
     });
   };
 
-  // 1. 特殊固定配方优先
+  // 1. 特殊固定配方优先（所有可同种自交的神兽/特殊亚种均已在 uniqueCombos 中显式声明）
   for (const u of index.uniqueCombosResolved) {
     if (u.child.id === target.id) {
-      pushPair(u.parentA, u.parentB, true);
+      pushPair(u.parentA, u.parentB, true, u.parentAGender, u.parentBGender);
     }
   }
 
-  // 2. 同种自交始终合法（只要不是特殊排除的不可配物种）
-  if (target.combiRank < 9000) {
-    const samePred = predictBreedingChild(target.id, target.id, index);
-    if (samePred.child?.id === target.id) {
-      pushPair(target, target, samePred.isUnique);
-    }
-  }
-
-  // 3. 常规 CombiRank 公式全量配对（支持不可常规出生但可当亲代的物种，如传说帕鲁当亲代生普通宠）
+  // 2. 常规 CombiRank 公式全量配对（支持不可常规出生但可当亲代的物种，如传说帕鲁当亲代生普通宠）
   if (target.allowRegularBreeding && target.combiRank < 9000) {
     const parents = index.allBreedableParents;
     const tRank = target.combiRank;
@@ -197,7 +264,7 @@ export function findAllParentPairsForTarget(
       const a = parents[i];
       for (let j = i; j < parents.length; j++) {
         const b = parents[j];
-        if (Math.abs((a.combiRank + b.combiRank + 1) / 2 - tRank) > 130) continue;
+        if (Math.abs((a.combiRank + b.combiRank + 1) / 2 - tRank) > 400) continue;
         const pred = predictBreedingChild(a.id, b.id, index);
         if (pred.child?.id === target.id) {
           pushPair(a, b, pred.isUnique);
@@ -221,14 +288,19 @@ export function findAllOffspringForParent(
   for (const partner of index.allBreedableParents) {
     const pred = predictBreedingChild(a.id, partner.id, index);
     if (!pred.child) continue;
-    rows.push({
-      partner,
-      child: pred.child,
-      isUnique: pred.isUnique,
-      partnerOwnedCount: ownedCounts[partner.id] ?? 0,
-      childOwnedCount: ownedCounts[pred.child.id] ?? 0,
-      hasEndgamePartner: isEndgameOrRareSpecies(partner),
-    });
+    const children = pred.genderSpecificOutcomes?.length
+      ? pred.genderSpecificOutcomes.map((g) => g.child)
+      : [pred.child];
+    for (const ch of children) {
+      rows.push({
+        partner,
+        child: ch,
+        isUnique: pred.isUnique,
+        partnerOwnedCount: ownedCounts[partner.id] ?? 0,
+        childOwnedCount: ownedCounts[ch.id] ?? 0,
+        hasEndgamePartner: isEndgameOrRareSpecies(partner),
+      });
+    }
   }
   return rows;
 }
@@ -253,6 +325,8 @@ export function findShortestBreedingChains(
   const target = index.speciesMap.get(targetId);
   if (!source || !target) return [];
   if (source.id === target.id) {
+    const selfPred = predictBreedingChild(source.id, source.id, index);
+    if (selfPred.child?.id !== source.id) return [];
     return [
       {
         id: `same-${source.id}`,
@@ -261,7 +335,7 @@ export function findShortestBreedingChains(
             parentA: source,
             parentB: source,
             child: source,
-            isUnique: false,
+            isUnique: selfPred.isUnique,
             partnerOwnedCount: ownedCounts[source.id] ?? 0,
           },
         ],
@@ -289,17 +363,23 @@ export function findShortestBreedingChains(
     const byChild = new Map<string, BreedingChainStep[]>();
     for (const partner of allowedPartners) {
       const pred = predictBreedingChild(curr.id, partner.id, index);
-      if (!pred.child || pred.child.id === curr.id) continue;
-      const step: BreedingChainStep = {
-        parentA: curr,
-        parentB: partner,
-        child: pred.child,
-        isUnique: pred.isUnique,
-        partnerOwnedCount: ownedCounts[partner.id] ?? 0,
-      };
-      const arr = byChild.get(pred.child.id);
-      if (arr) arr.push(step);
-      else byChild.set(pred.child.id, [step]);
+      if (!pred.child) continue;
+      const children = pred.genderSpecificOutcomes?.length
+        ? pred.genderSpecificOutcomes.map((g) => g.child)
+        : [pred.child];
+      for (const ch of children) {
+        if (ch.id === curr.id) continue;
+        const step: BreedingChainStep = {
+          parentA: curr,
+          parentB: partner,
+          child: ch,
+          isUnique: pred.isUnique,
+          partnerOwnedCount: ownedCounts[partner.id] ?? 0,
+        };
+        const arr = byChild.get(ch.id);
+        if (arr) arr.push(step);
+        else byChild.set(ch.id, [step]);
+      }
     }
     const bestEdges: BreedingChainStep[] = [];
     for (const candidates of byChild.values()) {

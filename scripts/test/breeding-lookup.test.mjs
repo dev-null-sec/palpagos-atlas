@@ -58,6 +58,36 @@ test('predictBreedingChild & findAllParentPairsForTarget: 特殊固定配方与�
   const jetPairs = findAllParentPairsForTarget('JetDragon', index, { JetDragon: 2 });
   assert.ok(jetPairs.length >= 1);
   assert.ok(jetPairs.some((p) => p.a.id === 'JetDragon' && p.b.id === 'JetDragon'));
+
+  // 四方 1.1 校准回归：UE5 CombiDuplicatePriority 等距平局裁决（较大值胜出）与特殊亚种隔离
+  assert.equal(predictBreedingChild('SheepBall', 'PinkCat', index).child?.id, 'DreamDemon', '棉悠悠 + 捣蛋猫应按官方 CombiDuplicatePriority 产出寐魔');
+  assert.equal(predictBreedingChild('SheepBall', 'ChickenPal', index).child?.id, 'Ganesha', '棉悠悠 + 皮皮鸡应产出壶小象');
+  assert.equal(predictBreedingChild('SheepBall', 'KendoFrog', index).child?.id, 'SweetsSheep', '棉悠悠 + 武道蛙不应误出特殊限定亚种秋叶猿，应产出棉花糖');
+  assert.equal(predictBreedingChild('ChickenPal_Gold', 'ChickenPal_Gold', index).child?.id, 'ChickenPal', '黄金皮皮鸡同种自交应产出普通皮皮鸡');
+  assert.equal(predictBreedingChild('PlantSlime_Flower', 'PlantSlime_Flower', index).child?.id, 'PlantSlime', '花朵叶泥泥同种自交应产出普通叶泥泥');
+  assert.equal(predictBreedingChild('KingWhale', 'KingWhale', index).child?.id, 'DomeArmorDragon', '双奥沧鲸不可配种自交，实机产出盾甲龙');
+  assert.equal(predictBreedingChild('WorldTreeDragon', 'WorldTreeDragon', index).child?.id, 'DomeArmorDragon', '双枯星龙不可配种自交，实机产出盾甲龙');
+  assert.equal(findAllParentPairsForTarget('WorldTreeDragon', index, {}).length, 0, '枯星龙不可通过任何配种公式孵化');
+  assert.equal(findAllParentPairsForTarget('KingWhale', index, {}).length, 0, '奥沧鲸不可通过任何配种公式孵化');
+
+  // 性别限定双分支：暗巫猫 × 火绒狐（♂暗巫猫+♀火绒狐 -> 幽巫狐；♀暗巫猫+♂火绒狐 -> 炽巫猫）
+  const catFox = predictBreedingChild('CatMage', 'FoxMage', index);
+  assert.equal(catFox.isUnique, true);
+  assert.equal(catFox.genderSpecificOutcomes?.length, 2, '暗巫猫×火绒狐应同时返回性别限定双分支');
+  const catFoxChildren = new Set(catFox.genderSpecificOutcomes.map((g) => g.child.id));
+  assert.ok(catFoxChildren.has('FoxMage_Dark') && catFoxChildren.has('CatMage_Fire'));
+  const foxDarkParents = findAllParentPairsForTarget('FoxMage_Dark', index, {});
+  assert.ok(foxDarkParents.some((p) => p.isUnique && p.a.id === 'CatMage' && p.b.id === 'FoxMage'));
+  const catFireParents = findAllParentPairsForTarget('CatMage_Fire', index, {});
+  assert.ok(catFireParents.some((p) => p.isUnique && p.a.id === 'CatMage' && p.b.id === 'FoxMage'));
+
+  // 校准后的实机性别比抽检（三方一致）
+  const spById = new Map(gameData.species.map((s) => [s.id, s]));
+  assert.equal(spById.get('SoldierBee')?.maleProbability, 10);
+  assert.equal(spById.get('LilyQueen')?.maleProbability, 30);
+  assert.equal(spById.get('HerculesBeetle')?.maleProbability, 85);
+  assert.equal(spById.get('WingGolem_Fire')?.maleProbability, 70);
+  assert.equal(spById.get('LittleBriarRose')?.nameZh, '荆棘魔仙');
 });
 
 test('findAllOffspringForParent: 单亲推演覆盖多物种与库存标注', () => {

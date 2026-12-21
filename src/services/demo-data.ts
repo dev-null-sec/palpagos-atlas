@@ -161,6 +161,7 @@ export const DEMO_GAME_DATA: GameDataBundle = {
   uniqueCombos: [
     { id: 'Unique_JormuntideIgnis', parentA: 'Jormuntide', parentB: 'Blazehowl', child: 'JormuntideIgnis' },
     { id: 'Unique_Faleris', parentA: 'Vanwyrm', parentB: 'Anubis', child: 'Faleris' },
+    { id: 'Unique_JetDragon', parentA: 'JetDragon', parentB: 'JetDragon', child: 'JetDragon' },
   ],
   passives: [
     {

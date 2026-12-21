@@ -87,7 +87,7 @@ const BOSS_EXCLUSIVE_DETAIL: Record<string, string> = {
   ElementBoost_Normal_2_PAL: '头目初始携带：捕获「圣光骑士」自带，可配种遗传。',
 };
 
-export function getPassiveAcquisition(p: Pick<PassiveSkill, 'id' | 'tier'>): PassiveAcquisitionInfo {
+export function getPassiveAcquisition(p: Pick<PassiveSkill, 'id' | 'tier' | 'nonBreedable'>): PassiveAcquisitionInfo {
   if (SURGERY_DEFAULT_IDS.has(p.id)) {
     return {
       channel: 'surgery_default',
@@ -133,6 +133,17 @@ export function getPassiveAcquisition(p: Pick<PassiveSkill, 'id' | 'tier'>): Pas
       implantNoteZh: '突变蛋 / 闪耀遗物一次性植入体',
     };
   }
+  if (p.nonBreedable) {
+    return {
+      channel: 'boss_exclusive',
+      shortTagZh: '1.1 首领专属',
+      methodZh:
+        p.id === 'WorldTreeDragon'
+          ? '1.1 世界树终局「枯星龙」自带专属词条，无法通过配种向其他物种遗传。'
+          : '1.1 完成高塔首领招募支线后，对应塔主或其搭档帕鲁自带的专属词条，无法通过配种遗传。',
+      surgeryDirect: false,
+    };
+  }
   if (BOSS_EXCLUSIVE_DETAIL[p.id]) {
     return {
       channel: 'boss_exclusive',
@@ -158,7 +169,7 @@ export function getPassiveAcquisition(p: Pick<PassiveSkill, 'id' | 'tier'>): Pas
 }
 
 export function matchesPassiveAcquisitionFilter(
-  p: Pick<PassiveSkill, 'id' | 'tier'>,
+  p: Pick<PassiveSkill, 'id' | 'tier' | 'nonBreedable'>,
   filter: 'all' | 'surgery' | 'world_tree' | 'mutation' | 'boss' | 'wild'
 ): boolean {
   if (filter === 'all') return true;

@@ -70,11 +70,16 @@ function passiveAcqLabel(acq: ReturnType<typeof getPassiveAcquisition>): string 
   return ch?.shortTag ?? acq.shortTagZh;
 }
 
-function passiveAcqMethod(acq: ReturnType<typeof getPassiveAcquisition>): string {
+function passiveAcqMethod(acq: ReturnType<typeof getPassiveAcquisition>, passiveId?: string): string {
   if (isZh.value) return acq.methodZh;
+  if (passiveId && PASSIVE_ACQ_BOSS_EN[passiveId]) return PASSIVE_ACQ_BOSS_EN[passiveId];
+  if (acq.methodZh.includes('枯星龙')) {
+    return '1.1 World Tree endgame Astralym exclusive passive; cannot be inherited via breeding.';
+  }
+  if (acq.methodZh.includes('招募支线')) {
+    return '1.1 Recruited Tower Boss / partner exclusive passive; cannot be inherited via breeding.';
+  }
   const ch = PASSIVE_ACQ_CHANNEL_EN[acq.channel];
-  const bossMatch = Object.entries(PASSIVE_ACQ_BOSS_EN).find(([zh]) => acq.methodZh.includes(zh));
-  if (bossMatch) return bossMatch[1];
   return ch?.method ?? ch?.shortTag ?? acq.methodZh;
 }
 
@@ -905,7 +910,7 @@ const learnersOfSelectedSkill = computed(() => {
               </span>
             </div>
             <div style="font-size: 12px; color: #dbe7e4; line-height: 1.55; margin-top: 6px;">
-              <strong style="color: #94a3b8;">{{ isZh ? '获取方式：' : 'How to get: ' }}</strong>{{ passiveAcqMethod(focusedPassiveAcq) }}
+              <strong style="color: #94a3b8;">{{ isZh ? '获取方式：' : 'How to get: ' }}</strong>{{ passiveAcqMethod(focusedPassiveAcq, focusedPassiveDef.id) }}
             </div>
           </div>
 

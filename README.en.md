@@ -58,7 +58,7 @@ Open your local world save folder (with live auto-refresh on Windows) to plan br
 - **Owned-Inventory Breeding Planner**
   Reads both your current world Palbox and Global Pal Storage to plan 1–4 generation chains with exact box page/slot locations, paired with 32 common 1.1 build presets, forward/reverse formula lookup, chain transfer, and Surgery Table passive-implant hints.
 - **Interactive Palpagos & World Tree Maps**
-  High-resolution maps for Palpagos Islands (463 pins) and the World Tree (51 pins) with region quick-jumps and in-game icons for Lifmunk Effigies, Skill Fruit Trees, high-tier chests, fast travel points, field bosses, and journals; hides collected pins and groups remaining stops by nearest fast travel point (showing unlocked/locked status).
+  High-resolution maps for Palpagos Islands (472 pins) and the World Tree (60 pins) with region quick-jumps and in-game icons for Lifmunk Effigies, Skill Fruit Trees, high-tier chests, fast travel points, field bosses, and journals; hides collected pins and groups remaining stops by nearest fast travel point (showing unlocked/locked status).
 - **Base Production & 24h Sustainability Check**
   Inspects each base's facilities and workers (including 4★ +1, 15 buff buildings, and base-wide aura Pals), toggles Monitoring Stand work speeds (1.0× / 1.25× / 1.5×), separates edible ranch food from crafting materials, breaks down every score deduction, and suggests idle box replacements.
 - **Ranch Overview & 1.1 Progression**

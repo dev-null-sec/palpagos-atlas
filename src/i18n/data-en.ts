@@ -17,7 +17,7 @@ export const BREEDING_PRESET_EN: Record<string, { label: string; roleTag: string
   combat_world_tree_dragon: {
     label: 'Endgame Apex · Astralym',
     roleTag: '200 Stats · Dual World Tree',
-    tip: '1.0/1.1 stat ceiling (200/200/200). Pair Double-Edged Blade, God of Destruction, and Demon God with Serenity (available directly via Arena chip at the Pal Surgery Table).',
+    tip: '1.0/1.1 stat ceiling (200/200/200; cannot be hatched via breeding—two Astralyms hatch Aegidron). Obtain via World Tree Rebirth exchange and apply passives using relic implants & Surgery Table chips.',
   },
   combat_wing_golem_fire: {
     label: 'Iron Guard · Knocklem Ignis',
@@ -147,7 +147,7 @@ export const BREEDING_PRESET_EN: Record<string, { label: string; roleTag: string
   support_king_whale_turret: {
     label: 'Raid Turret · Panthalus',
     roleTag: 'Base Air Artillery',
-    tip: '1 per base; hovers high to bombard invading Raid Bosses. Stack Double-Edged Blade, Demon God, Immortal, and Serenity (Surgery Table).',
+    tip: '1 per base (cannot be bred—two Panthalus hatch Aegidron); hovers high to bombard Raid Bosses. Build Double-Edged Blade, Demon God, Immortal, and Serenity via capture + Surgery Table implants/chips.',
   },
   support_monochrome_buff: {
     label: 'Human Core · Solenne',
@@ -1209,19 +1209,19 @@ export const ENDGAME_BOSS_EN: Record<string, EndgameBossEnEntry> = {
         label: 'Normal Slab',
         badge: 'Lv.70 · 972K HP',
         hpLabel: '972K',
-        stageVerdict: 'Key 1.0/1.1 slab (drops the Astralym-killer mount); Lv.75+ Dark army clears cleanly.',
-        mechanics: 'Neutral (2× weak to Dark). Dense Light Rain barrages—swarm with Bellanoir Libero, Shadowbeak, and Astegon.',
+        stageVerdict: 'Key 1.0/1.1 two-phase slab (drops the Astralym-killer mount); Lv.75+ Electric/Dark army clears cleanly.',
+        mechanics: 'Phase 1 Water+Grass (2× weak Electric) → Phase 2 Neutral (2× weak Dark). Open with Electric, swap to Dark for Phase 2.',
         checklistKey: 'raid_normal',
-        armyTags: { NightLady_Dark: 'Dark raid carry', BlackGriffon: 'Bulky Dark', BlackMetalDragon: 'Dark Dragon tank', IceHorse_Dark: 'High-stat Dark' },
+        armyTags: { ThunderDragonMan: 'P1 Electric carry', NightLady_Dark: 'P2 Dark carry', BlackGriffon: 'P2 bulky Dark', IceHorse_Dark: 'High-stat Dark' },
       },
       ultra: {
         label: 'Ultra Slab',
         badge: 'Lv.80 · 1.95M HP · 1300% ATK',
         hpLabel: '1.95M',
-        stageVerdict: 'Endgame Dark graduation test! 1300% ATK Light Rain deletes under-souled Pals instantly.',
-        mechanics: '80% DR + 1300% ATK. Stack Immortal/Guardian Aegis plus Psychokinesis & Dark Legion T0 fruits.',
+        stageVerdict: 'Endgame two-phase graduation test! 1300% ATK Light Rain deletes under-souled Pals instantly.',
+        mechanics: 'P1 Water+Grass (weak Electric) → P2 Neutral (weak Dark), 80% DR + 1300% ATK. Stack Immortal/Guardian Aegis and prepare a P2 Dark wave.',
         checklistKey: 'raid_ultra',
-        armyTags: { NightLady_Dark: '4★ Max-soul Dark', BlackGriffon: 'Disaster tank', WorldTreeDragon: 'Endgame bulk', IceHorse_Dark: 'High-HP Dark' },
+        armyTags: { ThunderDragonMan: 'P1 4★ Electric', NightLady_Dark: 'P2 4★ Dark core', BlackGriffon: 'Disaster tank', WorldTreeDragon: 'Endgame bulk' },
       },
     },
   },

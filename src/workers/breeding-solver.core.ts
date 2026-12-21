@@ -153,6 +153,17 @@ interface ReverseEdge {
   parentAIdx: number;
   parentBIdx: number;
   uniqueComboId?: string;
+  requiredParentAGender?: 'Male' | 'Female';
+  requiredParentBGender?: 'Male' | 'Female';
+}
+
+interface GenderSpecificComboOutcome {
+  parentAIdx: number;
+  parentBIdx: number;
+  parentAGender?: 'Male' | 'Female';
+  parentBGender?: 'Male' | 'Female';
+  childIdx: number;
+  comboId: string;
 }
 
 interface BreedingGraphIndex {
@@ -164,6 +175,8 @@ interface BreedingGraphIndex {
   forwardChild: Int16Array;
   /** 特殊固定配方键 `${minIdx}:${maxIdx}` -> combo id */
   uniqueComboKeyMap: Map<string, string>;
+  /** 少数性别限定特殊固定配方（如 暗巫猫×火绒狐 依公母产出幽巫狐或炽巫猫） */
+  genderSpecificCombos: Map<string, GenderSpecificComboOutcome[]>;
   /** 反向物种图：reverseEdges[childIdx] = 所有能生出 childIdx 的合法无序亲代对 */
   reverseEdges: ReverseEdge[][];
 }
@@ -194,11 +207,23 @@ function canParticipateInRegularParentPair(s: PalSpecies): boolean {
 }
 
 /**
- * 确定性单步子代物种判定（严格对齐 docs/GAME_RULES.md 二.1）：
- * 1. 同种自交直接产出同种；
- * 2. 特殊固定配种表（uniqueCombos）优先命中；
- * 3. 常规 CombiRank 平均公式：targetRank = Math.ceil((A + B) / 2)，仅在 allowRegularBreeding 池取最近者，
- *    平局按 indexOrder 较小者打破；且传说/头目物种可作为亲代传词条（只要其 combiRank 有效）。
+ * UE5 实机 CombiRank 平局裁决规则（逆向对齐 1.0/1.1 原版）：
+ * 等距平局时优先取 CombiDuplicatePriority 较大者；若缺少该字段则回退 indexOrder 较小者。
+ */
+export function isBetterBreedingTie(cand: PalSpecies, best: PalSpecies): boolean {
+  const cp = cand.combiDuplicatePriority;
+  const bp = best.combiDuplicatePriority;
+  if (typeof cp === 'number' && typeof bp === 'number' && cp !== bp) {
+    return cp > bp;
+  }
+  return cand.indexOrder < best.indexOrder;
+}
+
+/**
+ * 确定性单步子代物种判定（严格对齐 Palworld 1.0/1.1 UE5 实机 2 步公式）：
+ * 1. 特殊固定配种表（uniqueCombos）优先命中（所有可同种自交的神兽/特殊亚种均在此表中显式声明）；
+ * 2. 常规 CombiRank 平均公式：targetRank = Math.floor((A + B + 1) / 2)，仅在 allowRegularBreeding 池取最近者，
+ *    等距平局按 CombiDuplicatePriority 较大者打破（故不可配种的枯星龙/奥沧鲸/黄金皮皮鸡同种放入会自然落到最近常规种）。
  */
 export function resolveChildSpeciesWithCombo(
   speciesA: PalSpecies,
@@ -213,24 +238,17 @@ export function resolveChildSpeciesWithCombo(
     return { child: exactCombo.child, uniqueComboId: exactCombo.comboId };
   }
 
-  if (speciesA.id === speciesB.id) {
-    return { child: speciesA };
-  }
-
   if (!canParticipateInRegularParentPair(speciesA) || !canParticipateInRegularParentPair(speciesB)) {
     return undefined;
   }
 
-  const targetRank = Math.ceil((speciesA.combiRank + speciesB.combiRank) / 2);
+  const targetRank = Math.floor((speciesA.combiRank + speciesB.combiRank + 1) / 2);
   let best: PalSpecies | undefined;
   let bestDiff = Infinity;
   for (let i = 0; i < regularPool.length; i++) {
     const s = regularPool[i];
     const diff = Math.abs(s.combiRank - targetRank);
-    if (
-      diff < bestDiff ||
-      (diff === bestDiff && s.indexOrder < (best?.indexOrder ?? Infinity))
-    ) {
+    if (diff < bestDiff || (diff === bestDiff && (!best || isBetterBreedingTie(s, best)))) {
       bestDiff = diff;
       best = s;
     }
@@ -260,39 +278,53 @@ function getOrBuildBreedingGraph(
       regularPool.push(sp);
     }
   }
-  // 预按 combiRank 升序 + indexOrder 升序排列，便于后续快速求最近值
-  regularPool.sort((a, b) => a.combiRank - b.combiRank || a.indexOrder - b.indexOrder);
+  // 预按 combiRank 升序、同值按 CombiDuplicatePriority 降序（回退 indexOrder 升序）排列
+  regularPool.sort((a, b) => {
+    if (a.combiRank !== b.combiRank) return a.combiRank - b.combiRank;
+    return isBetterBreedingTie(a, b) ? -1 : 1;
+  });
 
-  const uniquePairLookup = new Map<string, { child: PalSpecies; comboId: string }>();
+  const uniqueCombosByPair = new Map<string, GenderSpecificComboOutcome[]>();
   const uniqueComboKeyMap = new Map<string, string>();
+  const genderSpecificCombos = new Map<string, GenderSpecificComboOutcome[]>();
   for (const combo of uniqueCombos) {
     const idxA = idToIdx.get(combo.parentA) ?? lowerIdToIdx.get(combo.parentA.toLowerCase());
     const idxB = idToIdx.get(combo.parentB) ?? lowerIdToIdx.get(combo.parentB.toLowerCase());
     const idxC = idToIdx.get(combo.child) ?? lowerIdToIdx.get(combo.child.toLowerCase());
     if (idxA === undefined || idxB === undefined || idxC === undefined) continue;
-    const spA = speciesList[idxA];
-    const spB = speciesList[idxB];
-    const spC = speciesList[idxC];
-    uniquePairLookup.set(`${spA.id.toLowerCase()}|${spB.id.toLowerCase()}`, {
-      child: spC,
+    const pKey = pairKey(idxA, idxB);
+    const entry: GenderSpecificComboOutcome = {
+      parentAIdx: idxA,
+      parentBIdx: idxB,
+      parentAGender: combo.parentAGender,
+      parentBGender: combo.parentBGender,
+      childIdx: idxC,
       comboId: combo.id,
-    });
-    uniqueComboKeyMap.set(pairKey(idxA, idxB), combo.id);
+    };
+    const arr = uniqueCombosByPair.get(pKey);
+    if (arr) arr.push(entry);
+    else uniqueCombosByPair.set(pKey, [entry]);
+    if (!uniqueComboKeyMap.has(pKey)) {
+      uniqueComboKeyMap.set(pKey, combo.id);
+    }
+  }
+  for (const [pKey, list] of uniqueCombosByPair.entries()) {
+    if (list.length > 1 || list.some((x) => x.parentAGender || x.parentBGender)) {
+      genderSpecificCombos.set(pKey, list);
+    }
   }
 
   const forwardChild = new Int16Array(n * n);
   forwardChild.fill(-1);
   const reverseEdges: ReverseEdge[][] = Array.from({ length: n }, () => []);
 
-  // 预计算常规有序索引用于二分查找，建全图 297×297 仅需 ~2-4ms
+  // 预计算常规有序索引用于二分查找，建全图仅需 ~2-4ms
   const regLen = regularPool.length;
   const regRanks = new Int32Array(regLen);
   const regIdx = new Int16Array(regLen);
-  const regOrder = new Int32Array(regLen);
   for (let i = 0; i < regLen; i++) {
     regRanks[i] = regularPool[i].combiRank;
     regIdx[i] = idToIdx.get(regularPool[i].id)!;
-    regOrder[i] = regularPool[i].indexOrder;
   }
 
   function findClosestRegularIdx(targetRank: number): number {
@@ -306,11 +338,11 @@ function getOrBuildBreedingGraph(
     }
     let bestPos = lo;
     let bestDiff = Math.abs(regRanks[lo] - targetRank);
-    // 向左右小范围扫描以覆盖所有等距平局（combiRank 重复或左右对称距离相等）
+    // 向左右扫描覆盖所有等距平局（combiRank 重复或左右对称距离相等）
     for (let k = lo - 1; k >= 0; k--) {
       const d = Math.abs(regRanks[k] - targetRank);
       if (d > bestDiff) break;
-      if (d < bestDiff || (d === bestDiff && regOrder[k] < regOrder[bestPos])) {
+      if (d < bestDiff || (d === bestDiff && isBetterBreedingTie(regularPool[k], regularPool[bestPos]))) {
         bestDiff = d;
         bestPos = k;
       }
@@ -318,7 +350,7 @@ function getOrBuildBreedingGraph(
     for (let k = lo + 1; k < regLen; k++) {
       const d = Math.abs(regRanks[k] - targetRank);
       if (d > bestDiff) break;
-      if (d < bestDiff || (d === bestDiff && regOrder[k] < regOrder[bestPos])) {
+      if (d < bestDiff || (d === bestDiff && isBetterBreedingTie(regularPool[k], regularPool[bestPos]))) {
         bestDiff = d;
         bestPos = k;
       }
@@ -331,23 +363,27 @@ function getOrBuildBreedingGraph(
     const aCanReg = canParticipateInRegularParentPair(spA);
     for (let b = a; b < n; b++) {
       const spB = speciesList[b];
-      let childIdx = -1;
-      let comboId: string | undefined;
-
       const uKey = pairKey(a, b);
-      const exactComboId = uniqueComboKeyMap.get(uKey);
-      if (exactComboId !== undefined) {
-        const hit =
-          uniquePairLookup.get(`${spA.id.toLowerCase()}|${spB.id.toLowerCase()}`) ??
-          uniquePairLookup.get(`${spB.id.toLowerCase()}|${spA.id.toLowerCase()}`);
-        if (hit) {
-          childIdx = idToIdx.get(hit.child.id) ?? -1;
-          comboId = hit.comboId;
+      const uniqueList = uniqueCombosByPair.get(uKey);
+      if (uniqueList && uniqueList.length > 0) {
+        // 前向矩阵写入首个结果；多性别分支由 genderSpecificCombos 完整表达，反向边写入全部合法结果
+        forwardChild[a * n + b] = uniqueList[0].childIdx;
+        forwardChild[b * n + a] = uniqueList[0].childIdx;
+        for (const u of uniqueList) {
+          reverseEdges[u.childIdx].push({
+            parentAIdx: u.parentAIdx,
+            parentBIdx: u.parentBIdx,
+            uniqueComboId: u.comboId,
+            requiredParentAGender: u.parentAGender,
+            requiredParentBGender: u.parentBGender,
+          });
         }
-      } else if (a === b) {
-        childIdx = a;
-      } else if (aCanReg && canParticipateInRegularParentPair(spB)) {
-        const avgRank = Math.ceil((spA.combiRank + spB.combiRank) / 2);
+        continue;
+      }
+
+      let childIdx = -1;
+      if (aCanReg && canParticipateInRegularParentPair(spB)) {
+        const avgRank = Math.floor((spA.combiRank + spB.combiRank + 1) / 2);
         childIdx = findClosestRegularIdx(avgRank);
       }
 
@@ -357,7 +393,6 @@ function getOrBuildBreedingGraph(
         reverseEdges[childIdx].push({
           parentAIdx: a,
           parentBIdx: b,
-          uniqueComboId: comboId,
         });
       }
     }
@@ -370,6 +405,7 @@ function getOrBuildBreedingGraph(
     lowerIdToIdx,
     forwardChild,
     uniqueComboKeyMap,
+    genderSpecificCombos,
     reverseEdges,
   };
   return cachedGraphIndex;
@@ -924,6 +960,13 @@ export function solveBreedingCore(
           const stB = listB[j];
           // 必须至少有一侧是 gen - 1 代，才能真正构成第 gen 代方案
           if (Math.max(stA.generation, stB.generation) !== gen - 1) continue;
+          // 性别限定特殊配方校验（如 ♂暗巫猫 + ♀火绒狐 -> 幽巫狐；♀暗巫猫 + ♂火绒狐 -> 炽巫猫）
+          if (
+            (edge.requiredParentAGender && stA.gender !== 'Any' && stA.gender !== edge.requiredParentAGender) ||
+            (edge.requiredParentBGender && stB.gender !== 'Any' && stB.gender !== edge.requiredParentBGender)
+          ) {
+            continue;
+          }
           nodesExpanded++;
           if (checkBudget()) break;
 
@@ -1084,31 +1127,58 @@ export function solveBreedingCore(
         for (let j = i + 1; j < activeReps.length; j++) {
           const stB = activeReps[j];
           if (Math.max(stA.generation, stB.generation) !== gen - 1) continue;
-          const childSp = graph.forwardChild[stA.speciesIdx * nSpecies + stB.speciesIdx];
-          if (childSp < 0) continue;
-          // 剪枝 3：反向距离裁剪，无法在剩余代数到达目标的物种直接丢弃
-          if (distToTarget[childSp] > remainingGens) continue;
-
-          const combinedMask = stA.mask | stB.mask;
-          const improvesPassives = combinedMask > stA.mask && combinedMask > stB.mask;
-          const closerToTarget =
-            distToTarget[childSp] < Math.min(distToTarget[stA.speciesIdx], distToTarget[stB.speciesIdx]);
-          if (!improvesPassives && !closerToTarget && childSp === stA.speciesIdx && childSp === stB.speciesIdx) {
-            continue;
+          const pKey = pairKey(stA.speciesIdx, stB.speciesIdx);
+          const genderCombos = graph.genderSpecificCombos.get(pKey);
+          const outcomes: Array<{ childSp: number; comboId?: string }> = [];
+          if (genderCombos && genderCombos.length > 0) {
+            for (const gc of genderCombos) {
+              const directMatch =
+                stA.speciesIdx === gc.parentAIdx &&
+                stB.speciesIdx === gc.parentBIdx &&
+                (!gc.parentAGender || stA.gender === 'Any' || stA.gender === gc.parentAGender) &&
+                (!gc.parentBGender || stB.gender === 'Any' || stB.gender === gc.parentBGender);
+              const swappedMatch =
+                stA.speciesIdx === gc.parentBIdx &&
+                stB.speciesIdx === gc.parentAIdx &&
+                (!gc.parentBGender || stA.gender === 'Any' || stA.gender === gc.parentBGender) &&
+                (!gc.parentAGender || stB.gender === 'Any' || stB.gender === gc.parentAGender);
+              if (directMatch || swappedMatch) {
+                outcomes.push({ childSp: gc.childIdx, comboId: gc.comboId });
+              }
+            }
+          } else {
+            const singleChild = graph.forwardChild[stA.speciesIdx * nSpecies + stB.speciesIdx];
+            if (singleChild >= 0) {
+              outcomes.push({ childSp: singleChild, comboId: graph.uniqueComboKeyMap.get(pKey) });
+            }
           }
 
-          nodesExpanded++;
-          if (checkBudget()) break;
+          for (const out of outcomes) {
+            const childSp = out.childSp;
+            // 剪枝 3：反向距离裁剪，无法在剩余代数到达目标的物种直接丢弃
+            if (distToTarget[childSp] > remainingGens) continue;
 
-          const comboId = graph.uniqueComboKeyMap.get(pairKey(stA.speciesIdx, stB.speciesIdx));
-          const child = makeChildState(stA, stB, childSp, gen, comboId, false);
-          if (!child) continue;
+            const combinedMask = stA.mask | stB.mask;
+            const improvesPassives = combinedMask > stA.mask && combinedMask > stB.mask;
+            const closerToTarget =
+              distToTarget[childSp] < Math.min(distToTarget[stA.speciesIdx], distToTarget[stB.speciesIdx]);
+            if (!improvesPassives && !closerToTarget && childSp === stA.speciesIdx && childSp === stB.speciesIdx) {
+              continue;
+            }
 
-          const key = `${childSp}:${child.mask}:${child.wildSpeciesIds.length > 0 ? 1 : 0}`;
-          const prev = nextGenBest.get(key);
-          if (!prev || isBetterState(child, prev, req.prioritizeHighIv)) {
-            nextGenBest.set(key, child);
+            nodesExpanded++;
+            if (checkBudget()) break;
+
+            const child = makeChildState(stA, stB, childSp, gen, out.comboId, false);
+            if (!child) continue;
+
+            const key = `${childSp}:${child.mask}:${child.wildSpeciesIds.length > 0 ? 1 : 0}`;
+            const prev = nextGenBest.get(key);
+            if (!prev || isBetterState(child, prev, req.prioritizeHighIv)) {
+              nextGenBest.set(key, child);
+            }
           }
+          if (truncatedByBudget) break;
         }
       }
     }

@@ -73,6 +73,7 @@ const filteredPassives = computed(() => {
   const kw = keyword.value.trim().toLowerCase();
   return [...props.passives]
     .filter((p) => {
+      if (p.nonBreedable && !props.selectedIds.includes(p.id)) return false;
       if (tierFilter.value !== 'all' && p.tier !== tierFilter.value) return false;
       if (tagFilter.value !== 'all' && !p.tags.includes(tagFilter.value)) return false;
       if (ownedOnly.value && (props.ownedPassiveCounts[p.id] ?? 0) <= 0) return false;

@@ -21,7 +21,20 @@ assert(!bundle.species.some((s) => s.id.includes('_Quest_')), 'Found leaked _Que
 for (const mustBreed of ['Cowpal', 'SnowTigerBeastMan', 'KingAlpaca_ice', 'Volcanicmonster', 'BadCatGirl']) {
   const sp = bundle.species.find((s) => s.id === mustBreed);
   assert(sp && sp.combiRank < 9000, `Expected valid combiRank (<9000) for ${mustBreed}, got ${sp?.combiRank}`);
+  assert(Array.isArray(sp.learnset) && sp.learnset.length >= 6, `Expected populated learnset for ${mustBreed}, got ${sp?.learnset?.length}`);
 }
+const emptyLearnsets = bundle.species.filter((s) => !Array.isArray(s.learnset) || s.learnset.length === 0);
+assert(emptyLearnsets.length === 0, `Expected all species to have populated learnsets, empty: ${emptyLearnsets.map((s) => s.id).join(', ')}`);
+const actIdSet = new Set(bundle.activeSkills.map((a) => a.id));
+for (const sp of bundle.species) {
+  for (const ls of sp.learnset || []) {
+    assert(actIdSet.has(ls.skillId), `Learnset skill missing from activeSkills: ${sp.id} -> ${ls.skillId}`);
+  }
+}
+const uniqueChildSet = new Set(bundle.uniqueCombos.map((u) => u.child.toLowerCase()));
+const leakedUniqueRegular = bundle.species.filter((s) => s.allowRegularBreeding && uniqueChildSet.has(s.id.toLowerCase()));
+assert(leakedUniqueRegular.length === 0, `Unique-combo-only species must not have allowRegularBreeding=true: ${leakedUniqueRegular.map((s) => s.id).slice(0, 5).join(', ')}`);
+assert(bundle.species.every((s) => typeof s.combiDuplicatePriority === 'number'), 'Every species must include official UE5 combiDuplicatePriority');
 assert(Array.isArray(bundle.uniqueCombos) && bundle.uniqueCombos.length >= 200, `Expected >=200 uniqueCombos, got ${bundle.uniqueCombos?.length}`);
 assert(Array.isArray(bundle.passives) && bundle.passives.length >= 100 && bundle.passives.length <= 200, `Expected 100..200 pure Pal passives, got ${bundle.passives?.length}`);
 assert(!bundle.passives.some((p) => p.id.startsWith('AirDash_') || p.id.includes('_ACC_')), 'Found leaked non-Pal equipment/cut-content passives in bundle.passives');

@@ -36,7 +36,9 @@ export interface PalSpecies {
   nameEn: string;
   elements: PalElementType[];
   combiRank: number;
-  /** 是否允许通过常规 CombiRank 平均公式出生（空涡龙/联动物种等仅走同种或特殊公式） */
+  /** UE5 原表平局裁决权重（等距平局时优先取较大值，严格对齐游戏 CombiDuplicatePriority） */
+  combiDuplicatePriority?: number;
+  /** 是否允许通过常规 CombiRank 平均公式出生（空涡龙/联动物种/特殊组合限定亚种仅走同种或特殊公式） */
   allowRegularBreeding: boolean;
   maleProbability: number;
   isNocturnal: boolean;
@@ -75,6 +77,8 @@ export interface UniqueBreedingCombo {
   parentA: string;
   parentB: string;
   child: string;
+  parentAGender?: 'Male' | 'Female';
+  parentBGender?: 'Male' | 'Female';
 }
 
 export type PassiveRankTier = 'rainbow' | 'gold' | 'white' | 'negative';
@@ -97,6 +101,8 @@ export interface PassiveSkill {
     hungerReducePct?: number;
     grantsNocturnal?: boolean;
   };
+  /** 1.1 可招募塔主 / 枯星龙专属不可遗传词条（仅在图鉴与帕鲁箱展示，不进入配种目标词条池） */
+  nonBreedable?: boolean;
 }
 
 export interface BaseFacilityDef {
