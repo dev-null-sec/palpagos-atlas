@@ -141,12 +141,14 @@ fn is_structural_or_noise_object(object_id: &str) -> bool {
     let prefixes = [
         "Stone_",
         "Wood_",
+        "Wooden_",
         "Metal_",
         "Glass_",
         "Japanese_",
         "DefenseWall",
         "DamagableRock",
         "CommonDropItem",
+        "PickupItem_",
     ];
     if prefixes.iter().any(|p| object_id.starts_with(p)) {
         return true;
@@ -155,6 +157,28 @@ fn is_structural_or_noise_object(object_id: &str) -> bool {
         object_id,
         "Lamp" | "Signboard" | "Torch" | "WallTorch" | "Lantern" | "CeilingLamp"
     )
+}
+
+fn is_world_tree_ue_coords(world_x: f64, world_y: f64) -> bool {
+    world_x.is_finite()
+        && world_y.is_finite()
+        && (347_000.0..=690_000.0).contains(&world_x)
+        && (-819_000.0..=-476_000.0).contains(&world_y)
+}
+
+fn base_camp_ue_to_pixel(world_x: f64, world_y: f64) -> (f32, f32) {
+    if is_world_tree_ue_coords(world_x, world_y) {
+        // 与前端世界树子图层 T_TreeMap 官方边界保持一致
+        let u = (world_y + 818_197.0) / 341_797.0;
+        let v = (689_148.5 - world_x) / 341_797.0;
+        let px = (u * 2048.0).clamp(0.0, 2048.0);
+        let py = (v * 2048.0).clamp(0.0, 2048.0);
+        return (
+            ((px * 10.0).round() / 10.0) as f32,
+            ((py * 10.0).round() / 10.0) as f32,
+        );
+    }
+    ue_to_pixel(world_x, world_y)
 }
 
 fn is_pal_bed(object_id: &str) -> bool {
@@ -320,10 +344,7 @@ fn build_quest_progress(
         (
             "Sub_TowerBossAwaken_GrassBoss",
             &["GrassBoss", "Tower_Grass"],
-            &[
-                "Sub_TowerBossAwaken_GrassBoss",
-                "Sub_TowerBossRejoin_Awaken_GrassBoss",
-            ],
+            &["Sub_TowerBossAwaken_GrassBoss"],
         ),
         (
             "Sub_TowerBossAwaken_Lily",
@@ -1532,7 +1553,7 @@ pub fn parse_save_bundle(input: &SaveBundleInput<'_>) -> Result<ParsedSaveContra
         // 将公会共享箱中的设计图合并到该公会首个据点（若无据点则回退并入公会成员个人列表）
         let mut assigned_guild_chests: HashSet<String> = HashSet::new();
         for bc in &ld.base_camps {
-            let (pixel_x, pixel_y) = ue_to_pixel(bc.world_x, bc.world_y);
+            let (pixel_x, pixel_y) = base_camp_ue_to_pixel(bc.world_x, bc.world_y);
             let (game_x, game_y) = ue_to_game_coords(bc.world_x, bc.world_y);
             let agg = ld.base_objects.get(&bc.id);
             let mut stored_set = base_bps.remove(&bc.id).unwrap_or_default();
@@ -1911,4 +1932,54 @@ pub fn parse_level_sav_only(bytes: &[u8]) -> Result<ParsedSaveContract, ParseErr
         level_sav: Some(bytes),
         ..Default::default()
     })
+}
+
+#[cfg(test)]
+mod r2_parser_tests {
+    use super::*;
+
+    #[test]
+    fn zoe_quest_chain_completes_without_nonexistent_rejoin_step() {
+        let mut bosses = HashSet::new();
+        bosses.insert("Tower_Grass".to_string());
+        let completed = vec!["Sub_TowerBossAwaken_GrassBoss".to_string()];
+        let progress = build_quest_progress(&bosses, &completed, &[]);
+        let zoe = progress
+            .get("Sub_TowerBossAwaken_GrassBoss")
+            .expect("zoe chain present");
+        assert_eq!(zoe.status, "completed");
+        assert_eq!(
+            zoe.completed_step_ids,
+            vec![
+                "defeat_tower".to_string(),
+                "Sub_TowerBossAwaken_GrassBoss".to_string()
+            ]
+        );
+    }
+
+    #[test]
+    fn world_tree_base_camp_maps_to_tree_layer_pixels() {
+        // 世界树中心附近 UE 坐标应映射到 T_TreeMap 中部，而非被主岛公式截断到 y=0
+        let (px, py) = base_camp_ue_to_pixel(518_250.0, -647_298.5);
+        assert!((px - 1024.0).abs() < 2.0, "unexpected tree pixel_x={px}");
+        assert!((py - 1024.0).abs() < 2.0, "unexpected tree pixel_y={py}");
+
+        // 主岛据点仍走主岛线性映射
+        let (mpx, mpy) = base_camp_ue_to_pixel(-350_000.0, 100_000.0);
+        assert_eq!((mpx, mpy), ue_to_pixel(-350_000.0, 100_000.0));
+
+        // NaN 输入不会触发世界树分支且保持安全
+        assert!(!is_world_tree_ue_coords(f64::NAN, -600_000.0));
+    }
+
+    #[test]
+    fn noise_filter_skips_wooden_structures_and_ground_pickups() {
+        assert!(is_structural_or_noise_object("Wooden_wall"));
+        assert!(is_structural_or_noise_object("Wooden_roof"));
+        assert!(is_structural_or_noise_object("PickupItem_Log"));
+        assert!(is_structural_or_noise_object("PickupItem_RedBerry"));
+        assert!(!is_structural_or_noise_object("PalMedicineBox"));
+        assert!(!is_structural_or_noise_object("FishingPond1"));
+        assert!(!is_structural_or_noise_object("BreedFarm"));
+    }
 }

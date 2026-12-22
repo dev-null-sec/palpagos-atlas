@@ -206,8 +206,14 @@ const FRIENDLY_NAMES: Record<string, string> = {
   PalBoxV2: '帕鲁终端',
 };
 
-function inferRegionFromCoords(pixelX: number, pixelY: number): string {
+function inferRegionFromCoords(pixelX: number, pixelY: number, gameX?: number, gameY?: number): string {
+  if (gameX !== undefined && gameY !== undefined && gameX <= -1350 && gameY >= 1020) {
+    return isZh.value ? '世界树' : 'World Tree';
+  }
   if (pixelX < 660 && pixelY > 1220) return isZh.value ? '天坠之地' : 'Feybreak';
+  if (pixelX >= 830 && pixelX <= 1130 && pixelY >= 1470 && pixelY <= 1720) {
+    return isZh.value ? '天屿浮岛' : 'Sunlit Isles';
+  }
   if (pixelX >= 660 && pixelX <= 1045 && pixelY >= 780 && pixelY <= 1180) return isZh.value ? '黑曜火山' : 'Mt. Obsidian';
   if (pixelX >= 740 && pixelX <= 1045 && pixelY >= 410 && pixelY <= 660) return isZh.value ? '樱岛' : 'Sakurajima';
   if (pixelX >= 975 && pixelX <= 1395 && pixelY >= 100 && pixelY <= 520) return isZh.value ? '白银灵峰' : 'Astral Mts';
@@ -228,6 +234,7 @@ function summarizeBaseIdentity(camp: BaseCampSummary, idx: number): {
 } {
   const counts = new Map<string, number>();
   for (const f of camp.facilities) {
+    if (f.isBuilt === false) continue;
     counts.set(f.objectId, (counts.get(f.objectId) ?? 0) + 1);
   }
   const oilCount = (counts.get('OilPump') ?? 0) + (counts.get('OilPump02') ?? 0);
@@ -263,7 +270,7 @@ function summarizeBaseIdentity(camp: BaseCampSummary, idx: number): {
     roleIcon = './icons/base/mat_copper.webp';
   }
 
-  const region = inferRegionFromCoords(camp.pixelX, camp.pixelY);
+  const region = inferRegionFromCoords(camp.pixelX, camp.pixelY, camp.gameX, camp.gameY);
   const rawTrim = (camp.name ?? '').trim();
   const isDefaultName = !rawTrim || /^新規生成拠点テンプレート名\d*\(仮\)$/.test(rawTrim);
   const title = isDefaultName
