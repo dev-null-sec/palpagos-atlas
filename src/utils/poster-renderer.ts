@@ -418,6 +418,7 @@ interface ComputedRanchContext {
     workerMax: number;
     topOutputText: string;
   }>;
+  totalBases: number;
   totalWorkers: number;
   stockHighlights: Array<{
     id: string;
@@ -655,6 +656,7 @@ function buildRanchContext(opts: RanchPosterOptions): ComputedRanchContext {
     partySelection,
     hallOfFame,
     baseSummaries,
+    totalBases: guildCamps.length,
     totalWorkers,
     stockHighlights: chosenStock.slice(0, 6),
   };
@@ -1407,8 +1409,8 @@ function drawLandscapePoster(
   ctx.font = `700 16px ${FONT_STACK}`;
   ctx.fillText(
     isZh
-      ? `据点产业（${rc.baseSummaries.length} 座 · ${rc.totalWorkers} 只在岗）`
-      : `Guild Bases (${rc.baseSummaries.length} · ${rc.totalWorkers} Workers)`,
+      ? `据点产业（${rc.totalBases} 座 · ${rc.totalWorkers} 只在岗）`
+      : `Guild Bases (${rc.totalBases} · ${rc.totalWorkers} Workers)`,
     1030,
     720
   );
@@ -1862,8 +1864,8 @@ function drawPortraitPoster(
   ctx.font = `700 16px ${FONT_STACK}`;
   ctx.fillText(
     isZh
-      ? `据点产业（${rc.baseSummaries.length} 座 · ${rc.totalWorkers} 只在岗）`
-      : `Guild Bases (${rc.baseSummaries.length} · ${rc.totalWorkers} Workers)`,
+      ? `据点产业（${rc.totalBases} 座 · ${rc.totalWorkers} 只在岗）`
+      : `Guild Bases (${rc.totalBases} · ${rc.totalWorkers} Workers)`,
     56,
     1306
   );

@@ -644,8 +644,8 @@ const showActiveSkillModal = ref(false);
 const skillModalOpenedFromPal = ref(false);
 
 watch(
-  () => props.activeOverlay,
-  (ov) => {
+  [() => props.activeOverlay, speciesMap, activeSkillMap],
+  ([ov]) => {
     if (ov?.kind === 'codex_pal') {
       const hit = speciesMap.value.get(ov.speciesId);
       if (hit) {
@@ -1351,6 +1351,9 @@ const learnersOfSelectedSkill = computed(() => {
               <span v-for="el in selectedSpecies.elements" :key="el" class="wb-pill-stat">
                 <img :src="getElementIcon(el)" style="width: 14px; height: 14px;" />
                 {{ getElementLabel(el, lang) }}
+              </span>
+              <span v-if="selectedSpecies.elements.length === 0" class="wb-pill-stat">
+                {{ isZh ? '无元素' : 'Typeless' }}
               </span>
               <span class="wb-pill-stat tabular-nums">{{ isZh ? '配种值' : 'Rank' }} {{ selectedSpecies.combiRank }}</span>
               <span class="wb-pill-stat tabular-nums">

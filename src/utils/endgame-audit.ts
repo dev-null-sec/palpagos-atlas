@@ -381,11 +381,24 @@ export function auditEndgameBoss(
       [s.id.toLowerCase(), s] as const,
     ])
   );
+  // 跨世界全局箱（global_storage）与存档本体共享同一 instanceId，统一去重并优先保留本体实例
+  const dedupedPals = Array.from(
+    ownedPals
+      .reduce((acc, pal) => {
+        const key = pal.instanceId || `${pal.speciesId}:${acc.size}`;
+        const existing = acc.get(key);
+        if (!existing || (existing.location?.kind === 'global_storage' && pal.location?.kind !== 'global_storage')) {
+          acc.set(key, pal);
+        }
+        return acc;
+      }, new Map<string, ParsedPalInstance>())
+      .values()
+  );
 
   // ==================== 模式 A：随身 5 帕体系化审计（高难塔主 / 世界树与【霸】终局） ====================
   if (boss.encounterMode === 'party') {
     const byCanonical = new Map<string, ParsedPalInstance[]>();
-    for (const p of ownedPals) {
+    for (const p of dedupedPals) {
       const canon = spMap.get(p.speciesId)?.id ?? p.speciesId;
       const arr = byCanonical.get(canon);
       if (arr) arr.push(p);
@@ -512,7 +525,7 @@ export function auditEndgameBoss(
   const allCounters = new Set([...boss.counterElements, ...(boss.phase2CounterElements ?? [])]);
   const recommendedArmySet = new Set((tier.recommendedArmySpecies ?? []).map((x) => x.speciesId));
 
-  const scoredFighters: AuditedRaidFighter[] = ownedPals.map((pal) => {
+  const scoredFighters: AuditedRaidFighter[] = dedupedPals.map((pal) => {
     const sp = spMap.get(pal.speciesId);
     const canonId = sp?.id ?? pal.speciesId;
     const passedChecks: string[] = [];

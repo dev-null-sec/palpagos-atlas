@@ -395,11 +395,11 @@ export const DEMO_GAME_DATA: GameDataBundle = {
       nameZh: '【霸】世界树守卫龙',
       nameEn: 'Supreme WorldTree Dragon',
       recommendedLevel: 80,
-      bossElements: ['Dragon', 'Leaf'],
-      counterElements: ['Ice', 'Fire'],
+      bossElements: [],
+      counterElements: [],
       minAwakeningTier: 3,
       minCondensationStar: 4,
-      keyMechanicsTipZh: '高频率光束扫射，极度依赖 4 星浓缩 + 觉醒减伤与高个体防御，建议配置 3 只以上轮换抗伤。',
+      keyMechanicsTipZh: '无属性且无元素弱点，高频率光束扫射极度依赖 4 星浓缩 + 觉醒减伤与高个体防御，建议配置 3 只以上轮换抗伤。',
     },
   ],
   worldMap: {
@@ -556,7 +556,7 @@ export const DEMO_SAVE_SNAPSHOT: ParsedSaveContract = {
       obtainedNoteIds: ['Day2', 'Day1-1', 'GrassBoss2'],
       defeatedBossIds: ['1_10_plain_F_Boss_FairyDragon', 'Tower_Grass', 'Tower_Desert'],
       questProgress: {
-        Sub_TowerBossAwaken_GrassBoss: { status: 'completed', completedStepIds: ['defeat_tower', 'Sub_TowerBossAwaken_GrassBoss', 'Sub_TowerBossRejoin_Awaken_GrassBoss'] },
+        Sub_TowerBossAwaken_GrassBoss: { status: 'completed', completedStepIds: ['defeat_tower', 'Sub_TowerBossAwaken_GrassBoss'] },
         Sub_TowerBossAwaken_DesertBoss: { status: 'in_progress', completedStepIds: ['defeat_tower'] },
         WorldTree_Main_LostMemory: { status: 'in_progress', completedStepIds: ['Main_ReachWorldTree'] },
       },

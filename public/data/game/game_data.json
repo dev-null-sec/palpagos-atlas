@@ -19340,9 +19340,7 @@
       "indexOrder": 291,
       "nameZh": "枯星龙",
       "nameEn": "Astralym",
-      "elements": [
-        "Normal"
-      ],
+      "elements": [],
       "combiRank": 10,
       "allowRegularBreeding": false,
       "maleProbability": 50,
@@ -24049,7 +24047,7 @@
     },
     {
       "id": "ThunderFunnel",
-      "nameZh": "等离子浮游砲",
+      "nameZh": "等离子浮游炮",
       "nameEn": "Plasma Funnel",
       "element": "Electricity",
       "power": 120,
@@ -27243,7 +27241,7 @@
       "nameEn": "Accumulator",
       "category": "power",
       "unlockLevel": 37,
-      "requiredWork": "GenerateElectricity",
+      "requiredWork": null,
       "minWorkLevel": 2,
       "slots": 1
     },
@@ -27463,7 +27461,7 @@
       "nameEn": "Fishing Pond",
       "category": "mining",
       "unlockLevel": 31,
-      "requiredWork": "Mining",
+      "requiredWork": "Handcraft",
       "minWorkLevel": 1,
       "slots": 3
     },
@@ -27473,7 +27471,7 @@
       "nameEn": "Large Fishing Pond",
       "category": "mining",
       "unlockLevel": 69,
-      "requiredWork": "Mining",
+      "requiredWork": "Handcraft",
       "minWorkLevel": 1,
       "slots": 3
     },
@@ -27703,7 +27701,7 @@
       "nameEn": "Medicine Rack",
       "category": "production",
       "unlockLevel": 24,
-      "requiredWork": "ProductMedicine",
+      "requiredWork": null,
       "minWorkLevel": 1,
       "slots": 1
     },
@@ -28076,13 +28074,6 @@
           "hintZh": "Quest ID: Sub_TowerBossAwaken_GrassBoss",
           "labelEn": "Complete Zoe Awakening Request",
           "hintEn": "Quest ID: Sub_TowerBossAwaken_GrassBoss"
-        },
-        {
-          "stepId": "Sub_TowerBossRejoin_Awaken_GrassBoss",
-          "labelZh": "完成佐伊再加入仪式",
-          "hintZh": "Quest ID: Sub_TowerBossRejoin_Awaken_GrassBoss",
-          "labelEn": "Complete Zoe Rejoin Ritual",
-          "hintEn": "Quest ID: Sub_TowerBossRejoin_Awaken_GrassBoss"
         }
       ],
       "rewardSummaryEn": "Recruit Zoe & unlock matching Vintage Dresser outfit"
@@ -28100,7 +28091,7 @@
           "labelZh": "击败高塔首领莉莉",
           "hintZh": "前置高塔记录",
           "labelEn": "Defeat Tower Boss Lily",
-          "hintEn": "Legacy cleared save activates directly"
+          "hintEn": "Prerequisite tower clear record"
         },
         {
           "stepId": "Sub_TowerBossAwaken_Lily",
@@ -28125,7 +28116,7 @@
           "labelZh": "击败高塔首领阿克塞尔",
           "hintZh": "前置高塔记录",
           "labelEn": "Defeat Tower Boss Axel",
-          "hintEn": "Legacy cleared save activates directly"
+          "hintEn": "Prerequisite tower clear record"
         },
         {
           "stepId": "Sub_TowerBossAwaken_ElectricBoss",
@@ -28150,7 +28141,7 @@
           "labelZh": "击败高塔首领马库斯",
           "hintZh": "前置高塔记录",
           "labelEn": "Defeat Tower Boss Marcus",
-          "hintEn": "Legacy cleared save activates directly"
+          "hintEn": "Prerequisite tower clear record"
         },
         {
           "stepId": "Sub_TowerBossAwaken_DesertBoss",
@@ -28175,7 +28166,7 @@
           "labelZh": "击败高塔首领维克多",
           "hintZh": "前置高塔记录",
           "labelEn": "Defeat Tower Boss Victor",
-          "hintEn": "Legacy cleared save activates directly"
+          "hintEn": "Prerequisite tower clear record"
         },
         {
           "stepId": "Sub_TowerBossAwaken_SnowBoss",
@@ -28200,7 +28191,7 @@
           "labelZh": "击败樱岛高塔首领纱夜",
           "hintZh": "前置高塔记录",
           "labelEn": "Defeat Tower Boss Saya",
-          "hintEn": "Legacy cleared save activates directly"
+          "hintEn": "Prerequisite tower clear record"
         },
         {
           "stepId": "Sub_TowerBossAwaken_SakurajimaBoss",
@@ -28225,7 +28216,7 @@
           "labelZh": "击败天坠之地高塔首领比约恩",
           "hintZh": "前置高塔记录",
           "labelEn": "Defeat Tower Boss Bjorn",
-          "hintEn": "Legacy cleared save activates directly"
+          "hintEn": "Prerequisite tower clear record"
         },
         {
           "stepId": "Sub_TowerBossAwaken_VikingBoss",
@@ -28250,7 +28241,7 @@
           "labelZh": "击败空岛高塔首领",
           "hintZh": "前置高塔记录",
           "labelEn": "Defeat Sky Island Tower Boss",
-          "hintEn": "Legacy cleared save activates directly"
+          "hintEn": "Prerequisite tower clear record"
         },
         {
           "stepId": "Sub_TowerBossAwaken_SorajimaBoss",
@@ -28274,28 +28265,28 @@
           "labelZh": "抵达世界树区域",
           "hintZh": "Main_ReachWorldTree",
           "labelEn": "Reach the World Tree",
-          "hintEn": "Legacy cleared save activates directly"
+          "hintEn": "Quest ID: Main_ReachWorldTree"
         },
         {
           "stepId": "Main_DefeatWorldTreeMiddleBoss",
           "labelZh": "击败世界树中层守护者",
           "hintZh": "Main_DefeatWorldTreeMiddleBoss",
           "labelEn": "Defeat Mid-Tree Guardian",
-          "hintEn": "Legacy cleared save activates directly"
+          "hintEn": "Quest ID: Main_DefeatWorldTreeMiddleBoss"
         },
         {
           "stepId": "Main_DefeatWorldTreeDragon",
           "labelZh": "击败世界树巨龙",
           "hintZh": "Main_DefeatWorldTreeDragon",
           "labelEn": "Defeat World Tree Dragon",
-          "hintEn": "Legacy cleared save activates directly"
+          "hintEn": "Quest ID: Main_DefeatWorldTreeDragon"
         },
         {
           "stepId": "Sub_BossRejoin_WorldTreeDragon",
           "labelZh": "完成终局重逢/隐藏线收束",
           "hintZh": "Sub_BossRejoin_WorldTreeDragon",
           "labelEn": "Complete Finale / Hidden Ending",
-          "hintEn": "Legacy cleared save activates directly"
+          "hintEn": "Quest ID: Sub_BossRejoin_WorldTreeDragon"
         }
       ],
       "rewardSummaryEn": "Unlock World Tree finale, endgame rewards & hidden beach epilogue"
@@ -32827,12 +32818,8 @@
       "nameZh": "【霸】世界树巨龙 · 枯星龙",
       "nameEn": "Supreme Astralym",
       "recommendedLevel": 80,
-      "bossElements": [
-        "Normal"
-      ],
-      "counterElements": [
-        "Dark"
-      ],
+      "bossElements": [],
+      "counterElements": [],
       "minAwakeningTier": 1,
       "minCondensationStar": 4,
       "keyMechanicsTipZh": "终局无/未知属性巨龙，全屏星光轰炸与最后 10% 锁血斩杀极高压；主流用满魂觉醒「默世鹿」无敌盾贴脸光之雨，或「毒流贝菈露洁（蛊刺妖+吓丝妮+兔绣袖）」爆发斩杀。",
@@ -32842,7 +32829,7 @@
       "id": "Raid_Xenolord_Ultra",
       "nameZh": "【极】异星霸主 · 杰诺多兰",
       "nameEn": "Xenolord (Ultra)",
-      "recommendedLevel": 65,
+      "recommendedLevel": 80,
       "bossElements": [
         "Dark",
         "Dragon"
@@ -32860,7 +32847,7 @@
       "id": "Raid_BlazamutRyu_Ultra",
       "nameZh": "【极】裂焰魔龙 · 殁殃",
       "nameEn": "Blazamut Ryu (Ultra)",
-      "recommendedLevel": 60,
+      "recommendedLevel": 80,
       "bossElements": [
         "Dragon",
         "Fire"
@@ -32879,7 +32866,7 @@
       "id": "Raid_BellanoirLibero_Ultra",
       "nameZh": "【极】暗黑魔女 · 贝菈露洁",
       "nameEn": "Bellanoir Libero (Ultra)",
-      "recommendedLevel": 55,
+      "recommendedLevel": 80,
       "bossElements": [
         "Dark"
       ],

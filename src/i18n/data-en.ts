@@ -1260,7 +1260,7 @@ export const ENDGAME_BOSS_EN: Record<string, EndgameBossEnEntry> = {
         badge: 'Lv.80 · 420K HP',
         hpLabel: '420K',
         stageVerdict: 'Fresh Lv.80 story clear (only 420K HP) that unlocks Astralym egg hatching!',
-        mechanics: 'Neutral/special boss (weak Dark). Clear telegraphs—recall Pals behind cover during phase transitions.',
+        mechanics: 'Typeless boss with no elemental weakness (rely on raw burst & survivability). Clear telegraphs—recall Pals behind cover during phase transitions.',
         checklistKey: 'tower_hard',
       },
       hard: {

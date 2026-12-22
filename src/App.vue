@@ -1237,9 +1237,12 @@ onMounted(async () => {
         // ignore
       }
     }
-    const initSnap = isAppNavSnapshot(window.history.state)
-      ? window.history.state
-      : createInitialNavSnapshot(window.location.hash);
+    const rawHash = window.location.hash;
+    const stateSnap = isAppNavSnapshot(window.history.state) ? window.history.state : null;
+    const initSnap =
+      stateSnap && (!rawHash || buildNavHash(stateSnap) === rawHash)
+        ? stateSnap
+        : createInitialNavSnapshot(rawHash);
     isApplyingPopState = true;
     applySnapshotToVue(initSnap, { restoreScroll: false });
     isApplyingPopState = false;
@@ -1279,6 +1282,9 @@ onMounted(async () => {
         currentSave.value = normalizedDemo;
         selectedPlayerUid.value =
           normalizedDemo.defaultPlayerUid || normalizedDemo.players[0]?.playerUid || DEMO_SAVE_SNAPSHOT.defaultPlayerUid;
+        if (activeOverlay.value?.kind === 'poster' && activeOverlay.value.palInstanceId) {
+          syncOverlayRefs(activeOverlay.value);
+        }
       }
     }
   } catch {

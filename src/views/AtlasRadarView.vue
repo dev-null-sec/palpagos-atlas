@@ -846,7 +846,11 @@ watch(
       const idx = props.save.baseCamps.findIndex((b) => b.baseCampId === cid);
       if (idx >= 0) {
         const camp = props.save.baseCamps[idx];
-        mapLayer.value = 'world';
+        const targetLayer = isBaseCampInWorldTree(camp) ? 'tree' : 'world';
+        if (mapLayer.value !== targetLayer) {
+          suppressNextLayerReset = true;
+          mapLayer.value = targetLayer;
+        }
         selectedMarker.value = null;
         selectedBaseCamp.value = { camp, idx };
         const z = Math.min(MAX_ZOOM, Math.max(zoom.value, 4.5));
