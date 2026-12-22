@@ -211,7 +211,12 @@ const activeVerdictDisplay = computed(() => {
   if (isZh.value) {
     return { label: r.verdictLabelZh, detail: r.verdictDetailZh };
   }
-  const bestComp = r.mode === 'party' ? r.comps[r.bestCompIndex]?.comp : undefined;
+  const bestComp =
+    r.mode === 'party'
+      ? r.comps[r.bestCompIndex]?.comp
+      : r.mode === 'dual_arena'
+        ? r.party.comps[r.party.bestCompIndex]?.comp
+        : undefined;
   return localizeEndgameVerdictEn(
     r,
     bestComp ? (compEn(bestComp.id)?.label ?? bestComp.labelZh) : undefined,
@@ -331,7 +336,7 @@ function resolveTeamOwnership(team: TeamPreset) {
 
 const teamEvaluations = computed(() => TEAM_PRESETS.map((t) => resolveTeamOwnership(t)));
 const groupedTeamEvaluations = computed(() =>
-  (['human', 'pal'] as TeamTrack[]).map((track) => ({
+  (['human', 'pal', 'arena_survive'] as TeamTrack[]).map((track) => ({
     track,
     meta: TEAM_TRACK_META[track],
     items: teamEvaluations.value.filter((ev) => ev.team.track === track),
@@ -387,19 +392,68 @@ const endgameReport = computed(() =>
   })
 );
 
+const activePartyTrack = computed(() => {
+  const r = endgameReport.value;
+  if (r.mode === 'party') return { comps: r.comps, bestCompIndex: r.bestCompIndex };
+  if (r.mode === 'dual_arena') return { comps: r.party.comps, bestCompIndex: r.party.bestCompIndex };
+  return null;
+});
+
+const activeArmyTrack = computed(() => {
+  const r = endgameReport.value;
+  if (r.mode === 'raid_army') return r;
+  if (r.mode === 'dual_arena') return r.army;
+  return null;
+});
+
 watch(
-  () => [selectedEndgameBossId.value, selectedTierKey.value, endgameReport.value.mode === 'party' ? endgameReport.value.bestCompIndex : 0],
+  () => [selectedEndgameBossId.value, selectedTierKey.value, activePartyTrack.value?.bestCompIndex ?? 0],
   () => {
-    if (endgameReport.value.mode === 'party' && !userPickedComp.value) {
-      selectedCompIdx.value = endgameReport.value.bestCompIndex;
+    if (activePartyTrack.value && !userPickedComp.value) {
+      selectedCompIdx.value = activePartyTrack.value.bestCompIndex;
     }
   },
   { immediate: true }
 );
 
 const activePartyComp = computed(() => {
-  if (endgameReport.value.mode !== 'party') return null;
-  return endgameReport.value.comps[selectedCompIdx.value] ?? endgameReport.value.comps[0] ?? null;
+  if (!activePartyTrack.value) return null;
+  return activePartyTrack.value.comps[selectedCompIdx.value] ?? activePartyTrack.value.comps[0] ?? null;
+});
+
+const defaultArmyBreedPassives = computed(() => {
+  const t = endgameReport.value.tier;
+  if (t.armyPassivePreset && t.armyPassivePreset.length > 0) return t.armyPassivePreset;
+  if (t.key === 'ultra' || t.key === 'supreme') {
+    return ['Deffence_up3', 'PAL_ALLAttack_up3', 'MutationPal_Immortal', 'Legend'];
+  }
+  return ['WorldTree_ATK', 'PAL_ALLAttack_up3', 'MutationPal_Immortal', 'CoolTimeReduction_Up_1'];
+});
+
+const activeCoopScaleNote = computed(() => {
+  const r = endgameReport.value;
+  if (isZh.value) return r.tier.coopScaleNoteZh ?? '';
+  const en = tierEn(r.boss.id, r.tier.key)?.coopScaleNote;
+  if (en) return en;
+  if (r.boss.category === 'tower_hard' && r.tier.key === 'hard') {
+    return 'Co-op HP: 2P 1.40× · 3P 1.80× · 4P 2.10× · 8P 3.30×';
+  }
+  return '';
+});
+
+const activeEffectiveHpLabel = computed(() => {
+  const r = endgameReport.value;
+  if (!r.tier.effectiveHpLabelZh) return '';
+  if (isZh.value) return r.tier.effectiveHpLabelZh;
+  const en = tierEn(r.boss.id, r.tier.key)?.effectiveHpLabel;
+  if (en) return en;
+  // Convert compact Chinese 万 label cleanly for Hard Towers & Ultra Slabs
+  const m = r.tier.effectiveHpLabelZh.replace(/,/g, '').match(/^([\d.]+)\s*万$/);
+  if (m) {
+    const valM = Number(m[1]) / 100;
+    return valM >= 10 ? `${valM.toFixed(1)}M` : `${valM.toFixed(2)}M`;
+  }
+  return r.tier.effectiveHpLabelZh;
 });
 
 function slotRoleBadge(role: CompSlotRole): { label: string; cls: string } {
@@ -1010,15 +1064,36 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
                     Lv.{{ endgameReport.tier.bossLevel }}
                   </span>
                   <span class="wb-pill-stat tabular-nums" style="padding: 1px 8px; font-size: 11.5px; color: #fcd34d; border-color: rgba(245,185,66,0.32);">
-                    HP {{ isZh ? endgameReport.tier.hpLabelZh : (tierEn(endgameReport.boss.id, endgameReport.tier.key)?.hpLabel ?? endgameReport.tier.hpLabelZh) }}
+                    {{ isZh ? '单人 HP ' : 'Solo HP ' }}{{ isZh ? endgameReport.tier.hpLabelZh : (tierEn(endgameReport.boss.id, endgameReport.tier.key)?.hpLabel ?? endgameReport.tier.hpLabelZh) }}
                   </span>
                   <span
-                    v-if="endgameReport.tier.damageReductionPct !== undefined"
+                    v-if="endgameReport.tier.damageReductionPct !== undefined && endgameReport.tier.damageReductionPct > 0"
                     class="wb-pill-stat tabular-nums"
                     style="padding: 1px 8px; font-size: 11.5px; color: #fca5a5; border-color: rgba(248,113,113,0.32);"
                   >
-                    {{ isZh ? `减伤 ${endgameReport.tier.damageReductionPct}% · 攻 ${endgameReport.tier.attackMultPct}%` : `DR ${endgameReport.tier.damageReductionPct}% · ATK ${endgameReport.tier.attackMultPct}%` }}
+                    {{ isZh
+                      ? `减伤 ${endgameReport.tier.damageReductionPct}%${activeEffectiveHpLabel ? ` (等效 ${activeEffectiveHpLabel})` : ''} · 攻 ${endgameReport.tier.attackMultPct}%`
+                      : `DR ${endgameReport.tier.damageReductionPct}%${activeEffectiveHpLabel ? ` (eHP ${activeEffectiveHpLabel})` : ''} · ATK ${endgameReport.tier.attackMultPct}%` }}
                   </span>
+                  <span
+                    v-if="endgameReport.mode === 'dual_arena'"
+                    class="wb-pill-stat"
+                    style="padding: 1px 8px; font-size: 11px; color: #5eead4; border-color: rgba(45,212,191,0.36);"
+                  >
+                    {{ isZh ? '竞技场双轨：终端 15 帕 + 随身 5 帕' : 'Dual-Track Arena: 15-Pal Palbox + 5-Pal Survival' }}
+                  </span>
+                </div>
+
+                <!-- 1.1 实机单人 vs 多人联机血量倍率条（源自 BP_PalBossBattleManager 解包） -->
+                <div
+                  v-if="activeCoopScaleNote"
+                  class="tabular-nums"
+                  style="margin-top: 6px; font-size: 11.5px; color: #93c5fd; display: flex; align-items: center; gap: 6px; flex-wrap: wrap;"
+                >
+                  <span style="padding: 1px 6px; border-radius: 4px; background: rgba(59,130,246,0.14); color: #93c5fd; font-weight: 600; font-size: 10.5px;">
+                    {{ isZh ? '实机联机倍率' : 'Co-op Scaling' }}
+                  </span>
+                  <span>{{ activeCoopScaleNote }}</span>
                 </div>
 
                 <!-- 属性与二阶段切换 -->
@@ -1107,14 +1182,150 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
           </div>
         </section>
 
-        <!-- 3A. 随身 5 帕体系化体检（高难塔主 / 奥沧鲸 / 枯星龙） -->
-        <template v-if="endgameReport.mode === 'party' && activePartyComp">
+        <!-- 3A. 竞技场 / 石板 15 帕轮换军团审计（raid_army 单轨 & dual_arena 轨道一） -->
+        <template v-if="activeArmyTrack">
+          <div
+            v-if="endgameReport.mode === 'dual_arena'"
+            style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding: 2px 2px 0;"
+          >
+            <strong style="font-size: 14px; color: #f8fafc; display: inline-flex; align-items: center; gap: 6px;">
+              <Users :size="15" style="color: #5eead4;" />
+              {{ isZh ? '轨道一 · 竞技场帕鲁终端 15 帕轮换军团（主 DPS & 破盾替补）' : 'Track 1 · Arena Palbox 15-Pal Rotating Army (Main DPS & Breakers)' }}
+            </strong>
+            <span class="wb-muted" style="font-size: 11.5px;">
+              {{ isZh ? '高压终端站桩首选「金刚之躯+鬼神+不死之身」防团灭，技能吃启示录/沙尘暴/缠根牢狱/光之雨' : 'Prefer Diamond Body + Demon God + Immortal to avoid wipes; equip Apocalypse / Sand Twister / Circle Vine / Light Rain' }}
+            </span>
+          </div>
+
+          <!-- 15 帕军团梯队总览 + 推荐量产军团物种 -->
+          <section class="wb-card" style="display: flex; flex-direction: column; gap: 11px;">
+            <div class="wb-raid-summary-row">
+              <div class="wb-raid-kpi">
+                <span class="wb-muted" style="font-size: 11.5px;">{{ isZh ? '首发达标主力' : 'Starters Ready' }}</span>
+                <strong class="tabular-nums" style="font-size: 18px; color: #34d399;">
+                  {{ activeArmyTrack.readyCount }} / {{ activeArmyTrack.targetRosterSize }}
+                </strong>
+              </div>
+              <div class="wb-raid-kpi">
+                <span class="wb-muted" style="font-size: 11.5px;">{{ isZh ? '半成品（待拉星/级）' : 'Partial (Need ★/Lv)' }}</span>
+                <strong class="tabular-nums" style="font-size: 18px; color: #fcd34d;">{{ activeArmyTrack.partialCount }}</strong>
+              </div>
+              <div class="wb-raid-kpi">
+                <span class="wb-muted" style="font-size: 11.5px;">{{ isZh ? '需重练/未克制' : 'Weak / Off-Element' }}</span>
+                <strong class="tabular-nums" style="font-size: 18px; color: #f87171;">{{ activeArmyTrack.weakCount }}</strong>
+              </div>
+              <div class="wb-raid-kpi">
+                <span class="wb-muted" style="font-size: 11.5px;">{{ isZh ? '仓库达标替补池' : 'Ready Backups' }}</span>
+                <strong class="tabular-nums" style="font-size: 18px; color: #5eead4;">{{ activeArmyTrack.backupReadyCount }}{{ isZh ? ' 只' : '' }}</strong>
+              </div>
+            </div>
+
+            <!-- 推荐批量孵化军团物种（点即跳配种计算器，高压默认抗秒杀词条） -->
+            <div
+              v-if="endgameReport.tier.recommendedArmySpecies && endgameReport.tier.recommendedArmySpecies.length > 0"
+              style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-top: 9px; border-top: 1px solid var(--wb-border);"
+            >
+              <span class="wb-muted" style="font-size: 12px;">{{ isZh ? '推荐量产军团物种（点即按抗秒杀军团词条配种）：' : 'Top Mass-Breed Picks (Tanky Army Passives):' }}</span>
+              <button
+                v-for="rec in endgameReport.tier.recommendedArmySpecies"
+                :key="rec.speciesId"
+                type="button"
+                class="wb-boss-pal-chip"
+                @click="emit('breed-with-passives', { speciesId: rec.speciesId, passiveIds: defaultArmyBreedPassives })"
+              >
+                <PalAvatar :species="speciesMap.get(rec.speciesId)" :species-id="rec.speciesId" :size="20" :lang="lang" />
+                <strong style="font-size: 12px; color: #f8fafc;">{{ formatSpeciesDisplayName(rec.speciesId, speciesMap, lang) }}</strong>
+                <span class="wb-boss-pal-role">{{ isZh ? rec.tagZh : (tierEn(endgameReport.boss.id, endgameReport.tier.key)?.armyTags?.[rec.speciesId] ?? rec.tagZh) }}</span>
+              </button>
+            </div>
+          </section>
+
+          <!-- Top 15 团本/终端军团成员明细 -->
+          <div class="wb-card-grid-3">
+            <div v-for="(cand, cIdx) in activeArmyTrack.roster" :key="cand.pal.instanceId" class="wb-card wb-card-interactive">
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 9px; gap: 8px;">
+                <div style="display: flex; align-items: center; gap: 9px; min-width: 0;">
+                  <PalAvatar :species="speciesMap.get(cand.pal.speciesId)" :species-id="cand.pal.speciesId" :size="40" :lang="lang" />
+                  <div style="min-width: 0;">
+                    <div style="display: flex; align-items: center; gap: 5px; flex-wrap: wrap;">
+                      <span class="wb-muted tabular-nums" style="font-size: 11px;">#{{ cIdx + 1 }}</span>
+                      <PalElementIcons :elements="speciesMap.get(cand.pal.speciesId)?.elements" :size="13" :lang="lang" />
+                      <strong style="font-size: 13.5px;">{{ formatSpeciesDisplayName(cand.pal.speciesId, speciesMap, lang) }}</strong>
+                    </div>
+                    <div class="wb-muted tabular-nums" style="font-size: 11.5px;">
+                      Lv.{{ cand.pal.level }} ·
+                      <span style="color: var(--wb-gold);">{{ '★'.repeat(cand.pal.condensationStar) }}{{ '☆'.repeat(4 - cand.pal.condensationStar) }}</span>
+                      · <span style="color: #5eead4;">{{ isZh ? cand.phaseMatchZh : localizePhaseMatchEn(cand.phaseMatchZh) }}</span>
+                    </div>
+                  </div>
+                </div>
+                <n-button size="tiny" secondary type="info" @click="emit('locate-pal', cand.pal)">{{ isZh ? '定位 ↗' : 'Locate ↗' }}</n-button>
+              </div>
+
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+                <span class="wb-muted" style="font-size: 11.5px;">{{ isZh ? '军团战备度' : 'Raid Score' }}</span>
+                <b
+                  class="tabular-nums"
+                  :style="{ color: cand.bucket === 'ready' ? 'var(--wb-emerald)' : cand.bucket === 'partial' ? 'var(--wb-gold)' : '#f87171' }"
+                >
+                  {{ cand.score }}%
+                </b>
+              </div>
+              <n-progress
+                type="line"
+                :percentage="cand.score"
+                :show-indicator="false"
+                :status="cand.bucket === 'ready' ? 'success' : cand.bucket === 'partial' ? 'warning' : 'error'"
+                style="margin-bottom: 9px;"
+              />
+
+              <n-space size="small" style="margin-bottom: 8px;">
+                <n-tag v-for="ok in cand.passedChecks" :key="ok" size="tiny" type="success" :bordered="false">✓ {{ isZh ? ok : localizeCheckTagEn(ok) }}</n-tag>
+                <n-tag v-for="gap in cand.gaps" :key="gap" size="tiny" type="error" :bordered="false">! {{ isZh ? gap : localizeCheckTagEn(gap) }}</n-tag>
+              </n-space>
+
+              <div style="padding-top: 7px; border-top: 1px solid var(--wb-border); display: flex; flex-wrap: wrap; gap: 5px; align-items: center;">
+                <span class="wb-muted" style="font-size: 11.5px;">{{ isZh ? '配招：' : 'Skills: ' }}</span>
+                <n-tag
+                  v-for="sk in cand.pal.equippedActiveSkills"
+                  :key="sk"
+                  size="tiny"
+                  :bordered="false"
+                  :style="
+                    isTrapSkill(sk)
+                      ? { background: 'rgba(248,113,113,0.16)', color: '#fca5a5' }
+                      : { background: 'rgba(45,212,191,0.12)', color: '#99f6e4' }
+                  "
+                >
+                  {{ formatActiveSkillName(sk) }}{{ isTrapSkill(sk) ? (isZh ? ' (陷阱)' : ' (Trap)') : '' }}
+                </n-tag>
+                <span v-if="cand.pal.equippedActiveSkills.length === 0" class="wb-muted" style="font-size: 11.5px;">{{ isZh ? '未读取主动技' : 'No active skills read' }}</span>
+              </div>
+            </div>
+          </div>
+        </template>
+
+        <!-- 3B. 随身 5 帕体系化体检（party 单轨 & dual_arena 轨道二保命/机制队） -->
+        <template v-if="activePartyTrack && activePartyComp">
+          <div
+            v-if="endgameReport.mode === 'dual_arena'"
+            style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding: 6px 2px 0; border-top: 1px solid var(--wb-border);"
+          >
+            <strong style="font-size: 14px; color: #f8fafc; display: inline-flex; align-items: center; gap: 6px;">
+              <Swords :size="15" style="color: #fcd34d;" />
+              {{ isZh ? '轨道二 · 随身 5 帕保命 / 机动 / 机制队（防暴毙与操作终端）' : 'Track 2 · Personal 5-Pal Survival & Mechanics Squad' }}
+            </strong>
+            <span class="wb-muted" style="font-size: 11.5px;">
+              {{ isZh ? '艾基鲁迦 80% 护盾 + 达鼠泥濒死 60% 复活 + 冰缚灵/无敌盾保人不死' : 'Silvegis 80% shield + Herbil 60% auto-revive + Hangyu Cryst / invulnerable mount' }}
+            </span>
+          </div>
+
           <!-- 方案切换条（系统自动选中仓库最接近的一套，支持自由切换对比） -->
           <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
             <div style="display: flex; align-items: center; gap: 7px; flex-wrap: wrap;">
               <span class="wb-muted" style="font-size: 12px;">{{ isZh ? '按真实成型体系逐槽核验：' : 'Audit by meta squad:' }}</span>
               <button
-                v-for="(c, idx) in endgameReport.comps"
+                v-for="(c, idx) in activePartyTrack.comps"
                 :key="c.comp.id"
                 type="button"
                 class="wb-layer-chip"
@@ -1236,116 +1447,6 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
                 </n-button>
               </div>
             </article>
-          </div>
-        </template>
-
-        <!-- 3B. 石板团本 15 帕据点军团审计（普通石板 vs【极】石板 91% 减伤） -->
-        <template v-else-if="endgameReport.mode === 'raid_army'">
-          <!-- 15 帕军团梯队总览 + 推荐量产军团物种 -->
-          <section class="wb-card" style="display: flex; flex-direction: column; gap: 11px;">
-            <div class="wb-raid-summary-row">
-              <div class="wb-raid-kpi">
-                <span class="wb-muted" style="font-size: 11.5px;">{{ isZh ? '首发达标主力' : 'Starters Ready' }}</span>
-                <strong class="tabular-nums" style="font-size: 18px; color: #34d399;">
-                  {{ endgameReport.readyCount }} / {{ endgameReport.targetRosterSize }}
-                </strong>
-              </div>
-              <div class="wb-raid-kpi">
-                <span class="wb-muted" style="font-size: 11.5px;">{{ isZh ? '半成品（待拉星/级）' : 'Partial (Need ★/Lv)' }}</span>
-                <strong class="tabular-nums" style="font-size: 18px; color: #fcd34d;">{{ endgameReport.partialCount }}</strong>
-              </div>
-              <div class="wb-raid-kpi">
-                <span class="wb-muted" style="font-size: 11.5px;">{{ isZh ? '需重练/未克制' : 'Weak / Off-Element' }}</span>
-                <strong class="tabular-nums" style="font-size: 18px; color: #f87171;">{{ endgameReport.weakCount }}</strong>
-              </div>
-              <div class="wb-raid-kpi">
-                <span class="wb-muted" style="font-size: 11.5px;">{{ isZh ? '仓库达标替补池' : 'Ready Backups' }}</span>
-                <strong class="tabular-nums" style="font-size: 18px; color: #5eead4;">{{ endgameReport.backupReadyCount }}{{ isZh ? ' 只' : '' }}</strong>
-              </div>
-            </div>
-
-            <!-- 推荐批量孵化军团物种（点即跳配种计算器） -->
-            <div
-              v-if="endgameReport.tier.recommendedArmySpecies && endgameReport.tier.recommendedArmySpecies.length > 0"
-              style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-top: 9px; border-top: 1px solid var(--wb-border);"
-            >
-              <span class="wb-muted" style="font-size: 12px;">{{ isZh ? '推荐量产军团物种：' : 'Top Mass-Breed Picks:' }}</span>
-              <button
-                v-for="rec in endgameReport.tier.recommendedArmySpecies"
-                :key="rec.speciesId"
-                type="button"
-                class="wb-boss-pal-chip"
-                @click="emit('breed-with-passives', { speciesId: rec.speciesId, passiveIds: ['WorldTree_ATK', 'PAL_ALLAttack_up3', 'MutationPal_Immortal', 'CoolTimeReduction_Up_1'] })"
-              >
-                <PalAvatar :species="speciesMap.get(rec.speciesId)" :species-id="rec.speciesId" :size="20" :lang="lang" />
-                <strong style="font-size: 12px; color: #f8fafc;">{{ formatSpeciesDisplayName(rec.speciesId, speciesMap, lang) }}</strong>
-                <span class="wb-boss-pal-role">{{ isZh ? rec.tagZh : (tierEn(endgameReport.boss.id, endgameReport.tier.key)?.armyTags?.[rec.speciesId] ?? rec.tagZh) }}</span>
-              </button>
-            </div>
-          </section>
-
-          <!-- Top 15 团本军团成员明细 -->
-          <div class="wb-card-grid-3">
-            <div v-for="(cand, cIdx) in endgameReport.roster" :key="cand.pal.instanceId" class="wb-card wb-card-interactive">
-              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 9px; gap: 8px;">
-                <div style="display: flex; align-items: center; gap: 9px; min-width: 0;">
-                  <PalAvatar :species="speciesMap.get(cand.pal.speciesId)" :species-id="cand.pal.speciesId" :size="40" :lang="lang" />
-                  <div style="min-width: 0;">
-                    <div style="display: flex; align-items: center; gap: 5px; flex-wrap: wrap;">
-                      <span class="wb-muted tabular-nums" style="font-size: 11px;">#{{ cIdx + 1 }}</span>
-                      <PalElementIcons :elements="speciesMap.get(cand.pal.speciesId)?.elements" :size="13" :lang="lang" />
-                      <strong style="font-size: 13.5px;">{{ formatSpeciesDisplayName(cand.pal.speciesId, speciesMap, lang) }}</strong>
-                    </div>
-                    <div class="wb-muted tabular-nums" style="font-size: 11.5px;">
-                      Lv.{{ cand.pal.level }} ·
-                      <span style="color: var(--wb-gold);">{{ '★'.repeat(cand.pal.condensationStar) }}{{ '☆'.repeat(4 - cand.pal.condensationStar) }}</span>
-                      · <span style="color: #5eead4;">{{ isZh ? cand.phaseMatchZh : localizePhaseMatchEn(cand.phaseMatchZh) }}</span>
-                    </div>
-                  </div>
-                </div>
-                <n-button size="tiny" secondary type="info" @click="emit('locate-pal', cand.pal)">{{ isZh ? '定位 ↗' : 'Locate ↗' }}</n-button>
-              </div>
-
-              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
-                <span class="wb-muted" style="font-size: 11.5px;">{{ isZh ? '军团战备度' : 'Raid Score' }}</span>
-                <b
-                  class="tabular-nums"
-                  :style="{ color: cand.bucket === 'ready' ? 'var(--wb-emerald)' : cand.bucket === 'partial' ? 'var(--wb-gold)' : '#f87171' }"
-                >
-                  {{ cand.score }}%
-                </b>
-              </div>
-              <n-progress
-                type="line"
-                :percentage="cand.score"
-                :show-indicator="false"
-                :status="cand.bucket === 'ready' ? 'success' : cand.bucket === 'partial' ? 'warning' : 'error'"
-                style="margin-bottom: 9px;"
-              />
-
-              <n-space size="small" style="margin-bottom: 8px;">
-                <n-tag v-for="ok in cand.passedChecks" :key="ok" size="tiny" type="success" :bordered="false">✓ {{ isZh ? ok : localizeCheckTagEn(ok) }}</n-tag>
-                <n-tag v-for="gap in cand.gaps" :key="gap" size="tiny" type="error" :bordered="false">! {{ isZh ? gap : localizeCheckTagEn(gap) }}</n-tag>
-              </n-space>
-
-              <div style="padding-top: 7px; border-top: 1px solid var(--wb-border); display: flex; flex-wrap: wrap; gap: 5px; align-items: center;">
-                <span class="wb-muted" style="font-size: 11.5px;">{{ isZh ? '配招：' : 'Skills: ' }}</span>
-                <n-tag
-                  v-for="sk in cand.pal.equippedActiveSkills"
-                  :key="sk"
-                  size="tiny"
-                  :bordered="false"
-                  :style="
-                    isTrapSkill(sk)
-                      ? { background: 'rgba(248,113,113,0.16)', color: '#fca5a5' }
-                      : { background: 'rgba(45,212,191,0.12)', color: '#99f6e4' }
-                  "
-                >
-                  {{ formatActiveSkillName(sk) }}{{ isTrapSkill(sk) ? (isZh ? ' (陷阱)' : ' (Trap)') : '' }}
-                </n-tag>
-                <span v-if="cand.pal.equippedActiveSkills.length === 0" class="wb-muted" style="font-size: 11.5px;">{{ isZh ? '未读取主动技' : 'No active skills read' }}</span>
-              </div>
-            </div>
           </div>
         </template>
       </div>

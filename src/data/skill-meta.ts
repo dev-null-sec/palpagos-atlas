@@ -21,6 +21,30 @@ export const ACTIVE_SKILL_META: ActiveSkillMeta[] = [
     verdictZh: '版本通用核爆：脚下大范围多段光柱，打巨型/团本 Boss 命中极稳、爆发严重超标。',
   },
   {
+    id: 'Apocalypse',
+    tier: 't0_fruit',
+    badgeZh: 'T0 果实 · 巨型/霸',
+    verdictZh: '1.1 打【霸】Boss 破血神技（玩家常称「默示录」）：目标周围生成多道追踪暗黑龙卷，奥沧鲸/枯星龙等超大体型可吃满全段判定，默世鹿与终端军团必刷。',
+  },
+  {
+    id: 'SandTwister',
+    tier: 't0_fruit',
+    badgeZh: 'T0 果实 · 巨型/霸',
+    verdictZh: '地系 P500 多段追踪龙卷风：大体型目标全段吃满，与启示录、缠根牢狱并称 1.1 【霸】Boss 终端军团三大破血果实。',
+  },
+  {
+    id: 'RootLance',
+    tier: 't0_fruit',
+    badgeZh: 'T0 果实 · 巨型/霸',
+    verdictZh: '16 秒短 CD 草系范围多段地刺：覆盖面广且附带纠缠效果，配合默世鹿光之雨/启示录/沙尘暴组成【霸】枯星龙军团黄金循环。',
+  },
+  {
+    id: 'IceAge',
+    tier: 't0_fruit',
+    badgeZh: 'T0 果实 · 冰域多段',
+    verdictZh: '冰系超大覆盖多段穿刺：与光击阵同模板，对巨型 Boss 多段命中极强，唤冬兽/冰系军团打龙系与石板团本核心。',
+  },
+  {
     id: 'FlameFunnel',
     tier: 't0_fruit',
     badgeZh: 'T0 果实',
@@ -31,12 +55,6 @@ export const ACTIVE_SKILL_META: ActiveSkillMeta[] = [
     tier: 't0_fruit',
     badgeZh: 'T0 果实',
     verdictZh: '8 秒超短 CD 万金油：瞬发扇形气刃，无缝填补大招真空期、杜绝 AI 发呆。',
-  },
-  {
-    id: 'IceAge',
-    tier: 't0_fruit',
-    badgeZh: 'T0 果实',
-    verdictZh: '冰系大范围穿刺核爆：与光击阵同模板高覆盖多段，打龙系/巨型 Boss 必备。',
   },
   {
     id: 'Psychokinesis',

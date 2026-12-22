@@ -27,7 +27,23 @@ import {
 import {
   localizeBaseAuditEn,
   localizeCheckTagEn,
+  localizeEndgameVerdictEn,
+  localizePhaseMatchEn,
 } from '../../src/i18n/engine-en.ts';
+import { TEAM_PRESETS } from '../../src/data/team-presets.ts';
+import { BREEDING_PRESETS } from '../../src/data/breeding-presets.ts';
+import { ACTIVE_SKILL_META, TRAP_SKILL_LIST } from '../../src/data/skill-meta.ts';
+import { ENDGAME_BOSS_CATALOG } from '../../src/data/endgame-bosses.ts';
+import { STAGE_PLANS } from '../../src/data/strategy-guide.ts';
+import { auditEndgameBoss } from '../../src/utils/endgame-audit.ts';
+import {
+  BREEDING_PRESET_EN,
+  ENDGAME_BOSS_EN,
+  ENDGAME_COMP_EN,
+  GUIDE_STAGE_EN,
+  SKILL_META_EN,
+  TEAM_PRESET_EN,
+} from '../../src/i18n/data-en.ts';
 import {
   buildNavHash,
   createInitialNavSnapshot,
@@ -55,7 +71,7 @@ function makePal(overrides) {
     isLucky: false,
     isBoss: false,
     ivs: overrides.ivs ?? { hp: 70, shot: 70, melee: 70, defense: 70 },
-    equippedActiveSkills: [],
+    equippedActiveSkills: overrides.equippedActiveSkills ?? [],
     passiveIds: overrides.passiveIds ?? [],
     ownerPlayerUid: overrides.ownerPlayerUid,
     guildId: overrides.guildId,
@@ -1517,5 +1533,141 @@ test('审计回归：多人无公会 Fail-Closed、配种性别/自配边界、�
   ]) {
     const enTag = localizeCheckTagEn(zhTag);
     assert.equal(cjkRe.test(enTag), false, `EN localizeCheckTagEn leaked CJK for "${zhTag}" -> "${enTag}"`);
+  }
+});
+
+test('1.1 配队与【霸】Boss 双轨备战审计：10 套配队合法性、巨型多段果实、双轨体检与英文零漏翻', () => {
+  const spSet = new Set(gameData.species.map((s) => s.id));
+  const pvSet = new Set(gameData.passives.map((p) => p.id));
+  const skSet = new Set(gameData.activeSkills.map((s) => s.id));
+  const trapSet = new Set(TRAP_SKILL_LIST.map((t) => t.id));
+  const cjkRe = /[\u3400-\u9fff\uf900-\ufaff]/;
+
+  // 1) 三大巨型 Boss T0 果实必须收录且在 game_data.json 中存在果实
+  for (const fruitId of ['Apocalypse', 'SandTwister', 'RootLance']) {
+    const meta = ACTIVE_SKILL_META.find((m) => m.id === fruitId);
+    assert.equal(meta?.tier, 't0_fruit', `${fruitId} 应为 T0 技能果实`);
+    const sk = gameData.activeSkills.find((s) => s.id === fruitId);
+    assert.equal(sk?.hasSkillFruit, true, `${fruitId} 在 1.1 解包中应有技能果实`);
+    assert.ok(SKILL_META_EN[fruitId] && !cjkRe.test(SKILL_META_EN[fruitId].verdict));
+  }
+
+  // 2) 10 套配队 + 全部灵活位 + 全部配种预设的物种/词条/主动技严格合法且零陷阱技、零 EN 漏翻
+  assert.equal(TEAM_PRESETS.length, 10, '应包含 10 套 1.1 毕业/保命战斗配队');
+  for (const team of TEAM_PRESETS) {
+    const en = TEAM_PRESET_EN[team.id];
+    assert.ok(en, `TEAM_PRESET_EN 缺少 ${team.id}`);
+    assert.equal(cjkRe.test(`${en.title} ${en.summary} ${en.mathSummary} ${en.rotation}`), false, `TEAM_PRESET_EN.${team.id} 含中文残留`);
+    for (const m of team.members) {
+      assert.ok(spSet.has(m.speciesId), `${team.id} 含无效物种 ${m.speciesId}`);
+      for (const pid of m.passiveIds) assert.ok(pvSet.has(pid), `${team.id} 含无效词条 ${pid}`);
+      for (const sid of m.activeSkillIds) {
+        assert.ok(skSet.has(sid), `${team.id} 含无效主动技 ${sid}`);
+        assert.equal(trapSet.has(sid), false, `${team.id} 不得含陷阱技 ${sid}`);
+      }
+      for (const opt of m.flexOptions ?? []) {
+        assert.ok(spSet.has(opt.speciesId), `${team.id} 灵活位含无效物种 ${opt.speciesId}`);
+        for (const pid of opt.passiveIds ?? []) assert.ok(pvSet.has(pid), `${team.id} 灵活位含无效词条 ${pid}`);
+        for (const sid of opt.activeSkillIds) {
+          assert.ok(skSet.has(sid), `${team.id} 灵活位含无效主动技 ${sid}`);
+          assert.equal(trapSet.has(sid), false, `${team.id} 灵活位不得含陷阱技 ${sid}`);
+        }
+      }
+    }
+  }
+  for (const bp of BREEDING_PRESETS) {
+    assert.ok(spSet.has(bp.speciesId), `BREEDING_PRESETS 无效物种 ${bp.speciesId}`);
+    for (const pid of bp.passiveIds) assert.ok(pvSet.has(pid), `BREEDING_PRESETS 无效词条 ${pid}`);
+    assert.ok(BREEDING_PRESET_EN[bp.id], `BREEDING_PRESET_EN 缺少 ${bp.id}`);
+  }
+
+  // 3) 双【霸】Boss 实机解包血量/减伤校验 + dual_arena 双轨体检验证（含无弱点枯星龙 + 启示录/恒稳态/金刚之躯识别）
+  const whale = ENDGAME_BOSS_CATALOG.find((b) => b.id === 'endgame_king_whale');
+  const dragon = ENDGAME_BOSS_CATALOG.find((b) => b.id === 'endgame_world_tree_dragon');
+  const whaleSup = whale?.tiers.find((t) => t.key === 'supreme');
+  const dragonSup = dragon?.tiers.find((t) => t.key === 'supreme');
+  assert.equal(whaleSup?.encounterModeOverride, 'dual_arena');
+  assert.equal(whaleSup?.damageReductionPct, 25);
+  assert.equal(whaleSup?.attackMultPct, 550);
+  assert.equal(dragonSup?.encounterModeOverride, 'dual_arena');
+  assert.equal(dragonSup?.bossLevel, 120);
+  assert.equal(dragonSup?.damageReductionPct, 55);
+  assert.equal(dragonSup?.attackMultPct, 350);
+
+  // 构造一支满配【霸】枯星龙双轨仓库：15 只默世鹿（金刚+鬼神+不死+救世主，带启示录/沙尘暴/缠根牢狱）+ 随身保命 5 帕（默世鹿+枯星龙恒稳态+艾基鲁迦+达鼠泥+吓丝妮）
+  const endgameBox = [
+    ...Array.from({ length: 16 }, (_, i) =>
+      makePal({
+        instanceId: `DEER_${i}`,
+        speciesId: 'LegendDeer',
+        level: 80,
+        condensationStar: 4,
+        awakeningTier: 1,
+        ivs: { hp: 95, shot: 95, melee: 95, defense: 95 },
+        passiveIds: ['Deffence_up3', 'PAL_ALLAttack_up3', 'MutationPal_Immortal', 'Salvation'],
+        equippedActiveSkills: ['Unique_LegendDeer_WarpPillarBurst', 'Apocalypse', 'RootLance'],
+      })
+    ),
+    makePal({
+      instanceId: 'WT_MAIN',
+      speciesId: 'WorldTreeDragon',
+      level: 80,
+      condensationStar: 4,
+      awakeningTier: 1,
+      ivs: { hp: 100, shot: 100, melee: 100, defense: 100 },
+      passiveIds: ['WorldTreeDragon', 'PAL_ALLAttack_up3', 'Deffence_up3', 'CoolTimeReduction_Up_1'],
+      equippedActiveSkills: ['Unique_WorldTreeDragon_PaldiumCannon', 'Apocalypse', 'SandTwister'],
+    }),
+    makePal({
+      instanceId: 'SHIELD_1',
+      speciesId: 'WhiteShieldDragon',
+      level: 80,
+      condensationStar: 4,
+      passiveIds: ['WorldTree_DEF', 'Deffence_up3', 'MutationPal_Mutant', 'TrainerDEF_UP_1'],
+    }),
+    makePal({
+      instanceId: 'REVIVE_1',
+      speciesId: 'LeafMomonga',
+      level: 80,
+      condensationStar: 4,
+      passiveIds: ['WorldTree_DEF', 'Deffence_up3', 'MutationPal_Mutant', 'TrainerDEF_UP_1'],
+    }),
+    makePal({
+      instanceId: 'BAKEMI_1',
+      speciesId: 'OniGhostGirl',
+      level: 80,
+      condensationStar: 4,
+      passiveIds: ['WorldTree_DEF', 'Deffence_up3', 'MutationPal_Mutant', 'TrainerDEF_UP_1'],
+    }),
+  ];
+
+  const supDragonReport = auditEndgameBoss(dragon, 'supreme', endgameBox, gameData);
+  assert.equal(supDragonReport.mode, 'dual_arena');
+  assert.equal(supDragonReport.verdictLevel, 'ready', `满配双轨仓库打【霸】枯星龙应判 ready，实际=${supDragonReport.verdictLabelZh}`);
+  assert.equal(supDragonReport.army.readyCount, 15);
+  assert.ok(supDragonReport.army.backupReadyCount >= 1);
+  assert.equal(supDragonReport.army.roster[0].phaseMatchZh, '核心军团+多段神技');
+  assert.equal(supDragonReport.party.comps[supDragonReport.party.bestCompIndex].readySlotCount, 5);
+
+  // 英文模式全量无中文泄漏验证
+  const enVerdict = localizeEndgameVerdictEn(
+    supDragonReport,
+    ENDGAME_COMP_EN[supDragonReport.party.comps[supDragonReport.party.bestCompIndex].comp.id]?.label,
+    ENDGAME_BOSS_EN.endgame_world_tree_dragon.tiers.supreme.label,
+    ENDGAME_BOSS_EN.endgame_world_tree_dragon.shortName
+  );
+  assert.equal(cjkRe.test(`${enVerdict.label} ${enVerdict.detail}`), false, `EN dual_arena verdict leaked CJK: ${enVerdict.label} ${enVerdict.detail}`);
+  for (const r of supDragonReport.army.roster.slice(0, 3)) {
+    assert.equal(cjkRe.test(localizePhaseMatchEn(r.phaseMatchZh)), false);
+    for (const tag of [...r.passedChecks, ...r.gaps]) {
+      assert.equal(cjkRe.test(localizeCheckTagEn(tag)), false, `EN check tag leaked CJK: ${tag}`);
+    }
+  }
+
+  // Stage 6 全部 boss 卡片在 GUIDE_STAGE_EN.post_2 中完整翻译
+  const stage6 = STAGE_PLANS.find((s) => s.id === 'post_2');
+  assert.ok(stage6);
+  for (const b of stage6.bosses) {
+    assert.ok(GUIDE_STAGE_EN.post_2.bosses[b.id], `GUIDE_STAGE_EN.post_2 缺少 ${b.id}`);
   }
 });

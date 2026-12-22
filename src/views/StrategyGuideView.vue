@@ -250,7 +250,7 @@ const COMBAT_ARCHETYPES = [
   {
     id: 'human',
     titleZh: '人形枪械转属流',
-    badgeZh: '通用 / 奥沧鲸 / 高塔',
+    badgeZh: '通用 / 高难塔主 / 单刷',
     accentColor: '#5eead4',
     palIds: ['MonochromeQueen', 'SharkKid', 'SharkKid_Fire', 'ScorpionMan_Electric', 'Kirin'],
     points: [
@@ -261,26 +261,26 @@ const COMBAT_ARCHETYPES = [
   },
   {
     id: 'poison',
-    titleZh: '1.1 毒流贝菈露洁',
-    badgeZh: '枯星龙 / 终局团本真神',
+    titleZh: '毒流贝菈 / 唤冬兽冰域多段',
+    badgeZh: '高难枯星龙 / 龙系大体型',
     accentColor: '#d8b4fe',
-    palIds: ['NightLady_Dark', 'ThunderDragonMan', 'ScorpionMan', 'OniGhostGirl', 'SleeveRabbit'],
+    palIds: ['NightLady_Dark', 'IceHorse', 'ScorpionMan', 'OniGhostGirl', 'SleeveRabbit'],
     points: [
-      '毒箭挂毒 + 吓丝妮令 Boss 攻击 -80% 防秒杀 + 蛊刺妖增伤 +65%',
-      '兔绣袖缩短伙伴技冷却 -50%，高频连发 2.5× 噩梦绽放',
-      '辅助全员纯防词条，无人机/点射续波鲁杰克斯 30 层 (+150%)',
+      '毒箭挂毒 + 吓丝妮令 Boss 攻击 -80% + 蛊刺妖 +65% + 兔绣袖冷却 -50%',
+      '唤冬兽大范围冰极冻域/冰晶之翼多段覆盖，配冰天马高频冻结打断',
+      '辅助全员纯防词条，泰拉棱镜/点射续波鲁杰克斯 30 层 (+150%)',
     ],
   },
   {
     id: 'iron',
-    titleZh: '丹烽铁血 / 默世鹿觉醒流',
-    badgeZh: '最省心单刷 / 枯星龙轮椅',
+    titleZh: '默世鹿军团 / 枯星龙 /【霸】双轨保命',
+    badgeZh: '终端15帕轮换 + 随身5帕保命',
     accentColor: '#fcd34d',
-    palIds: ['WingGolem_Fire', 'LegendDeer', 'ThunderDragonMan', 'WhiteDeer_Dark', 'WhiteShieldDragon'],
+    palIds: ['LegendDeer', 'WorldTreeDragon', 'WhiteShieldDragon', 'LeafMomonga', 'WindChimes_Ice'],
     points: [
-      '丹烽自拐 +210% 攻防配不死之身稳刷火弱/日常高难',
-      '觉醒默世鹿瞬移贴脸「光之雨」+无敌盾，打枯星龙容错拉满',
-      '第 5 槽常备艾基鲁迦(80%护盾)，防止玩家暴毙清空 30 层',
+      '双【霸】竞技场终端双批 15 帕轮换，统一吃「启示录 / 沙尘暴 / 缠根牢狱 / 光之雨」',
+      '高压终端军团首选「金刚之躯+鬼神+不死之身」防秒杀，【霸】枯星龙备好 30s 破盾队',
+      '随身保命核心：艾基鲁迦(80%护盾) + 达鼠泥(濒死60%复活) + 默世鹿/枯星龙免伤骑',
     ],
   },
 ];

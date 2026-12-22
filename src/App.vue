@@ -86,7 +86,7 @@ import {
   type NavTabId,
 } from '@/utils/navigation-history';
 
-const APP_VERSION = '1.0.3';
+const APP_VERSION = '1.0.4';
 const REMOTE_VERSION_ENDPOINTS: Array<{ label: string; url: string }> = [
   { label: '本地清单', url: './version.json' },
   { label: 'GitHub Pages', url: 'https://dev-null-sec.github.io/palpagos-atlas/version.json' },
@@ -1023,10 +1023,7 @@ const hasAppUpdate = computed(() => {
 const hasCliUpdate = computed(() => {
   if (!bridgeConnected.value || !bridgeVersion.value || !remoteManifest.value) return false;
   const targetVer = remoteManifest.value.minCliVersion ?? remoteManifest.value.version;
-  return (
-    compareSemver(remoteManifest.value.version, bridgeVersion.value) > 0 ||
-    compareSemver(targetVer, bridgeVersion.value) > 0
-  );
+  return compareSemver(targetVer, bridgeVersion.value) > 0;
 });
 
 function sleepMs(ms: number): Promise<void> {
@@ -1844,9 +1841,10 @@ const noticeBarSummary = computed(() => {
       : `New version available: v${remoteManifest.value.version}`;
   }
   if (hasCliUpdate.value && remoteManifest.value && bridgeVersion.value) {
+    const cliTargetVer = remoteManifest.value.minCliVersion ?? remoteManifest.value.version;
     return isZh.value
-      ? `本机自动跟进程序（v${bridgeVersion.value}）可升级至 v${remoteManifest.value.version}，建议更新至最新离线便携包`
-      : `Local bridge (v${bridgeVersion.value}) can update to v${remoteManifest.value.version}.`;
+      ? `本机自动跟进程序（v${bridgeVersion.value}）可升级至 v${cliTargetVer}，建议更新至最新离线便携包`
+      : `Local bridge (v${bridgeVersion.value}) can update to v${cliTargetVer}.`;
   }
   return isZh.value
     ? (remoteManifest.value?.title ?? '正式版首发：1.1 全面适配、据点产能检测与联机 / Mod 兼容')

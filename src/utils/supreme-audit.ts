@@ -9,6 +9,7 @@ const COMBAT_PASSIVE_EXPLICIT_IDS = new Set<string>([
   'WorldTree_ATK',
   'WorldTree_ATK_DEF',
   'WorldTree_DEF',
+  'WorldTreeDragon',
   'MutationPal_Immortal',
   'MutationPal_Mutant',
   'MutationPal_ExplosionResist',

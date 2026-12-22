@@ -264,9 +264,9 @@ test('TEAM_PRESETS: 所有 5 帕毕业配队的物种、词条、主动技与异
       assert.ok(speciesIds.has(sid), `掉落速查物种不存在: ${sid}`);
     }
   }
-  assert.equal(TEAM_PRESETS.length, 6, '配队页应纯净保留 6 套成套战斗体系（2 人形 + 4 帕鲁）');
+  assert.equal(TEAM_PRESETS.length, 10, '配队页应纯净保留 10 套 1.1 战斗体系（2 人形 + 7 帕鲁 + 1【霸】保命随身队）');
   assert.ok(
-    TEAM_PRESETS.every((t) => t.track === 'human' || t.track === 'pal'),
+    TEAM_PRESETS.every((t) => t.track === 'human' || t.track === 'pal' || t.track === 'arena_survive'),
     '配队页不应混入非战斗体系的凑数伪队伍'
   );
 
@@ -411,8 +411,12 @@ test('TEAM_PRESETS: 所有 5 帕毕业配队的物种、词条、主动技与异
     level: 65,
     passiveIds: ['PAL_ALLAttack_up3'],
   };
+  const hardDragonReport = auditEndgameBoss(wtd, 'hard', [lv65Orserk], gameData);
+  assert.equal(hardDragonReport.mode, 'party');
+  assert.equal(hardDragonReport.verdictLevel, 'far', 'Lv.65 半成品面对 Lv.100 高难枯星龙应诚实判定为差距较大');
+
   const supremeDragonReport = auditEndgameBoss(wtd, 'supreme', [lv65Orserk], gameData);
-  assert.equal(supremeDragonReport.mode, 'party');
+  assert.equal(supremeDragonReport.mode, 'dual_arena', '【霸】枯星龙应为竞技场终端 15 帕 + 随身 5 帕双轨审计');
   assert.equal(supremeDragonReport.verdictLevel, 'far', 'Lv.65 半成品面对 Lv.120 【霸】枯星龙应诚实判定为差距较大');
 
   const ultraXeno = endgameMap.get('raid_xenolord');

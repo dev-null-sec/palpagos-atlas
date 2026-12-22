@@ -18,6 +18,7 @@ const DPS_COMBAT_PASSIVES = new Set<string>([
   'WorldTree_ATK',
   'WorldTree_ATK_DEF',
   'WorldTree_DEF',
+  'WorldTreeDragon',
   'MutationPal_Immortal',
   'MutationPal_Mutant',
   'MutationPal_ExplosionResist',
@@ -69,6 +70,7 @@ const PURE_WORK_SPEED_PASSIVES = new Set<string>([
 /** 帕鲁体系后台保命/防暴毙词条 */
 const PAL_SUPPORT_PASSIVES = new Set<string>([
   'WorldTree_DEF',
+  'WorldTreeDragon',
   'Deffence_up3',
   'Deffence_up2',
   'Deffence_up2_2',
@@ -102,6 +104,9 @@ const WORK_ONLY_PASSIVES = new Set<string>([
 
 const T0_FRUIT_SKILL_IDS = new Set<string>([
   'HolyBlast',
+  'Apocalypse',
+  'SandTwister',
+  'RootLance',
   'FlameFunnel',
   'AirBlade',
   'IceAge',
@@ -111,6 +116,19 @@ const T0_FRUIT_SKILL_IDS = new Set<string>([
   'SeaGush',
   'RangeThunder',
   'RockBeat',
+]);
+
+/** 巨型 /【霸】Boss 多段破血神技（含启示录/沙尘暴/缠根牢狱/光击阵/冰极冻域及顶级多段专属） */
+const GIANT_BOSS_MULTI_HIT_SKILLS = new Set<string>([
+  'Apocalypse',
+  'SandTwister',
+  'RootLance',
+  'HolyBlast',
+  'IceAge',
+  'Unique_LegendDeer_WarpPillarBurst',
+  'Unique_WorldTreeDragon_PaldiumCannon',
+  'Unique_WorldTreeDragon_PaldiumRain',
+  'Unique_IceHorse_IceBladeAttack',
 ]);
 
 function isDpsCombatPassive(pid: string, passiveMap: Map<string, PassiveSkill>): boolean {
@@ -192,7 +210,20 @@ export interface RaidArmyAuditReport {
   roster: AuditedRaidFighter[];
 }
 
-export type EndgameBossAuditReport = PartyBossAuditReport | RaidArmyAuditReport;
+export interface DualArenaAuditReport {
+  mode: 'dual_arena';
+  boss: EndgameBossEntry;
+  tier: EndgameDifficultyTier;
+  verdictLevel: 'ready' | 'close' | 'early' | 'far';
+  verdictLabelZh: string;
+  verdictDetailZh: string;
+  /** 轨道一：竞技场帕鲁终端 15 帕轮换军团（主 DPS & 破盾替补） */
+  army: Omit<RaidArmyAuditReport, 'mode' | 'boss' | 'tier'>;
+  /** 轨道二：随身 5 帕生存/机动/机制保命队 */
+  party: Omit<PartyBossAuditReport, 'mode' | 'boss' | 'tier'>;
+}
+
+export type EndgameBossAuditReport = PartyBossAuditReport | RaidArmyAuditReport | DualArenaAuditReport;
 
 function gradePalForRole(
   pal: ParsedPalInstance,
@@ -395,8 +426,9 @@ export function auditEndgameBoss(
       .values()
   );
 
-  // ==================== 模式 A：随身 5 帕体系化审计（高难塔主 / 世界树与【霸】终局） ====================
-  if (boss.encounterMode === 'party') {
+  const effectiveMode = tier.encounterModeOverride ?? boss.encounterMode;
+
+  const evalPartyTrack = (): Omit<PartyBossAuditReport, 'mode' | 'boss' | 'tier'> => {
     const byCanonical = new Map<string, ParsedPalInstance[]>();
     for (const p of dedupedPals) {
       const canon = spMap.get(p.speciesId)?.id ?? p.speciesId;
@@ -506,231 +538,320 @@ export function auditEndgameBoss(
         : '当前仓库暂无匹配该难度的成型体系。';
     }
 
+    return { verdictLevel, verdictLabelZh, verdictDetailZh, comps, bestCompIndex };
+  };
+
+  const evalArmyTrack = (): Omit<RaidArmyAuditReport, 'mode' | 'boss' | 'tier'> => {
+    const targetRosterSize = 15;
+    const phase1Counters = new Set(boss.counterElements);
+    const phase2Counters = new Set(boss.phase2CounterElements ?? []);
+    const allCounters = new Set([...boss.counterElements, ...(boss.phase2CounterElements ?? [])]);
+    const recommendedArmySet = new Set((tier.recommendedArmySpecies ?? []).map((x) => x.speciesId));
+
+    const scoredFighters: AuditedRaidFighter[] = dedupedPals.map((pal) => {
+      const sp = spMap.get(pal.speciesId);
+      const canonId = sp?.id ?? pal.speciesId;
+      const passedChecks: string[] = [];
+      const gaps: string[] = [];
+      const trapSkillIds: string[] = [];
+      let score = 0;
+
+      const skills = cleanActiveSkills(pal);
+      const resolvedSkills = skills.map((id) => activeSkillMap.get(id) ?? activeSkillMap.get(id.toLowerCase()));
+      const hasP1Species = Boolean(sp && sp.elements.some((el) => phase1Counters.has(el)));
+      const hasP2Species = Boolean(sp && sp.elements.some((el) => phase2Counters.has(el)));
+      const hasSkillCounter = resolvedSkills.some((sk) => sk && sk.element !== 'None' && allCounters.has(sk.element));
+      const hasT0Fruit = skills.some((id) => T0_FRUIT_SKILL_IDS.has(id));
+      const hasGiantMultiHit = skills.some((id) => GIANT_BOSS_MULTI_HIT_SKILLS.has(id));
+
+      let phaseMatchZh = '泛用输出';
+      if (allCounters.size === 0) {
+        // 无元素弱点（如【霸】枯星龙）：看核心军团物种 + 巨型 Boss 多段神技（光之雨/启示录/沙尘暴/缠根牢狱/冰极冻域）
+        if (recommendedArmySet.has(canonId) && hasGiantMultiHit) {
+          phaseMatchZh = '核心军团+多段神技';
+          passedChecks.push('版本核心+多段神技');
+          score += 24;
+        } else if (recommendedArmySet.has(canonId)) {
+          phaseMatchZh = '核心军团物种';
+          passedChecks.push('版本军团强宠');
+          score += 21;
+        } else if (hasGiantMultiHit) {
+          phaseMatchZh = '巨型多段果实';
+          passedChecks.push('携巨型多段神技');
+          score += 19;
+        } else if (hasT0Fruit) {
+          phaseMatchZh = 'T0果实泛用';
+          passedChecks.push('T0 技能果实');
+          score += 16;
+        } else {
+          phaseMatchZh = '泛用直伤';
+          score += 12;
+          gaps.push('建议刷启示录/沙尘暴/缠根牢狱/光击阵多段果实');
+        }
+      } else if (hasP1Species && hasP2Species) {
+        phaseMatchZh = '一二阶双克';
+        passedChecks.push('一二阶双克制');
+        score += 24;
+      } else if (hasP1Species) {
+        phaseMatchZh = boss.phase2Elements ? '一阶克制' : '属性克制';
+        passedChecks.push(phaseMatchZh);
+        score += 22;
+      } else if (hasP2Species) {
+        phaseMatchZh = '二阶克制';
+        passedChecks.push('二阶属性克制');
+        score += 21;
+      } else if (hasSkillCounter) {
+        phaseMatchZh = '果实克制';
+        passedChecks.push('技能果实克制');
+        score += 16;
+      } else if (hasGiantMultiHit && recommendedArmySet.has(canonId)) {
+        phaseMatchZh = '核心军团+多段神技';
+        passedChecks.push('版本核心+多段神技');
+        score += 21;
+      } else if (hasT0Fruit && recommendedArmySet.has(canonId)) {
+        phaseMatchZh = '炮台/高面板';
+        passedChecks.push('版本团战强宠');
+        score += 18;
+      } else if (hasGiantMultiHit) {
+        phaseMatchZh = '巨型多段果实';
+        passedChecks.push('携巨型多段神技');
+        score += 14;
+      } else if (hasT0Fruit) {
+        phaseMatchZh = 'T0果实泛用';
+        score += 10;
+        const counterZh = Array.from(allCounters).map((el) => getElementLabel(el, 'zh')).join('/');
+        gaps.push(`非克制属性（推荐 ${counterZh}）`);
+      } else {
+        const counterZh = Array.from(allCounters).map((el) => getElementLabel(el, 'zh')).join('/');
+        gaps.push(`缺克制输出（推荐 ${counterZh} 或吃 T0 果实）`);
+      }
+
+      // 等级 (22分)
+      if (pal.level >= tier.minPalLevel) {
+        passedChecks.push(`Lv.${pal.level}`);
+        score += 22;
+      } else if (pal.level >= tier.minPalLevel - 6) {
+        score += 11;
+        gaps.push(`等级偏低（Lv.${pal.level}/${tier.minPalLevel}）`);
+      } else {
+        gaps.push(`等级差距大（Lv.${pal.level}/${tier.minPalLevel}）`);
+      }
+
+      // 浓缩星级 (20分)
+      if (pal.condensationStar >= tier.minDpsStar) {
+        passedChecks.push(`${pal.condensationStar}★`);
+        score += 20;
+      } else {
+        score += Math.round((pal.condensationStar / Math.max(1, tier.minDpsStar)) * 10);
+        gaps.push(`浓缩不足（${pal.condensationStar}/${tier.minDpsStar}★）`);
+      }
+
+      // 真战斗词条 + 虹词深度 (22分)
+      const combatCount = pal.passiveIds.filter((id) => isDpsCombatPassive(id, passiveMap)).length;
+      const rainbowCombatCount = pal.passiveIds.filter((id) => isRainbowCombatPassive(id, passiveMap)).length;
+      if (combatCount >= tier.minCombatPassives) {
+        passedChecks.push(`${combatCount} 战词`);
+        score += 14;
+      } else {
+        score += Math.min(8, combatCount * 3);
+        gaps.push(`战词不足（${combatCount}/${tier.minCombatPassives}）`);
+      }
+
+      if (tier.minRainbowCombatPassives > 0) {
+        if (rainbowCombatCount >= tier.minRainbowCombatPassives) {
+          passedChecks.push(`${rainbowCombatCount} 虹战`);
+          score += 8;
+        } else {
+          score += Math.min(4, rainbowCombatCount * 2);
+          gaps.push(`缺高阶战斗虹词（${rainbowCombatCount}/${tier.minRainbowCombatPassives}）`);
+        }
+      } else {
+        score += 8;
+      }
+
+      // 个体值 IV (12分)
+      const iv = avgPalIv(pal);
+      if (iv >= tier.minDpsIv) {
+        passedChecks.push(`IV ${iv}`);
+        score += 12;
+      } else if (iv >= tier.minDpsIv - 15) {
+        score += 6;
+      } else {
+        gaps.push(`个体偏低（均值 ${iv}）`);
+      }
+
+      // 续航/抗秒杀加分（不死/吸血/金刚之躯/恒稳态在高压军团极关键）
+      if (
+        pal.passiveIds.includes('MutationPal_Immortal') ||
+        pal.passiveIds.includes('Vampire') ||
+        pal.passiveIds.includes('Deffence_up3') ||
+        pal.passiveIds.includes('WorldTreeDragon')
+      ) {
+        passedChecks.push('带抗伤/续航防暴毙');
+        score = Math.min(100, score + 4);
+      }
+
+      const workPassiveCount = pal.passiveIds.filter((id) => PURE_WORK_SPEED_PASSIVES.has(id)).length;
+      const isWorkerBuild = workPassiveCount >= 2;
+      if (isWorkerBuild) {
+        gaps.push(`打工配装（含 ${workPassiveCount} 条工速词条，非战斗主力）`);
+        score = Math.max(0, score - 32);
+      }
+
+      for (const skId of skills) {
+        if (TRAP_SKILL_ID_SET.has(skId)) trapSkillIds.push(skId);
+      }
+      if (trapSkillIds.length > 0) {
+        const names = trapSkillIds.map((id) => activeSkillMap.get(id)?.nameZh ?? id).join('、');
+        gaps.push(`含陷阱技（${names}）`);
+        score = Math.max(0, score - 14 * trapSkillIds.length);
+      }
+
+      const capped = Math.min(100, score);
+      const isReady =
+        !isWorkerBuild &&
+        capped >= 78 &&
+        pal.level >= tier.minPalLevel &&
+        pal.condensationStar >= tier.minDpsStar &&
+        combatCount >= tier.minCombatPassives &&
+        rainbowCombatCount >= tier.minRainbowCombatPassives &&
+        trapSkillIds.length === 0;
+      const bucket: AuditedRaidFighter['bucket'] = isReady ? 'ready' : capped >= 55 ? 'partial' : 'weak';
+
+      return {
+        pal,
+        score: capped,
+        bucket,
+        passedChecks,
+        gaps,
+        trapSkillIds,
+        phaseMatchZh,
+      };
+    });
+
+    scoredFighters.sort((a, b) => b.score - a.score || b.pal.level - a.pal.level);
+    const roster = scoredFighters.slice(0, targetRosterSize);
+    const readyCount = roster.filter((r) => r.bucket === 'ready').length;
+    const partialCount = roster.filter((r) => r.bucket === 'partial').length;
+    const weakCount = roster.filter((r) => r.bucket === 'weak').length;
+    const backupReadyCount = scoredFighters.slice(targetRosterSize).filter((r) => r.bucket === 'ready').length;
+
+    const speciesCounts = new Map<string, number>();
+    for (const r of roster) {
+      const canon = spMap.get(r.pal.speciesId)?.id ?? r.pal.speciesId;
+      speciesCounts.set(canon, (speciesCounts.get(canon) ?? 0) + 1);
+    }
+    const speciesSummary = Array.from(speciesCounts.entries())
+      .map(([speciesId, count]) => ({ speciesId, count }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 6);
+
+    const minReady = tier.minRaidReadyCount ?? 12;
+    const isHighTier = tier.key === 'ultra' || tier.key === 'supreme';
+    let verdictLevel: RaidArmyAuditReport['verdictLevel'] = 'far';
+    let verdictLabelZh = '';
+    let verdictDetailZh = '';
+
+    if (readyCount >= minReady) {
+      verdictLevel = 'ready';
+      verdictLabelZh = isHighTier ? `军团成型（${readyCount}/15 达标 · 替补 ${backupReadyCount}）` : `军团就绪（${readyCount}/15 达标）`;
+      verdictDetailZh =
+        isHighTier
+          ? `前 15 首发已有 ${readyCount} 只达标且仓库另备 ${backupReadyCount} 只达标替补；核对满魂、多段果实与清掉陷阱技后即可进场。`
+          : `15 帕首发军团已有 ${readyCount} 只达标，可在专用空地据点直接插石板开打。`;
+    } else if (readyCount + partialCount >= minReady && readyCount >= Math.floor(minReady / 2)) {
+      verdictLevel = 'close';
+      verdictLabelZh = `差临门一脚（${readyCount}/15 达标 · ${partialCount} 半成品）`;
+      verdictDetailZh = `已有 ${readyCount} 只主力达标、${partialCount} 只半成品；把半成品补满星级/等级并换掉陷阱技即可成型。`;
+    } else if (readyCount + partialCount >= 5) {
+      verdictLevel = 'early';
+      verdictLabelZh =
+        isHighTier
+          ? `军团厚度不足高压门槛（仅 ${readyCount}/15 达标）`
+          : `军团初建（${readyCount}/15 达标 · ${partialCount} 半成品）`;
+      verdictDetailZh =
+        isHighTier
+          ? `高压团本与【霸】竞技场血量/伤害极高，刚满 80 或半成品军团极易清场；先按推荐物种批量孵化满星满魂军团并补「金刚之躯+不死之身」。`
+          : `当前达标主力偏少，先量产 10~15 只对应克制属性的主力再插石板更稳。`;
+    } else {
+      verdictLevel = 'far';
+      verdictLabelZh = `尚未组建对应团本军团（${readyCount}/15 达标）`;
+      verdictDetailZh = `当前仓库几乎没有匹配「${boss.shortNameZh} · ${tier.labelZh}」的 15 帕成品军团，先按下方推荐军团物种批量孵蛋起队。`;
+    }
+
+    return {
+      verdictLevel,
+      verdictLabelZh,
+      verdictDetailZh,
+      targetRosterSize,
+      readyCount,
+      partialCount,
+      weakCount,
+      backupReadyCount,
+      speciesSummary,
+      roster,
+    };
+  };
+
+  // ==================== 模式 A：随身 5 帕体系化审计（高难塔主 / 普通与高难世界树） ====================
+  if (effectiveMode === 'party') {
+    const party = evalPartyTrack();
     return {
       mode: 'party',
+      boss,
+      tier,
+      ...party,
+    };
+  }
+
+  // ==================== 模式 C：双轨终局竞技场审计（双【霸】：终端 15 帕军团 + 随身 5 帕保命） ====================
+  if (effectiveMode === 'dual_arena') {
+    const army = evalArmyTrack();
+    const party = evalPartyTrack();
+    const bestParty = party.comps[party.bestCompIndex];
+    const partyReadySlots = bestParty?.readySlotCount ?? 0;
+    const minArmy = tier.minRaidReadyCount ?? 12;
+
+    let verdictLevel: DualArenaAuditReport['verdictLevel'] = 'far';
+    let verdictLabelZh = '';
+    let verdictDetailZh = '';
+
+    if (army.readyCount >= minArmy && partyReadySlots >= 4) {
+      verdictLevel = 'ready';
+      verdictLabelZh = `双轨成型 · 军团 ${army.readyCount}/15 (替补 ${army.backupReadyCount}) + 随身 ${partyReadySlots}/5`;
+      verdictDetailZh = `竞技场终端 15 帕轮换军团与随身保命体系均已达标；请核对满魂、多段果实（启示录/沙尘暴/缠根牢狱）与破盾替补即可开打（2~4 人联机血量仅 +5%~+15%）。`;
+    } else if (army.readyCount >= Math.floor(minArmy / 2) && (army.readyCount + army.partialCount >= minArmy || partyReadySlots >= 3)) {
+      verdictLevel = 'close';
+      verdictLabelZh = `双轨推进中 · 军团 ${army.readyCount}/15 达标 · 随身 ${partyReadySlots}/5`;
+      verdictDetailZh = `还需补齐终端主力至 ${minArmy}/15（当前含 ${army.partialCount} 只半成品、${army.backupReadyCount} 替补）并凑齐随身保命关键槽（艾基鲁迦+达鼠泥等），或邀 2~4 人联机大幅摊薄秒伤压力。`;
+    } else if (army.readyCount + army.partialCount >= 5 || partyReadySlots >= 2) {
+      verdictLevel = 'early';
+      verdictLabelZh = `大后期双轨门槛未满 · 军团 ${army.readyCount}/15 · 随身 ${partyReadySlots}/5`;
+      verdictDetailZh = `${tier.labelZh}（Lv.${tier.bossLevel} · 单人 ${tier.hpLabelZh}）靠随身 5 帕难以在 10 分钟内打完，需同步扩充终端 15 帕满魂多段军团与随身保命体系。`;
+    } else {
+      verdictLevel = 'far';
+      verdictLabelZh = `【霸】终局双轨差距较大 · 军团 ${army.readyCount}/15 · 随身 ${partyReadySlots}/5`;
+      verdictDetailZh = `建议先通普通/高难枯星龙与【极】石板，按下方双轨清单先量产 15~30 只满星军团并备齐随身复活/护盾保命队。`;
+    }
+
+    return {
+      mode: 'dual_arena',
       boss,
       tier,
       verdictLevel,
       verdictLabelZh,
       verdictDetailZh,
-      comps,
-      bestCompIndex,
+      army,
+      party,
     };
   }
 
-  // ==================== 模式 B：石板团本 15 帕据点军团审计（区分普通 vs【极】） ====================
-  const targetRosterSize = 15;
-  const phase1Counters = new Set(boss.counterElements);
-  const phase2Counters = new Set(boss.phase2CounterElements ?? []);
-  const allCounters = new Set([...boss.counterElements, ...(boss.phase2CounterElements ?? [])]);
-  const recommendedArmySet = new Set((tier.recommendedArmySpecies ?? []).map((x) => x.speciesId));
-
-  const scoredFighters: AuditedRaidFighter[] = dedupedPals.map((pal) => {
-    const sp = spMap.get(pal.speciesId);
-    const canonId = sp?.id ?? pal.speciesId;
-    const passedChecks: string[] = [];
-    const gaps: string[] = [];
-    const trapSkillIds: string[] = [];
-    let score = 0;
-
-    const skills = cleanActiveSkills(pal);
-    const resolvedSkills = skills.map((id) => activeSkillMap.get(id) ?? activeSkillMap.get(id.toLowerCase()));
-    const hasP1Species = Boolean(sp && sp.elements.some((el) => phase1Counters.has(el)));
-    const hasP2Species = Boolean(sp && sp.elements.some((el) => phase2Counters.has(el)));
-    const hasSkillCounter = resolvedSkills.some((sk) => sk && sk.element !== 'None' && allCounters.has(sk.element));
-    const hasT0Fruit = skills.some((id) => T0_FRUIT_SKILL_IDS.has(id));
-
-    let phaseMatchZh = '泛用输出';
-    if (hasP1Species && hasP2Species) {
-      phaseMatchZh = '一二阶双克';
-      passedChecks.push('一二阶双克制');
-      score += 24;
-    } else if (hasP1Species) {
-      phaseMatchZh = boss.phase2Elements ? '一阶克制' : '属性克制';
-      passedChecks.push(phaseMatchZh);
-      score += 22;
-    } else if (hasP2Species) {
-      phaseMatchZh = '二阶克制';
-      passedChecks.push('二阶属性克制');
-      score += 21;
-    } else if (hasSkillCounter) {
-      phaseMatchZh = '果实克制';
-      passedChecks.push('技能果实克制');
-      score += 16;
-    } else if (hasT0Fruit && recommendedArmySet.has(canonId)) {
-      phaseMatchZh = '炮台/高面板';
-      passedChecks.push('版本团战强宠');
-      score += 18;
-    } else if (hasT0Fruit) {
-      phaseMatchZh = 'T0果实泛用';
-      score += 10;
-      const counterZh = Array.from(allCounters).map((el) => getElementLabel(el, 'zh')).join('/');
-      gaps.push(`非克制属性（推荐 ${counterZh}）`);
-    } else {
-      const counterZh = Array.from(allCounters).map((el) => getElementLabel(el, 'zh')).join('/');
-      gaps.push(`缺克制输出（推荐 ${counterZh} 或吃 T0 果实）`);
-    }
-
-    // 等级 (22分)
-    if (pal.level >= tier.minPalLevel) {
-      passedChecks.push(`Lv.${pal.level}`);
-      score += 22;
-    } else if (pal.level >= tier.minPalLevel - 6) {
-      score += 11;
-      gaps.push(`等级偏低（Lv.${pal.level}/${tier.minPalLevel}）`);
-    } else {
-      gaps.push(`等级差距大（Lv.${pal.level}/${tier.minPalLevel}）`);
-    }
-
-    // 浓缩星级 (20分)
-    if (pal.condensationStar >= tier.minDpsStar) {
-      passedChecks.push(`${pal.condensationStar}★`);
-      score += 20;
-    } else {
-      score += Math.round((pal.condensationStar / Math.max(1, tier.minDpsStar)) * 10);
-      gaps.push(`浓缩不足（${pal.condensationStar}/${tier.minDpsStar}★）`);
-    }
-
-    // 真战斗词条 + 虹词深度 (22分)
-    const combatCount = pal.passiveIds.filter((id) => isDpsCombatPassive(id, passiveMap)).length;
-    const rainbowCombatCount = pal.passiveIds.filter((id) => isRainbowCombatPassive(id, passiveMap)).length;
-    if (combatCount >= tier.minCombatPassives) {
-      passedChecks.push(`${combatCount} 战词`);
-      score += 14;
-    } else {
-      score += Math.min(8, combatCount * 3);
-      gaps.push(`战词不足（${combatCount}/${tier.minCombatPassives}）`);
-    }
-
-    if (tier.minRainbowCombatPassives > 0) {
-      if (rainbowCombatCount >= tier.minRainbowCombatPassives) {
-        passedChecks.push(`${rainbowCombatCount} 虹战`);
-        score += 8;
-      } else {
-        score += Math.min(4, rainbowCombatCount * 2);
-        gaps.push(`缺高阶战斗虹词（${rainbowCombatCount}/${tier.minRainbowCombatPassives}）`);
-      }
-    } else {
-      score += 8;
-    }
-
-    // 个体值 IV (12分)
-    const iv = avgPalIv(pal);
-    if (iv >= tier.minDpsIv) {
-      passedChecks.push(`IV ${iv}`);
-      score += 12;
-    } else if (iv >= tier.minDpsIv - 15) {
-      score += 6;
-    } else {
-      gaps.push(`个体偏低（均值 ${iv}）`);
-    }
-
-    // 续航加分（吸血/不死在 1000%~1300% 团本极关键）
-    if (pal.passiveIds.includes('MutationPal_Immortal') || pal.passiveIds.includes('Vampire')) {
-      passedChecks.push('带续航防暴毙');
-      score = Math.min(100, score + 4);
-    }
-
-    const workPassiveCount = pal.passiveIds.filter((id) => PURE_WORK_SPEED_PASSIVES.has(id)).length;
-    const isWorkerBuild = workPassiveCount >= 2;
-    if (isWorkerBuild) {
-      gaps.push(`打工配装（含 ${workPassiveCount} 条工速词条，非战斗主力）`);
-      score = Math.max(0, score - 32);
-    }
-
-    for (const skId of skills) {
-      if (TRAP_SKILL_ID_SET.has(skId)) trapSkillIds.push(skId);
-    }
-    if (trapSkillIds.length > 0) {
-      const names = trapSkillIds.map((id) => activeSkillMap.get(id)?.nameZh ?? id).join('、');
-      gaps.push(`含陷阱技（${names}）`);
-      score = Math.max(0, score - 14 * trapSkillIds.length);
-    }
-
-    const capped = Math.min(100, score);
-    const isReady =
-      !isWorkerBuild &&
-      capped >= 78 &&
-      pal.level >= tier.minPalLevel &&
-      pal.condensationStar >= tier.minDpsStar &&
-      combatCount >= tier.minCombatPassives &&
-      rainbowCombatCount >= tier.minRainbowCombatPassives &&
-      trapSkillIds.length === 0;
-    const bucket: AuditedRaidFighter['bucket'] = isReady ? 'ready' : capped >= 55 ? 'partial' : 'weak';
-
-    return {
-      pal,
-      score: capped,
-      bucket,
-      passedChecks,
-      gaps,
-      trapSkillIds,
-      phaseMatchZh,
-    };
-  });
-
-  scoredFighters.sort((a, b) => b.score - a.score || b.pal.level - a.pal.level);
-  const roster = scoredFighters.slice(0, targetRosterSize);
-  const readyCount = roster.filter((r) => r.bucket === 'ready').length;
-  const partialCount = roster.filter((r) => r.bucket === 'partial').length;
-  const weakCount = roster.filter((r) => r.bucket === 'weak').length;
-  const backupReadyCount = scoredFighters.slice(targetRosterSize).filter((r) => r.bucket === 'ready').length;
-
-  const speciesCounts = new Map<string, number>();
-  for (const r of roster) {
-    const canon = spMap.get(r.pal.speciesId)?.id ?? r.pal.speciesId;
-    speciesCounts.set(canon, (speciesCounts.get(canon) ?? 0) + 1);
-  }
-  const speciesSummary = Array.from(speciesCounts.entries())
-    .map(([speciesId, count]) => ({ speciesId, count }))
-    .sort((a, b) => b.count - a.count)
-    .slice(0, 6);
-
-  const minReady = tier.minRaidReadyCount ?? 12;
-  let verdictLevel: RaidArmyAuditReport['verdictLevel'] = 'far';
-  let verdictLabelZh = '';
-  let verdictDetailZh = '';
-
-  if (readyCount >= minReady) {
-    verdictLevel = 'ready';
-    verdictLabelZh = tier.key === 'ultra' ? `军团成型（${readyCount}/15 达标 · 替补 ${backupReadyCount}）` : `军团就绪（${readyCount}/15 达标）`;
-    verdictDetailZh =
-      tier.key === 'ultra'
-        ? `前 15 首发已有 ${readyCount} 只达标且仓库另备 ${backupReadyCount} 只达标替补；核对满魂与清掉陷阱技后即可插【极】石板。`
-        : `15 帕首发军团已有 ${readyCount} 只达标，可在专用空地据点直接插石板开打。`;
-  } else if (readyCount + partialCount >= minReady && readyCount >= Math.floor(minReady / 2)) {
-    verdictLevel = 'close';
-    verdictLabelZh = `差临门一脚（${readyCount}/15 达标 · ${partialCount} 半成品）`;
-    verdictDetailZh = `已有 ${readyCount} 只主力达标、${partialCount} 只半成品；把半成品补满星级/等级并换掉陷阱技即可成型。`;
-  } else if (readyCount + partialCount >= 5) {
-    verdictLevel = 'early';
-    verdictLabelZh =
-      tier.key === 'ultra'
-        ? `军团厚度不足【极】门槛（仅 ${readyCount}/15 达标）`
-        : `军团初建（${readyCount}/15 达标 · ${partialCount} 半成品）`;
-    verdictDetailZh =
-      tier.key === 'ultra'
-        ? `【极】石板高达 ${tier.damageReductionPct}% 减伤与 ${tier.attackMultPct}% 攻击，刚满 80 或半成品军团极易团灭，建议先刷普通石板并量产推荐物种满星军团。`
-        : `当前达标主力偏少，先量产 10~15 只对应克制属性的主力再插石板更稳。`;
-  } else {
-    verdictLevel = 'far';
-    verdictLabelZh = `尚未组建对应团本军团（${readyCount}/15 达标）`;
-    verdictDetailZh = `当前仓库几乎没有匹配「${boss.shortNameZh} · ${tier.labelZh}」的 15 帕成品军团，先按下方推荐军团物种批量孵蛋起队。`;
-  }
-
+  // ==================== 模式 B：石板团本 15 帕据点军团审计（普通 vs【极】） ====================
+  const army = evalArmyTrack();
   return {
     mode: 'raid_army',
     boss,
     tier,
-    verdictLevel,
-    verdictLabelZh,
-    verdictDetailZh,
-    targetRosterSize,
-    readyCount,
-    partialCount,
-    weakCount,
-    backupReadyCount,
-    speciesSummary,
-    roster,
+    ...army,
   };
 }

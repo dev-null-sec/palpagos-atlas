@@ -675,6 +675,12 @@ export function localizeCheckTagEn(tag: string): string {
     .replace(/属性克制/, 'Counter element')
     .replace(/技能果实克制/, 'Fruit counter')
     .replace(/版本团战强宠/, 'Meta raid pick')
+    .replace(/版本核心\+多段神技/, 'Meta core + Multi-hit')
+    .replace(/版本军团强宠/, 'Meta army carry')
+    .replace(/携巨型多段神技/, 'Giant multi-hit skill')
+    .replace(/T0 技能果实/, 'T0 Skill Fruit')
+    .replace(/建议刷启示录\/沙尘暴\/缠根牢狱\/光击阵多段果实/, 'Add Apocalypse / Sand Twister / Circle Vine / Holy Blast')
+    .replace(/带抗伤\/续航防暴毙/, 'Tank / Sustain passive')
     .replace(/带续航防暴毙/, 'Lifesteal sustain')
     .replace(/(\d+)★ 满配/, '$1★ maxed')
     .replace(/(\d+)星浓缩/, '$1★ condensed')
@@ -730,6 +736,10 @@ export function localizePhaseMatchEn(raw: string): string {
     果实克制: 'Fruit counter',
     '炮台/高面板': 'Turret / Stat stick',
     T0果实泛用: 'T0 fruit flex',
+    '核心军团+多段神技': 'Meta core + Multi-hit',
+    核心军团物种: 'Meta army species',
+    巨型多段果实: 'Giant multi-hit fruit',
+    泛用直伤: 'General raw DPS',
   };
   return map[raw] ?? raw;
 }
@@ -772,6 +782,34 @@ export function localizeEndgameVerdictEn(
     };
   }
 
+  if (report.mode === 'dual_arena') {
+    const minArmy = tier.minRaidReadyCount ?? 12;
+    const bestParty = report.party.comps[report.party.bestCompIndex];
+    const pReady = bestParty?.readySlotCount ?? 0;
+    if (lvl === 'ready') {
+      return {
+        label: `Dual-Track Ready · Army ${report.army.readyCount}/15 (${report.army.backupReadyCount} backups) + Party ${pReady}/5`,
+        detail: 'Both your 15-Pal Arena Palbox army and 5-Pal survival squad meet the bar. Verify max souls, Apocalypse/Sand Twister/Circle Vine fruits, and 30s barrier swaps (2–4P co-op only adds +5–15% HP).',
+      };
+    }
+    if (lvl === 'close') {
+      return {
+        label: `Dual-Track Closing In · Army ${report.army.readyCount}/15 · Party ${pReady}/5`,
+        detail: `Push Arena starters to ${minArmy}/15 (${report.army.partialCount} partial, ${report.army.backupReadyCount} backups) and complete key personal survival slots (Silvegis + Herbil), or run 2–4P co-op to slash per-player DPS.`,
+      };
+    }
+    if (lvl === 'early') {
+      return {
+        label: `Supreme Dual-Track Early · Army ${report.army.readyCount}/15 · Party ${pReady}/5`,
+        detail: `${tierLabelEn ?? tier.labelZh} (Lv.${tier.bossLevel}) cannot be cleared reliably with 5 Pals alone—scale up both your 15-Pal multi-hit arena army and personal survival squad.`,
+      };
+    }
+    return {
+      label: `Supreme Dual-Track Gap · Army ${report.army.readyCount}/15 · Party ${pReady}/5`,
+      detail: 'Clear Normal/Hard Astralym and Ultra Slabs first, then mass-breed 15–30 tanky arena fighters alongside a Silvegis + Herbil survival kit below.',
+    };
+  }
+
   // raid_army
   const minReady = tier.minRaidReadyCount ?? 12;
   if (lvl === 'ready') {
@@ -811,6 +849,49 @@ export function localizeEndgameVerdictEn(
 }
 
 export function getEnglishVersionManifest(appVersion: string, base: VersionManifest): VersionManifest {
+  if (base.version === '1.0.4') {
+    return {
+      ...base,
+      title: '1.1 Pak-Verified Boss HP/Co-op Scaling, Dual-Track Supreme Audits & Meta Team Overhaul',
+      highlights: [
+        '1.1 Pak-Verified Boss Stats & Co-op Scaling: Calibrated solo HP, damage reduction, ATK multipliers, and multiplayer HP scaling across all Hard Towers, Ultra Raids, and Supreme arenas directly from 1.1 game data—including Lv.120 Supreme Astralym (64.33M HP / 55% DR / 143M eHP), Supreme Panthalus (48.65M HP / 25% DR / 64.87M eHP), and exact 2–4P co-op scaling (+5–15% on Supreme bosses vs. 1.4x–2.1x on Hard Towers).',
+        'Dual-Track Supreme Readiness & 10 Meta Teams: Upgraded Supreme Panthalus and Supreme Astralym audits to evaluate both the 15-Pal Arena Palbox Army (tanky Diamond Body/Legend/Demon God/Immortal or Salvation builds; strictly flying/hovering squads for Panthalus) and the 5-Pal Personal Survival Squad; expanded Combat Teams from 6 to 10 (adding Frostallion Ice Age multi-hit, Awakened Hartalis, Dual Astralym keeping Steadfast, and Supreme Survival) plus Apocalypse, Sand Twister, and Circle Vine T0 giant-boss skill fruits.',
+        'Stage 6 Roadmap & Zero-Restart UI Updates: Fixed the Stage 6 unlock order (Ultra Slabs -> Hard Astralym Lv.100 -> Supreme Panthalus -> Supreme Astralym Lv.120) with 30s elemental barrier tips; fixed local bridge version comparisons after UI/data-only hot updates so v1.0.3 portable users upgrade to v1.0.4 in seconds with no restart.',
+      ],
+      history: [
+        {
+          version: '1.0.4',
+          date: base.releasedAt || '2026-12-23',
+          title: '1.1 Pak-Verified Boss HP/Co-op Scaling, Dual-Track Supreme Audits & Meta Team Overhaul',
+          summary: 'Calibrated all Hard Tower, Raid, and Supreme boss solo HP, DR, ATK, and co-op HP scaling from 1.1 .pak files; upgraded Supreme Panthalus and Astralym audits to 15-Pal Arena Palbox + 5-Pal Survival dual-track checks; expanded to 10 teams (Frostallion multi-hit, Awakened Hartalis, Dual Astralym Steadfast, Supreme Survival) and T0 giant-boss fruits (Apocalypse, Sand Twister, Circle Vine); fixed Stage 6 order and bridge version checks on UI-only hot updates.',
+        },
+        {
+          version: '1.0.3',
+          date: '2026-12-22',
+          title: 'True Incremental One-Click Updates, Job-Safe Hot-Restart & Modal Scroll Fix',
+          summary: 'Fixed Update Now buttons accidentally forcing full-zip downloads instead of incremental patches; hardened Windows updater spawning with Job Object breakaway + explicit bridge version check; pinned Changelog modal header/progress/footer with internal body scrolling so buttons never clip.',
+        },
+        {
+          version: '1.0.2',
+          date: '2026-12-22',
+          title: '1.1 Zoe Quest & Typeless Astralym, World Tree Base Pinning & Deep-Link Fixes',
+          summary: 'Fixed Zoe 1.1 quest completion, typeless Astralym display/auditing, World Tree base camp coordinate mapping & jump-to-map, Fishing Pond/Medicine Rack/Accumulator work types, unfinished blueprint & wooden/pickup filtering, Global Palbox dedup in boss audits, Item Quick Preview buff labels, deep-link reloads, poster base totals, and CNB mirror prune protection.',
+        },
+        {
+          version: '1.0.1',
+          date: '2026-12-22',
+          title: '1.1 Data Calibration, Co-op Isolation & Updater Hardening',
+          summary: 'Calibrated 1.1 skill cooldowns/categories, Blightstar Dragon food amount, and item descriptions; added all 9 Raid Boss Slab Fragments with sprites; fixed co-op player/guild scoping and Oodle/GVAS parser bounds; hardened local bridge session tokens, manual update check refresh, SHA-256 verification, and rollback.',
+        },
+        {
+          version: '1.0.0',
+          date: '2026-12-21',
+          title: 'Launch Release: Full 1.1 Support, Boss Readiness & Bilingual UI',
+          summary: 'Shipped Ranch Overview, box-based Breeding Lab, 6 meta teams & 14 boss checks, Base Production & 24h telemetry, Palpagos/World Tree dual maps (with Predator & Bounty layers), 6-stage & Resource/Butcher guides, Palbox & 280 schematics, 290-species + 1,100+ items/recipes Codex, Landscape/Portrait HD Profile Posters & Single-Pal Build Cards, ZH/EN switching, and CNB mirror updates.',
+        },
+      ],
+    };
+  }
   if (base.version === '1.0.3') {
     return {
       ...base,

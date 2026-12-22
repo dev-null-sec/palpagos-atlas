@@ -1,4 +1,4 @@
-export type TeamTrack = 'human' | 'pal';
+export type TeamTrack = 'human' | 'pal' | 'arena_survive';
 
 export interface TeamFlexOption {
   /** 短标签，如 "火" / "暗" / "护盾稳" */
@@ -66,6 +66,10 @@ export const TEAM_TRACK_META: Record<TeamTrack, { label: string; desc: string }>
   pal: {
     label: '帕鲁体系',
     desc: '舍弃玩家本体输出，全员只为放大核心帕鲁战力与防暴毙',
+  },
+  arena_survive: {
+    label: '【霸】终端保命队',
+    desc: '双【霸】竞技场由终端 15 帕军团灌伤害，随身 5 帕专职保人物不死、躲海啸与切破盾队',
   },
 };
 
@@ -258,9 +262,8 @@ const PAL_SUPPORT_DEF_PASSIVES = ['WorldTree_DEF', 'Deffence_up3', 'MutationPal_
 const UTILITY_BACKLINE_SKILLS = ['HolyBlast', 'FlameFunnel', 'AirBlade'];
 
 /**
- * 1.0 / 1.1 实机毕业 5 帕战斗配队预设库（严格 6 套成套体系：2 套人形帕鲁 + 4 套帕鲁体系）。
- * - 所有单宠工具/采集/开箱/减重/爆率宠已移回 breeding-presets.ts 的「工具与掉落」分类。
- * - 主动技全部遵循「专属/强力大招 + 技能果实脱手/短CD」，严禁塞入僵直/自爆/延迟陷阱技能。
+ * 1.0 / 1.1 实机毕业 5 帕战斗配队预设库（10 套成套体系：2 套人形 + 7 套帕鲁主C + 1 套【霸】终端保命随身队）。
+ * - 主动技全部遵循「专属/巨型 Boss 多段神技 + 技能果实脱手/短CD」，严禁塞入僵直/自爆/延迟陷阱技能。
  * - 所有 speciesId、passiveIds、activeSkillIds（含 flexOptions 与 DROP_BOOST_STRIP）均由单元测试对照 game_data.json 严格核验。
  */
 export const TEAM_PRESETS: TeamPreset[] = [
@@ -419,6 +422,210 @@ export const TEAM_PRESETS: TeamPreset[] = [
 
   // ==================== 二、帕鲁体系（彻底舍弃玩家本体输出，纯帕鲁伤害与防暴毙辅助） ====================
   {
+    id: 'pal_legend_deer_shield',
+    track: 'pal',
+    trackLabel: '帕鲁体系',
+    shortLabel: '觉醒默世鹿',
+    title: '默世鹿 · 1.1 圣盾光之雨 / 启示录轮椅队',
+    archetypeTag: '4 核心 + 1 灵活',
+    mathTag: '无敌盾贴脸 · 光之雨+启示录多段',
+    mathSummaryZh: '默世鹿骑乘「庇佑圣盾」可抵御一切攻击，瞬移贴脸灌满「光之雨 (P800) + 启示录 (P400 多段暗龙卷) + 缠根牢狱/沙尘暴」；在【霸】枯星龙战中更可用竞技场终端双批 15 只默世鹿收放刷 CD 狂轰。',
+    summaryZh: '高难/【霸】枯星龙与巨型团本容错率最高的 1.1 顶流体系：随身打高难无脑稳，量产 15~30 只更是终端轮换军团的核心答案。',
+    rotationZh: '持泰拉棱镜/枪械叠满波鲁杰克斯 30 层 + 毒箭触发吓丝妮 -80% 敌攻 → 骑默世鹿开无敌盾贴脸放光之雨 + 启示录 + 缠根牢狱 → 躲完全屏轰炸继续循环。',
+    caveatZh: '手操收球竞速可把金刚之躯换双刃圣剑；若量产去打【极】石板或【霸】终端 15 帕站桩，务必用「金刚之躯+鬼神+不死之身+救世主」防被高倍 AOE 秒清。',
+    requireUniqueSpecies: true,
+    members: [
+      {
+        speciesId: 'LegendDeer',
+        roleLabel: '核心主C · 无敌盾光之雨',
+        mustCondenseStar: 4,
+        passiveIds: ['Deffence_up3', 'PAL_ALLAttack_up3', 'MutationPal_Immortal', 'Salvation'],
+        activeSkillIds: ['Unique_LegendDeer_WarpPillarBurst', 'Apocalypse', 'RootLance'],
+        whyZh: '骑乘庇佑圣盾抵御一切攻击 + 3 段跳；光之雨搭「启示录（玩家常称默示录）+ 缠根牢狱/沙尘暴」打大体型 Boss 全段吃满。',
+      },
+      {
+        speciesId: 'ThunderDragonMan',
+        roleLabel: '叠层工具人 · 攻防+150%',
+        mustCondenseStar: 4,
+        isBacklineSlot: true,
+        passiveIds: PAL_SUPPORT_DEF_PASSIVES,
+        activeSkillIds: UTILITY_BACKLINE_SKILLS,
+        whyZh: '配合泰拉棱镜或步枪点射自动叠满 30 层，最高提供 +150% 并肩帕鲁攻防。',
+      },
+      {
+        speciesId: 'WhiteShieldDragon',
+        roleLabel: '护盾工具人 · 减伤80%',
+        mustCondenseStar: 4,
+        isBacklineSlot: true,
+        passiveIds: PAL_SUPPORT_DEF_PASSIVES,
+        activeSkillIds: UTILITY_BACKLINE_SKILLS,
+        whyZh: '护盾修复 -60% 且减伤 80%，防下马换宠或吃余波暴毙清空 30 层。',
+      },
+      {
+        speciesId: 'OniGhostGirl',
+        roleLabel: '减攻真神 · 敌攻-80%',
+        mustCondenseStar: 4,
+        isBacklineSlot: true,
+        passiveIds: PAL_SUPPORT_DEF_PASSIVES,
+        activeSkillIds: UTILITY_BACKLINE_SKILLS,
+        whyZh: '配合毒箭令中毒 Boss 攻击暴降 80%，大幅降低高难与【霸】本翻车率。',
+      },
+      {
+        speciesId: 'SleeveRabbit',
+        roleLabel: '灵活减CD/复活/狂暴位',
+        mustCondenseStar: 4,
+        isBacklineSlot: true,
+        passiveIds: PAL_SUPPORT_DEF_PASSIVES,
+        activeSkillIds: UTILITY_BACKLINE_SKILLS,
+        whyZh: '默认带兔绣袖加快技能节奏；高压开荒可一键切换达鼠泥濒死 60% 复活兜底。',
+        flexTitle: '减CD / 复活 / 狂暴 / 无属攻',
+        flexOptions: [
+          { tagZh: 'CD-50%', speciesId: 'SleeveRabbit', activeSkillIds: UTILITY_BACKLINE_SKILLS, whyZh: '缩短伙伴技能冷却 (10~50)%（不可叠加），提升无敌盾与爆发频率。' },
+          { tagZh: '复活60%', speciesId: 'LeafMomonga', activeSkillIds: UTILITY_BACKLINE_SKILLS, whyZh: '起搏鼠鼠在队时濒死自动以 30~60% 血复活，极高容错兜底。' },
+          { tagZh: '帕攻+80%', speciesId: 'WhiteDeer_Dark', activeSkillIds: UTILITY_BACKLINE_SKILLS, whyZh: '令并肩帕鲁攻击 +(40~80)%（不可叠加），配合不死之身打竞速上限。' },
+          { tagZh: '无属+30%', speciesId: 'WoolFox', activeSkillIds: UTILITY_BACKLINE_SKILLS, whyZh: '无条件令无属性光之雨/神光尽灭攻击力提升 +(15~30)%。' },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'pal_dual_worldtree_dragon',
+    track: 'pal',
+    trackLabel: '帕鲁体系',
+    shortLabel: '双枯星龙轮切',
+    title: '双枯星龙 · 1.1 恒稳态骑乘免伤轮切队',
+    archetypeTag: '4 核心 + 1 灵活',
+    mathTag: '200三维天花板 · 骑乘免疫非即死',
+    mathSummaryZh: '枯星龙拥有全游最高 200/200/200 三维、无元素弱点，且专属词条「恒稳态」赋予帕鲁自然回血 +1000% 与骑乘期间除即死外免疫敌人伤害；双只轮切无缝倾泻「耀变喷流 + 簇射星雨 + 启示录」彻底消灭大招真空期。',
+    summaryZh: '通关普通枯星龙并孵化两只满魂成品后的大后期终极压制队，兼顾空中极高机动、无视异常状态与几乎不死的骑乘手感。',
+    rotationZh: '泰拉棱镜/枪械叠满波鲁杰克斯 30 层 → 骑一号枯星龙放耀变喷流/启示录/大爆炸 → 秒切二号枯星龙继续融一体爆发，全程保持骑乘恒稳态免伤。',
+    caveatZh: '枯星龙不可常规配种孵化（双枯星龙会出盾甲龙），需通过世界树主线/复生渠道入手并用手术台/遗物补齐词条；务必要保留专属词条「恒稳态」。',
+    requireUniqueSpecies: false,
+    members: [
+      {
+        speciesId: 'WorldTreeDragon',
+        roleLabel: '主骑主C · 恒稳态一号',
+        mustCondenseStar: 4,
+        passiveIds: ['WorldTreeDragon', 'PAL_ALLAttack_up3', 'Deffence_up3', 'CoolTimeReduction_Up_1'],
+        activeSkillIds: ['Unique_WorldTreeDragon_PaldiumCannon', 'Unique_WorldTreeDragon_PaldiumRain', 'Apocalypse'],
+        whyZh: '200 三维 + 恒稳态自回 +1000% 与骑乘免伤；专属耀变喷流/簇射星雨配启示录打大体型极猛。',
+      },
+      {
+        speciesId: 'WorldTreeDragon',
+        roleLabel: '轮换主C · 恒稳态二号',
+        mustCondenseStar: 4,
+        passiveIds: ['WorldTreeDragon', 'PAL_ALLAttack_up3', 'MutationPal_Immortal', 'CoolTimeReduction_Up_1'],
+        activeSkillIds: ['Unique_WorldTreeDragon_PaldiumCannon', 'HolyBlast', 'SandTwister'],
+        whyZh: '一号位进 CD 立刻秒切二号位无缝续爆发；暂缺第二只可先点下方切换觉醒默世鹿过渡。',
+        flexTitle: '双枯星龙 ↔ 默世鹿过渡',
+        flexOptions: [
+          { tagZh: '枯星龙#2', speciesId: 'WorldTreeDragon', activeSkillIds: ['Unique_WorldTreeDragon_PaldiumCannon', 'HolyBlast', 'SandTwister'], whyZh: '两只满魂枯星龙无缝交替爆发，大后期纯面板天花板。', passiveIds: ['WorldTreeDragon', 'PAL_ALLAttack_up3', 'MutationPal_Immortal', 'CoolTimeReduction_Up_1'] },
+          { tagZh: '默世鹿过渡', speciesId: 'LegendDeer', activeSkillIds: ['Unique_LegendDeer_WarpPillarBurst', 'Apocalypse', 'RootLance'], whyZh: '仅有 1 只枯星龙时用觉醒默世鹿补二号主C，双无敌骑乘无缝交替。', passiveIds: ['Deffence_up3', 'PAL_ALLAttack_up3', 'MutationPal_Immortal', 'Salvation'] },
+        ],
+      },
+      {
+        speciesId: 'ThunderDragonMan',
+        roleLabel: '叠层工具人 · 攻防+150%',
+        mustCondenseStar: 4,
+        isBacklineSlot: true,
+        passiveIds: PAL_SUPPORT_DEF_PASSIVES,
+        activeSkillIds: UTILITY_BACKLINE_SKILLS,
+        whyZh: '子弹/泰拉棱镜叠满 30 层放大双龙 200 面板基础攻击，收益极夸张。',
+      },
+      {
+        speciesId: 'WhiteShieldDragon',
+        roleLabel: '护盾工具人 · 减伤80%',
+        mustCondenseStar: 4,
+        isBacklineSlot: true,
+        passiveIds: PAL_SUPPORT_DEF_PASSIVES,
+        activeSkillIds: UTILITY_BACKLINE_SKILLS,
+        whyZh: '切龙落地空档靠 80% 护盾减伤稳住 30 层不断。',
+      },
+      {
+        speciesId: 'OniGhostGirl',
+        roleLabel: '灵活减攻/复活/狂暴位',
+        mustCondenseStar: 4,
+        isBacklineSlot: true,
+        passiveIds: PAL_SUPPORT_DEF_PASSIVES,
+        activeSkillIds: UTILITY_BACKLINE_SKILLS,
+        whyZh: '高难/【霸】本带吓丝妮压低 Boss 伤害，也可切达鼠泥防即死或织夜鹿提上限。',
+        flexTitle: '敌攻-80% / 复活 / 狂暴',
+        flexOptions: [
+          { tagZh: '敌攻-80%', speciesId: 'OniGhostGirl', activeSkillIds: UTILITY_BACKLINE_SKILLS, whyZh: '配毒箭令中毒目标攻击直降 80%，兼顾保护自身与竞技场终端军团。' },
+          { tagZh: '复活60%', speciesId: 'LeafMomonga', activeSkillIds: UTILITY_BACKLINE_SKILLS, whyZh: '濒死自动以 60% 血复活，防止失误吃即死/破盾技能直接重打。' },
+          { tagZh: '帕攻+80%', speciesId: 'WhiteDeer_Dark', activeSkillIds: UTILITY_BACKLINE_SKILLS, whyZh: '恒稳态 +1000% 自回完全无视织夜鹿扣血副作用，纯白嫖 +80% 帕鲁攻！' },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'pal_frostallion_ice',
+    track: 'pal',
+    trackLabel: '帕鲁体系',
+    shortLabel: '唤冬兽冰域多段',
+    title: '唤冬兽 · 大范围冰域多段与高频冻结队',
+    archetypeTag: '4 核心 + 1 灵活',
+    mathTag: '冰域大覆盖多段 · 冰攻+30%/克+40%/强冻',
+    mathSummaryZh: '唤冬兽 140/140/120 三维配「冰极冻域 (P700 超大范围穿刺) + 冰晶之翼 (P700 可闪避断后摇) + 极寒双星 (P700 双段追踪)」对大体型 Boss 多段覆盖极猛；1.1「冰天马」还为骑乘攻击转冰 +40% 且每段附加 2~6 点冻结值，叠吹雪狐(+30%) + 川霜龙(+40%冰克) + 波鲁杰克斯(+150%) 控杀一体。',
+    summaryZh: '对龙系（空涡龙 / 杰诺多兰 / 苍璃 / 阿克塞尔）与超大体型 Boss 表现亮眼的 1.1 冰系顶配体系，兼顾群伤清场、多段破血与高频冻结打断。',
+    rotationZh: '骑唤冬兽用散弹/泰拉棱镜等高频多段武器同步叠波鲁杰克斯 30 层与冻结异常值 → 触发冻结打断 Boss 动作瞬间灌满「冰极冻域 + 冰晶之翼 + 极寒双星 / 启示录」多段伤害。',
+    caveatZh: '唤冬兽只能双唤冬兽自交继承词条（或借手术台/遗物补打）；打高难非龙系大体型 Boss 时可把「极寒双星」替换为「启示录 / 光击阵」进一步拉满多段覆盖。',
+    requireUniqueSpecies: true,
+    members: [
+      {
+        speciesId: 'IceHorse',
+        roleLabel: '核心主C · 冰域多段/强冻',
+        mustCondenseStar: 4,
+        passiveIds: ['Deffence_up3', 'PAL_ALLAttack_up3', 'Legend', 'CoolTimeReduction_Up_1'],
+        activeSkillIds: ['IceAge', 'Unique_IceHorse_IceBladeAttack', 'DoubleIcicleThrow'],
+        whyZh: '冰极冻域+冰晶之翼+极寒双星覆盖面极大、打大型 Boss 多段伤害夸张；骑乘冰天马附玩家转冰 +40% 与逐次 2~6 点冻结值（兼据点冷却 Lv.7）。',
+      },
+      {
+        speciesId: 'IceFox',
+        roleLabel: '光环工具人 · 冰攻+30%',
+        mustCondenseStar: 4,
+        isBacklineSlot: true,
+        passiveIds: PAL_SUPPORT_DEF_PASSIVES,
+        activeSkillIds: UTILITY_BACKLINE_SKILLS,
+        whyZh: '在队即令冰属性帕鲁攻击力提升 (15~30)%（不可叠加），无弱点限制全覆盖。',
+      },
+      {
+        speciesId: 'VolcanoDragon_Ice',
+        roleLabel: '冰克乘区 · 冰克+40%',
+        mustCondenseStar: 4,
+        isBacklineSlot: true,
+        passiveIds: PAL_SUPPORT_DEF_PASSIVES,
+        activeSkillIds: ['IceAge', 'HolyBlast', 'AirBlade'],
+        whyZh: '人宠以冰属性攻击克制属性（龙系）时伤害再提升 (25~40)%（不可叠加）。',
+      },
+      {
+        speciesId: 'ThunderDragonMan',
+        roleLabel: '叠层工具人 · 攻防+150%',
+        mustCondenseStar: 4,
+        isBacklineSlot: true,
+        passiveIds: PAL_SUPPORT_DEF_PASSIVES,
+        activeSkillIds: UTILITY_BACKLINE_SKILLS,
+        whyZh: '骑乘唤冬兽射击/开泰拉棱镜时自动叠满 30 层，放大冰域多段爆发与身板硬度。',
+      },
+      {
+        speciesId: 'WhiteShieldDragon',
+        roleLabel: '灵活护盾/永冻/副C位',
+        mustCondenseStar: 4,
+        isBacklineSlot: true,
+        passiveIds: PAL_SUPPORT_DEF_PASSIVES,
+        activeSkillIds: UTILITY_BACKLINE_SKILLS,
+        whyZh: '默认带艾基鲁迦稳盾防清层；也可按需换冰峰陶洛斯打浸湿必冻，或霜牙王补冰系副C。',
+        flexTitle: '护盾稳 / 浸湿必冻 / 冰副C / 狂暴',
+        flexOptions: [
+          { tagZh: '护盾80%', speciesId: 'WhiteShieldDragon', activeSkillIds: UTILITY_BACKLINE_SKILLS, whyZh: '护盾减伤 (65~80)%，稳住骑乘对轰与波鲁杰克斯 30 层。' },
+          { tagZh: '浸湿必冻', speciesId: 'GrassMinotaur_Ice', activeSkillIds: ['IceAge', 'SeaGush', 'AirBlade'], whyZh: '在队时玩家攻击浸湿敌人一击直接冻结，配合水技能/水球无限打断控制！' },
+          { tagZh: '霜牙王副C', speciesId: 'SnowTigerBeastMan', activeSkillIds: ['IceAge', 'Apocalypse', 'HolyBlast'], whyZh: '唤冬兽大招进 CD 时轮换上场继续灌冰极冻域与启示录多段。', passiveIds: ['Deffence_up3', 'PAL_ALLAttack_up3', 'Legend', 'MutationPal_Immortal'] },
+          { tagZh: '帕攻+80%', speciesId: 'WhiteDeer_Dark', activeSkillIds: UTILITY_BACKLINE_SKILLS, whyZh: '竞速向再叠 +80% 并肩帕鲁攻击，配合冰系多段爆发秒龙系。' },
+        ],
+      },
+    ],
+  },
+  {
     id: 'pal_wing_golem_fire',
     track: 'pal',
     trackLabel: '帕鲁体系',
@@ -428,7 +635,7 @@ export const TEAM_PRESETS: TeamPreset[] = [
     mathTag: '自拐 +210% 攻防 · 30层 +150%',
     mathSummaryZh: '丹烽「铁血卫士模式」自身攻防 +210%(×3.10) + 波鲁杰克斯 30 层 +150% 攻防(×2.50) + 织夜鹿 +80% 帕鲁攻 + 火灵儿 +30% 火攻，配「回旋炎锯 + 光击阵 + 流火」杜绝地狱火延迟空技。',
     summaryZh: '高难塔主、石板团本与日常单刷最省心的毕业帕鲁队：默认第 5 槽带艾基鲁迦防玩家暴毙，竞速可一键切换腾炎龙/粉粉布偶鲨。',
-    rotationZh: '开场用高频武器轻点射叠满波鲁杰克斯 30 层 → 放出丹烽开启「铁血卫士模式」，用「回旋炎锯 + 光击阵 + 流火」无僵直循环。',
+    rotationZh: '开场用泰拉棱镜或高频武器轻点射叠满波鲁杰克斯 30 层 → 放出丹烽开启「铁血卫士模式」，用「回旋炎锯 + 光击阵 + 流火」无僵直循环。',
     caveatZh: '四名辅助位全走纯防御与护玩家词条（零玩家攻击/装填词条）；遇火抗 Boss 可把丹烽的副槽果实临时换成对应克制果实。',
     requireUniqueSpecies: true,
     members: [
@@ -623,7 +830,7 @@ export const TEAM_PRESETS: TeamPreset[] = [
     title: '暗圣双骑 · 纯帕鲁齐射队',
     archetypeTag: '4 核心 + 1 灵活',
     mathTag: '双枪连召 · 3重帕鲁乘区',
-    mathSummaryZh: '混沌骑士(145攻)与圣光骑士(145防)双向召唤双枪齐射，叠加织夜鹿(+80% 帕鲁攻)与波鲁杰克斯(+150% 攻防)，副槽通过果实统一补「光击阵 + 真空刃 / 冰极冻域」。',
+    mathSummaryZh: '混沌骑士(145攻)与圣光骑士(145防)双向召唤双枪齐射，叠加织夜鹿(+80% 帕鲁攻)与波鲁杰克斯(+150% 攻防)，副槽通过果实统一补「光击阵 + 启示录 / 冰极冻域」；量产 15 只满星混沌骑士也是【霸】本终端军团常客。',
     summaryZh: '纯帕鲁向骑战联动队（不混墨罗娜），通过双向召唤机制在同一轮输出窗口打出双倍神兽协同爆发。',
     rotationZh: '轻点射保持波鲁杰克斯 30 层 → 骑混沌骑士放「双枪一闪」召圣光骑士齐射 → 秒切圣光骑士放「闪枪冲锋」召混沌骑士再齐射。',
     caveatZh: '两位主骑务必携带「不死之身」吸血稳扛织夜鹿持续扣血；非专属技能优先用果实打光击阵与 8s 真空刃。',
@@ -676,6 +883,85 @@ export const TEAM_PRESETS: TeamPreset[] = [
           { tagZh: '暗攻+30%', speciesId: 'WizardOwl', activeSkillIds: UTILITY_BACKLINE_SKILLS, whyZh: '无条件为混沌骑士的暗属性双枪爆发提供 +(15~30)% 攻击。' },
           { tagZh: '无属+30%', speciesId: 'WoolFox', activeSkillIds: UTILITY_BACKLINE_SKILLS, whyZh: '无条件为圣光骑士的无属性闪枪冲锋提供 +(15~30)% 攻击。' },
           { tagZh: '护盾稳', speciesId: 'WhiteShieldDragon', activeSkillIds: UTILITY_BACKLINE_SKILLS, whyZh: '护盾减伤 (65~80)%，防止切骑时失误暴毙清空 30 层。' },
+        ],
+      },
+    ],
+  },
+
+  // ==================== 三、【霸】终局竞技场随身保命/机制队（配合终端 15 帕轮换军团） ====================
+  {
+    id: 'arena_supreme_survival',
+    track: 'arena_survive',
+    trackLabel: '【霸】保命队',
+    shortLabel: '双【霸】终端保命',
+    title: '双【霸】竞技场 · 随身 5 帕防暴毙与机制队',
+    archetypeTag: '3 保命核心 + 2 战场灵活',
+    mathTag: '护盾减伤80% · 濒死复活60% · 终端15帕主C',
+    mathSummaryZh: '【霸】奥沧鲸(单人 4,865 万) 与 【霸】枯星龙(单人 6,433 万 / 55% 减伤) 竞技场均内置帕鲁终端：真正打满 10 分钟 DPS 的是箱内 2 批 15 帕轮换军团与 30 秒破盾队，随身 5 帕只追求「人物绝对不死 + 躲海啸 + 安全操作终端换队」。',
+    summaryZh: '专为 1.1 双【霸】竞技场打造的随身保命底座：艾基鲁迦 80% 护盾 + 达鼠泥濒死 60% 复活 + 骑乘免伤盾，后 2 槽按打【霸】奥沧鲸（海啸升空）还是【霸】枯星龙（恒稳态/敌攻-80%）一键切换。',
+    rotationZh: '开场在竞技场帕鲁终端放出第 1 批 15 帕军团（全员吃启示录/沙尘暴/缠根牢狱/光之雨）→ 人物骑默世鹿/枯星龙或靠冰缚灵滑翔升空躲大招 → 军团进 CD/残血或枯星龙开 30 秒属性盾时，立刻回终端批量换上第 2 批或破盾队。',
+    caveatZh: '达鼠泥「起搏鼠鼠」濒死自动复活 30~60% 血，务必满 4★ 浓缩；2~4 人开黑打双【霸】血量仅涨 +5%~+15%，带好这套保命随身队联机极稳！',
+    requireUniqueSpecies: false,
+    members: [
+      {
+        speciesId: 'WhiteShieldDragon',
+        roleLabel: '保命底座 · 护盾减伤80%',
+        mustCondenseStar: 4,
+        isBacklineSlot: true,
+        passiveIds: PAL_SUPPORT_DEF_PASSIVES,
+        activeSkillIds: UTILITY_BACKLINE_SKILLS,
+        whyZh: '护盾修复等待 -60% 且护盾承伤 -80%，下马打开竞技场终端批量换队时顶住流弹不暴毙。',
+      },
+      {
+        speciesId: 'LeafMomonga',
+        roleLabel: '起搏核心 · 濒死复活60%',
+        mustCondenseStar: 4,
+        isBacklineSlot: true,
+        passiveIds: PAL_SUPPORT_DEF_PASSIVES,
+        activeSkillIds: UTILITY_BACKLINE_SKILLS,
+        whyZh: '在队时玩家濒死自动触发「起搏鼠鼠」以最大血量 (30~60)% 复活，防止 10 分钟持久战功亏一篑。',
+      },
+      {
+        speciesId: 'LegendDeer',
+        roleLabel: '免伤主骑 · 庇佑圣盾',
+        mustCondenseStar: 4,
+        passiveIds: ['Deffence_up3', 'PAL_ALLAttack_up3', 'MutationPal_Immortal', 'Salvation'],
+        activeSkillIds: ['Unique_LegendDeer_WarpPillarBurst', 'Apocalypse', 'RootLance'],
+        whyZh: '骑乘生成护盾抵御一切攻击 + 3 段跳；也可点下方切枯星龙（恒稳态骑乘免疫非即死伤害）。',
+        flexTitle: '默世鹿无敌盾 ↔ 枯星龙恒稳态',
+        flexOptions: [
+          { tagZh: '默世鹿盾', speciesId: 'LegendDeer', activeSkillIds: ['Unique_LegendDeer_WarpPillarBurst', 'Apocalypse', 'RootLance'], whyZh: '庇佑圣盾抵御一切攻击并兼顾贴脸光之雨+启示录补输出。', passiveIds: ['Deffence_up3', 'PAL_ALLAttack_up3', 'MutationPal_Immortal', 'Salvation'] },
+          { tagZh: '枯星龙免伤', speciesId: 'WorldTreeDragon', activeSkillIds: ['Unique_WorldTreeDragon_PaldiumCannon', 'Apocalypse', 'HolyBlast'], whyZh: '专属「恒稳态」骑乘期间除即死外免疫伤害 + 空中飞行，躲全屏技极稳。', passiveIds: ['WorldTreeDragon', 'Deffence_up3', 'PAL_ALLAttack_up3', 'CoolTimeReduction_Up_1'] },
+        ],
+      },
+      {
+        speciesId: 'WindChimes_Ice',
+        roleLabel: '灵活机动位 · 海啸/空骑',
+        mustCondenseStar: 2,
+        isBacklineSlot: true,
+        passiveIds: PAL_SUPPORT_DEF_PASSIVES,
+        activeSkillIds: UTILITY_BACKLINE_SKILLS,
+        whyZh: '打【霸】奥沧鲸默认带冰缚灵滑翔升空越过 5 波海啸；打【霸】枯星龙可切空骑/双骑。',
+        flexTitle: '奥沧鲸海啸 ↔ 枯星龙机动',
+        flexOptions: [
+          { tagZh: '海啸升空', speciesId: 'WindChimes_Ice', activeSkillIds: UTILITY_BACKLINE_SKILLS, whyZh: '寒空秋千让滑翔伞持续缓缓上升，吃上升气流轻松越过【霸】奥沧鲸海啸。', mustCondenseStar: 2 },
+          { tagZh: '雷空骑', speciesId: 'HadesBird_Electric', activeSkillIds: ['RangeThunder', 'Apocalypse', 'HolyBlast'], whyZh: '高速飞行穿梭终端换队，同时空中补雷系输出。', mustCondenseStar: 4, passiveIds: ['WorldTree_MoveSpeed', 'Legend', 'Deffence_up3', 'MutationPal_Immortal'] },
+          { tagZh: '极速空骑', speciesId: 'JetDragon', activeSkillIds: ['Unique_JetDragon_JumpBeam', 'HolyBlast', 'AirBlade'], whyZh: '全图最快空骑，第一时间拉回竞技场终端切换 30 秒属性破盾队。', mustCondenseStar: 4, passiveIds: ['WorldTree_MoveSpeed', 'MoveSpeed_up_3', 'Legend', 'Stamina_Up_3'] },
+        ],
+      },
+      {
+        speciesId: 'OniGhostGirl',
+        roleLabel: '灵活机制位 · 减攻/二复活',
+        mustCondenseStar: 4,
+        isBacklineSlot: true,
+        passiveIds: PAL_SUPPORT_DEF_PASSIVES,
+        activeSkillIds: UTILITY_BACKLINE_SKILLS,
+        whyZh: '配毒箭降 Boss 伤害保护终端 15 帕军团，或带第二只达鼠泥/唤冬兽补控场。',
+        flexTitle: '敌攻-80% / 双复活 / 冰控',
+        flexOptions: [
+          { tagZh: '敌攻-80%', speciesId: 'OniGhostGirl', activeSkillIds: UTILITY_BACKLINE_SKILLS, whyZh: '给【霸】Boss 挂毒后令其攻击大幅下降，显著延长终端 15 帕站场时间。' },
+          { tagZh: '双起搏鼠', speciesId: 'LeafMomonga', activeSkillIds: UTILITY_BACKLINE_SKILLS, whyZh: '极限容错双复活兜底，容许两次失误倒地照常打完 10 分钟。' },
+          { tagZh: '冰域补控', speciesId: 'IceHorse', activeSkillIds: ['IceAge', 'Unique_IceHorse_IceBladeAttack', 'Apocalypse'], whyZh: '补大范围冰域多段覆盖与骑乘冻结打断。', passiveIds: ['Deffence_up3', 'PAL_ALLAttack_up3', 'Legend', 'CoolTimeReduction_Up_1'] },
         ],
       },
     ],

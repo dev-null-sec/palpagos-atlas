@@ -11,7 +11,7 @@ Open your local world save folder (with live auto-refresh on Windows) to plan br
 
 <p>
   <a href="https://github.com/dev-null-sec/palpagos-atlas/releases/latest">
-    <img src="https://img.shields.io/badge/Release-v1.0.3-C9A45C?style=flat-square" alt="Release v1.0.3" />
+    <img src="https://img.shields.io/badge/Release-v1.0.4-C9A45C?style=flat-square" alt="Release v1.0.4" />
   </a>
   <img src="https://img.shields.io/badge/Platforms-Win%20%C2%B7%20Mac%20%C2%B7%20Linux-0EA5E9?style=flat-square" alt="Platforms" />
   <img src="https://img.shields.io/badge/Palworld-1.0%20%2F%201.1-2DD4BF?style=flat-square" alt="Palworld 1.0 / 1.1" />
@@ -64,7 +64,7 @@ Open your local world save folder (with live auto-refresh on Windows) to plan br
 - **Ranch Overview, 1.1 Progression & HD Profile / Single-Pal Posters**
   Separately tracks Tower Boss clears and 1.1 recruit quests across all 8 towers, World Tree main story steps, Lifmunk Effigies, 280 Legendary/Epic schematics, and species short of 12 captures; exports HD Save Profile Posters (Landscape 1600×1000 & Portrait 1080×1620 featuring your active 5-Pal party, 8 Tower badges, role-separated Combat/Work/Mount Aces, base & live stock summary, and one-click privacy mask) plus 1200×675 Single-Pal Build Cards right from your Palbox.
 - **Combat Teams & 14 Boss Readiness Checks**
-  Includes 6 combat team archetypes, a drop-rate boost reference, and 14 save-based readiness checks (8 Hard Towers, 4 Raid Slabs, and 2 multi-tier Endgame Bosses), evaluating main DPS vs. support/aura slots by role and filtering out work-passive Pals.
+  Includes 10 Palworld 1.1 combat team archetypes (including Frostallion Ice Age multi-hit, Awakened Hartalis, Dual Astralym Steadfast rotation, and Supreme Arena Survival), a drop-rate boost reference, and 14 pak-calibrated readiness checks (8 Hard Towers, 4 Raid Slabs, and 2 multi-tier Endgame Bosses with dual-track 15-Pal Arena Palbox + 5-Pal Survival audits), evaluating main DPS vs. support/aura slots by role and filtering out work-passive Pals.
 - **6-Stage & Resource Guide, Calibrated Schematics & Bilingual Codex**
   Provides a 6-stage Pre-Tree / World Tree roadmap plus a live-synced Resource & Butcher ("Meat Pig") Pipeline guide with live core material stock; exact 1-to-1 drop sources for all 280 Epic/Legendary schematics (with map pin jumps for Alpha Boss drops); a 290-species Codex (drops, ranch output, speed/stamina specs, habitat maps) and 1,100+ Items/Recipes/Food Buffs bidirectional encyclopedia with live inventory counts, Pinyin search in Chinese mode, and instant EN / ZH switching.
 - **Multiplayer Guild Isolation & Mod Compatibility**

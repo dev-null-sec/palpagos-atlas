@@ -2,6 +2,7 @@ import type { PalElementType } from '../contracts/game-data.ts';
 
 export type EndgameBattleCategory = 'tower_hard' | 'raid_slab' | 'world_endgame';
 export type EndgameDifficultyKey = 'normal' | 'hard' | 'ultra' | 'supreme';
+export type EndgameEncounterMode = 'party' | 'raid_army' | 'dual_arena';
 export type CompSlotRole = 'dps_pal' | 'player_buffer' | 'pal_support';
 
 export interface EndgameCompSlot {
@@ -29,8 +30,17 @@ export interface EndgameDifficultyTier {
   labelZh: string;
   badgeZh: string;
   bossLevel: number;
+  /** 单人默认倍率血量（1.1 实机解包核实） */
   hpLabelZh: string;
-  /** 团本减伤与攻击倍率（石板 Boss 实机核心门槛） */
+  /** 计入 Boss 减伤后的等效承伤血量（仅高减伤档展示） */
+  effectiveHpLabelZh?: string;
+  /** 单人 vs 多人联机实机血量倍率（源自 BP_PalBossBattleManager 解包） */
+  coopScaleNoteZh?: string;
+  /** 档位级战场形态覆盖（双【霸】为竞技场终端 15 帕军团 + 随身 5 帕保命双轨） */
+  encounterModeOverride?: EndgameEncounterMode;
+  /** 团本/终端军团一键跳转配种的推荐词条（高压军团默认金刚+鬼神+不死防秒杀） */
+  armyPassivePreset?: string[];
+  /** 团本减伤与攻击倍率（1.1 实机解包核实） */
   damageReductionPct?: number;
   attackMultPct?: number;
   /** 要求我方主力推荐等级 */
@@ -62,7 +72,7 @@ export interface EndgameDifficultyTier {
 export interface EndgameBossEntry {
   id: string;
   category: EndgameBattleCategory;
-  encounterMode: 'party' | 'raid_army';
+  encounterMode: EndgameEncounterMode;
   shortNameZh: string;
   fullNameZh: string;
   bossSpeciesId: string;
@@ -84,23 +94,29 @@ export const ENDGAME_CATEGORY_META: Record<
   tower_hard: {
     labelZh: '高难塔主',
     modeTagZh: '随身 5 帕 · 10 分钟限时',
-    descZh: 'Lv.72–80 高塔困难模式（46~57 万血），刚满 80 级配齐克制 5 帕体系即可逐个攻克，掉落传奇装备图纸与塔主外观。',
+    descZh: 'Lv.72–80 高塔困难模式（单人 46~57 万血 · 75~90% 减伤 · 800~1300% 攻；2~4 人联机血量 1.4×~2.1×），刚满 80 级配齐克制 5 帕体系即可逐个攻克。',
   },
   raid_slab: {
     labelZh: '石板团本',
     modeTagZh: '据点 15 帕军团 · 祭坛召唤',
-    descZh: '据点召唤祭坛 15 帕群殴战。普通石板偏重属性克制与 15 只练度；【极】石板拥有 80~91.5% 减伤与 800~1300% 伤害倍率，必须大后期满配军团。',
+    descZh: '据点召唤祭坛 15 帕群殴战。普通石板偏重属性克制与 15 只练度；【极】石板拥有 80~91.5% 减伤与 800~1300% 伤害倍率，军团首选「金刚之躯+鬼神+不死之身」抗秒杀。',
   },
   world_endgame: {
     labelZh: '世界树与【霸】终局',
-    modeTagZh: '普通初通 vs 高难/【霸】大后期',
-    descZh: '奥沧鲸与泽娜拉·枯星龙分普通与高难/【霸】多档难度：普通版刚满 70~80 级可通；高难(Lv.100) 与【霸】(Lv.80/120, 4800~6400万血) 属于大后期究极成品检验。',
+    modeTagZh: '普通 5 帕 vs 【霸】终端15帕+5帕双轨',
+    descZh: '普通奥沧鲸/枯星龙用随身 5 帕即可通；【霸】奥沧鲸(单人 4,865 万) 与 【霸】枯星龙(Lv.120 · 单人 6,433 万 · 55% 减伤等效 1.43 亿) 实机竞技场均内置帕鲁终端，需「终端 15 帕轮换军团 + 随身 5 帕保命/破盾」双轨配合（2~4 人联机血量仅 +5%~+15%）。',
   },
 };
 
 const PLAYER_GUN_PASSIVES = ['TrainerATK_UP_1', 'TrainerDEF_UP_1', 'ReloadSpeedUp_Passive', 'MutationPal_Mutant'];
 const PAL_SUPPORT_DEF_PASSIVES = ['WorldTree_DEF', 'Deffence_up3', 'MutationPal_Mutant', 'TrainerDEF_UP_1'];
 const DPS_ENDGAME_PASSIVES = ['WorldTree_ATK', 'PAL_ALLAttack_up3', 'MutationPal_Immortal', 'CoolTimeReduction_Up_1'];
+/** 1.1 高压【极】/【霸】终端站桩军团抗秒杀词条（避免双刃圣剑 -30% 防被 AOE 集体融化） */
+const ARMY_SURVIVE_PASSIVES = ['Deffence_up3', 'PAL_ALLAttack_up3', 'MutationPal_Immortal', 'Legend'];
+const TOWER_HARD_COOP_NOTE = '多人倍率：2P 1.40× · 3P 1.80× · 4P 2.10× · 8P 3.30×';
+const APEX_WHALE_COOP_NOTE = '单人 4,865万 (1.00×) · 2~4人仅 +5%~+15% (4人 5,595万，人均压力降71%) · 5~8人 1.65×~2.55×';
+const APEX_DRAGON_HARD_COOP_NOTE = '单人 623.7万 (1.00×) · 2~4人仅 +5%~+15% (4人 717万) · 5~8人 1.65×~2.55×';
+const APEX_DRAGON_SUPREME_COOP_NOTE = '单人 6,433万 (1.00×) · 2~4人仅 +5%~+15% (4人 7,398万，4人开黑最优解) · 5~8人 1.65×~2.55×';
 
 function buildHumanConvertComp(opts: {
   id: string;
@@ -267,15 +283,15 @@ const COMP_LEGEND_DEER_SHIELD: EndgameCompTemplate = {
   id: 'comp_legend_deer',
   labelZh: '觉醒默世鹿轮椅流（枯星龙首选）',
   styleTagZh: '帕鲁主C体系',
-  summaryZh: '利用默世鹿无敌盾与瞬移贴脸「光之雨/启示录」灌伤，释放后立刻收球躲星光轰炸，高难与【霸】枯星龙容错最高。',
+  summaryZh: '利用默世鹿「庇佑圣盾」抵御攻击并瞬移贴脸「光之雨 + 启示录 + 沙尘暴/缠根牢狱」灌伤，收球躲星光轰炸；【霸】本还可直接在竞技场终端放 15 只默世鹿双批轮换刷 CD。',
   slots: [
     {
       speciesId: 'LegendDeer',
       role: 'dps_pal',
       roleTagZh: '觉醒光之雨主C',
       minStar: 4,
-      recommendedPassives: ['WorldTree_ATK', 'PAL_ALLAttack_up3', 'MutationPal_Immortal', 'CoolTimeReduction_Up_1'],
-      noteZh: '高难/【霸】必须满魂+觉醒+满IV+双刃圣剑/鬼神',
+      recommendedPassives: ['Deffence_up3', 'PAL_ALLAttack_up3', 'MutationPal_Immortal', 'Salvation'],
+      noteZh: '手操爆发可用双刃圣剑+鬼神；高压/终端军团优先金刚之躯+鬼神+不死之身+救世主，吃启示录/沙尘暴/缠根牢狱',
     },
     {
       speciesId: 'ThunderDragonMan',
@@ -283,7 +299,7 @@ const COMP_LEGEND_DEER_SHIELD: EndgameCompTemplate = {
       roleTagZh: '30层+150%拐',
       minStar: 4,
       recommendedPassives: PAL_SUPPORT_DEF_PASSIVES,
-      noteZh: '持续射击叠满 30 层放大光之雨爆发',
+      noteZh: '持枪/泰拉棱镜自动叠满 30 层放大光之雨爆发',
     },
     {
       speciesId: 'WhiteShieldDragon',
@@ -298,35 +314,35 @@ const COMP_LEGEND_DEER_SHIELD: EndgameCompTemplate = {
       role: 'pal_support',
       roleTagZh: '敌攻-80%保命',
       minStar: 4,
-      altSpeciesIds: ['WhiteDeer_Dark', 'ScorpionMan'],
+      altSpeciesIds: ['LeafMomonga', 'WhiteDeer_Dark', 'ScorpionMan'],
       recommendedPassives: PAL_SUPPORT_DEF_PASSIVES,
-      noteZh: '配毒箭降枯星龙攻击 80%，大幅降低容错门槛',
+      noteZh: '配毒箭降枯星龙攻击 80%，也可换达鼠泥濒死 60% 复活',
     },
     {
       speciesId: 'SleeveRabbit',
       role: 'pal_support',
       roleTagZh: '伙伴CD-50%',
       minStar: 4,
-      altSpeciesIds: ['WhiteDeer_Dark'],
+      altSpeciesIds: ['LeafMomonga', 'WhiteDeer_Dark'],
       recommendedPassives: PAL_SUPPORT_DEF_PASSIVES,
-      noteZh: '减 CD 提频（缺兔绣袖可先用织夜鹿补保命/暗系光环）',
+      noteZh: '减 CD 提频（高压求稳可换达鼠泥濒死自动复活）',
     },
   ],
 };
 
 const COMP_DUAL_WORLDTREE: EndgameCompTemplate = {
   id: 'comp_dual_worldtree',
-  labelZh: '1.1 双枯星龙轮切流（大后期压制）',
+  labelZh: '1.1 双枯星龙恒稳态轮切流',
   styleTagZh: '帕鲁主C体系',
-  summaryZh: '通关普通枯星龙并孵化两只 4★ 满魂枯星龙后，双主C轮流上场无缝衔接专属爆发，全程规避单宠大招真空期。',
+  summaryZh: '通关普通枯星龙并孵化两只 4★ 满魂枯星龙后，依靠专属词条「恒稳态（帕鲁自回 +1000% + 骑乘免疫非即死伤害）」双主C无缝轮切爆发，吃启示录/光击阵打满大体型多段。',
   slots: [
     {
       speciesId: 'WorldTreeDragon',
       role: 'dps_pal',
       roleTagZh: '枯星龙一号位',
       minStar: 4,
-      recommendedPassives: DPS_ENDGAME_PASSIVES,
-      noteZh: '200 三维面板天花板，打完一套大招立刻收球切二号位',
+      recommendedPassives: ['WorldTreeDragon', 'PAL_ALLAttack_up3', 'Deffence_up3', 'CoolTimeReduction_Up_1'],
+      noteZh: '200 三维面板天花板，保留「恒稳态」骑乘免伤，打完大招立刻收球切二号位',
     },
     {
       speciesId: 'WorldTreeDragon',
@@ -334,7 +350,7 @@ const COMP_DUAL_WORLDTREE: EndgameCompTemplate = {
       roleTagZh: '枯星龙二号位',
       minStar: 4,
       altSpeciesIds: ['LegendDeer'],
-      recommendedPassives: DPS_ENDGAME_PASSIVES,
+      recommendedPassives: ['WorldTreeDragon', 'PAL_ALLAttack_up3', 'MutationPal_Immortal', 'CoolTimeReduction_Up_1'],
       noteZh: '第二只毕业枯星龙（或先用觉醒默世鹿过渡）',
     },
     {
@@ -343,7 +359,7 @@ const COMP_DUAL_WORLDTREE: EndgameCompTemplate = {
       roleTagZh: '30层+150%拐',
       minStar: 4,
       recommendedPassives: PAL_SUPPORT_DEF_PASSIVES,
-      noteZh: '持续叠满 30 层放大双龙核爆',
+      noteZh: '配合泰拉棱镜/步枪持续叠满 30 层放大双龙核爆',
     },
     {
       speciesId: 'WhiteShieldDragon',
@@ -358,9 +374,163 @@ const COMP_DUAL_WORLDTREE: EndgameCompTemplate = {
       role: 'pal_support',
       roleTagZh: '敌攻-80%保命',
       minStar: 4,
-      altSpeciesIds: ['SleeveRabbit', 'WhiteDeer_Dark'],
+      altSpeciesIds: ['LeafMomonga', 'SleeveRabbit'],
       recommendedPassives: PAL_SUPPORT_DEF_PASSIVES,
-      noteZh: '配毒箭削弱 Lv.100/120 枯星龙致命伤害',
+      noteZh: '配毒箭削弱 Lv.100/120 枯星龙伤害（或带达鼠泥濒死复活兜底）',
+    },
+  ],
+};
+
+const COMP_FROSTALLION_ICE: EndgameCompTemplate = {
+  id: 'comp_frostallion_ice',
+  labelZh: '唤冬兽冰域多段核爆队（克龙/大体型）',
+  styleTagZh: '帕鲁主C体系',
+  summaryZh: '唤冬兽自带大范围多段覆盖（冰极冻域 + 冰晶之翼 + 极寒双星）对大型 Boss 吃满多段伤害，骑乘「冰天马」再附玩家转冰 +40% 与高频冻结打断，克阿克塞尔/苍璃/龙系极强。',
+  slots: [
+    {
+      speciesId: 'IceHorse',
+      role: 'dps_pal',
+      roleTagZh: '唤冬兽冰主C',
+      minStar: 4,
+      recommendedPassives: ['Deffence_up3', 'PAL_ALLAttack_up3', 'Legend', 'CoolTimeReduction_Up_1'],
+      noteZh: '140/140/120 高三维，带冰极冻域 + 冰晶之翼 + 极寒双星/启示录打满大体型多段',
+    },
+    {
+      speciesId: 'IceFox',
+      role: 'pal_support',
+      roleTagZh: '冰攻光环+30%',
+      minStar: 4,
+      recommendedPassives: PAL_SUPPORT_DEF_PASSIVES,
+      noteZh: '在队即令冰属性帕鲁攻击力提升 +30%（无弱点限制）',
+    },
+    {
+      speciesId: 'VolcanoDragon_Ice',
+      role: 'pal_support',
+      roleTagZh: '冰克增伤+40%',
+      minStar: 4,
+      recommendedPassives: PAL_SUPPORT_DEF_PASSIVES,
+      noteZh: '人宠以冰属性攻击克制目标（龙系）时伤害再放大 +40%',
+    },
+    {
+      speciesId: 'ThunderDragonMan',
+      role: 'pal_support',
+      roleTagZh: '30层+150%拐',
+      minStar: 4,
+      recommendedPassives: PAL_SUPPORT_DEF_PASSIVES,
+      noteZh: '骑乘配合散弹/泰拉棱镜同步叠冻结值与波鲁杰克斯 30 层',
+    },
+    {
+      speciesId: 'WhiteShieldDragon',
+      role: 'pal_support',
+      roleTagZh: '80%护盾保命',
+      minStar: 4,
+      altSpeciesIds: ['GrassMinotaur_Ice', 'SnowTigerBeastMan'],
+      recommendedPassives: PAL_SUPPORT_DEF_PASSIVES,
+      noteZh: '保盾防断层；也可换冰峰陶洛斯（浸湿一击必冻）或霜牙王补副C',
+    },
+  ],
+};
+
+const COMP_SUPREME_WHALE_SURVIVAL: EndgameCompTemplate = {
+  id: 'comp_supreme_whale_survival',
+  labelZh: '【霸】海啸保命随身队（配终端15帕军团）',
+  styleTagZh: '随身保命/机制队',
+  summaryZh: '【霸】奥沧鲸 4,865 万血由竞技场帕鲁终端的 15 帕轮换军团主灌 DPS；随身 5 帕专职保人物不死、躲 5 波大海啸并安全操作终端换队。',
+  slots: [
+    {
+      speciesId: 'WhiteShieldDragon',
+      role: 'pal_support',
+      roleTagZh: '80%护盾减伤',
+      minStar: 4,
+      recommendedPassives: PAL_SUPPORT_DEF_PASSIVES,
+      noteZh: '护盾修复 -60%、减伤 80%，防鲸跃追踪水泡与海啸直接破盾秒人',
+    },
+    {
+      speciesId: 'LeafMomonga',
+      role: 'pal_support',
+      roleTagZh: '濒死复活60%',
+      minStar: 4,
+      recommendedPassives: PAL_SUPPORT_DEF_PASSIVES,
+      noteZh: '起搏鼠鼠在队时濒死自动以 30~60% 血复活，大幅防团灭重打',
+    },
+    {
+      speciesId: 'WindChimes_Ice',
+      role: 'pal_support',
+      roleTagZh: '滑翔升空躲浪',
+      minStar: 2,
+      altSpeciesIds: ['Eagle', 'WindChimes'],
+      recommendedPassives: PAL_SUPPORT_DEF_PASSIVES,
+      noteZh: '海啸阶段滑翔持续拉升高度，配合上升气流轻松越过致命水墙',
+    },
+    {
+      speciesId: 'HadesBird_Electric',
+      role: 'dps_pal',
+      roleTagZh: '空骑机动/补伤',
+      minStar: 4,
+      altSpeciesIds: ['WorldTreeDragon', 'JetDragon', 'ThunderBird'],
+      recommendedPassives: ['WorldTree_MoveSpeed', 'Legend', 'Deffence_up3', 'MutationPal_Immortal'],
+      noteZh: '快速飞回竞技场终端批量换军团，兼空中雷系补刀（有枯星龙可直接骑恒稳态免伤）',
+    },
+    {
+      speciesId: 'OniGhostGirl',
+      role: 'pal_support',
+      roleTagZh: '敌攻-80%/二复活',
+      minStar: 4,
+      altSpeciesIds: ['LeafMomonga', 'Kirin', 'ScorpionMan_Electric'],
+      recommendedPassives: PAL_SUPPORT_DEF_PASSIVES,
+      noteZh: '配毒箭降奥沧鲸伤害保护终端军团，或带第二只达鼠泥/雷系增伤位',
+    },
+  ],
+};
+
+const COMP_SUPREME_DRAGON_SURVIVAL: EndgameCompTemplate = {
+  id: 'comp_supreme_dragon_survival',
+  labelZh: '【霸】枯星龙骑乘盾+复活随身队（配终端15帕）',
+  styleTagZh: '随身保命/机制队',
+  summaryZh: '【霸】枯星龙 Lv.120（单人 6,433 万血 / 55% 减伤）由终端轮换 2 批 15 帕默世鹿/高耐军团与 30 秒破盾队打主力输出；随身 5 帕负责骑乘免伤与濒死复活兜底。',
+  slots: [
+    {
+      speciesId: 'LegendDeer',
+      role: 'dps_pal',
+      roleTagZh: '无敌盾主骑',
+      minStar: 4,
+      altSpeciesIds: ['WorldTreeDragon'],
+      recommendedPassives: ['Deffence_up3', 'PAL_ALLAttack_up3', 'MutationPal_Immortal', 'Salvation'],
+      noteZh: '骑乘「庇佑圣盾」硬扛星光轰炸并随时贴脸放光之雨/启示录',
+    },
+    {
+      speciesId: 'WorldTreeDragon',
+      role: 'dps_pal',
+      roleTagZh: '恒稳态免伤副骑',
+      minStar: 4,
+      altSpeciesIds: ['LegendDeer'],
+      recommendedPassives: ['WorldTreeDragon', 'Deffence_up3', 'PAL_ALLAttack_up3', 'CoolTimeReduction_Up_1'],
+      noteZh: '自带「恒稳态」骑乘期间除即死外免疫伤害，穿梭终端换破盾队极稳',
+    },
+    {
+      speciesId: 'WhiteShieldDragon',
+      role: 'pal_support',
+      roleTagZh: '80%护盾减伤',
+      minStar: 4,
+      recommendedPassives: PAL_SUPPORT_DEF_PASSIVES,
+      noteZh: '下马操作竞技场终端批量换队时，靠 80% 护盾减伤抗流弹不暴毙',
+    },
+    {
+      speciesId: 'LeafMomonga',
+      role: 'pal_support',
+      roleTagZh: '濒死复活60%',
+      minStar: 4,
+      recommendedPassives: PAL_SUPPORT_DEF_PASSIVES,
+      noteZh: '吃错招倒地直接起搏复活，守住 10 分钟持久战容错底线',
+    },
+    {
+      speciesId: 'OniGhostGirl',
+      role: 'pal_support',
+      roleTagZh: '敌攻-80%护军团',
+      minStar: 4,
+      altSpeciesIds: ['ThunderDragonMan', 'LeafMomonga'],
+      recommendedPassives: PAL_SUPPORT_DEF_PASSIVES,
+      noteZh: '配毒箭大幅压低枯星龙伤害，显著延长终端 15 帕军团站场时间',
     },
   ],
 };
@@ -501,6 +671,18 @@ const ENDGAME_SUPREME_EXTERNAL_CHECK = [
   '消耗与操作：森猛犸咖喱 + 毒箭（挂毒配吓丝妮 -80% 敌攻）+ 大招/转阶必按 E 收球躲秒杀',
 ];
 
+const ENDGAME_SUPREME_WHALE_EXTERNAL_CHECK = [
+  '竞技场帕鲁终端军团：提前在箱内排好 15 首发 + 15~30 满星满魂替补（词条首选金刚之躯+鬼神+不死之身防秒杀）',
+  '大体型多段果实：军团统一刷「启示录 + 沙尘暴 + 缠根牢狱 / 雷动八方 / 冰极冻域」，4,865 万血需约 8.1 万秒伤',
+  '海啸保命与联机福利：备足恢复药与水抗饰品躲 5 波海啸；2~4 人开黑血量仅 +5%~+15%，联机容错远高于单人',
+];
+
+const ENDGAME_SUPREME_DRAGON_EXTERNAL_CHECK = [
+  '竞技场终端双批军团：预编 2 批 15 只满星满魂默世鹿/高耐军团，吃「光之雨 + 启示录 + 沙尘暴 + 缠根牢狱」靠终端批量收放刷 CD',
+  '30 秒属性破盾机制：血量节点会展开属性护盾（30 秒内未击破直接团灭！），箱内务必预留对应克制属性破盾队一键批量换上',
+  '终局容错与联机红利：单人 Lv.120 达 6,433 万血（55% 减伤等效 1.43 亿）；2~4 人联机血量仅 +5%~+15%，4 人开黑难度骤降',
+];
+
 export const ENDGAME_BOSS_CATALOG: EndgameBossEntry[] = [
   // ==================== 一、高难塔主（8 位 · 随身 5 帕 · Lv.72~80） ====================
   {
@@ -552,6 +734,10 @@ export const ENDGAME_BOSS_CATALOG: EndgameBossEntry[] = [
         badgeZh: '高难塔主入门',
         bossLevel: 72,
         hpLabelZh: '46.4 万',
+        effectiveHpLabelZh: '464 万',
+        damageReductionPct: 90,
+        attackMultPct: 1300,
+        coopScaleNoteZh: TOWER_HARD_COOP_NOTE,
         minPalLevel: 72,
         minDpsStar: 3,
         minDpsIv: 75,
@@ -611,6 +797,10 @@ export const ENDGAME_BOSS_CATALOG: EndgameBossEntry[] = [
         badgeZh: '火克速刷',
         bossLevel: 74,
         hpLabelZh: '49.4 万',
+        effectiveHpLabelZh: '412 万',
+        damageReductionPct: 88,
+        attackMultPct: 1000,
+        coopScaleNoteZh: TOWER_HARD_COOP_NOTE,
         minPalLevel: 74,
         minDpsStar: 3,
         minDpsIv: 75,
@@ -670,6 +860,10 @@ export const ENDGAME_BOSS_CATALOG: EndgameBossEntry[] = [
         badgeZh: '双属性弱冰/地',
         bossLevel: 76,
         hpLabelZh: '51.5 万',
+        effectiveHpLabelZh: '343 万',
+        damageReductionPct: 85,
+        attackMultPct: 1000,
+        coopScaleNoteZh: TOWER_HARD_COOP_NOTE,
         minPalLevel: 76,
         minDpsStar: 4,
         minDpsIv: 80,
@@ -677,7 +871,7 @@ export const ENDGAME_BOSS_CATALOG: EndgameBossEntry[] = [
         minRainbowCombatPassives: 1,
         minAwakeningTier: 0,
         stageVerdictZh: 'Lv.76 进中坚难度，雷矛突刺伤害高，主力建议 4★ + Lv.78+ 再冲。',
-        mechanicsZh: '龙/雷双属性，弱冰与地；注意躲避三连雷矛冲锋，切冰转或地转人形队稳定风筝。',
+        mechanicsZh: '龙/雷双属性，弱冰与地；注意躲避三连雷矛冲锋，切冰转人形队或唤冬兽冰域多段稳定风筝。',
         externalChecklistZh: TOWER_HARD_EXTERNAL_CHECK,
         recommendedComps: [
           buildHumanConvertComp({
@@ -689,6 +883,7 @@ export const ENDGAME_BOSS_CATALOG: EndgameBossEntry[] = [
             counterSpeciesId: 'VolcanoDragon_Ice',
             counterTagZh: '冰克+40%',
           }),
+          COMP_FROSTALLION_ICE,
           COMP_POISON_BELLANOIR,
         ],
       },
@@ -729,6 +924,10 @@ export const ENDGAME_BOSS_CATALOG: EndgameBossEntry[] = [
         badgeZh: '高机动空战',
         bossLevel: 78,
         hpLabelZh: '52.7 万',
+        effectiveHpLabelZh: '351 万',
+        damageReductionPct: 85,
+        attackMultPct: 800,
+        coopScaleNoteZh: TOWER_HARD_COOP_NOTE,
         minPalLevel: 78,
         minDpsStar: 4,
         minDpsIv: 80,
@@ -788,6 +987,10 @@ export const ENDGAME_BOSS_CATALOG: EndgameBossEntry[] = [
         badgeZh: 'Lv.80 高压塔主',
         bossLevel: 80,
         hpLabelZh: '57.0 万',
+        effectiveHpLabelZh: '228 万',
+        damageReductionPct: 75,
+        attackMultPct: 1200,
+        coopScaleNoteZh: TOWER_HARD_COOP_NOTE,
         minPalLevel: 80,
         minDpsStar: 4,
         minDpsIv: 85,
@@ -839,6 +1042,10 @@ export const ENDGAME_BOSS_CATALOG: EndgameBossEntry[] = [
         badgeZh: '弹幕高压',
         bossLevel: 80,
         hpLabelZh: '56.7 万',
+        effectiveHpLabelZh: '284 万',
+        damageReductionPct: 80,
+        attackMultPct: 900,
+        coopScaleNoteZh: TOWER_HARD_COOP_NOTE,
         minPalLevel: 80,
         minDpsStar: 4,
         minDpsIv: 85,
@@ -890,6 +1097,10 @@ export const ENDGAME_BOSS_CATALOG: EndgameBossEntry[] = [
         badgeZh: '冻伤强控',
         bossLevel: 80,
         hpLabelZh: '48.8 万',
+        effectiveHpLabelZh: '271 万',
+        damageReductionPct: 82,
+        attackMultPct: 1000,
+        coopScaleNoteZh: TOWER_HARD_COOP_NOTE,
         minPalLevel: 80,
         minDpsStar: 4,
         minDpsIv: 85,
@@ -949,6 +1160,10 @@ export const ENDGAME_BOSS_CATALOG: EndgameBossEntry[] = [
         badgeZh: '1.0 空岛终塔',
         bossLevel: 80,
         hpLabelZh: '50.2 万',
+        effectiveHpLabelZh: '251 万',
+        damageReductionPct: 80,
+        attackMultPct: 1200,
+        coopScaleNoteZh: TOWER_HARD_COOP_NOTE,
         minPalLevel: 80,
         minDpsStar: 4,
         minDpsIv: 85,
@@ -956,10 +1171,11 @@ export const ENDGAME_BOSS_CATALOG: EndgameBossEntry[] = [
         minRainbowCombatPassives: 2,
         minAwakeningTier: 0,
         stageVerdictZh: '1.0 压轴高难塔，龙/水双属高爆发，需 Lv.80 完整 5 帕体系。',
-        mechanicsZh: '龙/水双属性（弱冰/雷），高频水龙卷与龙息；带人形雷转/冰转或毒流贝菈露洁稳破。',
+        mechanicsZh: '龙/水双属性（弱冰/雷），高频水龙卷与龙息；带人形雷转、唤冬兽冰域多段或毒流贝菈露洁稳破。',
         externalChecklistZh: TOWER_HARD_EXTERNAL_CHECK,
         recommendedComps: [
           COMP_WHALE_HUMAN_ELEC,
+          COMP_FROSTALLION_ICE,
           COMP_POISON_BELLANOIR,
         ],
       },
@@ -1012,8 +1228,10 @@ export const ENDGAME_BOSS_CATALOG: EndgameBossEntry[] = [
         badgeZh: 'Lv.80 · 239.4 万血 · 减伤91%',
         bossLevel: 80,
         hpLabelZh: '239.4 万',
+        effectiveHpLabelZh: '2,660 万',
         damageReductionPct: 91,
         attackMultPct: 1000,
+        armyPassivePreset: ARMY_SURVIVE_PASSIVES,
         minPalLevel: 80,
         minDpsStar: 4,
         minDpsIv: 85,
@@ -1078,8 +1296,10 @@ export const ENDGAME_BOSS_CATALOG: EndgameBossEntry[] = [
         badgeZh: 'Lv.80 · 255 万血 · 减伤91%',
         bossLevel: 80,
         hpLabelZh: '255.0 万',
+        effectiveHpLabelZh: '2,833 万',
         damageReductionPct: 91,
         attackMultPct: 800,
+        armyPassivePreset: ARMY_SURVIVE_PASSIVES,
         minPalLevel: 80,
         minDpsStar: 4,
         minDpsIv: 85,
@@ -1142,8 +1362,10 @@ export const ENDGAME_BOSS_CATALOG: EndgameBossEntry[] = [
         badgeZh: 'Lv.80 · 256.2 万血 · 攻1300%',
         bossLevel: 80,
         hpLabelZh: '256.2 万',
+        effectiveHpLabelZh: '3,014 万',
         damageReductionPct: 91.5,
         attackMultPct: 1300,
+        armyPassivePreset: ARMY_SURVIVE_PASSIVES,
         minPalLevel: 80,
         minDpsStar: 4,
         minDpsIv: 90,
@@ -1208,8 +1430,10 @@ export const ENDGAME_BOSS_CATALOG: EndgameBossEntry[] = [
         badgeZh: 'Lv.80 · 195.2 万血 · 攻1300%',
         bossLevel: 80,
         hpLabelZh: '195.2 万',
+        effectiveHpLabelZh: '976 万',
         damageReductionPct: 80,
         attackMultPct: 1300,
+        armyPassivePreset: ARMY_SURVIVE_PASSIVES,
         minPalLevel: 80,
         minDpsStar: 4,
         minDpsIv: 90,
@@ -1267,19 +1491,33 @@ export const ENDGAME_BOSS_CATALOG: EndgameBossEntry[] = [
       {
         key: 'supreme',
         labelZh: '【霸】高难终局',
-        badgeZh: 'Lv.80 · 4865 万血 · 大后期',
+        badgeZh: 'Lv.80 · 单人 4,865 万血 · 终端15帕+5帕双轨',
         bossLevel: 80,
         hpLabelZh: '4,865 万',
+        effectiveHpLabelZh: '6,487 万',
+        damageReductionPct: 25,
+        attackMultPct: 550,
+        coopScaleNoteZh: APEX_WHALE_COOP_NOTE,
+        encounterModeOverride: 'dual_arena',
+        armyPassivePreset: ARMY_SURVIVE_PASSIVES,
         minPalLevel: 80,
         minDpsStar: 4,
-        minDpsIv: 95,
+        minDpsIv: 90,
         minCombatPassives: 4,
-        minRainbowCombatPassives: 3,
+        minRainbowCombatPassives: 2,
         minAwakeningTier: 1,
-        stageVerdictZh: '大后期究极门槛！血量从 35 万暴涨 137 倍至 4,865 万，刚满 80 级远远打不过，必须满魂满星全虹金究极成品队。',
-        mechanicsZh: '纯水海空巨兽，4865 万超高血量压榨 DPS 极限：人形雷转（墨罗娜+双鲨+电针妖+雷角马）配传奇等离子炮拉满乘区，或觉醒满魂雷鸣鸟空战轮切。',
-        externalChecklistZh: ENDGAME_SUPREME_EXTERNAL_CHECK,
-        recommendedComps: [COMP_WHALE_HUMAN_ELEC, COMP_WHALE_AIR_ELEC],
+        minRaidReadyCount: 12,
+        stageVerdictZh: '大后期双轨硬仗！单人 4,865 万血 + 25% 减伤（等效 6,487 万，10 分钟需 ~8.1 万 DPS），实机需先通高难枯星龙解锁；单靠随身 5 帕极难打完，必须「竞技场帕鲁终端 15 帕轮换军团 + 随身 5 帕海啸保命队」双轨配合。',
+        mechanicsZh: '纯水开阔海域竞技场（内置帕鲁终端），按血量触发 5 波全屏海啸；军团首选雷系或吃「启示录 / 沙尘暴 / 缠根牢狱」多段破血的大体型主力，随身带艾基鲁迦 + 达鼠泥(濒死复活) + 冰缚灵(海啸升空) 保人不死并随时回终端换替补。',
+        externalChecklistZh: ENDGAME_SUPREME_WHALE_EXTERNAL_CHECK,
+        recommendedComps: [COMP_SUPREME_WHALE_SURVIVAL, COMP_WHALE_HUMAN_ELEC, COMP_WHALE_AIR_ELEC],
+        recommendedArmySpecies: [
+          { speciesId: 'HadesBird_Electric', tagZh: '飞行雷军团·免踩水停火' },
+          { speciesId: 'ThunderBird', tagZh: '飞行雷系·高机动补位' },
+          { speciesId: 'WorldTreeDragon', tagZh: '飞行200三维·吃启示录' },
+          { speciesId: 'IceHorse', tagZh: '浮空唤冬兽·大范围多段' },
+          { speciesId: 'LegendDeer', tagZh: '默世鹿光之雨+多段果实' },
+        ],
       },
     ],
   },
@@ -1293,7 +1531,7 @@ export const ENDGAME_BOSS_CATALOG: EndgameBossEntry[] = [
     bossElements: [],
     counterElements: [],
     locationZh: '世界树终局之巅',
-    rewardSummaryZh: '普通：解锁 1.1 主线与枯星龙孵化 · 高难/【霸】：终局最高难度认证',
+    rewardSummaryZh: '普通：解锁枯星龙孵化 · 高难：解锁【霸】奥沧鲸 · 【霸】：终局最高认证',
     tiers: [
       {
         key: 'normal',
@@ -1307,44 +1545,62 @@ export const ENDGAME_BOSS_CATALOG: EndgameBossEntry[] = [
         minCombatPassives: 3,
         minRainbowCombatPassives: 1,
         minAwakeningTier: 0,
-        stageVerdictZh: '刚满 Lv.80 的剧情初通版（仅 42 万血），常规 80 级成品队即可通关并解锁枯星龙孵化！',
+        stageVerdictZh: '刚满 Lv.80 的剧情初通版（仅 42 万血、无减伤），常规 80 级成品 5 帕即可通关并解锁枯星龙孵化！',
         mechanicsZh: '无元素属性且无属性弱点（直接上高爆泛用直伤与生存体系），攻击预警清晰；转阶段全屏爆发时按 E 收球躲掩体即可稳过。',
         externalChecklistZh: TOWER_HARD_EXTERNAL_CHECK,
-        recommendedComps: [COMP_LEGEND_DEER_SHIELD, COMP_POISON_BELLANOIR, COMP_DANFENG_IRON],
+        recommendedComps: [COMP_LEGEND_DEER_SHIELD, COMP_POISON_BELLANOIR, COMP_FROSTALLION_ICE, COMP_DANFENG_IRON],
       },
       {
         key: 'hard',
         labelZh: '高难 · 灭星灾厄',
-        badgeZh: 'Lv.100 · 623.7 万血 · 毕业成品',
+        badgeZh: 'Lv.100 · 单人 623.7 万血 · 55% 减伤',
         bossLevel: 100,
         hpLabelZh: '623.7 万',
+        effectiveHpLabelZh: '1,386 万',
+        damageReductionPct: 55,
+        attackMultPct: 500,
+        coopScaleNoteZh: APEX_DRAGON_HARD_COOP_NOTE,
         minPalLevel: 80,
         minDpsStar: 4,
         minDpsIv: 90,
         minCombatPassives: 4,
         minRainbowCombatPassives: 2,
         minAwakeningTier: 1,
-        stageVerdictZh: '真正的大后期分水岭！Lv.100 跨级压制 + 623.7 万血（普通版 15 倍），刚到 80 级没满魂/没完整 5 帕体系必翻车。',
-        mechanicsZh: '双阶段全屏星光轰炸，必须靠「觉醒默世鹿无敌盾光之雨」「毒流贝菈露洁(-80%敌攻)」或「双枯星龙轮切」打完输出窗并及时收球躲秒杀。',
+        stageVerdictZh: '真正的大后期分水岭！Lv.100 跨级压制 + 623.7 万血 + 55% 减伤（等效 1,386 万），通关后解锁【霸】奥沧鲸。',
+        mechanicsZh: '双阶段全屏星光轰炸，必须靠「觉醒默世鹿无敌盾光之雨」「毒流贝菈露洁(-80%敌攻)」或「双枯星龙恒稳态轮切」打完输出窗并及时收球躲秒杀。',
         externalChecklistZh: ENDGAME_SUPREME_EXTERNAL_CHECK,
         recommendedComps: [COMP_LEGEND_DEER_SHIELD, COMP_POISON_BELLANOIR, COMP_DUAL_WORLDTREE],
       },
       {
         key: 'supreme',
         labelZh: '【霸】灭星灾厄',
-        badgeZh: 'Lv.120 · 6433 万血 · 究极顶配',
+        badgeZh: 'Lv.120 · 单人 6,433 万血 · 终端15帕+破盾',
         bossLevel: 120,
         hpLabelZh: '6,433 万',
+        effectiveHpLabelZh: '1.43 亿',
+        damageReductionPct: 55,
+        attackMultPct: 350,
+        coopScaleNoteZh: APEX_DRAGON_SUPREME_COOP_NOTE,
+        encounterModeOverride: 'dual_arena',
+        armyPassivePreset: ['Deffence_up3', 'PAL_ALLAttack_up3', 'MutationPal_Immortal', 'Salvation'],
         minPalLevel: 80,
         minDpsStar: 4,
-        minDpsIv: 95,
+        minDpsIv: 90,
         minCombatPassives: 4,
-        minRainbowCombatPassives: 3,
+        minRainbowCombatPassives: 2,
         minAwakeningTier: 1,
-        stageVerdictZh: '全游最高顶峰！Lv.120 + 6,433 万血（普通版 153 倍），严苛检验满魂、全 300 IV、全虹金词条、觉醒与究极 5 帕体系配合。',
-        mechanicsZh: '任何失误即融化：全队 4★ 满魂 + 毒箭配合吓丝妮 -80% 敌攻防秒杀 + 艾基鲁迦 80% 护盾保 30 层不断，按节奏瞬移放光之雨/双枯星龙轮切斩杀。',
-        externalChecklistZh: ENDGAME_SUPREME_EXTERNAL_CHECK,
-        recommendedComps: [COMP_DUAL_WORLDTREE, COMP_LEGEND_DEER_SHIELD, COMP_POISON_BELLANOIR],
+        minRaidReadyCount: 14,
+        stageVerdictZh: '全游最高顶峰（通关【霸】奥沧鲸解锁）！单人 Lv.120 实机 6,433 万血 + 55% 减伤（等效 1.43 亿），严苛检验「终端 2 批 15 帕轮换军团 + 30 秒属性破盾队 + 随身骑乘盾/复活保命队」；2~4 人开黑血量仅 +5%~+15%，组队收益极大。',
+        mechanicsZh: '血量节点会展开 30 秒属性护盾（未击破直接团灭，必须用竞技场终端一键切克制属性破盾队！）；常规阶段用 2 批 15 只满配默世鹿/高耐军团吃「光之雨 + 启示录 + 沙尘暴 + 缠根牢狱」靠终端收放刷新 CD 狂轰，随身带默世鹿/枯星龙 + 艾基鲁迦 + 达鼠泥防暴毙。',
+        externalChecklistZh: ENDGAME_SUPREME_DRAGON_EXTERNAL_CHECK,
+        recommendedComps: [COMP_SUPREME_DRAGON_SURVIVAL, COMP_LEGEND_DEER_SHIELD, COMP_DUAL_WORLDTREE],
+        recommendedArmySpecies: [
+          { speciesId: 'LegendDeer', tagZh: '双批15帕默世鹿轮换·光之雨+启示录' },
+          { speciesId: 'WorldTreeDragon', tagZh: '200三维恒稳态高耐军团' },
+          { speciesId: 'BlackCentaur', tagZh: '高攻暗骑·启示录/沙尘暴破血' },
+          { speciesId: 'IceHorse', tagZh: '唤冬兽大范围多段冰域' },
+          { speciesId: 'NightLady_Dark', tagZh: '高攻暗系补爆发' },
+        ],
       },
     ],
   },

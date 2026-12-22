@@ -16,8 +16,18 @@ export const BREEDING_PRESET_CAT_EN: Record<BreedingPresetCategory, string> = {
 export const BREEDING_PRESET_EN: Record<string, { label: string; roleTag: string; tip: string }> = {
   combat_world_tree_dragon: {
     label: 'Endgame Apex · Astralym',
-    roleTag: '200 Stats · Dual World Tree',
-    tip: '1.0/1.1 stat ceiling (200/200/200; cannot be hatched via breeding—two Astralyms hatch Aegidron). Obtain via World Tree Rebirth exchange and apply passives using relic implants & Surgery Table chips.',
+    roleTag: '200 Stats · Homeostasis',
+    tip: '1.0/1.1 stat ceiling (200/200/200; cannot breed directly—two Astralyms hatch Aegidron). Keep its exclusive Homeostasis (+1000% Pal HP regen & mounted immunity to non-lethal hits), adding Demon God, Diamond Body, and Serenity via relics & Surgery Table.',
+  },
+  combat_legend_deer_army: {
+    label: 'Supreme Army · Hartalis',
+    roleTag: 'Light Rain + Apocalypse · Tanky',
+    tip: 'Core 15-Pal arena rotation carry vs Supreme Astralym! Skip glass-cannon Double-Edged Blade (-30% DEF) on base armies—run Diamond Body, Demon God, Immortal, and Savior with Light Rain, Apocalypse, and Sand Twister / Circle Vine.',
+  },
+  combat_ice_horse: {
+    label: 'Ice Multi-Hit · Frostallion',
+    roleTag: 'Wide Ice AoE · Freeze Mount',
+    tip: '140/140/120 stats with huge multi-hit coverage (Absolute Frost, Crystal Wing, Double Blizzard Spike; Frostallion × Frostallion only). Mounted Icy Steed adds Ice +40% and 2–6 Freeze buildup per hit (plus Lv.7 Cooling).',
   },
   combat_wing_golem_fire: {
     label: 'Iron Guard · Knocklem Ignis',
@@ -172,7 +182,12 @@ export const BREEDING_PRESET_EN: Record<string, { label: string; roleTag: string
   support_orserk_stack: {
     label: 'Pal Stacker · Orserk',
     roleTag: 'Partner ATK/DEF +150%',
-    tip: 'Bullets stack up to 30 hits for +150% ATK & DEF on active Pals. Keep pure survival passives (Guardian Aegis, Diamond Body, Mutant, Stronghold Strategist).',
+    tip: 'Bullets or Terraprisma hits stack up to 30 for +150% ATK & DEF on active Pals. Keep pure survival passives (Guardian Aegis, Diamond Body, Mutant, Stronghold Strategist).',
+  },
+  support_leaf_momonga: {
+    label: 'Supreme Revive · Herbil',
+    roleTag: 'Auto-Revive 60% HP',
+    tip: 'Supreme arena lifesaver: automatically revives a downed player at 30–60% max HP while in party! Condense to 4★ with pure defensive passives.',
   },
 };
 
@@ -180,6 +195,18 @@ export const SKILL_META_EN: Record<string, { badge: string; verdict: string }> =
   HolyBlast: {
     badge: 'T0 Fruit',
     verdict: 'Universal nuke: huge multi-hit light pillars under the target. Shreds giant and raid bosses with extreme reliability.',
+  },
+  Apocalypse: {
+    badge: 'T0 · Giant / Supreme',
+    verdict: '1.1 Supreme boss shredder: spawns multiple homing dark tornadoes around the target so giant hitboxes (Panthalus & Astralym) eat every tick. Staple on Hartalis and arena armies.',
+  },
+  SandTwister: {
+    badge: 'T0 · Giant / Supreme',
+    verdict: 'Earth P500 multi-hit tornado: lands full tick chains on massive bosses, forming the 1.1 Supreme army trio alongside Apocalypse and Circle Vine.',
+  },
+  RootLance: {
+    badge: 'T0 · Giant / Supreme',
+    verdict: '16s Grass wide-area multi-hit vines with Ivy-Cling synergy. Pairs with Light Rain, Apocalypse, and Sand Twister for nonstop Supreme Astralym army cycles.',
   },
   FlameFunnel: {
     badge: 'T0 Fruit',
@@ -190,8 +217,8 @@ export const SKILL_META_EN: Record<string, { badge: string; verdict: string }> =
     verdict: '8s cooldown staple: instant fan blades that smoothly fill gaps between ultimates so Pal AI never stalls.',
   },
   IceAge: {
-    badge: 'T0 Fruit',
-    verdict: 'Massive Ice multi-hit spike field mirroring Holy Blast. Essential against Dragon and giant bosses.',
+    badge: 'T0 · Wide Ice Multi-Hit',
+    verdict: 'Massive Ice multi-hit spike field mirroring Holy Blast. Shreds giant hitboxes and Dragon bosses on Frostallion and Ice raid squads.',
   },
   Psychokinesis: {
     badge: 'T0 Fruit',
@@ -414,6 +441,10 @@ export const TEAM_TRACK_EN: Record<TeamTrack, { label: string; desc: string }> =
     label: 'Pal-DPS Track',
     desc: 'Drops personal player damage to maximize carry Pal power and keep stacks alive.',
   },
+  arena_survive: {
+    label: 'Supreme Survival',
+    desc: 'Arena Palbox 15-Pal armies carry the DPS while your 5-Pal personal squad keeps you alive, dodges tsunamis, and swaps breaker waves.',
+  },
 };
 
 export const DROP_BOOST_EN: Record<string, { label: string; boost: string; note: string }> = {
@@ -596,6 +627,97 @@ export const TEAM_PRESET_EN: Record<string, TeamPresetEnEntry> = {
       },
     ],
   },
+  pal_legend_deer_shield: {
+    trackLabel: 'Pal-DPS',
+    shortLabel: 'Awakened Hartalis',
+    title: 'Hartalis · 1.1 Barrier Light Rain & Apocalypse Squad',
+    archetypeTag: '4 Core + 1 Flex',
+    mathTag: 'Invulnerable Shield · Light Rain + Apocalypse',
+    mathSummary: 'Mounted Sacred Shield blocks all attacks while unleashing Light Rain (P800), Apocalypse (multi-hit dark tornadoes), and Circle Vine / Sand Twister. Mass-breeding 2 waves of 15 Hartalis also anchors Supreme Astralym arena Palbox rotations.',
+    summary: 'The safest 1.1 endgame Pal carry for Hard/Supreme Astralym and giant bosses—and the #1 mass-breed template for arena Palbox cooldown-reset armies.',
+    rotation: 'Build Orserk 30 stacks via Terraprisma/guns + Poison Arrow for Bakemi -80% boss ATK → mount Hartalis with Sacred Shield, drop Light Rain + Apocalypse + Circle Vine → evade bursts and repeat.',
+    caveat: 'Use Double-Edged Blade for manual speedruns, but stick to Diamond Body + Demon God + Immortal + Savior on 15-Pal arena armies so AoE blasts never wipe the squad.',
+    members: [
+      { roleLabel: 'Main Carry · Shield + Light Rain', why: 'Mounted Sacred Shield blocks all attacks with triple jump; Light Rain + Apocalypse + Circle Vine shred giant hitboxes.' },
+      { roleLabel: 'Stacker · +150% ATK/DEF', why: 'Terraprisma or gunfire effortlessly builds 30 stacks (+150% active Pal ATK & DEF).' },
+      { roleLabel: 'Shield · 80% DR', why: 'Cuts shield recharge delay 60% and damage taken 80% during dismount windows.' },
+      { roleLabel: 'Safety God · ATK -80%', why: 'Poison Arrows trigger -80% boss attack, preventing sudden endgame wipes.' },
+      {
+        roleLabel: 'Flex CD / Revive / Berserk',
+        why: 'Defaults to Lapure for faster cycles; flex to Herbil auto-revive for max safety.',
+        flexTitle: 'CD / Revive / Berserk / Neutral',
+        flexOptions: {
+          SleeveRabbit: { tag: 'CD -50%', why: 'Cuts Partner Skill cooldowns by 10–50% for faster shield & burst cycles.' },
+          LeafMomonga: { tag: 'Revive 60%', why: 'Auto-revives downed player at 30–60% HP for ultimate run protection.' },
+          WhiteDeer_Dark: { tag: 'Pal +80%', why: '+40–80% active Pal ATK offset by Immortal lifesteal for speedruns.' },
+          WoolFox: { tag: 'Neutral +30%', why: 'Unconditional +15–30% Neutral damage for Light Rain & Purifying Light.' },
+        },
+      },
+    ],
+  },
+  pal_dual_worldtree_dragon: {
+    trackLabel: 'Pal-DPS',
+    shortLabel: 'Dual Astralym Swap',
+    title: 'Dual Astralym · 1.1 Homeostasis Mounted Immunity Squad',
+    archetypeTag: '4 Core + 1 Flex',
+    mathTag: '200 Stat Ceiling · Non-Lethal Immunity',
+    mathSummary: 'Astralym brings 200/200/200 stats, zero elemental weakness, and exclusive Homeostasis (+1000% Pal HP regen & mounted immunity to non-instant-kill attacks). Alternating two maxed Astralyms chains Hyper Blazar, Cascade Shower, and Apocalypse nonstop.',
+    summary: 'Ultimate post-story powerhouse after hatching two max-soul Astralyms—near-immortal aerial combat with zero status ailments.',
+    rotation: 'Stack Orserk 30 hits with Terraprisma/rifle → mount Astralym #1 for Hyper Blazar + Apocalypse + fusion blast → swap instantly to #2 to stay mounted and invincible.',
+    caveat: 'Cannot breed directly (two Astralyms hatch Aegidron)—obtain via story/World Tree exchange and keep its exclusive Homeostasis passive intact.',
+    members: [
+      { roleLabel: 'Main Mount · Homeostasis #1', why: '200 stats + Homeostasis (+1000% regen & mounted immunity); Hyper Blazar + Cascade Shower + Apocalypse melt giant targets.' },
+      {
+        roleLabel: 'Swap Carry · Homeostasis #2',
+        why: 'Swap immediately when #1 enters cooldown; use Awakened Hartalis as placeholder if you only have 1.',
+        flexTitle: 'Astralym #2 vs Hartalis',
+        flexOptions: {
+          WorldTreeDragon: { tag: 'Astralym #2', why: 'Two maxed Astralyms chain fusion ultimates with zero downtime.' },
+          LegendDeer: { tag: 'Hartalis Sub', why: 'Use Awakened Hartalis as #2 invulnerable mount until your second Astralym is ready.' },
+        },
+      },
+      { roleLabel: 'Stacker · +150% ATK/DEF', why: 'Terraprisma/gunfire holds 30 stacks to amplify 200 base attack.' },
+      { roleLabel: 'Shield · 80% DR', why: 'Protects dismount/swap transitions so 30 stacks never reset.' },
+      {
+        roleLabel: 'Flex Debuff / Revive / Berserk',
+        why: 'Slot Bakemi for safety, Herbil against lethal hits, or Celesdir Noct for free +80% ATK.',
+        flexTitle: 'Boss ATK -80% / Revive / Berserk',
+        flexOptions: {
+          OniGhostGirl: { tag: 'ATK -80%', why: 'Poison Arrows cut boss attack 80%, shielding both you and arena armies.' },
+          LeafMomonga: { tag: 'Revive 60%', why: 'Auto-revives at 60% HP if caught by instant-kill mechanics.' },
+          WhiteDeer_Dark: { tag: 'Pal +80%', why: 'Homeostasis +1000% regen effortlessly shrugs off HP drain for a free +80% ATK!' },
+        },
+      },
+    ],
+  },
+  pal_frostallion_ice: {
+    trackLabel: 'Pal-DPS',
+    shortLabel: 'Frostallion Ice AoE',
+    title: 'Frostallion · Wide-Coverage Multi-Hit Ice & Freeze Squad',
+    archetypeTag: '4 Core + 1 Flex',
+    mathTag: 'Giant Ice Multi-Hit · Ice +30%/+40% + Freeze',
+    mathSummary: 'Frostallion (140/140/120) hits giant boss hitboxes repeatedly with Absolute Frost (P700), Crystal Wing (P700, dash-cancelable), and Double Blizzard Spike (P700). 1.1 Icy Steed also adds mounted Ice +40% and 2–6 Freeze buildup per hit—stacked with Foxcicle (+30%), Moldron Cryst (+40% Ice counter), and Orserk (+150%).',
+    summary: 'Top-tier 1.1 Ice multi-hit & freeze-interrupt team shredding Dragon bosses (Jetragon, Xenolord, Axel, Cangli) and giant hitboxes.',
+    rotation: 'Mount Frostallion and fire multi-pellet/Terraprisma hits to simultaneously build Orserk 30 stacks and Freeze procs → punish frozen interrupt windows with Absolute Frost + Crystal Wing + Double Blizzard Spike / Apocalypse.',
+    caveat: 'Only Frostallion × Frostallion inherits Frostallion passives; against non-Dragon giant bosses, swap Double Blizzard Spike to Apocalypse or Holy Blast for even denser multi-hit coverage.',
+    members: [
+      { roleLabel: 'Main Carry · Wide Ice / Freeze', why: 'Massive multi-hit coverage (Absolute Frost, Crystal Wing, Double Blizzard Spike) + 1.1 mounted Ice +40% & per-hit Freeze buildup (plus Lv.7 Cooling).' },
+      { roleLabel: 'Aura · Ice ATK +30%', why: 'Unconditional +15–30% Ice Pal ATK while in party.' },
+      { roleLabel: 'Counter · Ice DMG +40%', why: 'Boosts player & Pal Ice damage vs Dragons by +25–40%.' },
+      { roleLabel: 'Stacker · +150% ATK/DEF', why: 'Mounted gunfire/Terraprisma builds 30 stacks alongside Freeze buildup.' },
+      {
+        roleLabel: 'Flex Shield / Wet-Freeze / Sub',
+        why: 'Keep Silvegis for safety, Elgrove Cryst for instant Wet-Freeze locks, or Bastigor as Ice sub-DPS.',
+        flexTitle: 'Shield / Wet-Freeze / Ice Sub / Berserk',
+        flexOptions: {
+          WhiteShieldDragon: { tag: 'Shield 80%', why: '65–80% shield DR keeps you safe during mounted trades.' },
+          GrassMinotaur_Ice: { tag: 'Wet Freeze', why: '1-hit freezes any Wet enemy—pairs with Water skills for nonstop crowd control!' },
+          SnowTigerBeastMan: { tag: 'Bastigor Sub', why: 'Rotates in with Absolute Frost & Apocalypse while Frostallion cools down.' },
+          WhiteDeer_Dark: { tag: 'Pal +80%', why: '+80% active Pal ATK for pure Dragon speed-clearing.' },
+        },
+      },
+    ],
+  },
   pal_wing_golem_fire: {
     trackLabel: 'Pal-DPS',
     shortLabel: 'Knocklem Ignis Iron',
@@ -705,23 +827,67 @@ export const TEAM_PRESET_EN: Record<string, TeamPresetEnEntry> = {
       },
     ],
   },
+  arena_supreme_survival: {
+    trackLabel: 'Supreme Survival',
+    shortLabel: 'Supreme Arena Survival',
+    title: 'Dual Supreme Arenas · 5-Pal Survival & Mechanics Squad',
+    archetypeTag: '3 Core Survival + 2 Flex',
+    mathTag: 'Shield 80% DR · Auto-Revive 60% · 15-Pal Army DPS',
+    mathSummary: 'Both Supreme Panthalus (48.65M solo) and Supreme Astralym (64.33M solo / 55% DR) feature built-in Arena Palboxes. Let rotating 15-Pal armies & barrier breakers handle the DPS race while this personal party guarantees zero player deaths.',
+    summary: 'Purpose-built personal survival party for 1.1 Supreme arenas: Silvegis 80% shield + Herbil 60% auto-revive + invulnerable mount, with 2 flex slots switching between Panthalus tsunamis and Astralym barrier swaps.',
+    rotation: 'Deploy Wave 1 (15 Pals with Apocalypse / Sand Twister / Circle Vine / Light Rain) at the Arena Palbox → ride Hartalis/Astralym or glide tsunamis with Hangyu Cryst → hot-swap Wave 2 or your 30s elemental breaker crew safely.',
+    caveat: 'Condense Herbil to 4★ for max 60% auto-revive HP. Co-op 2–4 players only adds +5% to +15% boss HP—bringing this survival kit in 4-player co-op makes Supreme clears dramatically smoother.',
+    members: [
+      { roleLabel: 'Core Shield · 80% DR', why: 'Cuts shield recharge delay 60% and damage taken 80% while opening the Arena Palbox to swap waves.' },
+      { roleLabel: 'Revive Core · 60% Auto-Revive', why: 'Herbil automatically revives a downed player at 30–60% max HP—saves 10-minute Supreme attempts.' },
+      {
+        roleLabel: 'Invulnerable Mount · Shield',
+        why: 'Ride Hartalis Sacred Shield or swap to Astralym Homeostasis non-lethal immunity.',
+        flexTitle: 'Hartalis Shield vs Astralym Immunity',
+        flexOptions: {
+          LegendDeer: { tag: 'Hartalis', why: 'Sacred Shield blocks all hits while chipping with Light Rain & Apocalypse.' },
+          WorldTreeDragon: { tag: 'Astralym', why: 'Homeostasis nullifies non-instant-kill hits while flying across the arena.' },
+        },
+      },
+      {
+        roleLabel: 'Flex Mobility · Tsunami / Air',
+        why: 'Defaults to Hangyu Cryst upward glide for Panthalus tsunamis; swap to fast flyer for Astralym.',
+        flexTitle: 'Panthalus Tsunami vs Astralym Flyer',
+        flexOptions: {
+          WindChimes_Ice: { tag: 'Tsunami Lift', why: 'Rises gently while gliding—effortlessly clears Panthalus\'s 5 tsunami waves.' },
+          HadesBird_Electric: { tag: 'Elec Flyer', why: 'Fast flight back to the Arena Palbox plus ranged Electric chip.' },
+          JetDragon: { tag: 'Fastest Jet', why: 'Fastest dash to the Arena Palbox when Astralym starts its 30s barrier.' },
+        },
+      },
+      {
+        roleLabel: 'Flex Tech · Debuff / 2nd Revive',
+        why: 'Slot Bakemi to protect your 15-Pal army, a second Herbil for double revive, or Frostallion.',
+        flexTitle: 'Boss ATK -80% / 2× Revive / Ice Control',
+        flexOptions: {
+          OniGhostGirl: { tag: 'ATK -80%', why: 'Poison Arrows cut Supreme boss damage so your 15-Pal wave stays alive longer.' },
+          LeafMomonga: { tag: '2nd Herbil', why: 'Double auto-revive safety net for high-pressure solo clears.' },
+          IceHorse: { tag: 'Ice Multi-Hit', why: 'Adds wide-coverage Absolute Frost & freeze-interrupt pressure.' },
+        },
+      },
+    ],
+  },
 };
 
 export const ENDGAME_CAT_EN: Record<EndgameBattleCategory, { label: string; modeTag: string; desc: string }> = {
   tower_hard: {
     label: 'Hard Towers',
     modeTag: '5-Pal Party · 10-Min Timer',
-    desc: 'Lv.72–80 Hard Tower Bosses (460K–570K HP). Fresh Lv.80 players with a solid elemental 5-Pal team can clear them one by one for Legendary schematics and Tower cosmetics.',
+    desc: 'Lv.72–80 Hard Tower Bosses (464K–570K solo HP · 75–90% DR · 800–1300% ATK; 2–4P scales 1.4–2.1×). Fresh Lv.80 elemental 5-Pal squads can clear them one by one.',
   },
   raid_slab: {
     label: 'Raid Slabs',
     modeTag: '15-Pal Base Army · Altar',
-    desc: 'Base Summoning Altar 15-Pal army battles. Normal slabs focus on elemental counters; Ultra slabs carry 80–91.5% damage reduction and 800–1300% ATK, demanding maxed endgame armies.',
+    desc: 'Base Summoning Altar 15-Pal army battles. Ultra slabs carry 80–91.5% DR and 800–1300% ATK—favor tanky Diamond Body + Demon God + Immortal armies over glass-cannon builds.',
   },
   world_endgame: {
     label: 'World Tree & Supreme',
-    modeTag: 'Story Normal vs Lv.100/120 Supreme',
-    desc: 'Panthalus and Astralym split into Normal story clears vs Hard (Lv.100) & Supreme (Lv.80/120, 48M–64M HP). Fresh Lv.80 clears Normal; Hard/Supreme demand fully souled, awakened endgame squads.',
+    modeTag: 'Normal 5-Pal vs Supreme 15+5 Dual-Track',
+    desc: 'Normal Panthalus & Astralym clear with 5 Pals; Supreme Panthalus (48.65M solo) & Supreme Astralym (Lv.120 · 64.33M solo · 55% DR = 143M eHP) feature built-in Arena Palboxes requiring a 15-Pal army + 5-Pal survival squad (2–4P co-op only adds +5–15% HP!).',
   },
 };
 
@@ -772,16 +938,55 @@ export const ENDGAME_COMP_EN: Record<string, { label: string; styleTag: string; 
     ],
   },
   comp_dual_worldtree: {
-    label: '1.1 Dual Astralym Swap (Endgame Apex)',
+    label: '1.1 Dual Astralym Homeostasis Swap',
     styleTag: 'Pal Carry Squad',
-    summary: 'After hatching two 4★ max-soul Astralyms, alternate ultimates nonstop to eliminate cooldown downtime.',
+    summary: 'Alternate two maxed Astralyms with Homeostasis (+1000% regen & mounted non-lethal immunity) and Apocalypse / Hyper Blazar bursts.',
     slotTags: ['Astralym #1', 'Astralym #2', '30-Stack +150%', '80% Shield DR', 'Boss ATK -80%'],
     slotNotes: [
-      '200 base stat ceiling; recall after Ult to swap to #2',
+      '200 stat ceiling; keep Homeostasis mounted immunity and swap after Ult',
       'Second maxed Astralym (or Awakened Hartalis placeholder)',
-      'Keeps 30 stacks active for dual-dragon nukes',
-      '80% shield DR protects stack uptime',
-      'Poison Arrows + Bakemi cuts Lv.100/120 burst',
+      'Terraprisma/rifle holds 30 stacks for dual-dragon nukes',
+      '80% shield DR protects swap windows',
+      'Poison Arrows + Bakemi (or Herbil auto-revive)',
+    ],
+  },
+  comp_frostallion_ice: {
+    label: 'Frostallion Wide Ice Multi-Hit (vs Dragon)',
+    styleTag: 'Pal Carry Squad',
+    summary: 'Wide-coverage Ice multi-hit (Absolute Frost, Crystal Wing, Double Blizzard Spike) plus mounted Ice +40% & per-hit Freeze interrupts.',
+    slotTags: ['Frostallion Carry', 'Ice +30% Aura', 'Ice Counter +40%', '30-Stack +150%', '80% Shield / Freeze'],
+    slotNotes: [
+      '140/140/120 stats; Absolute Frost + Crystal Wing + Double Blizzard Spike / Apocalypse',
+      'Unconditional +30% Ice Pal ATK',
+      '+40% Ice counter amp vs Dragon bosses',
+      'Mounted multi-pellet/Terraprisma builds Freeze & 30 stacks together',
+      'Silvegis shield (flex: Elgrove Cryst Wet-Freeze or Bastigor)',
+    ],
+  },
+  comp_supreme_whale_survival: {
+    label: 'Supreme Tsunami Survival Party (Pairs w/ 15-Pal Army)',
+    styleTag: 'Personal Survival Squad',
+    summary: 'Arena Palbox 15-Pal armies handle the 48.65M HP race; this personal 5-Pal kit survives all 5 tsunamis and hot-swaps waves safely.',
+    slotTags: ['80% Shield DR', '60% Auto-Revive', 'Tsunami Glide Lift', 'Air Palbox Mobility', 'Boss ATK -80%'],
+    slotNotes: [
+      '80% shield DR absorbs bubble barrages while swapping at the Palbox',
+      'Herbil auto-revives downed player at 30–60% HP',
+      'Hangyu Cryst upward glide clears all 5 tsunami waves cleanly',
+      'Fast flight back to Arena Palbox (or Astralym Homeostasis mount)',
+      'Poison Arrows + Bakemi protects army waves (flex: 2nd Herbil)',
+    ],
+  },
+  comp_supreme_dragon_survival: {
+    label: 'Supreme Astralym Mount-Shield & Revive Party',
+    styleTag: 'Personal Survival Squad',
+    summary: 'Rotating 15-Pal Hartalis/tank armies & 30s barrier breakers deal the 64.33M HP; this personal party guarantees zero player wipes.',
+    slotTags: ['Invuln Shield Mount', 'Homeostasis Mount', '80% Shield DR', '60% Auto-Revive', 'Boss ATK -80%'],
+    slotNotes: [
+      'Hartalis Sacred Shield blocks bombardments while dropping Light Rain / Apocalypse',
+      'Astralym Homeostasis nullifies non-lethal hits when dashing to Palbox',
+      '80% shield DR protects you while hot-swapping 30s barrier breaker waves',
+      'Herbil auto-revives downed player at 60% HP',
+      'Poison Arrows + Bakemi keeps your 15-Pal waves standing longer',
     ],
   },
   comp_whale_human_elec: {
@@ -902,6 +1107,16 @@ export const EXTERNAL_CHECK_EN: Record<string, string[]> = {
     'Gear Floor: Gold Ancient Armor + Ancient Shield + Legendary Plasma Cannon / Sky Assault Rifle',
     'Consumables & Habits: Mammorest Curry + Poison Arrows (for Bakemi -80% ATK) + recall during transitions',
   ],
+  supreme_whale: [
+    'Arena Palbox Waves: Pre-stage 15 starters + 15–30 max-soul backups (Diamond Body + Demon God + Immortal prevents wipes)',
+    'Giant Multi-Hit Fruits: Equip Apocalypse, Sand Twister, Circle Vine, Range Thunder, or Ice Age to hit the ~81K DPS bar',
+    'Tsunami & Co-op Bonus: Pack Revival Potions & Water resist for 5 tsunamis; 2–4P co-op only scales HP +5% to +15%',
+  ],
+  supreme_dragon: [
+    'Dual 15-Pal Arena Waves: Pre-load 2 waves of 15 maxed Hartalis/tank armies with Light Rain + Apocalypse + Sand Twister + Circle Vine to reset CDs at the Palbox',
+    '30-Second Elemental Barrier: Pre-build elemental breaker crews in your Palbox for instant batch swaps—failing to break the barrier wipes the arena',
+    'Solo vs Co-op Reality: Solo Lv.120 hits 64.33M HP (55% DR = 143M eHP); 2–4P co-op only adds +5% to +15% HP (73.98M at 4P)',
+  ],
   whale_normal: [
     'Key Item: Gather 4 Echo Bones and craft the Echo Flute at a workbench',
     'Weapons: Plasma Rifle / Plasma Cannon + Ancient Shield + Electric accessories',
@@ -920,6 +1135,8 @@ export interface EndgameBossEnEntry {
       label: string;
       badge: string;
       hpLabel: string;
+      effectiveHpLabel?: string;
+      coopScaleNote?: string;
       stageVerdict: string;
       mechanics: string;
       checklistKey: keyof typeof EXTERNAL_CHECK_EN;
@@ -1229,23 +1446,32 @@ export const ENDGAME_BOSS_EN: Record<string, EndgameBossEnEntry> = {
     shortName: 'Panthalus',
     fullName: 'Lord of the Sea · Panthalus (Water Air Battle)',
     location: 'Offshore Forgotten Island · Echo Flute',
-    rewardSummary: 'Normal: Unlocks Panthalus & World Tree crossing · Supreme: Endgame Prestige & Mats',
+    rewardSummary: 'Normal: Unlocks Panthalus & World Tree crossing · Supreme: Unlocks Supreme Astralym',
     tiers: {
       normal: {
         label: 'Normal · Gate Key',
         badge: 'Lv.70 · 353K HP',
         hpLabel: '353K',
-        stageVerdict: 'Required story key to cross into the World Tree (353K HP). Lv.68–70 Helzephyr Lux or Electric player-DPS clears.',
+        stageVerdict: 'Required story key to cross into the World Tree (353K HP, story-tuned vulnerability). Lv.68–70 Helzephyr Lux or Electric player-DPS clears.',
         mechanics: 'Pure Water sea/air battle (weak Electric only). Ride updrafts over water rings; locks at 1 HP for capture.',
         checklistKey: 'whale_normal',
       },
       supreme: {
         label: 'Supreme Endgame',
-        badge: 'Lv.80 · 48.65M HP · Late',
+        badge: 'Lv.80 · 48.65M Solo · 15+5 Dual-Track',
         hpLabel: '48.65M',
-        stageVerdict: 'True endgame DPS check! HP jumps 137× from 353K to 48.65M—requires maxed souls, stars, and rainbow passives.',
-        mechanics: 'Keep airborne with Legendary Plasma Cannon Electric-swap or maxed Helzephyr Lux air rotation.',
-        checklistKey: 'supreme',
+        effectiveHpLabel: '64.87M',
+        coopScaleNote: 'Solo 48.65M (1.00×) · 2–4P +5–15% (4P 55.95M, -71% DPS/player) · 5–8P 1.65–2.55×',
+        stageVerdict: 'Dual-track endgame race (unlocked after Hard Astralym)! 48.65M solo HP + 25% DR (64.87M eHP, ~81K DPS needed)—requires rotating 15-Pal Arena Palbox armies plus a 5-Pal tsunami survival party.',
+        mechanics: 'Open-sea arena with built-in Palbox and 5 HP-triggered tsunami waves. Field Electric or Apocalypse/Sand Twister/Circle Vine multi-hit armies; bring Silvegis + Herbil (auto-revive) + Hangyu Cryst (tsunami glide lift) in your personal squad.',
+        checklistKey: 'supreme_whale',
+        armyTags: {
+          HadesBird_Electric: 'Flying Elec wave (no swimming)',
+          ThunderBird: 'Flying Elec backup',
+          WorldTreeDragon: 'Flying 200-stat + Apocalypse',
+          IceHorse: 'Hovering Frostallion multi-hit',
+          LegendDeer: 'Hartalis Light Rain + fruits',
+        },
       },
     },
   },
@@ -1253,31 +1479,42 @@ export const ENDGAME_BOSS_EN: Record<string, EndgameBossEnEntry> = {
     shortName: 'Zenara · Astralym',
     fullName: 'Starfall / Supreme Calamity · Zenara & Astralym',
     location: 'Apex of the World Tree',
-    rewardSummary: 'Normal: Clears 1.1 story & Astralym hatching · Hard/Supreme: Ultimate certification',
+    rewardSummary: 'Normal: Astralym hatching · Hard: Unlocks Supreme Panthalus · Supreme: Ultimate mark',
     tiers: {
       normal: {
         label: 'Normal · Story',
         badge: 'Lv.80 · 420K HP',
         hpLabel: '420K',
-        stageVerdict: 'Fresh Lv.80 story clear (only 420K HP) that unlocks Astralym egg hatching!',
+        stageVerdict: 'Fresh Lv.80 story clear (only 420K HP, 0% DR) that unlocks Astralym egg hatching!',
         mechanics: 'Typeless boss with no elemental weakness (rely on raw burst & survivability). Clear telegraphs—recall Pals behind cover during phase transitions.',
         checklistKey: 'tower_hard',
       },
       hard: {
         label: 'Hard · Calamity',
-        badge: 'Lv.100 · 6.24M HP · Maxed',
+        badge: 'Lv.100 · 6.24M Solo · 55% DR',
         hpLabel: '6.24M',
-        stageVerdict: 'The real endgame divide! Lv.100 scaling and 15× HP (6.24M) wipe fresh Lv.80s lacking souls & synergy.',
-        mechanics: 'Full-screen star bombardments require Awakened Hartalis, Poison Bellanoir (-80% ATK), or Dual Astralym.',
+        effectiveHpLabel: '13.86M',
+        coopScaleNote: 'Solo 6.24M (1.00×) · 2–4P +5–15% (4P 7.17M) · 5–8P 1.65–2.55×',
+        stageVerdict: 'The real endgame divide! Lv.100 scaling, 6.24M HP + 55% DR (13.86M eHP). Clearing Hard unlocks Supreme Panthalus.',
+        mechanics: 'Full-screen star bombardments require Awakened Hartalis, Poison Bellanoir (-80% ATK), or Dual Homeostasis Astralym.',
         checklistKey: 'supreme',
       },
       supreme: {
         label: 'Supreme Calamity',
-        badge: 'Lv.120 · 64.33M HP · Apex',
+        badge: 'Lv.120 · 64.33M Solo · 15+5 & 30s Barrier',
         hpLabel: '64.33M',
-        stageVerdict: 'Absolute peak! Lv.120 & 64.33M HP (153× Normal)—tests maxed souls, 300 IVs, full rainbows, Awakening, and execution.',
-        mechanics: 'Zero margin for error: 4★ max souls, Poison Arrow + Bakemi (-80% ATK), and Silvegis 80% shield uptime.',
-        checklistKey: 'supreme',
+        effectiveHpLabel: '143M',
+        coopScaleNote: 'Solo 64.33M (1.00×) · 2–4P +5–15% (4P 73.98M, best co-op ROI) · 5–8P 1.65–2.55×',
+        stageVerdict: 'Absolute peak (unlocked after Supreme Panthalus)! Lv.120 & 64.33M solo HP + 55% DR (143M eHP)—demands 2 rotating 15-Pal arena armies, 30s barrier breakers, and personal revive/shield mounts. 2–4P co-op only adds +5–15% HP!',
+        mechanics: 'Must shatter 30-second elemental barriers via instant Palbox batch swaps or wipe. Cycle 2 waves of 15 Hartalis/tank armies (Light Rain + Apocalypse + Sand Twister + Circle Vine) to reset CDs while riding Hartalis/Astralym with Silvegis + Herbil.',
+        checklistKey: 'supreme_dragon',
+        armyTags: {
+          LegendDeer: 'Dual 15× Hartalis CD-reset wave',
+          WorldTreeDragon: '200-stat Homeostasis bulk',
+          BlackCentaur: 'Apocalypse / Sand Twister DPS',
+          IceHorse: 'Frostallion wide Ice multi-hit',
+          NightLady_Dark: 'High-ATK Dark burst',
+        },
       },
     },
   },
@@ -1307,20 +1544,20 @@ export const GUIDE_CAKE_EN: Record<string, { name: string; effect: string; useCa
 
 export const GUIDE_ELEMENT_RULE_EN: Record<PalElementType, string> = {
   Fire: 'Dual counter · Burn amp',
-  Water: 'Wet boosts Electric',
+  Water: 'Wet amps Electric / Freeze',
   Electricity: 'Core vs Panthalus',
-  Earth: 'Rayne, Volcano & Ryu P2',
-  Leaf: 'Tangle burst combos',
-  Ice: 'Jetragon & Xenolord',
+  Earth: 'Sand Twister giant multi-hit',
+  Leaf: 'Circle Vine giant staple',
+  Ice: 'Frostallion wide multi-hit',
   Dragon: 'Victor, Saya & Libero P1',
-  Dark: 'Paladius & Astralym',
-  Normal: 'Holy Blast / Air Blade T0',
+  Dark: 'Apocalypse giant-boss shredder',
+  Normal: 'Holy Blast / Light Rain T0',
 };
 
 export const GUIDE_ARCHETYPES_EN = [
   {
     title: 'Player-DPS Element-Swap',
-    badge: 'General / Panthalus / Towers',
+    badge: 'General / Towers / Solo',
     points: [
       'Core: Solenne (+80%) + Gobfin & Ignis (+40%) = +120% player ATK',
       'Flex slots 4 & 5: +50% converter + +40% counter (or Frostplume reload)',
@@ -1328,21 +1565,21 @@ export const GUIDE_ARCHETYPES_EN = [
     ],
   },
   {
-    title: '1.1 Poison Bellanoir Libero',
-    badge: 'Astralym / Endgame Raids',
+    title: '1.1 Poison Bellanoir / Frostallion Ice',
+    badge: 'Hard Astralym / Dragon Bosses',
     points: [
-      'Poison Arrows + Bakemi (-80% boss ATK) + Prixter (+65% Poison DMG)',
-      'Lapure halves Partner Skill CD for nonstop 2.5× Nightmare Bloom',
-      'Pure DEF supports; tap-fire to hold Orserk 30 stacks (+150%)',
+      'Poison Arrows + Bakemi (-80% boss ATK) + Prixter (+65% Poison DMG) + Lapure (-50% CD)',
+      'Frostallion wide Ice multi-hit (Absolute Frost / Crystal Wing) + mounted per-hit Freeze',
+      'Pure DEF supports; Terraprisma / guns hold Orserk 30 stacks (+150%) effortlessly',
     ],
   },
   {
-    title: 'Knocklem Ignis / Awakened Hartalis',
-    badge: 'Comfiest Solo / Astralym Clear',
+    title: 'Hartalis Army / Astralym / Supreme Survival',
+    badge: '15+5 Supreme Dual-Track',
     points: [
-      'Knocklem Ignis self-buffs +210% ATK/DEF with Immortal sustain',
-      'Awakened Hartalis teleports in with Light Rain + invulnerable barrier',
-      'Keep Silvegis (80% shield DR) in slot 5 to protect 30-stack uptime',
+      'Supreme bosses use built-in Arena Palboxes: cycle 2 waves of 15 Hartalis / tank armies',
+      'Giant-boss fruit trio: Apocalypse + Sand Twister + Circle Vine (Diamond Body prevents wipes)',
+      'Personal survival core: Silvegis (80% shield) + Herbil (60% auto-revive) + Homeostasis mount',
     ],
   },
 ];
@@ -1568,42 +1805,51 @@ export const GUIDE_STAGE_EN: Record<string, GuideStageEnEntry> = {
     stageCode: 'Stage 6',
     levelRange: 'Endgame Lv.80+',
     shortTitle: 'Ultra Slabs & Supreme',
-    title: 'True Endgame · Ultra Slabs, Lv.100 Hard Astralym & Dual Supremes',
-    goalLine: 'Milestone: Ultra Slab 15-Pal armies, Lv.100/120 Astralym, and Supreme Panthalus cleared',
+    title: 'True Endgame · Ultra Slabs, Lv.100 Hard & Dual Supremes (15+5)',
+    goalLine: 'Milestone: Ultra Slabs → Hard Astralym → Supreme Panthalus → Supreme Astralym (15-Pal Arena + 30s Barrier)',
     actions: [
-      { title: 'Max +60% Souls · 300 IVs · 4★ · Awakening', cue: 'Huge gap between fresh Lv.80 and maxed endgame—purge all trap skills', jumpLabel: 'Audit' },
-      { title: 'Field 15+15 max-soul army for Ultra Slabs', cue: '91% DR & 800–1300% ATK demand two full 4★ waves' },
-      { title: 'Clear Lv.100 Hard & Lv.120 Supreme Astralym', cue: '6.24M → 64.33M HP via Hartalis, Poison Bellanoir, or Dual Astralym' },
-      { title: 'Defeat Supreme Panthalus (48.65M HP)', cue: 'Legendary Plasma Cannon Electric-swap or maxed Helzephyr Lux air battle', jumpLabel: 'Overview' },
+      { title: 'Max +60% Souls · 300 IVs + Giant-Boss Fruits', cue: 'Farm Apocalypse, Sand Twister, Circle Vine & Holy Blast; run Diamond Body + Demon God + Immortal on armies', jumpLabel: 'Audit' },
+      { title: 'Clear Ultra Slabs & Hard Astralym (Lv.100 · 6.24M)', cue: '55% DR (13.86M eHP); clearing Hard Astralym unlocks Supreme Panthalus' },
+      { title: 'Clear Supreme Panthalus (48.65M) to unlock Supreme Astralym', cue: '15-Pal Arena Palbox waves + personal Silvegis / Herbil revive / Hangyu Cryst tsunami glide' },
+      { title: 'Conquer Supreme Astralym (Lv.120 · 64.33M · 30s Barrier)', cue: 'Dual 15× Hartalis CD-reset waves + 30s barrier breaker swaps; 2–4P co-op only adds +5–15% HP', jumpLabel: 'Overview' },
     ],
-    keyPals: ['Core vs Hard/Supreme Astralym', 'Dual-swap 200-stat carry', 'Poison burst carry', 'Boss ATK -80% safety god'],
+    keyPals: ['Dual 15× Supreme army carry (tanky passives)', 'Homeostasis non-lethal mount & 200-stat carry', 'Wide Ice multi-hit + per-hit Freeze (Cooling 7)', '60% auto-revive lifesaver for Supreme arenas'],
     bosses: {
       boss_ultra_slabs: {
         name: 'Ultra Raid Slabs (Libero / Ryu / Xenolord / Hartalis)',
-        levelLabel: 'Lv.80 · 1.95M–2.56M HP · 80–91.5% DR',
+        levelLabel: 'Lv.80 · 1.95M–2.56M Solo HP · 80–91.5% DR',
         location: 'Dedicated Raid Base (15 + 15–30 Backups)',
         gear: ['Legendary Plasma Rifle', 'Multi-Guided Missile', 'Gold Ancient Armor'],
-        palTags: { SnowTigerBeastMan: 'Ice vs Xeno/Ryu', KingBahamut_Dragon: 'Drgn/Fire vs Libero', NightLady_Dark: 'Dark vs Hartalis', KingWhale: 'Base air turret' },
-        tactics: ['91% DR + 800–1300% ATK wipes un-souled teams instantly. Every starter needs 4★ + max souls + lifesteal.', 'Use Holy Blast / Flame Funnel / Ice Age fruits only—strip all charge beams and Implode.'],
+        palTags: { SnowTigerBeastMan: 'Ice vs Xeno/Ryu', IceHorse: 'Wide Ice multi-hit', KingBahamut_Dragon: 'Drgn/Fire vs Libero', NightLady_Dark: 'Dark vs Hartalis' },
+        tactics: ['At 800–1300% ATK, avoid glass-cannon Double-Edged Blade (-30% DEF) on base armies—run Diamond Body + Demon God + Immortal.', 'Equip Apocalypse / Sand Twister / Circle Vine / Holy Blast / Ice Age and purge trap skills.'],
         reward: 'Top-tier raid eggs · IV Fruits · Ancient Cores',
       },
-      boss_supreme_dragon: {
-        name: 'Hard (Lv.100) & Supreme Calamity · Astralym',
-        levelLabel: 'Lv.100 (6.24M) → Lv.120 (64.33M HP)',
-        location: 'Apex of the World Tree (Endgame 5-Pal)',
+      boss_hard_dragon: {
+        name: 'Hard Calamity · Zenara & Astralym (Supreme Key)',
+        levelLabel: 'Lv.100 · 6.24M Solo HP · 55% DR (13.86M eHP)',
+        location: 'Apex of the World Tree (5-Pal · 2–4P +5–15% HP)',
         gear: ['Legendary Plasma Rifle', 'Poison Arrows (-80% ATK)', 'Gold Ancient Armor', 'DEF/HP Pendant'],
-        palTags: { LegendDeer: 'Awakened Light Rain', WorldTreeDragon: 'Dual Astralym swap', NightLady_Dark: 'Poison burst carry', OniGhostGirl: 'Boss ATK -80%', WhiteShieldDragon: '80% shield DR' },
-        tactics: ['Hard (6.24M) is 15× Normal; Supreme (64.33M) is 153×! Full 4★ max-soul rainbow teams only.', 'Three proven clears: Awakened Hartalis Light Rain, Poison Bellanoir + Bakemi, or Dual Astralym swap.'],
-        reward: '1.1 Ultimate Difficulty Completion Mark',
+        palTags: { LegendDeer: 'Awakened Light Rain', WorldTreeDragon: 'Dual Homeostasis', NightLady_Dark: 'Poison burst carry', OniGhostGirl: 'Boss ATK -80%', WhiteShieldDragon: '80% shield DR' },
+        tactics: ['15× Normal HP with 55% DR (500% ATK)—clearing Hard Astralym unlocks Supreme Panthalus!', 'Three proven clears: Awakened Hartalis Light Rain + Apocalypse, Poison Bellanoir + Bakemi, or Dual Homeostasis Astralym.'],
+        reward: 'Unlocks Supreme Panthalus · Apex 5-Pal certification',
       },
       boss_supreme_whale: {
-        name: 'Supreme Lord of the Sea · Panthalus',
-        levelLabel: 'Lv.80 · 48.65M HP (Water Air Endgame)',
-        location: 'Sea/Air Endgame (137× Normal HP)',
+        name: 'Supreme Lord of the Sea · Panthalus (Unlocks Supreme Astralym)',
+        levelLabel: 'Lv.80 · 48.65M Solo HP · 25% DR (64.87M eHP)',
+        location: 'Sea/Air Arena (Built-in 15-Pal Palbox + 5-Pal Survival)',
         gear: ['Legendary Plasma Cannon', 'Sky Assault Rifle', 'Gold Ancient Armor', 'Electric Charm'],
-        palTags: { HadesBird_Electric: 'Air Elec carry', ScorpionMan_Electric: 'Elec convert +50%', Kirin: 'Elec +40%', MonochromeQueen: 'Solenne +80%', WhiteShieldDragon: '80% shield' },
-        tactics: ['48.65M HP demands nonstop DPS—never use grounded Pals. Kite on Helzephyr Lux or swap Electric with Plasma Cannon.', 'Ride updrafts over twin water rings, eat Mammorest Curry, and rotate recalls cleanly.'],
-        reward: 'Supreme sea-air prestige & endgame materials',
+        palTags: { HadesBird_Electric: '15-Pal flying Elec wave', ThunderBird: 'Flying Elec sub', WhiteShieldDragon: '80% shield DR', LeafMomonga: '60% auto-revive', WindChimes_Ice: 'Tsunami glide lift' },
+        tactics: ['10-min timer needs ~81K DPS—hot-swap 15-Pal flying Electric / multi-hit armies at the built-in Arena Palbox (grounded Pals swim & stall in open water).', 'Keep Silvegis + Herbil (auto-revive) + Hangyu Cryst (tsunami lift) in your personal squad; 2–4P co-op only adds +5–15% HP!'],
+        reward: 'Unlocks Supreme Astralym · Endgame Sea-Air Prestige',
+      },
+      boss_supreme_dragon: {
+        name: 'Supreme Calamity · Zenara & Astralym (Final Peak)',
+        levelLabel: 'Lv.120 · 64.33M Solo HP · 55% DR (143M eHP)',
+        location: 'World Tree Arena (Dual 15-Pal Waves + 30s Barrier + 5-Pal Survival)',
+        gear: ['Legendary Plasma Rifle', 'Poison Arrows (Army Safety)', 'Gold Ancient Armor', 'DEF/HP Pendant'],
+        palTags: { LegendDeer: 'Dual 15× Hartalis', WorldTreeDragon: 'Homeostasis mount/army', IceHorse: 'Wide Ice multi-hit', WhiteShieldDragon: '80% shield DR', LeafMomonga: '60% auto-revive' },
+        tactics: ['Core wipe check: 30-second elemental barriers—pre-stage counter breaker crews in the Palbox for instant batch swaps!', 'Cycle 2 waves of 15 maxed Hartalis/tank armies (Light Rain + Apocalypse + Sand Twister + Circle Vine) to reset CDs; 2–4P co-op only adds +5–15% HP (73.98M at 4P).'],
+        reward: '1.1 Ultimate Difficulty Completion Mark',
       },
     },
   },
