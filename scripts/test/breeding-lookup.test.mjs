@@ -408,8 +408,8 @@ test('TEAM_PRESETS: 所有 5 帕毕业配队的物种、词条、主动技与异
   assert.deepEqual(kingWhaleBoss?.bossElements, ['Water'], '奥沧鲸实机应为纯水属性');
   assert.deepEqual(kingWhaleBoss?.counterElements, ['Electricity'], '奥沧鲸实机应仅弱雷属性');
   const worldTreeBoss = gameData.supremeBosses.find((b) => b.id === 'Supreme_WorldTreeDragon');
-  assert.deepEqual(worldTreeBoss?.bossElements, ['Normal'], '枯星龙实机应为无属性');
-  assert.deepEqual(worldTreeBoss?.counterElements, ['Dark'], '枯星龙实机应弱暗属性');
+  assert.deepEqual(worldTreeBoss?.bossElements, [], '枯星龙实机应为无元素（Typeless）');
+  assert.deepEqual(worldTreeBoss?.counterElements, [], '枯星龙实机无元素属性弱点');
   for (const row of FRUIT_ORCHARD_HIGHLIGHTS) {
     for (const t of row.targets) {
       assert.ok(activeSkillIds.has(t.skillId), `农园突变目标技能不存在: ${t.skillId}`);
@@ -543,5 +543,97 @@ test('Phase 1: encyclopedia_extra.json、资源规划肉猪指南与捕食者/�
   assert.equal(bounties.length, 33, `通缉犯标点应为 33，实际=${bounties.length}`);
   for (const p of predators) {
     assert.ok(speciesIds.has(p.speciesId), `捕食者物种不存在: ${p.speciesId}`);
+  }
+});
+
+test('Round 2 regressions: 任务链、枯星龙无元素、设施requiredWork、全局箱去重与物品快查增益键完备', () => {
+  const gameData = JSON.parse(
+    fs.readFileSync(path.join(repoRoot, 'public/data/game/game_data.json'), 'utf8')
+  );
+  const extra = JSON.parse(
+    fs.readFileSync(path.join(repoRoot, 'public/data/game/encyclopedia_extra.json'), 'utf8')
+  );
+
+  // 1. 佐伊任务链不再包含 1.1 不存在的 Sub_TowerBossRejoin_Awaken_GrassBoss，且其余任务链 hintEn 无复制错位
+  const zoeChain = gameData.questChains.find((q) => q.id === 'Sub_TowerBossAwaken_GrassBoss');
+  assert.ok(zoeChain);
+  assert.equal(zoeChain.steps.length, 2);
+  assert.ok(!zoeChain.steps.some((s) => s.stepId === 'Sub_TowerBossRejoin_Awaken_GrassBoss'));
+  for (const qc of gameData.questChains.slice(1)) {
+    for (const st of qc.steps) {
+      assert.notEqual(st.hintEn, 'Legacy cleared save activates directly', `${qc.id}/${st.stepId} hintEn 未纠偏`);
+    }
+  }
+
+  // 2. 枯星龙无元素/无弱点，且 auditSupremeBossReadiness 面对空 counterElements 不输出空白推荐文案
+  const wtdSpecies = gameData.species.find((s) => s.id === 'WorldTreeDragon');
+  assert.deepEqual(wtdSpecies?.elements, []);
+  const wtdSupreme = gameData.supremeBosses.find((b) => b.id === 'Supreme_WorldTreeDragon');
+  assert.ok(wtdSupreme);
+  const wtdAudit = auditSupremeBossReadiness(
+    wtdSupreme,
+    [
+      {
+        instanceId: 'PAL_WTD_TEST',
+        speciesId: 'LegendDeer',
+        level: 80,
+        gender: 'Female',
+        location: { kind: 'party' },
+        condensationStar: 4,
+        awakeningTier: 1,
+        ivs: { hp: 100, shot: 100, melee: 100, defense: 100 },
+        passiveIds: ['Legend', 'PAL_ALLAttack_up3'],
+        equippedActiveSkills: ['HolyBlast'],
+      },
+    ],
+    gameData
+  );
+  assert.ok(wtdAudit.candidates[0].passedChecks.some((c) => c.includes('无属性弱点')));
+  assert.ok(!wtdAudit.candidates[0].gaps.some((g) => g.includes('推荐  ')));
+
+  // 3. 药品柜/蓄电器/垂钓池 requiredWork 准确性
+  const facMap = new Map(gameData.facilities.map((f) => [f.id, f]));
+  assert.equal(facMap.get('PalMedicineBox')?.requiredWork, null);
+  assert.equal(facMap.get('EnergyStorage_Electric')?.requiredWork, null);
+  assert.equal(facMap.get('FishingPond1')?.requiredWork, 'Handcraft');
+  assert.equal(facMap.get('FishingPond2')?.requiredWork, 'Handcraft');
+
+  // 4. 跨世界全局箱重复 instanceId 在团本与「霸」审计中去重并优先保留本体
+  const dupBasePal = {
+    instanceId: 'DUP_PAL_001',
+    speciesId: 'SnowTigerBeastMan',
+    level: 80,
+    gender: 'Male',
+    location: { kind: 'palbox' },
+    condensationStar: 4,
+    awakeningTier: 1,
+    ivs: { hp: 100, shot: 100, melee: 100, defense: 100 },
+    passiveIds: ['Legend', 'PAL_ALLAttack_up3'],
+    equippedActiveSkills: ['IceAge'],
+  };
+  const dupGlobalCopy = { ...dupBasePal, location: { kind: 'global_storage' } };
+  const ultraXeno = ENDGAME_BOSS_CATALOG.find((b) => b.id === 'raid_xenolord');
+  const raidDupReport = auditEndgameBoss(ultraXeno, 'ultra', [dupGlobalCopy, dupBasePal], gameData);
+  assert.equal(raidDupReport.roster.length, 1);
+  assert.equal(raidDupReport.roster[0].pal.location.kind, 'palbox');
+
+  const whaleSupreme = gameData.supremeBosses.find((b) => b.id === 'Supreme_KingWhale');
+  const supremeDupReport = auditSupremeBossReadiness(whaleSupreme, [dupGlobalCopy, dupBasePal], gameData);
+  assert.equal(supremeDupReport.candidates.length, 1);
+  assert.equal(supremeDupReport.candidates[0].pal.location.kind, 'palbox');
+
+  // 5. ItemQuickPreviewModal.vue 增益字典覆盖 encyclopedia_extra.json 全部实际 buffEffects[].type
+  const modalSrc = fs.readFileSync(
+    path.join(repoRoot, 'src/components/ItemQuickPreviewModal.vue'),
+    'utf8'
+  );
+  const buffTypes = new Set();
+  for (const it of extra.items) {
+    for (const b of it.buffEffects ?? []) {
+      if (b.type) buffTypes.add(b.type);
+    }
+  }
+  for (const t of buffTypes) {
+    assert.ok(modalSrc.includes(`${t}:`), `ItemQuickPreviewModal.vue 缺少增益类型本地化键: ${t}`);
   }
 });
