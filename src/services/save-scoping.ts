@@ -88,7 +88,7 @@ export function scopeSaveForPlayer(
   playerUid: string,
   scopeToActivePlayer = true
 ): ParsedSaveContract {
-  if (!scopeToActivePlayer || save.players.length <= 1) {
+  if (!scopeToActivePlayer) {
     return save;
   }
 
@@ -101,6 +101,21 @@ export function scopeSaveForPlayer(
   const activeGuild = findPlayerGuild(save, activePlayer.playerUid, activePlayer.guildId);
   const activeGuildIdLower = activeGuild?.guildId.toLowerCase() ?? '';
 
+  const isMultiplayerContext =
+    save.players.length > 1 ||
+    save.guilds.length > 1 ||
+    save.pals.some(
+      (p) => Boolean(p.ownerPlayerUid && p.ownerPlayerUid.toLowerCase() !== activeUidLower)
+    ) ||
+    (Boolean(activeGuildIdLower) &&
+      save.baseCamps.some(
+        (c) => Boolean(c.guildId && c.guildId.toLowerCase() !== activeGuildIdLower)
+      ));
+
+  if (!isMultiplayerContext) {
+    return save;
+  }
+
   const guildCampIdSet = new Set<string>();
   if (activeGuild) {
     for (const cid of activeGuild.baseCampIds) guildCampIdSet.add(cid.toLowerCase());
@@ -111,13 +126,14 @@ export function scopeSaveForPlayer(
     }
   }
 
+  // 多人上下文中当前玩家无所属公会时采用 Fail-Closed，绝不越权暴露他家公会据点
   const scopedBaseCamps = activeGuild
     ? save.baseCamps.filter(
         (camp) =>
           camp.guildId.toLowerCase() === activeGuildIdLower ||
           guildCampIdSet.has(camp.baseCampId.toLowerCase())
       )
-    : save.baseCamps;
+    : [];
 
   const guildWorkerPalIds = new Set<string>();
   for (const camp of scopedBaseCamps) {
@@ -134,6 +150,7 @@ export function scopeSaveForPlayer(
     const locCampLower = pal.location.baseCampId?.toLowerCase() ?? '';
 
     if (pal.location.kind === 'base') {
+      if (!activeGuild) return false;
       if (locCampLower && guildCampIdSet.has(locCampLower)) return true;
       if (guildWorkerPalIds.has(pal.instanceId.toLowerCase())) return true;
       if (activeGuildIdLower && palGuildLower === activeGuildIdLower && !locCampLower) return true;
@@ -144,12 +161,12 @@ export function scopeSaveForPlayer(
       return ownerLower === activeUidLower;
     }
 
-    if (palGuildLower && activeGuildIdLower) {
-      return palGuildLower === activeGuildIdLower;
+    if (palGuildLower) {
+      return Boolean(activeGuildIdLower && palGuildLower === activeGuildIdLower);
     }
 
-    // 既无归属玩家也无公会标记的旧版容器帕鲁，保留不静默隐藏
-    return true;
+    // 多人档中既无归属玩家也无公会标记的孤立容器帕鲁：若当前玩家无公会，不越权显示他服遗留帕鲁
+    return Boolean(activeGuild);
   });
 
   return {

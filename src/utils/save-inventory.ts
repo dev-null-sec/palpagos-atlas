@@ -48,20 +48,27 @@ export function buildInventoryCountsMap(
     addRecord(player.inventoryItemCounts);
   }
 
-  // 若指定了当前公会，仅累计该公会共享箱与属于该公会的据点箱，严防联机串箱
+  // 若指定了当前公会，仅累计该公会共享箱与属于该公会的据点箱（大小写不敏感），严防联机串箱
   if (guild) {
     addRecord(guild.guildChestItemCounts);
+    const targetGuildLower = guild.guildId.toLowerCase();
     for (const camp of save?.baseCamps ?? []) {
-      if (camp.guildId === guild.guildId) {
+      if (camp.guildId.toLowerCase() === targetGuildLower) {
         addRecord(camp.storedItemCounts);
       }
     }
   } else {
-    for (const g of save?.guilds ?? []) {
-      addRecord(g.guildChestItemCounts);
-    }
-    for (const camp of save?.baseCamps ?? []) {
-      addRecord(camp.storedItemCounts);
+    // 多人档中若选中了无所属公会的玩家，仅统计其个人背包，绝不把全服其他公会的共享箱/据点箱混算进来
+    const isMultiplayerUnguildedPlayer =
+      Boolean(player) &&
+      ((save?.players?.length ?? 0) > 1 || (save?.guilds?.length ?? 0) > 1);
+    if (!isMultiplayerUnguildedPlayer) {
+      for (const g of save?.guilds ?? []) {
+        addRecord(g.guildChestItemCounts);
+      }
+      for (const camp of save?.baseCamps ?? []) {
+        addRecord(camp.storedItemCounts);
+      }
     }
   }
 

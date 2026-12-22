@@ -134,6 +134,26 @@ function formatDuration(sec?: number): string {
   return isZh.value ? `${sec} 秒` : `${sec}s`;
 }
 
+const UNLISTED_MATERIAL_LABELS: Record<string, { zh: string; en: string }> = {
+  PalSummon_NightLady_Parts: { zh: '贝菈诺娃的石板碎片', en: "Bellanoir's Slab Fragment" },
+  PalSummon_NightLady_Dark_Parts: { zh: '贝菈露洁的石板碎片', en: "Bellanoir Libero's Slab Fragment" },
+  PalSummon_KingBahamut_Dragon_Parts: { zh: '殁殃的石板碎片', en: 'Blazamut Ryu Slab Fragment' },
+  PalSummon_DarkMechaDragon_Parts: { zh: '杰诺多兰的石板碎片', en: 'Xenolord Slab Fragment' },
+  PalSummon_LegendDeer_Parts: { zh: '默世鹿的石板碎片', en: 'Hartalis Slab Fragment' },
+  PalSummon_NightLady_Dark_Parts_2: { zh: '【极】贝菈露洁的石板碎片', en: 'Bellanoir Libero (Ultra) Slab Fragment' },
+  PalSummon_KingBahamut_Dragon_Parts_2: { zh: '【极】殁殃的石板碎片', en: 'Blazamut Ryu (Ultra) Slab Fragment' },
+  PalSummon_DarkMechaDragon_Parts_2: { zh: '【极】杰诺多兰的石板碎片', en: 'Xenolord (Ultra) Slab Fragment' },
+  PalSummon_LegendDeer_Parts_2: { zh: '【极】默世鹿的石板碎片', en: 'Hartalis (Ultra) Slab Fragment' },
+};
+
+function materialDisplayName(itemId: string): string {
+  const hit = itemMap.value.get(itemId);
+  if (hit) return isZh.value ? hit.nameZh : hit.nameEn;
+  const fallback = UNLISTED_MATERIAL_LABELS[itemId];
+  if (fallback) return isZh.value ? fallback.zh : fallback.en;
+  return itemId;
+}
+
 const itemMap = computed(() => {
   const m = new Map<string, ItemCodexEntry>();
   for (const it of props.extra?.items ?? []) {
@@ -634,25 +654,37 @@ function resetFilters() {
                     <span class="tabular-nums" style="color: #5eead4; font-weight: 600;">{{ isZh ? `产出 ×${rec.count}` : `Yield ×${rec.count}` }}</span>
                   </div>
                   <div style="display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px;">
-                    <button
-                      v-for="mat in rec.materials"
-                      :key="mat.itemId"
-                      type="button"
-                      class="wb-mat-chip"
-                      @click="focusItemById(mat.itemId)"
-                    >
-                      <img
-                        v-if="itemMap.get(mat.itemId)?.iconPath"
-                        :src="itemMap.get(mat.itemId)!.iconPath"
-                        alt=""
-                        style="width: 16px; height: 16px; object-fit: contain; flex-shrink: 0;"
-                      />
-                      <span>{{ itemMap.get(mat.itemId) ? (isZh ? itemMap.get(mat.itemId)!.nameZh : itemMap.get(mat.itemId)!.nameEn) : mat.itemId }}</span>
-                      <b class="tabular-nums" style="color: #5eead4;">×{{ mat.count }}</b>
-                      <span v-if="itemStock(mat.itemId) > 0" class="wb-inline-stock tabular-nums">
-                        {{ isZh ? `库 ${formatCompactStock(itemStock(mat.itemId), 'zh')}` : `×${formatCompactStock(itemStock(mat.itemId), 'en')}` }}
+                    <template v-for="mat in rec.materials" :key="mat.itemId">
+                      <button
+                        v-if="itemMap.get(mat.itemId)"
+                        type="button"
+                        class="wb-mat-chip"
+                        @click="focusItemById(mat.itemId)"
+                      >
+                        <img
+                          v-if="itemMap.get(mat.itemId)?.iconPath"
+                          :src="itemMap.get(mat.itemId)!.iconPath"
+                          alt=""
+                          style="width: 16px; height: 16px; object-fit: contain; flex-shrink: 0;"
+                        />
+                        <span>{{ materialDisplayName(mat.itemId) }}</span>
+                        <b class="tabular-nums" style="color: #5eead4;">×{{ mat.count }}</b>
+                        <span v-if="itemStock(mat.itemId) > 0" class="wb-inline-stock tabular-nums">
+                          {{ isZh ? `库 ${formatCompactStock(itemStock(mat.itemId), 'zh')}` : `×${formatCompactStock(itemStock(mat.itemId), 'en')}` }}
+                        </span>
+                      </button>
+                      <span
+                        v-else
+                        class="wb-mat-chip"
+                        style="cursor: default; opacity: 0.78;"
+                      >
+                        <span>{{ materialDisplayName(mat.itemId) }}</span>
+                        <b class="tabular-nums" style="color: #5eead4;">×{{ mat.count }}</b>
+                        <span v-if="itemStock(mat.itemId) > 0" class="wb-inline-stock tabular-nums">
+                          {{ isZh ? `库 ${formatCompactStock(itemStock(mat.itemId), 'zh')}` : `×${formatCompactStock(itemStock(mat.itemId), 'en')}` }}
+                        </span>
                       </span>
-                    </button>
+                    </template>
                   </div>
                 </div>
               </div>

@@ -4,6 +4,12 @@ use std::io::Read;
 
 /// 最大允许解压体积（512 MiB），防止恶意或损坏的存档头在浏览器 WASM 中触发内存溢出。
 pub const MAX_UNCOMPRESSED_BYTES: usize = 512 * 1024 * 1024;
+/// 初始预分配上限（64 KiB），避免按不可信头声明直接预分配数百 MiB。
+const INITIAL_ZLIB_CAPACITY_CAP: usize = 64 * 1024;
+/// Oodle Kraken 合理压缩比上限（兼容 GlobalPalStorage.sav 高零填充 ~813× 实机压缩比，同时阻断 16 B 畸形头触发 512 MiB 预分配）。
+const MAX_OODLE_EXPANSION_RATIO: usize = 2048;
+const TINY_OODLE_BUDGET_BYTES: usize = 4 * 1024 * 1024;
+const MIN_OODLE_BUDGET_BYTES: usize = 16 * 1024 * 1024;
 
 #[derive(Debug, Clone)]
 pub struct DecompressedSave {
@@ -43,10 +49,11 @@ pub fn detect_container_magic(bytes: &[u8]) -> Result<(&'static str, u8), ParseE
 
 fn zlib_decompress(input: &[u8], expected_hint: Option<usize>) -> Result<Vec<u8>, ParseError> {
     let mut decoder = ZlibDecoder::new(input);
-    let mut out = match expected_hint {
-        Some(cap) if cap <= MAX_UNCOMPRESSED_BYTES => Vec::with_capacity(cap),
-        _ => Vec::new(),
-    };
+    let init_cap = expected_hint
+        .unwrap_or(0)
+        .min(input.len().saturating_mul(4).max(4096))
+        .min(INITIAL_ZLIB_CAPACITY_CAP);
+    let mut out = Vec::with_capacity(init_cap);
     let mut limited = decoder.by_ref().take((MAX_UNCOMPRESSED_BYTES + 1) as u64);
     limited
         .read_to_end(&mut out)
@@ -108,7 +115,7 @@ pub fn decompress_sav(bytes: &[u8]) -> Result<DecompressedSave, ParseError> {
     };
 
     let uncompressed_len = u32::from_le_bytes([data[0], data[1], data[2], data[3]]) as usize;
-    let _compressed_len = u32::from_le_bytes([data[4], data[5], data[6], data[7]]) as usize;
+    let compressed_len = u32::from_le_bytes([data[4], data[5], data[6], data[7]]) as usize;
     let magic = &data[8..11];
     let save_type = data[11];
     let payload = &data[12..];
@@ -127,14 +134,56 @@ pub fn decompress_sav(bytes: &[u8]) -> Result<DecompressedSave, ParseError> {
     let (compression, gvas_bytes) = match (magic, save_type) {
         (b"PlZ", 0x31) => {
             let out = zlib_decompress(payload, Some(uncompressed_len))?;
+            if out.len() != uncompressed_len {
+                warnings.push(ParseWarning {
+                    code: "ZLIB_LENGTH_MISMATCH".to_string(),
+                    message: format!(
+                        "Zlib 实际解压字节数 ({}) 与存档头声明长度 ({uncompressed_len}) 不一致，已按实际解压内容继续扫描",
+                        out.len()
+                    ),
+                    recoverable: true,
+                });
+            }
             ("PlZ_0x31", out)
         }
         (b"PlZ", 0x32) => {
-            let first = zlib_decompress(payload, None)?;
-            let second = zlib_decompress(&first, Some(uncompressed_len))?;
+            let second = {
+                let first = zlib_decompress(payload, None)?;
+                zlib_decompress(&first, Some(uncompressed_len))?
+            };
+            if second.len() != uncompressed_len {
+                warnings.push(ParseWarning {
+                    code: "ZLIB_LENGTH_MISMATCH".to_string(),
+                    message: format!(
+                        "双层 Zlib 实际解压字节数 ({}) 与存档头声明长度 ({uncompressed_len}) 不一致，已按实际解压内容继续扫描",
+                        second.len()
+                    ),
+                    recoverable: true,
+                });
+            }
             ("PlZ_0x32", second)
         }
         (b"PlM", 0x31) => {
+            if compressed_len > payload.len().saturating_add(64) {
+                return Err(ParseError::DecompressFailed(format!(
+                    "Oodle 存档载荷已截断（头声明压缩长度 {compressed_len}，实际仅 {} 字节）",
+                    payload.len()
+                )));
+            }
+            let max_plausible = if payload.len() < 1024 {
+                TINY_OODLE_BUDGET_BYTES
+            } else {
+                payload
+                    .len()
+                    .saturating_mul(MAX_OODLE_EXPANSION_RATIO)
+                    .clamp(MIN_OODLE_BUDGET_BYTES, MAX_UNCOMPRESSED_BYTES)
+            };
+            if uncompressed_len > max_plausible {
+                return Err(ParseError::DecompressFailed(format!(
+                    "Oodle 声明解压长度 ({uncompressed_len}) 远超载荷比例安全上限 ({max_plausible}，原始载荷 {} 字节)",
+                    payload.len()
+                )));
+            }
             let mut out = vec![0u8; uncompressed_len];
             let mut extractor = oozextract::Extractor::new();
             let written = extractor

@@ -87,16 +87,51 @@ const STOCK_ICON_FALLBACK: Record<string, string> = {
 };
 
 const imageCache = new Map<string, Promise<HTMLImageElement | null>>();
+const IMAGE_LOAD_TIMEOUT_MS = 5000;
+
+function formatCondensationStars(star: number | undefined): string {
+  const clamped = Math.max(0, Math.min(4, Math.round(Number.isFinite(star) ? (star as number) : 0)));
+  return '★'.repeat(clamped) + '☆'.repeat(4 - clamped);
+}
+
+function formatMutationTag(mutationTag: string | undefined, isZh: boolean, full = false): string {
+  const trimmed = mutationTag?.trim();
+  if (!trimmed) {
+    return isZh ? (full ? '突变个体' : '突变') : 'Mutated';
+  }
+  if (isZh) {
+    return full ? `突变·${trimmed}` : trimmed;
+  }
+  if (/[\u3400-\u9fff\uf900-\ufaff]/.test(trimmed)) {
+    return 'Mutated';
+  }
+  return full ? `Mutated·${trimmed}` : trimmed;
+}
 
 function loadImageSafe(src: string | undefined): Promise<HTMLImageElement | null> {
   if (!src) return Promise.resolve(null);
   const existing = imageCache.get(src);
   if (existing) return existing;
   const p = new Promise<HTMLImageElement | null>((resolve) => {
+    let settled = false;
     const img = new Image();
     img.crossOrigin = 'anonymous';
-    img.onload = () => resolve(img);
-    img.onerror = () => resolve(null);
+    const done = (val: HTMLImageElement | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (!val) {
+        imageCache.delete(src);
+      }
+      resolve(val);
+    };
+    const timer = setTimeout(() => {
+      img.onload = null;
+      img.onerror = null;
+      done(null);
+    }, IMAGE_LOAD_TIMEOUT_MS);
+    img.onload = () => done(img);
+    img.onerror = () => done(null);
     img.src = src;
   });
   imageCache.set(src, p);
@@ -478,20 +513,31 @@ function buildRanchContext(opts: RanchPosterOptions): ComputedRanchContext {
     oil: 'Crude Oil',
     oil_extraction: 'Crude Oil',
     mining: 'Mining',
+    mine_stone: 'Stone',
     mining_stone: 'Stone',
+    mine_copper: 'Ore',
     mining_ore: 'Ore',
+    mine_coal: 'Coal',
     mining_coal: 'Coal',
+    mine_sulfur: 'Sulfur',
     mining_sulfur: 'Sulfur',
+    mine_quartz: 'Quartz',
     mining_quartz: 'Quartz',
+    mine_hexolite: 'Hexolite',
     mining_hexolite: 'Hexolite',
+    mine_sky_ore: 'Soralite',
+    food_crop: 'Crops',
     farming: 'Crops',
     ranch_food: 'Ranch Food',
     edible_ranch: 'Ranch Food',
+    ranch_material: 'Ranch Mats',
     ranch_materials: 'Ranch Mats',
+    wood: 'Wood',
     lumber: 'Wood',
     deforest: 'Wood',
     power: 'Power',
     cooking: 'Cooking',
+    smelt: 'Smelting',
     smelting: 'Smelting',
     handcraft: 'Craft',
     medicine: 'Medicine',
@@ -529,7 +575,9 @@ function buildRanchContext(opts: RanchPosterOptions): ComputedRanchContext {
           : `${camp.facilities.length} facilities`;
 
     return {
-      name: formatBaseCampName(camp.name, idx, lang),
+      name: hidePrivacy
+        ? (isZh ? `据点 #${idx + 1}` : `Base #${idx + 1}`)
+        : formatBaseCampName(camp.name, idx, lang),
       score: audit.healthScore,
       workers: audit.dedupedWorkerCount ?? camp.workerPalIds.length,
       workerMax,
@@ -1138,7 +1186,7 @@ function drawLandscapePoster(
 
     // Gender + Level + Stars + conditional Awakening/Mutated
     const gSym = pal.gender === 'Male' ? '♂' : pal.gender === 'Female' ? '♀' : '';
-    const stars = '★'.repeat(pal.condensationStar) + '☆'.repeat(4 - pal.condensationStar);
+    const stars = formatCondensationStars(pal.condensationStar);
     ctx.fillStyle = '#cbd5e1';
     ctx.font = `600 13px ${FONT_STACK}`;
     const lvTxt = `${gSym ? `${gSym} ` : ''}Lv.${pal.level}`;
@@ -1155,7 +1203,7 @@ function drawLandscapePoster(
           ? isZh
             ? `觉醒+${pal.awakeningTier}`
             : `Awk+${pal.awakeningTier}`
-          : pal.mutationTag || (isZh ? '突变' : 'Mutated');
+          : formatMutationTag(pal.mutationTag, isZh, false);
       ctx.fillStyle = '#5eead4';
       ctx.font = `600 11px ${FONT_STACK}`;
       ctx.fillText(tagTxt, sx + 82, slotY + 75);
@@ -1284,7 +1332,7 @@ function drawLandscapePoster(
     ctx.font = `700 16px ${FONT_STACK}`;
     drawEllipsisText(ctx, spName, ax + 72, ay + 66, aceW - 84);
 
-    const stars = '★'.repeat(pal.condensationStar) + '☆'.repeat(4 - pal.condensationStar);
+    const stars = formatCondensationStars(pal.condensationStar);
     ctx.fillStyle = '#fcd34d';
     ctx.font = `600 12.5px ${FONT_STACK}`;
     ctx.fillText(`Lv.${pal.level}  ${stars}`, ax + 72, ay + 87);
@@ -1678,7 +1726,7 @@ function drawPortraitPoster(
     drawEllipsisText(ctx, spName, nx, ry + 31, 180 - (nx - 122));
 
     const gSym = pal.gender === 'Male' ? '♂' : pal.gender === 'Female' ? '♀' : '';
-    const stars = '★'.repeat(pal.condensationStar) + '☆'.repeat(4 - pal.condensationStar);
+    const stars = formatCondensationStars(pal.condensationStar);
     ctx.fillStyle = '#cbd5e1';
     ctx.font = `600 12.5px ${FONT_STACK}`;
     ctx.fillText(`${gSym ? `${gSym} ` : ''}Lv.${pal.level}`, 122, ry + 54);
@@ -1754,7 +1802,7 @@ function drawPortraitPoster(
     ctx.font = `700 17px ${FONT_STACK}`;
     drawEllipsisText(ctx, spName, ax + 82, ay + 66, aceW - 96);
 
-    const stars = '★'.repeat(pal.condensationStar) + '☆'.repeat(4 - pal.condensationStar);
+    const stars = formatCondensationStars(pal.condensationStar);
     ctx.fillStyle = '#fcd34d';
     ctx.font = `600 13px ${FONT_STACK}`;
     ctx.fillText(`Lv.${pal.level}  ${stars}`, ax + 82, ay + 88);
@@ -1928,8 +1976,11 @@ export async function renderRanchPoster(opts: RanchPosterOptions): Promise<{
     drawPortraitPoster(ctx, rc, opts, imgs);
   }
 
+  const dataUrl = canvas.toDataURL('image/png');
+  canvas.width = 0;
+  canvas.height = 0;
   return {
-    dataUrl: canvas.toDataURL('image/png'),
+    dataUrl,
     width,
     height,
   };
@@ -2049,9 +2100,9 @@ export async function renderSinglePalCard(opts: SinglePalCardOptions): Promise<{
   ctx.fillStyle = '#f8fafc';
   ctx.fillText(lvBadge, 236 - lbw / 2 + 12, 307);
 
-  // Species Name + custom nickname
+  // Species Name + custom nickname (mask custom nickname when hidePrivacy is enabled)
   const spDisplayName = formatSpeciesDisplayName(pal.speciesId, speciesMap, lang);
-  const customNick = pal.nickname?.trim();
+  const customNick = hidePrivacy ? '' : pal.nickname?.trim();
   const mainTitle = customNick && customNick !== spDisplayName ? customNick : spDisplayName;
   ctx.fillStyle = '#f8fafc';
   ctx.font = `700 30px ${FONT_STACK}`;
@@ -2079,10 +2130,11 @@ export async function renderSinglePalCard(opts: SinglePalCardOptions): Promise<{
       const lbl = getElementLabel(el, lang);
       ctx.font = `600 13px ${FONT_STACK}`;
       const cw = 24 + ctx.measureText(lbl).width + 18;
+      const chipColor = ELEMENT_META[el]?.color ?? '#94a3b8';
       drawRoundedRect(ctx, ex, nextY - 12, cw, 24, 12);
-      ctx.fillStyle = `${ELEMENT_META[el].color}20`;
+      ctx.fillStyle = `${chipColor}20`;
       ctx.fill();
-      ctx.strokeStyle = `${ELEMENT_META[el].color}55`;
+      ctx.strokeStyle = `${chipColor}55`;
       ctx.lineWidth = 1;
       ctx.stroke();
       const eImg = imgs.get(getElementIcon(el)) ?? null;
@@ -2095,7 +2147,7 @@ export async function renderSinglePalCard(opts: SinglePalCardOptions): Promise<{
   }
 
   // Stars + special badges (Alpha / Lucky / Awaken > 0 / Mutated)
-  const stars = '★'.repeat(pal.condensationStar) + '☆'.repeat(4 - pal.condensationStar);
+  const stars = formatCondensationStars(pal.condensationStar);
   ctx.fillStyle = '#fcd34d';
   ctx.font = `700 22px ${FONT_STACK}`;
   const stw = ctx.measureText(stars).width;
@@ -2111,7 +2163,7 @@ export async function renderSinglePalCard(opts: SinglePalCardOptions): Promise<{
   }
   if (pal.isMutated) {
     specialTags.push({
-      text: pal.mutationTag ? (isZh ? `突变·${pal.mutationTag}` : `Mutated·${pal.mutationTag}`) : isZh ? '突变个体' : 'Mutated',
+      text: formatMutationTag(pal.mutationTag, isZh, true),
       color: '#34d399',
     });
   }
@@ -2439,8 +2491,11 @@ export async function renderSinglePalCard(opts: SinglePalCardOptions): Promise<{
   const rfw = ctx.measureText(rightFoot).width;
   ctx.fillText(rightFoot, W - 34 - rfw, 656);
 
+  const dataUrl = canvas.toDataURL('image/png');
+  canvas.width = 0;
+  canvas.height = 0;
   return {
-    dataUrl: canvas.toDataURL('image/png'),
+    dataUrl,
     width: W,
     height: H,
   };

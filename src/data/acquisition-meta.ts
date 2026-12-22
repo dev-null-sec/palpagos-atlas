@@ -48,7 +48,7 @@ const SURGERY_DEFAULT_IDS = new Set<string>([
   'PAL_Sanity_Down_2', // 工作狂
   'Stamina_Up_2', // 健康宝宝
   'CoolTimeReduction_Up_2', // 急性子
-  'SwimSpeed_up_2', // 游泳健将
+  'SwimSpeed_up_1', // 悠然泳姿
   'TrainerMining_up1', // 矿山首领
   'TrainerLogging_up1', // 采伐领袖
   'SalePrice_Up_2', // 贵族
@@ -58,12 +58,20 @@ const SURGERY_BOUNTY_IDS = new Set<string>([
   'CraftSpeed_up2', // 工匠精神
   'Deffence_up2', // 顽强肉体
   'Noukin', // 脑筋
+  'TrainerATK_UP_1', // 突袭指挥官
+  'TrainerDEF_UP_1', // 铁壁军师
+  'TrainerWorkSpeed_UP_1', // 啦啦队
+  'PlayerSP_DecreaseRate_Passive', // 防过劳帮手
 ]);
 
 const SURGERY_ARENA_IDS = new Set<string>([
   'CoolTimeReduction_Up_1', // 沉着冷静
   'MoveSpeed_up_2', // 运动健将
   'Stamina_Up_1', // 无限精力
+  'SwimSpeed_up_2', // 游泳健将
+  'SalePrice_Up_1', // 高贵
+  'AutoHPRegeneRate_Passive', // 疗愈教练
+  'ReloadSpeedUp_Passive', // 装填大师
 ]);
 
 const BOSS_EXCLUSIVE_DETAIL: Record<string, string> = {

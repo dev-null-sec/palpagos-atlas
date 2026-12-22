@@ -54,9 +54,8 @@ const speciesMap = computed(() => buildSpeciesLookup(props.gameData.species));
 
 const modalTitle = computed(() => {
   if (props.pal) {
-    const name =
-      props.pal.nickname?.trim() ||
-      formatSpeciesDisplayName(props.pal.speciesId, speciesMap.value, props.lang);
+    const spName = formatSpeciesDisplayName(props.pal.speciesId, speciesMap.value, props.lang);
+    const name = hidePrivacy.value ? spName : (props.pal.nickname?.trim() || spName);
     return isZh.value ? `单宠毕业展示卡 · ${name}` : `Pal Build Card · ${name}`;
   }
   return isZh.value ? '导出高清一图流档案卡' : 'Export HD Save Profile Poster';
@@ -107,6 +106,7 @@ async function generatePoster() {
     posterDataUrl.value = res.dataUrl;
     posterDims.value = { width: res.width, height: res.height };
   } catch (err) {
+    if (seq !== renderSeq) return;
     console.error('[PosterExportModal] render failed:', err);
     toast.error(isZh.value ? '名片绘制失败，请重试' : 'Failed to render poster');
   } finally {
@@ -115,13 +115,24 @@ async function generatePoster() {
 }
 
 watch(
-  [() => props.show, () => props.pal, () => props.lang, layoutMode, hidePrivacy],
+  [
+    () => props.show,
+    () => props.pal,
+    () => props.save,
+    () => props.player,
+    () => props.guild,
+    () => props.gameData,
+    () => props.lang,
+    layoutMode,
+    hidePrivacy,
+  ],
   ([open]) => {
     if (open) {
       copied.value = false;
       void generatePoster();
     }
-  }
+  },
+  { immediate: true }
 );
 
 function downloadPoster() {

@@ -218,16 +218,33 @@ fn main() {
             std::process::exit(1);
         });
         match detect_container_magic(&bytes) {
-            Ok((magic, stype)) => {
-                let dec_info = decompress_sav(&bytes).ok();
-                let comp = dec_info.as_ref().map(|d| d.compression).unwrap_or("Unknown");
-                let uncomp = dec_info.as_ref().map(|d| d.gvas_bytes.len()).unwrap_or(0);
-                println!(
-                    "{{\"magic\":\"{magic}\",\"saveType\":\"0x{stype:02X}\",\"compression\":\"{comp}\",\"bytes\":{},\"uncompressedBytes\":{uncomp}}}",
-                    bytes.len()
-                );
-                return;
-            }
+            Ok((magic, stype)) => match decompress_sav(&bytes) {
+                Ok(dec) => {
+                    let info = serde_json::json!({
+                        "magic": magic,
+                        "saveType": format!("0x{stype:02X}"),
+                        "compression": dec.compression,
+                        "bytes": bytes.len(),
+                        "declaredUncompressedBytes": dec.declared_uncompressed_len,
+                        "uncompressedBytes": dec.gvas_bytes.len(),
+                    });
+                    println!("{info}");
+                    return;
+                }
+                Err(e) => {
+                    let err_json = serde_json::json!({
+                        "magic": magic,
+                        "saveType": format!("0x{stype:02X}"),
+                        "compression": "Unknown",
+                        "bytes": bytes.len(),
+                        "uncompressedBytes": 0,
+                        "error": e.to_string(),
+                    });
+                    println!("{err_json}");
+                    eprintln!("解压失败: {e}");
+                    std::process::exit(1);
+                }
+            },
             Err(e) => {
                 eprintln!("解析失败: {e}");
                 std::process::exit(1);
@@ -294,6 +311,9 @@ fn main() {
             option_buf = Some(bytes);
         } else if lower == "globalpalstorage.sav" {
             global_buf = Some(bytes);
+        } else if lower.ends_with("_dps.sav") {
+            eprintln!("跳过专用服次元帕鲁终端辅助存档（非 Level.sav）: {fname}");
+            std::process::exit(2);
         } else if lower != "level.sav"
             && lower.ends_with(".sav")
             && lower.len() == 36

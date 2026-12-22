@@ -522,7 +522,8 @@ function pickTopIdleCandidates(
   speciesLookup: SpeciesLookup,
   passiveMap: Map<string, PassiveSkill>,
   focus: BaseAuditRequest['focus'],
-  preferNocturnal = false
+  preferNocturnal = false,
+  workPlus1Providers?: Map<WorkSuitabilityType, Set<string>>
 ): WorkSuitabilityGap['topIdleCandidates'] {
   // 对闲置候选池也按 instanceId 去重，避免全局箱与帕鲁箱重复出现同一只帕鲁
   const uniqueIdle = new Map<string, ParsedPalInstance>();
@@ -533,7 +534,7 @@ function pickTopIdleCandidates(
     .map((pal) => {
       const sp = speciesLookup.get(pal.speciesId);
       if (!sp) return null;
-      const effectiveLevel = getEffectiveWorkLevel(pal, sp, workType);
+      const effectiveLevel = getEffectiveWorkLevel(pal, sp, workType, workPlus1Providers);
       if (effectiveLevel <= 0) return null;
       const isNocturnal = isPalNocturnal(pal, sp, passiveMap);
       const workSpeedPct = getWorkSpeedBonusPct(pal, passiveMap);
@@ -625,9 +626,10 @@ export function auditBaseCampCore(req: BaseAuditRequest): BaseAuditResult {
     (p) => !workerIdSet.has(p.instanceId) && !lockedOtherSet.has(p.instanceId)
   );
 
-  // 汇总实建设施频次与增益设施
+  // 汇总实建设施频次与增益设施（排除未完工的蓝图建筑架）
   const facilityCounts = new Map<string, number>();
   for (const placed of baseCamp.facilities) {
+    if (placed.isBuilt === false) continue;
     facilityCounts.set(placed.objectId, (facilityCounts.get(placed.objectId) ?? 0) + 1);
   }
   const countMatching = (pred: (id: string) => boolean): number => {
@@ -647,9 +649,10 @@ export function auditBaseCampCore(req: BaseAuditRequest): BaseAuditResult {
     );
   };
 
-  // 1) 先统计每项工种需求及触发该需求的实建设施名（排除纯雕像，但保留诊疗所对制药宠的真实需求）
+  // 1) 先统计每项工种需求及触发该需求的实建设施名（排除纯雕像与未完工蓝图，保留诊疗所对制药宠的真实需求）
   const demandMap = new Map<WorkSuitabilityType, { minLv: number; slots: number; facNames: Map<string, number> }>();
   for (const placed of baseCamp.facilities) {
+    if (placed.isBuilt === false) continue;
     if (
       /^(Stump|MiningTool|Silo|Fountain|FlowerBed|ToolBox|Snowman|TransmissionTower|Cauldron|OlympicCauldron|WorkSpeedIncrease|SanityDecrease|BaseCampWorkHard|Lab)/i.test(
         placed.objectId
@@ -1196,7 +1199,8 @@ export function auditBaseCampCore(req: BaseAuditRequest): BaseAuditResult {
         speciesLookup,
         passiveMap,
         focus,
-        status === 'night_halt'
+        status === 'night_halt',
+        workPlus1Providers
       ),
     });
   }
@@ -1243,7 +1247,9 @@ export function auditBaseCampCore(req: BaseAuditRequest): BaseAuditResult {
         idleCandidates,
         speciesLookup,
         passiveMap,
-        focus
+        focus,
+        false,
+        workPlus1Providers
       ),
     };
     if (existingIdx >= 0) {

@@ -44,6 +44,8 @@ export interface BreedingChainStep {
   parentB: PalSpecies;
   child: PalSpecies;
   isUnique: boolean;
+  parentAGender?: 'Male' | 'Female';
+  parentBGender?: 'Male' | 'Female';
   partnerOwnedCount: number;
 }
 
@@ -204,6 +206,17 @@ export function predictBreedingChild(
   return { child: best, isUnique: false, avgRank, isSameSpecies: a.id === b.id && best?.id === a.id };
 }
 
+function buildOwnedCountLookup(ownedCounts: Record<string, number>): (id: string) => number {
+  const lowerMap = new Map<string, number>();
+  for (const [k, v] of Object.entries(ownedCounts)) {
+    if (typeof v === 'number' && v > 0) {
+      const low = k.toLowerCase();
+      lowerMap.set(low, (lowerMap.get(low) ?? 0) + v);
+    }
+  }
+  return (id: string) => ownedCounts[id] ?? lowerMap.get(id.toLowerCase()) ?? 0;
+}
+
 /** 反向全量查双亲：返回全部可行 (A, B) 组合（不截断） */
 export function findAllParentPairsForTarget(
   targetId: string,
@@ -213,6 +226,7 @@ export function findAllParentPairsForTarget(
   const target = index.speciesMap.get(targetId);
   if (!target) return [];
 
+  const getOwned = buildOwnedCountLookup(ownedCounts);
   const rows: ReverseBreedingPair[] = [];
   const seen = new Set<string>();
 
@@ -231,8 +245,8 @@ export function findAllParentPairsForTarget(
     const key = `${first.id}|${second.id}|${firstGender ?? ''}|${secondGender ?? ''}`;
     if (seen.has(key)) return;
     seen.add(key);
-    const ownedA = ownedCounts[first.id] ?? 0;
-    const ownedB = ownedCounts[second.id] ?? 0;
+    const ownedA = getOwned(first.id);
+    const ownedB = getOwned(second.id);
     const score = ((ownedA > 0 ? 1 : 0) + (ownedB > 0 ? 1 : 0)) as 0 | 1 | 2;
     rows.push({
       a: first,
@@ -256,7 +270,7 @@ export function findAllParentPairsForTarget(
     }
   }
 
-  // 2. 常规 CombiRank 公式全量配对（支持不可常规出生但可当亲代的物种，如传说帕鲁当亲代生普通宠）
+  // 2. 常规 CombiRank 公式全量配对（排除已在上方带性别标注录入的特殊固定配方，杜绝重复无性别行）
   if (target.allowRegularBreeding && target.combiRank < 9000) {
     const parents = index.allBreedableParents;
     const tRank = target.combiRank;
@@ -266,8 +280,8 @@ export function findAllParentPairsForTarget(
         const b = parents[j];
         if (Math.abs((a.combiRank + b.combiRank + 1) / 2 - tRank) > 400) continue;
         const pred = predictBreedingChild(a.id, b.id, index);
-        if (pred.child?.id === target.id) {
-          pushPair(a, b, pred.isUnique);
+        if (!pred.isUnique && pred.child?.id === target.id) {
+          pushPair(a, b, false);
         }
       }
     }
@@ -284,6 +298,7 @@ export function findAllOffspringForParent(
 ): SingleParentOffspringRow[] {
   const a = index.speciesMap.get(parentAId);
   if (!a || a.combiRank >= 9000) return [];
+  const getOwned = buildOwnedCountLookup(ownedCounts);
   const rows: SingleParentOffspringRow[] = [];
   for (const partner of index.allBreedableParents) {
     const pred = predictBreedingChild(a.id, partner.id, index);
@@ -296,8 +311,8 @@ export function findAllOffspringForParent(
         partner,
         child: ch,
         isUnique: pred.isUnique,
-        partnerOwnedCount: ownedCounts[partner.id] ?? 0,
-        childOwnedCount: ownedCounts[ch.id] ?? 0,
+        partnerOwnedCount: getOwned(partner.id),
+        childOwnedCount: getOwned(ch.id),
         hasEndgamePartner: isEndgameOrRareSpecies(partner),
       });
     }
@@ -324,6 +339,7 @@ export function findShortestBreedingChains(
   const source = index.speciesMap.get(sourceId);
   const target = index.speciesMap.get(targetId);
   if (!source || !target) return [];
+  const getOwned = buildOwnedCountLookup(ownedCounts);
   if (source.id === target.id) {
     const selfPred = predictBreedingChild(source.id, source.id, index);
     if (selfPred.child?.id !== source.id) return [];
@@ -336,11 +352,11 @@ export function findShortestBreedingChains(
             parentB: source,
             child: source,
             isUnique: selfPred.isUnique,
-            partnerOwnedCount: ownedCounts[source.id] ?? 0,
+            partnerOwnedCount: getOwned(source.id),
           },
         ],
         totalSteps: 1,
-        ownedPartnerSteps: (ownedCounts[source.id] ?? 0) > 0 ? 1 : 0,
+        ownedPartnerSteps: getOwned(source.id) > 0 ? 1 : 0,
         hasEndgamePartner: isEndgameOrRareSpecies(source),
       },
     ];
@@ -352,7 +368,7 @@ export function findShortestBreedingChains(
   const excludeEndgame = options.excludeEndgamePartners ?? false;
 
   const allowedPartners = index.allBreedableParents.filter(
-    (p) => !excludeEndgame || !isEndgameOrRareSpecies(p) || (ownedCounts[p.id] ?? 0) > 0
+    (p) => !excludeEndgame || !isEndgameOrRareSpecies(p) || getOwned(p.id) > 0
   );
 
   // 为每个物种按最优搭档排序后缓存出边（每条边 (curr -> child) 保留最多 2 个最佳搭档，避免重复爆炸）
@@ -364,17 +380,24 @@ export function findShortestBreedingChains(
     for (const partner of allowedPartners) {
       const pred = predictBreedingChild(curr.id, partner.id, index);
       if (!pred.child) continue;
-      const children = pred.genderSpecificOutcomes?.length
-        ? pred.genderSpecificOutcomes.map((g) => g.child)
-        : [pred.child];
-      for (const ch of children) {
+      const outcomes: Array<{
+        child: PalSpecies;
+        parentAGender?: 'Male' | 'Female';
+        parentBGender?: 'Male' | 'Female';
+      }> = pred.genderSpecificOutcomes?.length
+        ? pred.genderSpecificOutcomes
+        : [{ child: pred.child }];
+      for (const out of outcomes) {
+        const ch = out.child;
         if (ch.id === curr.id) continue;
         const step: BreedingChainStep = {
           parentA: curr,
           parentB: partner,
           child: ch,
           isUnique: pred.isUnique,
-          partnerOwnedCount: ownedCounts[partner.id] ?? 0,
+          parentAGender: out.parentAGender,
+          parentBGender: out.parentBGender,
+          partnerOwnedCount: getOwned(partner.id),
         };
         const arr = byChild.get(ch.id);
         if (arr) arr.push(step);
@@ -425,7 +448,9 @@ export function findShortestBreedingChains(
           shortestDepthFound = depth;
           const ownedPartnerSteps = nextSteps.filter((s) => s.partnerOwnedCount > 0).length;
           const hasEndgamePartner = nextSteps.some((s) => isEndgameOrRareSpecies(s.parentB));
-          const sig = nextSteps.map((s) => `${s.parentA.id}+${s.parentB.id}=${s.child.id}`).join('>');
+          const sig = nextSteps
+            .map((s) => `${s.parentA.id}${s.parentAGender ?? ''}+${s.parentB.id}${s.parentBGender ?? ''}=${s.child.id}`)
+            .join('>');
           if (!found.some((f) => f.id === sig)) {
             found.push({
               id: sig,

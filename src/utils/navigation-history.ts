@@ -139,7 +139,14 @@ export function parseNavHash(rawHash: string | null | undefined): {
   const segs = (pathRaw ?? '').split('/').filter(Boolean);
   const candidateTab = (segs[0] ?? 'overview').toLowerCase() as NavTabId;
   const tab: NavTabId = VALID_TABS.has(candidateTab) ? candidateTab : 'overview';
-  const subTab = segs[1] ? decodeURIComponent(segs[1]) : undefined;
+  let subTab: string | undefined;
+  if (segs[1]) {
+    try {
+      subTab = decodeURIComponent(segs[1]);
+    } catch {
+      subTab = segs[1];
+    }
+  }
 
   let overlay: NavOverlayState | null = null;
   if (queryRaw) {

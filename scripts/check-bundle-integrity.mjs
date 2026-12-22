@@ -23,6 +23,8 @@ for (const mustBreed of ['Cowpal', 'SnowTigerBeastMan', 'KingAlpaca_ice', 'Volca
   assert(sp && sp.combiRank < 9000, `Expected valid combiRank (<9000) for ${mustBreed}, got ${sp?.combiRank}`);
   assert(Array.isArray(sp.learnset) && sp.learnset.length >= 6, `Expected populated learnset for ${mustBreed}, got ${sp?.learnset?.length}`);
 }
+const cowpalSp = bundle.species.find((s) => s.id === 'Cowpal');
+assert(cowpalSp && cowpalSp.baseAttack === 50, `Expected Cowpal baseAttack=50 (ShotAttack), got ${cowpalSp?.baseAttack}`);
 const emptyLearnsets = bundle.species.filter((s) => !Array.isArray(s.learnset) || s.learnset.length === 0);
 assert(emptyLearnsets.length === 0, `Expected all species to have populated learnsets, empty: ${emptyLearnsets.map((s) => s.id).join(', ')}`);
 const actIdSet = new Set(bundle.activeSkills.map((a) => a.id));
@@ -96,6 +98,22 @@ for (const it of extra.items) {
   }
 }
 assert(extraMissingIconCount === 0, `Expected 100% item sprite coverage in encyclopedia_extra.json, missing iconPath on ${extraMissingIconCount} items`);
+const leakedDummyItems = extra.items.filter(
+  (it) =>
+    it.rarity >= 90 ||
+    String(it.descZh || '').includes('#N/A') ||
+    String(it.descZh || '').includes('zh Hans Text') ||
+    String(it.descZh || '').includes('COMMON_STATUS_RANGE_')
+);
+assert(leakedDummyItems.length === 0, `Found leaked dummy/placeholder items in encyclopedia_extra.json: ${leakedDummyItems.map((x) => x.id).join(', ')}`);
+const unexpandedDescItems = extra.items.filter((it) =>
+  /\b(NightLady Dark|KingBahamut Dragon|SweetsSheep Ground|WeaselDragon Fire|Kitsunebi Ice)\b/.test(
+    `${it.descZh || ''} ${it.descEn || ''}`
+  )
+);
+assert(unexpandedDescItems.length === 0, `Found unexpanded internal species names in item descriptions: ${unexpandedDescItems.map((x) => x.id).join(', ')}`);
+const noneSizePals = Object.entries(extra.palExtra).filter(([, info]) => info.size === 'None');
+assert(noneSizePals.length === 0, `Expected no size="None" entries in palExtra (should be "XS"), found ${noneSizePals.length}`);
 for (const [spId, info] of Object.entries(extra.palExtra)) {
   for (const d of [...(info.drops || []), ...(info.specialDrops || [])]) {
     assert(extraItemSet.has(d.itemId), `Drop itemId missing from encyclopedia_extra.items: ${spId} -> ${d.itemId}`);

@@ -92,10 +92,18 @@ const extraItemMap = computed(() => {
   return m;
 });
 
+const palExtraLowerMap = computed(() => {
+  const m = new Map<string, PalExtraInfo>();
+  for (const [k, v] of Object.entries(extraData.value?.palExtra ?? {})) {
+    m.set(k.toLowerCase(), v);
+  }
+  return m;
+});
+
 const palExtra = computed<PalExtraInfo | null>(() => {
   const sp = species.value;
   if (!sp || !extraData.value) return null;
-  return extraData.value.palExtra[sp.id] ?? null;
+  return extraData.value.palExtra[sp.id] ?? palExtraLowerMap.value.get(sp.id.toLowerCase()) ?? null;
 });
 
 const habitatRecord = computed<SpeciesHabitatRecord | null>(() => {

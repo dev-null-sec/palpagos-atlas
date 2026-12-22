@@ -162,7 +162,7 @@
       "partnerSkillDescEn": "Sometimes lays an Egg when assigned to Ranch.",
       "rarity": 1,
       "baseHp": 60,
-      "baseAttack": 70,
+      "baseAttack": 60,
       "baseDefense": 60,
       "learnset": [
         {
@@ -362,7 +362,7 @@
       "partnerSkillDescEn": "When activated, Fuack Ignis fire surfs towards an enemy and slams into them. Power scales with Partner Skill level.",
       "rarity": 2,
       "baseHp": 60,
-      "baseAttack": 100,
+      "baseAttack": 85,
       "baseDefense": 60,
       "learnset": [
         {
@@ -558,7 +558,7 @@
       "partnerSkillDescEn": "While in party, modifies the performance of the equipped glider. Prevents fall damage and extends the duration of high-speed gliding. Glider speed and lift scale with Partner Skill level.",
       "rarity": 3,
       "baseHp": 80,
-      "baseAttack": 100,
+      "baseAttack": 70,
       "baseDefense": 80,
       "learnset": [
         {
@@ -625,7 +625,7 @@
       "partnerSkillDescEn": "While in party, modifies the performance of the equipped glider. Prevents fall damage and extends the duration of high-speed gliding. Glider speed and lift scale with Partner Skill level.",
       "rarity": 4,
       "baseHp": 80,
-      "baseAttack": 100,
+      "baseAttack": 75,
       "baseDefense": 80,
       "learnset": [
         {
@@ -690,7 +690,7 @@
       "partnerSkillDescEn": "While in party, increases Attack of Neutral Pals by 15–30%. (Does not stack) Sometimes drops Wool when assigned to Ranch.",
       "rarity": 1,
       "baseHp": 70,
-      "baseAttack": 100,
+      "baseAttack": 70,
       "baseDefense": 75,
       "learnset": [
         {
@@ -892,7 +892,7 @@
       "partnerSkillDescEn": "While in party, Herbil revives the player at 30–60% max HP when incapacitated. Cooldown decreases with Partner Skill level.",
       "rarity": 3,
       "baseHp": 80,
-      "baseAttack": 100,
+      "baseAttack": 75,
       "baseDefense": 75,
       "learnset": [
         {
@@ -956,7 +956,7 @@
       "partnerSkillDescEn": "While in party, restores 20–40% of the player's Health when Health falls below 30%. (Does not stack) (120-second cooldown after activation)",
       "rarity": 1,
       "baseHp": 70,
-      "baseAttack": 70,
+      "baseAttack": 60,
       "baseDefense": 70,
       "learnset": [
         {
@@ -1021,7 +1021,7 @@
       "partnerSkillDescEn": "While in party, improves logging efficiency by 30–50% and reduces weight of all types of wood by 40–60%. (Does not stack)",
       "rarity": 1,
       "baseHp": 70,
-      "baseAttack": 100,
+      "baseAttack": 70,
       "baseDefense": 70,
       "learnset": [
         {
@@ -1152,7 +1152,7 @@
       "partnerSkillDescEn": "While in party, increases the player's melee weapon damage by 10–35%. (Does not stack)",
       "rarity": 2,
       "baseHp": 70,
-      "baseAttack": 100,
+      "baseAttack": 80,
       "baseDefense": 70,
       "learnset": [
         {
@@ -1222,7 +1222,7 @@
       "partnerSkillDescEn": "While at a base, increases the Collection Work Suitability Level for all other Base Pals by +1. (Does not stack)",
       "rarity": 2,
       "baseHp": 80,
-      "baseAttack": 100,
+      "baseAttack": 65,
       "baseDefense": 65,
       "learnset": [
         {
@@ -1553,7 +1553,7 @@
       "partnerSkillDescEn": "When activated, the player equips a Rocket Launcher to fire Pengullet Lux as ammunition. Pengullet Lux explodes on impact and is incapacitated. Power scales with Partner Skill level.",
       "rarity": 2,
       "baseHp": 70,
-      "baseAttack": 100,
+      "baseAttack": 80,
       "baseDefense": 70,
       "learnset": [
         {
@@ -1819,7 +1819,7 @@
       "partnerSkillDescEn": "Can be ridden. While in party, activates Kingpaca's Partner Skill, King of Muscles, increasing Kingpaca's Defense and Movement Speed. Sometimes drops Wool when assigned to Ranch.",
       "rarity": 3,
       "baseHp": 90,
-      "baseAttack": 90,
+      "baseAttack": 75,
       "baseDefense": 90,
       "learnset": [
         {
@@ -1883,7 +1883,7 @@
       "partnerSkillDescEn": "Can be ridden. This Pal's Defense and Movement Speed increase by 5–14% for each Melpaca in your party.",
       "rarity": 8,
       "baseHp": 120,
-      "baseAttack": 100,
+      "baseAttack": 85,
       "baseDefense": 90,
       "learnset": [
         {
@@ -1948,7 +1948,7 @@
       "partnerSkillDescEn": "Can be ridden. This Pal's Defense and Movement Speed increase by 5–14% for each Melpaca in your party.",
       "rarity": 9,
       "baseHp": 120,
-      "baseAttack": 100,
+      "baseAttack": 85,
       "baseDefense": 90,
       "learnset": [
         {
@@ -2018,7 +2018,7 @@
       "partnerSkillDescEn": "While in party, appears near the player. Attacks hostile enemies with Dark magic bullets. These bullets will not reduce the target's Health below 1. Power scales with Partner Skill level. This can be turned on or off from the Pal details screen. When turned off, this Pal still appears near the player but does not attack enemies.",
       "rarity": 1,
       "baseHp": 70,
-      "baseAttack": 100,
+      "baseAttack": 75,
       "baseDefense": 60,
       "learnset": [
         {
@@ -2086,7 +2086,7 @@
       "partnerSkillDescEn": "When activated, Tanzee will mercilessly fire an assault rifle at nearby enemies for a limited time. Power scales with Partner Skill level.",
       "rarity": 1,
       "baseHp": 80,
-      "baseAttack": 100,
+      "baseAttack": 70,
       "baseDefense": 70,
       "learnset": [
         {
@@ -2153,7 +2153,7 @@
       "partnerSkillDescEn": "When activated, Tanzee Ignis will mercilessly fire a Fire assault rifle at nearby enemies for a limited time. Power scales with Partner Skill level.",
       "rarity": 2,
       "baseHp": 80,
-      "baseAttack": 100,
+      "baseAttack": 75,
       "baseDefense": 70,
       "learnset": [
         {
@@ -2284,7 +2284,7 @@
       "partnerSkillDescEn": "While in party, recovers Health of the player and Party Pals by 0.1–0.5% per second outside of combat. (Does not stack) Sometimes drops Flame Organ when assigned to Ranch.",
       "rarity": 1,
       "baseHp": 60,
-      "baseAttack": 100,
+      "baseAttack": 70,
       "baseDefense": 80,
       "learnset": [
         {
@@ -2349,7 +2349,7 @@
       "partnerSkillDescEn": "While in party, increases Defense of Fire Pals by 15–30%. (Does not stack) Sometimes drops Flame Organ when assigned to Ranch.",
       "rarity": 2,
       "baseHp": 75,
-      "baseAttack": 100,
+      "baseAttack": 70,
       "baseDefense": 75,
       "learnset": [
         {
@@ -2414,7 +2414,7 @@
       "partnerSkillDescEn": "Sometimes digs up Gold Coin when assigned to Ranch.",
       "rarity": 1,
       "baseHp": 70,
-      "baseAttack": 70,
+      "baseAttack": 60,
       "baseDefense": 70,
       "learnset": [
         {
@@ -2479,7 +2479,7 @@
       "partnerSkillDescEn": "Sometimes drops Ice Organ when assigned to Ranch.",
       "rarity": 2,
       "baseHp": 70,
-      "baseAttack": 70,
+      "baseAttack": 65,
       "baseDefense": 70,
       "learnset": [
         {
@@ -2543,7 +2543,7 @@
       "partnerSkillDescEn": "Can be ridden. While mounted, increases efficiency of destroying Stone by 500–2000%.",
       "rarity": 1,
       "baseHp": 80,
-      "baseAttack": 100,
+      "baseAttack": 70,
       "baseDefense": 70,
       "learnset": [
         {
@@ -2738,7 +2738,7 @@
       "partnerSkillDescEn": "While in party, modifies the performance of the equipped glider. Enables gentle floating while gliding for an extended time. Glider speed and lift scale with Partner Skill level.",
       "rarity": 1,
       "baseHp": 60,
-      "baseAttack": 100,
+      "baseAttack": 60,
       "baseDefense": 70,
       "learnset": [
         {
@@ -2805,7 +2805,7 @@
       "partnerSkillDescEn": "While in party, modifies the performance of the equipped glider. Enables gentle floating while gliding for an extended time. Glider speed and lift scale with Partner Skill level.",
       "rarity": 2,
       "baseHp": 70,
-      "baseAttack": 100,
+      "baseAttack": 60,
       "baseDefense": 70,
       "learnset": [
         {
@@ -2871,7 +2871,7 @@
       "partnerSkillDescEn": "While in party, improves player mining efficiency by 30–60% and reduces Stone weight by 80–100%. (Does not stack)",
       "rarity": 1,
       "baseHp": 65,
-      "baseAttack": 100,
+      "baseAttack": 80,
       "baseDefense": 50,
       "learnset": [
         {
@@ -3071,7 +3071,7 @@
       "partnerSkillDescEn": "Can be ridden. Has a slightly higher Movement Speed while mounted. Mount speed scales with Partner Skill level.",
       "rarity": 2,
       "baseHp": 80,
-      "baseAttack": 110,
+      "baseAttack": 90,
       "baseDefense": 75,
       "learnset": [
         {
@@ -3270,7 +3270,7 @@
       "partnerSkillDescEn": "While in party, activates Sweepa's Partner Skill, |King of Fluff|, increasing Sweepa's Defense and Attack.",
       "rarity": 1,
       "baseHp": 60,
-      "baseAttack": 100,
+      "baseAttack": 60,
       "baseDefense": 60,
       "learnset": [
         {
@@ -3335,7 +3335,7 @@
       "partnerSkillDescEn": "Can be ridden. This Pal's Attack and Defense increase by 12–24% for each Swee in your party.",
       "rarity": 6,
       "baseHp": 100,
-      "baseAttack": 100,
+      "baseAttack": 90,
       "baseDefense": 90,
       "learnset": [
         {
@@ -3401,7 +3401,7 @@
       "partnerSkillDescEn": "While in party, reduces the weight of the item name Ore by 80–100%. (Does not stack)",
       "rarity": 3,
       "baseHp": 75,
-      "baseAttack": 100,
+      "baseAttack": 75,
       "baseDefense": 115,
       "learnset": [
         {
@@ -3468,7 +3468,7 @@
       "partnerSkillDescEn": "While in party, reduces weight of Sulfur and Coal by 80–100%. Also increases damage dealt by the player and Party Pals with Ground attacks when hitting the enemy's elemental weakness by 25–40%. (Does not stack)",
       "rarity": 4,
       "baseHp": 85,
-      "baseAttack": 100,
+      "baseAttack": 85,
       "baseDefense": 125,
       "learnset": [
         {
@@ -3729,7 +3729,7 @@
       "partnerSkillDescEn": "Sometimes drops Caramel Cotton Candy when assigned to Ranch. While at a base, reduces Hunger depletion rate of Base Pals at higher condensation tiers. (Does not stack)",
       "rarity": 4,
       "baseHp": 70,
-      "baseAttack": 100,
+      "baseAttack": 70,
       "baseDefense": 95,
       "learnset": [
         {
@@ -3793,7 +3793,7 @@
       "partnerSkillDescEn": "Sometimes drops Milk when assigned to Ranch.",
       "rarity": 2,
       "baseHp": 90,
-      "baseAttack": 100,
+      "baseAttack": 50,
       "baseDefense": 80,
       "learnset": [
         {
@@ -4055,7 +4055,7 @@
       "partnerSkillDescEn": "While in party, increases Attack of Water Pals by 15–30%. (Does not stack) Sometimes drops Aquatic Pal Fluids when assigned to Ranch.",
       "rarity": 1,
       "baseHp": 70,
-      "baseAttack": 100,
+      "baseAttack": 70,
       "baseDefense": 70,
       "learnset": [
         {
@@ -4120,7 +4120,7 @@
       "partnerSkillDescEn": "While in party, increases Attack of Fire Pals by 15–30%. (Does not stack) Sometimes drops Flame Organ when assigned to Ranch.",
       "rarity": 2,
       "baseHp": 70,
-      "baseAttack": 100,
+      "baseAttack": 70,
       "baseDefense": 70,
       "learnset": [
         {
@@ -4186,7 +4186,7 @@
       "partnerSkillDescEn": "While in party, increases Attack of Neutral Pals by 15–30%. (Does not stack) While at a base, increases the Handcraft Work Suitability Level for all other Base Pals by +1. (Does not stack)",
       "rarity": 1,
       "baseHp": 75,
-      "baseAttack": 100,
+      "baseAttack": 65,
       "baseDefense": 70,
       "learnset": [
         {
@@ -4253,7 +4253,7 @@
       "partnerSkillDescEn": "While in party, increases damage dealt by the player and Party Pals with Grass attacks when hitting the enemy's elemental weakness by 25–40%. (Does not stack) Increases Ribbuny Botan's efficiency by 200–400% when working at a Weapon Workbench, Weapon Assembly Line, or other related facilities.",
       "rarity": 1,
       "baseHp": 80,
-      "baseAttack": 100,
+      "baseAttack": 65,
       "baseDefense": 70,
       "learnset": [
         {
@@ -4319,7 +4319,7 @@
       "partnerSkillDescEn": "While in party, increases items obtained from fishing by 55–95%. (Does not stack) While Jelliette and Jellroy are in your base, Jelliette's watering speed increases by 50–120%. (Does not stack)",
       "rarity": 3,
       "baseHp": 75,
-      "baseAttack": 100,
+      "baseAttack": 90,
       "baseDefense": 70,
       "learnset": [
         {
@@ -4387,7 +4387,7 @@
       "partnerSkillDescEn": "While in party, increases items obtained from salvaging by 55–95%. (Does not stack) While Jelliette and Jellroy are in your base, Jellroy's watering speed increases by 50–120%. (Does not stack)",
       "rarity": 3,
       "baseHp": 90,
-      "baseAttack": 100,
+      "baseAttack": 75,
       "baseDefense": 75,
       "learnset": [
         {
@@ -4453,7 +4453,7 @@
       "partnerSkillDescEn": "While at a base, increases the Watering Work Suitability Level for all other Base Pals by +1. (Does not stack)",
       "rarity": 2,
       "baseHp": 65,
-      "baseAttack": 100,
+      "baseAttack": 70,
       "baseDefense": 65,
       "learnset": [
         {
@@ -4520,7 +4520,7 @@
       "partnerSkillDescEn": "While in party, the capture gauge decreases 12–35% more slowly while the bars are not overlapping during the fishing minigame. (Does not stack)",
       "rarity": 5,
       "baseHp": 70,
-      "baseAttack": 100,
+      "baseAttack": 85,
       "baseDefense": 70,
       "learnset": [
         {
@@ -4587,7 +4587,7 @@
       "partnerSkillDescEn": "While in party, increases Defense of Water Pals by 15–30%. (Does not stack)",
       "rarity": 6,
       "baseHp": 75,
-      "baseAttack": 100,
+      "baseAttack": 85,
       "baseDefense": 70,
       "learnset": [
         {
@@ -4651,7 +4651,7 @@
       "partnerSkillDescEn": "While in party, modifies the performance of the equipped glider. Enables high-speed gliding and allows shooting with the right hand. Glider speed and lift scale with Partner Skill level.",
       "rarity": 2,
       "baseHp": 75,
-      "baseAttack": 120,
+      "baseAttack": 85,
       "baseDefense": 60,
       "learnset": [
         {
@@ -4718,7 +4718,7 @@
       "partnerSkillDescEn": "While in party, increases the capture rate when awarded a back bonus. (Does not stack) Capture rate scales with Partner Skill level.",
       "rarity": 5,
       "baseHp": 85,
-      "baseAttack": 100,
+      "baseAttack": 95,
       "baseDefense": 70,
       "learnset": [
         {
@@ -4782,7 +4782,7 @@
       "partnerSkillDescEn": "Can be ridden as a flying mount. Mount speed scales with Partner Skill level.",
       "rarity": 3,
       "baseHp": 100,
-      "baseAttack": 100,
+      "baseAttack": 95,
       "baseDefense": 80,
       "learnset": [
         {
@@ -4848,7 +4848,7 @@
       "partnerSkillDescEn": "When activated, uses ultrasonic waves to detect nearby dungeons, treasure chests, and scrap. Scan cooldown decreases with Partner Skill level.",
       "rarity": 5,
       "baseHp": 95,
-      "baseAttack": 100,
+      "baseAttack": 95,
       "baseDefense": 80,
       "learnset": [
         {
@@ -4912,7 +4912,7 @@
       "partnerSkillDescEn": "When activated, equips to the player and transforms into an egg launcher. Power scales with Partner Skill level.",
       "rarity": 1,
       "baseHp": 60,
-      "baseAttack": 80,
+      "baseAttack": 75,
       "baseDefense": 70,
       "learnset": [
         {
@@ -4977,7 +4977,7 @@
       "partnerSkillDescEn": "Can be ridden. While in party, increases damage dealt by the player and Party Pals with Electric attacks when hitting the enemy's elemental weakness by 25–40%. (Does not stack)",
       "rarity": 5,
       "baseHp": 80,
-      "baseAttack": 110,
+      "baseAttack": 105,
       "baseDefense": 105,
       "learnset": [
         {
@@ -5046,7 +5046,7 @@
       "partnerSkillDescEn": "Can be ridden. While mounted, changes the player's attack type to Ice and increases Attack by 5–20%.",
       "rarity": 6,
       "baseHp": 80,
-      "baseAttack": 110,
+      "baseAttack": 105,
       "baseDefense": 110,
       "learnset": [
         {
@@ -5242,7 +5242,7 @@
       "partnerSkillDescEn": "When activated, attacks targeted enemy with Jumping Claw. When this Pal uses Jumping Claw, it has a x1.1–2.5 damage multiplier. While in party, increases the player's melee weapon attack speed by 15–30%. (Does not stack)",
       "rarity": 3,
       "baseHp": 80,
-      "baseAttack": 130,
+      "baseAttack": 100,
       "baseDefense": 80,
       "learnset": [
         {
@@ -5307,7 +5307,7 @@
       "partnerSkillDescEn": "When activated, attacks targeted enemy with Snow Claw. When this Pal uses Snow Claw, it has a x1.1–2.5 damage multiplier. While in party, increases the player's melee weapon attack speed by 15–30%. (Does not stack)",
       "rarity": 3,
       "baseHp": 80,
-      "baseAttack": 130,
+      "baseAttack": 105,
       "baseDefense": 80,
       "learnset": [
         {
@@ -5437,7 +5437,7 @@
       "partnerSkillDescEn": "Can be ridden. While in party, the player has +2 Cold Resistance. (Does not stack) Mount speed scales with Partner Skill level.",
       "rarity": 4,
       "baseHp": 85,
-      "baseAttack": 100,
+      "baseAttack": 95,
       "baseDefense": 95,
       "learnset": [
         {
@@ -5502,7 +5502,7 @@
       "partnerSkillDescEn": "While in party, increases the capture rate of Pals afflicted with Freeze. (Does not stack) Capture rate scales with Partner Skill level.",
       "rarity": 2,
       "baseHp": 60,
-      "baseAttack": 100,
+      "baseAttack": 80,
       "baseDefense": 55,
       "learnset": [
         {
@@ -5636,7 +5636,7 @@
       "partnerSkillDescEn": "When activated, attacks the targeted enemy with Poison Fog. While at a base, increases the Monster Farm Work Suitability Level for all other Base Pals by +1. (Does not stack)",
       "rarity": 4,
       "baseHp": 70,
-      "baseAttack": 100,
+      "baseAttack": 80,
       "baseDefense": 80,
       "learnset": [
         {
@@ -5701,7 +5701,7 @@
       "partnerSkillDescEn": "While at a base, increases the Generate Electricity Work Suitability Level for all other Base Pals by +1. (Does not stack)",
       "rarity": 2,
       "baseHp": 75,
-      "baseAttack": 100,
+      "baseAttack": 80,
       "baseDefense": 70,
       "learnset": [
         {
@@ -6178,7 +6178,7 @@
       "partnerSkillDescEn": "Sometimes drops Honey when assigned to Ranch. While in party, activates Elizabee's Partner Skill, |Queen Bee Command|, increasing Elizabee's Attack and Defense.",
       "rarity": 4,
       "baseHp": 80,
-      "baseAttack": 100,
+      "baseAttack": 90,
       "baseDefense": 90,
       "learnset": [
         {
@@ -6389,7 +6389,7 @@
       "partnerSkillDescEn": "Can be ridden. While in party, picking up a Pal Egg has a 50–75% chance of receiving one extra. (Does not stack)",
       "rarity": 6,
       "baseHp": 110,
-      "baseAttack": 100,
+      "baseAttack": 80,
       "baseDefense": 80,
       "learnset": [
         {
@@ -6654,7 +6654,7 @@
       "partnerSkillDescEn": "When activated, Leezpunk and the player become invisible, making them undetectable to enemies for 10–20 seconds. Cooldown decreases with Partner Skill level.",
       "rarity": 2,
       "baseHp": 80,
-      "baseAttack": 90,
+      "baseAttack": 80,
       "baseDefense": 50,
       "learnset": [
         {
@@ -6721,7 +6721,7 @@
       "partnerSkillDescEn": "When activated, Leezpunk Ignis and the player become invisible, making them undetectable to enemies for 10–20 seconds. Cooldown decreases with Partner Skill level.",
       "rarity": 3,
       "baseHp": 80,
-      "baseAttack": 90,
+      "baseAttack": 80,
       "baseDefense": 50,
       "learnset": [
         {
@@ -6787,7 +6787,7 @@
       "partnerSkillDescEn": "When activated, unleashes a primal fury that increases Gorirat's Attack by 75–300% for a limited time.",
       "rarity": 5,
       "baseHp": 90,
-      "baseAttack": 110,
+      "baseAttack": 95,
       "baseDefense": 90,
       "learnset": [
         {
@@ -6853,7 +6853,7 @@
       "partnerSkillDescEn": "While in party, increases the player's climbing speed by 50–100%. (Does not stack)",
       "rarity": 5,
       "baseHp": 90,
-      "baseAttack": 110,
+      "baseAttack": 100,
       "baseDefense": 90,
       "learnset": [
         {
@@ -7192,7 +7192,7 @@
       "partnerSkillDescEn": "While in party, appears near the player. Automatically picks up nearby items. Pickup range scales with Partner Skill level. This can be turned on or off from the Pal details screen. When turned off, this Pal still appears near the player but does not pick up items.",
       "rarity": 1,
       "baseHp": 75,
-      "baseAttack": 100,
+      "baseAttack": 65,
       "baseDefense": 70,
       "learnset": [
         {
@@ -7985,7 +7985,7 @@
       "partnerSkillDescEn": "Can be ridden. While in party, increases Defense of Dragon Pals by 15–30%. (Does not stack)",
       "rarity": 6,
       "baseHp": 110,
-      "baseAttack": 90,
+      "baseAttack": 85,
       "baseDefense": 90,
       "learnset": [
         {
@@ -8263,7 +8263,7 @@
       "partnerSkillDescEn": "While in party, reduces the weight of ingredient and food by 30–60%. When paired with another Ice Pal, their Rot Speed also reduces at higher condensation tiers. (Does not stack)",
       "rarity": 3,
       "baseHp": 75,
-      "baseAttack": 100,
+      "baseAttack": 80,
       "baseDefense": 85,
       "learnset": [
         {
@@ -8330,7 +8330,7 @@
       "partnerSkillDescEn": "Can be ridden. While mounted, increases lumbering efficiency by 220–500% and mining efficiency by 500–2000%.",
       "rarity": 8,
       "baseHp": 150,
-      "baseAttack": 100,
+      "baseAttack": 85,
       "baseDefense": 90,
       "learnset": [
         {
@@ -8397,7 +8397,7 @@
       "partnerSkillDescEn": "Can be ridden. While mounted, increases lumbering efficiency by 220–500% and mining efficiency by 500–2000%.",
       "rarity": 9,
       "baseHp": 150,
-      "baseAttack": 100,
+      "baseAttack": 85,
       "baseDefense": 90,
       "learnset": [
         {
@@ -8462,7 +8462,7 @@
       "partnerSkillDescEn": "When activated, Finsider changes the player's attack type to Water and increases Attack by 30–50%.",
       "rarity": 3,
       "baseHp": 75,
-      "baseAttack": 100,
+      "baseAttack": 85,
       "baseDefense": 80,
       "learnset": [
         {
@@ -8529,7 +8529,7 @@
       "partnerSkillDescEn": "While in party, Finsider Ignis helps carry supplies, reducing the weight of weapons in your inventory by 60–100%. Also increases damage dealt by the player and Party Pals with Fire attacks when hitting the enemy's elemental weakness by 25–40%. (Does not stack)",
       "rarity": 4,
       "baseHp": 75,
-      "baseAttack": 100,
+      "baseAttack": 90,
       "baseDefense": 80,
       "learnset": [
         {
@@ -8597,7 +8597,7 @@
       "partnerSkillDescEn": "When activated, soothing blossoms restore the player's Health by 75–85%. While at a base, increases the Seeding Work Suitability Level for all other Base Pals by +1. (Does not stack)",
       "rarity": 8,
       "baseHp": 100,
-      "baseAttack": 100,
+      "baseAttack": 95,
       "baseDefense": 100,
       "learnset": [
         {
@@ -8801,7 +8801,7 @@
       "partnerSkillDescEn": "When activated, attacks the targeted enemy with Hellfire Claw. When this Pal uses Hellfire Claw, it has a x1.1–2.5 damage multiplier.",
       "rarity": 4,
       "baseHp": 95,
-      "baseAttack": 150,
+      "baseAttack": 100,
       "baseDefense": 85,
       "learnset": [
         {
@@ -8867,7 +8867,7 @@
       "partnerSkillDescEn": "When activated, attacks the targeted enemy with Nightmare Claw. When this Pal uses Nightmare Claw, it has a x1.1–2.5 damage multiplier.",
       "rarity": 5,
       "baseHp": 95,
-      "baseAttack": 150,
+      "baseAttack": 105,
       "baseDefense": 85,
       "learnset": [
         {
@@ -8937,7 +8937,7 @@
       "partnerSkillDescEn": "While in party, appears near the player. Attacks hostile enemies with Electric bolts. These bolts will not reduce the target's Health below 1. Follow-up damage scales with Partner Skill level. This can be turned on or off from the Pal details screen. When turned off, this Pal still appears near the player but does not attack enemies.",
       "rarity": 2,
       "baseHp": 70,
-      "baseAttack": 110,
+      "baseAttack": 80,
       "baseDefense": 70,
       "learnset": [
         {
@@ -9005,7 +9005,7 @@
       "partnerSkillDescEn": "While in party, appears near the player. Attacks hostile enemies with Dark bolts. These bolts will not reduce the target's Health below 1. Follow-up damage scales with Partner Skill level. This can be turned on or off from the Pal details screen. When turned off, this Pal still appears near the player but does not attack enemies.",
       "rarity": 2,
       "baseHp": 70,
-      "baseAttack": 110,
+      "baseAttack": 80,
       "baseDefense": 75,
       "learnset": [
         {
@@ -9070,7 +9070,7 @@
       "partnerSkillDescEn": "Can be ridden. While mounted, changes the player's attack type to Fire and increases Attack by 5–20%.",
       "rarity": 6,
       "baseHp": 100,
-      "baseAttack": 110,
+      "baseAttack": 95,
       "baseDefense": 90,
       "learnset": [
         {
@@ -9136,7 +9136,7 @@
       "partnerSkillDescEn": "Can be ridden. While mounted, changes the player's attack type to Dark and increases Attack by 5–20%.",
       "rarity": 7,
       "baseHp": 100,
-      "baseAttack": 110,
+      "baseAttack": 95,
       "baseDefense": 90,
       "learnset": [
         {
@@ -9333,7 +9333,7 @@
       "partnerSkillDescEn": "While in party, increases Attack of Ice Pals by 15–30%. (Does not stack) Sometimes drops Ice Organ when assigned to Ranch.",
       "rarity": 5,
       "baseHp": 90,
-      "baseAttack": 100,
+      "baseAttack": 95,
       "baseDefense": 105,
       "learnset": [
         {
@@ -9951,7 +9951,7 @@
       "partnerSkillDescEn": "While in party, increases damage dealt by the player and Party Pals to enemies afflicted with Ivy Cling by 50–65%. (Does not stack)",
       "rarity": 2,
       "baseHp": 75,
-      "baseAttack": 100,
+      "baseAttack": 85,
       "baseDefense": 70,
       "learnset": [
         {
@@ -10018,7 +10018,7 @@
       "partnerSkillDescEn": "While in party, the player's attacks increase Ivy Cling buildup by 2–6. (Does not stack)",
       "rarity": 3,
       "baseHp": 75,
-      "baseAttack": 100,
+      "baseAttack": 90,
       "baseDefense": 70,
       "learnset": [
         {
@@ -10150,7 +10150,7 @@
       "partnerSkillDescEn": "Can be ridden. Can rapidly fire a grenade launcher while mounted. Power scales with Partner Skill level.",
       "rarity": 6,
       "baseHp": 100,
-      "baseAttack": 100,
+      "baseAttack": 90,
       "baseDefense": 90,
       "learnset": [
         {
@@ -10283,7 +10283,7 @@
       "partnerSkillDescEn": "Can be ridden. While mounted, changes the player's attack type to Dragon and increases Attack by 5–20%.",
       "rarity": 4,
       "baseHp": 90,
-      "baseAttack": 100,
+      "baseAttack": 80,
       "baseDefense": 80,
       "learnset": [
         {
@@ -10353,7 +10353,7 @@
       "partnerSkillDescEn": "Can be ridden. While mounted, changes the player's attack type to Fire and increases Attack by 5–20%.",
       "rarity": 5,
       "baseHp": 90,
-      "baseAttack": 100,
+      "baseAttack": 85,
       "baseDefense": 80,
       "learnset": [
         {
@@ -10885,7 +10885,7 @@
       "partnerSkillDescEn": "While in party, increases Attack of Ground Pals by 15–30%. (Does not stack) Sometimes drops High Quality Pal Oil when assigned to Ranch.",
       "rarity": 4,
       "baseHp": 100,
-      "baseAttack": 100,
+      "baseAttack": 70,
       "baseDefense": 95,
       "learnset": [
         {
@@ -10953,7 +10953,7 @@
       "partnerSkillDescEn": "While in party, increases amount of Gold Coin dropped by enemies by +100–200%. Sometimes drops High Quality Pal Oil when assigned to Ranch, with a small chance to drop Gold Coin. (Does not stack)",
       "rarity": 5,
       "baseHp": 105,
-      "baseAttack": 100,
+      "baseAttack": 75,
       "baseDefense": 100,
       "learnset": [
         {
@@ -11020,7 +11020,7 @@
       "partnerSkillDescEn": "Can be ridden. While at a base, increases the egg production speed of Pals assigned to Breeding Farm by 20–50%. (Does not stack)",
       "rarity": 8,
       "baseHp": 130,
-      "baseAttack": 100,
+      "baseAttack": 95,
       "baseDefense": 120,
       "learnset": [
         {
@@ -11701,7 +11701,7 @@
       "partnerSkillDescEn": "While in party, increases Defense of Neutral Pals by 15–30%. (Does not stack) Sometimes makes High Quality Cloth when assigned to Ranch.",
       "rarity": 8,
       "baseHp": 115,
-      "baseAttack": 100,
+      "baseAttack": 90,
       "baseDefense": 100,
       "learnset": [
         {
@@ -11838,7 +11838,7 @@
       "partnerSkillDescEn": "Can be ridden. Sometimes drops Mushroom or Cavern Mushroom when assigned to Ranch.",
       "rarity": 4,
       "baseHp": 110,
-      "baseAttack": 100,
+      "baseAttack": 80,
       "baseDefense": 90,
       "learnset": [
         {
@@ -11906,7 +11906,7 @@
       "partnerSkillDescEn": "Can be ridden. While at a base, Shroomer Noct's mysterious spores slow the rate at which the SAN value of allies at the base decreases by 10–15%.",
       "rarity": 5,
       "baseHp": 110,
-      "baseAttack": 100,
+      "baseAttack": 85,
       "baseDefense": 90,
       "learnset": [
         {
@@ -12105,7 +12105,7 @@
       "partnerSkillDescEn": "Can be ridden to travel on water. While in party, increases damage dealt by the player and Party Pals to enemies afflicted with Wet by 50–65%. (Does not stack) Mount speed scales with Partner Skill level.",
       "rarity": 8,
       "baseHp": 130,
-      "baseAttack": 150,
+      "baseAttack": 120,
       "baseDefense": 100,
       "learnset": [
         {
@@ -12174,7 +12174,7 @@
       "partnerSkillDescEn": "Can be ridden. While in party, nullifies lava damage and increases damage dealt by the player and Party Pals to enemies afflicted with Burn by 50–65%. (Does not stack) Mount speed scales with Partner Skill level.",
       "rarity": 9,
       "baseHp": 130,
-      "baseAttack": 150,
+      "baseAttack": 130,
       "baseDefense": 100,
       "learnset": [
         {
@@ -12370,7 +12370,7 @@
       "partnerSkillDescEn": "Can be ridden. Movement Speed is increased by 50–100% while mounted on sand.",
       "rarity": 5,
       "baseHp": 95,
-      "baseAttack": 100,
+      "baseAttack": 90,
       "baseDefense": 80,
       "learnset": [
         {
@@ -12573,7 +12573,7 @@
       "partnerSkillDescEn": "While at a base, Lullu fills farms with good spirits, increasing the growth rate of the crops by 50–70%.",
       "rarity": 4,
       "baseHp": 90,
-      "baseAttack": 100,
+      "baseAttack": 90,
       "baseDefense": 80,
       "learnset": [
         {
@@ -12637,7 +12637,7 @@
       "partnerSkillDescEn": "While in party, increases Defense of Ground Pals by 15–30%. (Does not stack)",
       "rarity": 4,
       "baseHp": 75,
-      "baseAttack": 100,
+      "baseAttack": 70,
       "baseDefense": 90,
       "learnset": [
         {
@@ -13303,7 +13303,7 @@
       "partnerSkillDescEn": "While in party, Dragon Pals drop 40–80% more items when defeated. (Does not stack)",
       "rarity": 7,
       "baseHp": 100,
-      "baseAttack": 140,
+      "baseAttack": 100,
       "baseDefense": 110,
       "learnset": [
         {
@@ -13374,7 +13374,7 @@
       "partnerSkillDescEn": "While in party, when attacking enemy weak point, increases the power of the next weak point attack by 30–60%. (Does not stack)",
       "rarity": 7,
       "baseHp": 100,
-      "baseAttack": 140,
+      "baseAttack": 105,
       "baseDefense": 110,
       "learnset": [
         {
@@ -13445,7 +13445,7 @@
       "partnerSkillDescEn": "While in party, reduces the chance of being detected by enemies. (Does not stack) Detection reduction scales with Partner Skill level.",
       "rarity": 3,
       "baseHp": 80,
-      "baseAttack": 100,
+      "baseAttack": 75,
       "baseDefense": 85,
       "learnset": [
         {
@@ -13512,7 +13512,7 @@
       "partnerSkillDescEn": "Can be ridden. While at a base, increases the Transport Work Suitability Level for all other Base Pals by +1. (Does not stack)",
       "rarity": 7,
       "baseHp": 140,
-      "baseAttack": 100,
+      "baseAttack": 80,
       "baseDefense": 100,
       "learnset": [
         {
@@ -13583,7 +13583,7 @@
       "partnerSkillDescEn": "Can be ridden. While in party, the player and Party Pals take 15–30% less Ground damage and are immune to Mud status. (Does not stack)",
       "rarity": 8,
       "baseHp": 140,
-      "baseAttack": 100,
+      "baseAttack": 80,
       "baseDefense": 110,
       "learnset": [
         {
@@ -13723,7 +13723,7 @@
       "partnerSkillDescEn": "While in party, when the player performs a dodge roll or dodge step, Carnibora creates a whirlwind that deals damage to enemies it touches (Grass / Power: 40–80). (Does not stack)",
       "rarity": 6,
       "baseHp": 85,
-      "baseAttack": 100,
+      "baseAttack": 90,
       "baseDefense": 85,
       "learnset": [
         {
@@ -13788,7 +13788,7 @@
       "partnerSkillDescEn": "Can be ridden. While in party, increases the Attack and Defense of the Pal fighting alongside you by 5–10% whenever you defeat an enemy. This effect stacks up to five times. All stacks are lost if no new stack is gained for 20 seconds. (Does not stack with the same effect)",
       "rarity": 9,
       "baseHp": 100,
-      "baseAttack": 150,
+      "baseAttack": 125,
       "baseDefense": 120,
       "learnset": [
         {
@@ -13858,7 +13858,7 @@
       "partnerSkillDescEn": "Can be ridden. While in party, increases damage dealt by the player and Party Pals with Dragon attacks when hitting the enemy's elemental weakness by 25–40%. (Does not stack)",
       "rarity": 10,
       "baseHp": 105,
-      "baseAttack": 150,
+      "baseAttack": 130,
       "baseDefense": 125,
       "learnset": [
         {
@@ -14527,7 +14527,7 @@
       "partnerSkillDescEn": "While fighting together, Mimog can open treasure chests without using a key. Does not apply to chests that require a specific Work Suitability. Cooldown decreases with Partner Skill level.",
       "rarity": 7,
       "baseHp": 60,
-      "baseAttack": 100,
+      "baseAttack": 60,
       "baseDefense": 130,
       "learnset": [
         {
@@ -14725,7 +14725,7 @@
       "partnerSkillDescEn": "While at a base, Prunelia's prayers bless the crops, increasing their harvest by 18–35%.",
       "rarity": 5,
       "baseHp": 105,
-      "baseAttack": 100,
+      "baseAttack": 95,
       "baseDefense": 100,
       "learnset": [
         {
@@ -14790,7 +14790,7 @@
       "partnerSkillDescEn": "While in party, Pals drop +100–200% more Pal Souls when defeated. (Does not stack)",
       "rarity": 6,
       "baseHp": 105,
-      "baseAttack": 100,
+      "baseAttack": 95,
       "baseDefense": 105,
       "learnset": [
         {
@@ -14856,7 +14856,7 @@
       "partnerSkillDescEn": "While in party, increases Defense of Grass Pals by 15–30%. (Does not stack)",
       "rarity": 7,
       "baseHp": 110,
-      "baseAttack": 100,
+      "baseAttack": 95,
       "baseDefense": 105,
       "learnset": [
         {
@@ -14920,7 +14920,7 @@
       "partnerSkillDescEn": "When activated, uses its sharp sense of smell to detect nearby Chromite. While fighting together, Chromite acquisition increases by +100–200%.",
       "rarity": 2,
       "baseHp": 85,
-      "baseAttack": 100,
+      "baseAttack": 90,
       "baseDefense": 85,
       "learnset": [
         {
@@ -14994,7 +14994,7 @@
       "partnerSkillDescEn": "While at a base, increases the Cool Work Suitability Level for all other Base Pals by +1. (Does not stack)",
       "rarity": 3,
       "baseHp": 85,
-      "baseAttack": 100,
+      "baseAttack": 90,
       "baseDefense": 90,
       "learnset": [
         {
@@ -15538,7 +15538,7 @@
       "partnerSkillDescEn": "Can be ridden. While in party, the player and Party Pals take 15–30% less Electric damage and are immune to Shock. (Does not stack)",
       "rarity": 4,
       "baseHp": 115,
-      "baseAttack": 100,
+      "baseAttack": 95,
       "baseDefense": 100,
       "learnset": [
         {
@@ -16066,7 +16066,7 @@
       "partnerSkillDescEn": "While in party, reduces the effects of gravity on the player, making them more floaty while jumping and falling. (Does not stack)",
       "rarity": 2,
       "baseHp": 75,
-      "baseAttack": 100,
+      "baseAttack": 80,
       "baseDefense": 70,
       "learnset": [
         {
@@ -16130,7 +16130,7 @@
       "partnerSkillDescEn": "While in party, the player's attacks increase Shock buildup by 2–6. (Does not stack)",
       "rarity": 2,
       "baseHp": 65,
-      "baseAttack": 100,
+      "baseAttack": 70,
       "baseDefense": 75,
       "learnset": [
         {
@@ -16195,7 +16195,7 @@
       "partnerSkillDescEn": "While in party, the player and Party Pals take 15–30% less Water damage, and are immune to Wet. (Does not stack)",
       "rarity": 3,
       "baseHp": 65,
-      "baseAttack": 100,
+      "baseAttack": 70,
       "baseDefense": 80,
       "learnset": [
         {
@@ -16260,7 +16260,7 @@
       "partnerSkillDescEn": "While in party, increases the capture rate of Pals afflicted with Ivy Cling. (Does not stack) Capture rate scales with Partner Skill level.",
       "rarity": 3,
       "baseHp": 70,
-      "baseAttack": 100,
+      "baseAttack": 75,
       "baseDefense": 60,
       "learnset": [
         {
@@ -16327,7 +16327,7 @@
       "partnerSkillDescEn": "While in party, increases the player's Defense by 50–65% while sprinting. (Does not stack)",
       "rarity": 3,
       "baseHp": 70,
-      "baseAttack": 100,
+      "baseAttack": 75,
       "baseDefense": 80,
       "learnset": [
         {
@@ -16392,7 +16392,7 @@
       "partnerSkillDescEn": "While in party, increases the player's damage dealt to enemies that are not in combat by 50–100%. (Does not stack)",
       "rarity": 3,
       "baseHp": 70,
-      "baseAttack": 100,
+      "baseAttack": 85,
       "baseDefense": 80,
       "learnset": [
         {
@@ -16456,7 +16456,7 @@
       "partnerSkillDescEn": "While in party, when the player attacks an enemy afflicted with Shock, the enemy discharges electricity, dealing damage equal to 40–60% of the player's attack damage to nearby enemies. (Does not stack.)",
       "rarity": 4,
       "baseHp": 80,
-      "baseAttack": 100,
+      "baseAttack": 75,
       "baseDefense": 70,
       "learnset": [
         {
@@ -16522,7 +16522,7 @@
       "partnerSkillDescEn": "While in party, attacking enemies afflicted with Poison reduces their Attack by 40–80%. (Does not stack)",
       "rarity": 4,
       "baseHp": 70,
-      "baseAttack": 100,
+      "baseAttack": 85,
       "baseDefense": 80,
       "learnset": [
         {
@@ -16586,7 +16586,7 @@
       "partnerSkillDescEn": "Can be ridden to travel on water. While in party, makes it easier to fish up Pals with high potential. (Does not stack) Swim speed scales with Partner Skill level.",
       "rarity": 4,
       "baseHp": 90,
-      "baseAttack": 100,
+      "baseAttack": 90,
       "baseDefense": 85,
       "learnset": [
         {
@@ -16652,7 +16652,7 @@
       "partnerSkillDescEn": "Can be ridden to travel on water. While mounted, changes the player's attack type to Electric and increases Attack by 5–20%. While in party, makes it easier to fish up Pals with high potential. (Does not stack) Swim speed scales with Partner Skill level.",
       "rarity": 5,
       "baseHp": 90,
-      "baseAttack": 100,
+      "baseAttack": 95,
       "baseDefense": 85,
       "learnset": [
         {
@@ -16914,7 +16914,7 @@
       "partnerSkillDescEn": "Can be ridden as a flying mount. While at a base, shortens the time it takes to incubate eggs by 20–40%. (Does not stack)",
       "rarity": 6,
       "baseHp": 75,
-      "baseAttack": 100,
+      "baseAttack": 85,
       "baseDefense": 80,
       "learnset": [
         {
@@ -16979,7 +16979,7 @@
       "partnerSkillDescEn": "While in party, extends the invincibility period during dodge rolls and dodge steps by 15–30%. (Does not stack)",
       "rarity": 5,
       "baseHp": 85,
-      "baseAttack": 100,
+      "baseAttack": 85,
       "baseDefense": 90,
       "learnset": [
         {
@@ -17310,7 +17310,7 @@
       "partnerSkillDescEn": "While in party, the player's attacks increase Blind buildup by 2–6. (Does not stack)",
       "rarity": 5,
       "baseHp": 80,
-      "baseAttack": 100,
+      "baseAttack": 85,
       "baseDefense": 90,
       "learnset": [
         {
@@ -17377,7 +17377,7 @@
       "partnerSkillDescEn": "While at a base, increases the Product Medicine Work Suitability Level for all other Base Pals by +1. (Does not stack)",
       "rarity": 6,
       "baseHp": 105,
-      "baseAttack": 100,
+      "baseAttack": 95,
       "baseDefense": 90,
       "learnset": [
         {
@@ -17510,7 +17510,7 @@
       "partnerSkillDescEn": "While in party, increases Defense of Dark Pals by 15–30%. (Does not stack)",
       "rarity": 2,
       "baseHp": 80,
-      "baseAttack": 100,
+      "baseAttack": 90,
       "baseDefense": 60,
       "learnset": [
         {
@@ -17776,7 +17776,7 @@
       "partnerSkillDescEn": "Can be ridden. Can rapidly fire a minigun while mounted. Power scales with Partner Skill level.",
       "rarity": 8,
       "baseHp": 120,
-      "baseAttack": 120,
+      "baseAttack": 105,
       "baseDefense": 105,
       "learnset": [
         {
@@ -18190,7 +18190,7 @@
       "partnerSkillDescEn": "Can be ridden as a flying mount. While mounted, enhances Dark attacks by 15–30%. Movement Speed is increased while flying.",
       "rarity": 10,
       "baseHp": 120,
-      "baseAttack": 130,
+      "baseAttack": 120,
       "baseDefense": 140,
       "learnset": [
         {

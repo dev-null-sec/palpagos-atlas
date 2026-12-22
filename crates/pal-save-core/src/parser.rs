@@ -279,8 +279,17 @@ fn read_name_bool_map_true_keys(payload: &[u8]) -> Result<Vec<String>, ParseErro
     let mut c = CursorReader::new(payload);
     let _reserved = c.read_i32()?;
     let count = c.read_u32()? as usize;
+    if count > c.remaining() / 5 {
+        return Err(ParseError::GvasScanFailed(format!(
+            "Name->Bool Map count={count} 超出剩余字节上界 ({})",
+            c.remaining()
+        )));
+    }
     let mut out = Vec::new();
     for _ in 0..count {
+        if c.is_eof() {
+            break;
+        }
         let k = c.read_fstring()?;
         let v = c.read_u8()? != 0;
         if v && !k.is_empty() && k != "None" {
@@ -294,8 +303,17 @@ fn read_name_int_map(payload: &[u8]) -> Result<HashMap<String, i32>, ParseError>
     let mut c = CursorReader::new(payload);
     let _reserved = c.read_i32()?;
     let count = c.read_u32()? as usize;
+    if count > c.remaining() / 8 {
+        return Err(ParseError::GvasScanFailed(format!(
+            "Name->Int Map count={count} 超出剩余字节上界 ({})",
+            c.remaining()
+        )));
+    }
     let mut out = HashMap::with_capacity(count.min(4096));
     for _ in 0..count {
+        if c.is_eof() {
+            break;
+        }
         let k = c.read_fstring()?;
         let v = c.read_i32()?;
         if !k.is_empty() && k != "None" {
@@ -441,13 +459,14 @@ fn parse_player_sav(
     let mut r = CursorReader::new(&dec.gvas_bytes);
     let _hdr = read_gvas_header(&mut r)?;
 
-    let fallback_uid = input
+    let base_name = input
         .file_name
         .rsplit(['/', '\\'])
         .next()
-        .unwrap_or(input.file_name)
+        .unwrap_or(input.file_name);
+    let fallback_uid = base_name
         .strip_suffix(".sav")
-        .or_else(|| input.file_name.strip_suffix(".SAV"))
+        .or_else(|| base_name.strip_suffix(".SAV"))
         .map(normalize_guid)
         .filter(|s| s.len() == 32)
         .unwrap_or_default();
@@ -515,6 +534,9 @@ fn parse_player_sav(
                 "OrderedQuestArray_FullRelease" | "OrderedQuestArray" => {
                     if let Ok((_st, count, mut qc)) = enter_struct_array(&prop) {
                         for _ in 0..count {
+                            if qc.is_eof() {
+                                break;
+                            }
                             while let Ok(Some(qp)) = next_property(&mut qc) {
                                 if qp.name == "QuestName" {
                                     if let Ok(name) = read_prop_string(&qp) {
@@ -562,6 +584,9 @@ fn parse_player_sav(
                             "RelicObtainForInstanceFlagByType" => {
                                 if let Ok((_st, count, mut ac)) = enter_struct_array(&rp) {
                                     for _ in 0..count {
+                                        if ac.is_eof() {
+                                            break;
+                                        }
                                         while let Ok(Some(ep)) = next_property(&mut ac) {
                                             if ep.name == "Flags" {
                                                 if let Ok(keys) =
@@ -660,6 +685,7 @@ fn parse_global_pal_storage(
     bytes: &[u8],
     default_owner_uid: Option<&str>,
     default_guild_id: Option<&str>,
+    player_to_guild: &HashMap<String, String>,
     warnings: &mut Vec<ParseWarning>,
 ) -> Result<(Vec<ParsedPalInstance>, &'static str, usize), ParseError> {
     let dec = decompress_sav(bytes)?;
@@ -674,6 +700,9 @@ fn parse_global_pal_storage(
         }
         let (_st, count, mut sc) = enter_struct_array(&root)?;
         for slot_idx in 0..count {
+            if sc.is_eof() {
+                break;
+            }
             let mut param_opt: Option<RawSaveParameter> = None;
             let mut inst_id = String::new();
             let mut owner_from_inst: Option<String> = None;
@@ -721,6 +750,15 @@ fn parse_global_pal_storage(
                 let box_page = (slot_idx as u32) / 30 + 1;
                 let box_slot = (slot_idx as u32) % 30 + 1;
 
+                let owner_uid = p
+                    .owner_player_uid
+                    .or(owner_from_inst)
+                    .or_else(|| default_owner_uid.map(str::to_string));
+                let resolved_guild_id = owner_uid
+                    .as_deref()
+                    .and_then(|u| player_to_guild.get(u).cloned())
+                    .or_else(|| default_guild_id.map(str::to_string));
+
                 pals.push(ParsedPalInstance {
                     instance_id: final_inst_id,
                     species_id: p.species_id,
@@ -740,11 +778,8 @@ fn parse_global_pal_storage(
                         .then_some(p.work_suitability_bonus),
                     san: p.san,
                     hunger: p.hunger,
-                    owner_player_uid: p
-                        .owner_player_uid
-                        .or(owner_from_inst)
-                        .or_else(|| default_owner_uid.map(str::to_string)),
-                    guild_id: default_guild_id.map(str::to_string),
+                    owner_player_uid: owner_uid,
+                    guild_id: resolved_guild_id,
                     location: PalLocationRef {
                         kind: "global_storage".to_string(),
                         base_camp_id: None,
@@ -799,24 +834,89 @@ fn parse_level_sav(
                             let (count, mut c) = enter_map(&prop)?;
                             out.characters.reserve(count.min(4096));
                             for _ in 0..count {
+                                if c.is_eof() {
+                                    break;
+                                }
                                 let mut key_player_uid = None;
                                 let mut instance_id = String::new();
-                                while let Some(kp) = next_property(&mut c)? {
-                                    if kp.name == "PlayerUId" && kp.payload.len() == 16 {
-                                        let raw = CursorReader::new(kp.payload).read_guid_raw()?;
-                                        if !is_zero_guid(&raw) {
-                                            key_player_uid = Some(format_ue_guid_upper(&raw));
+                                let mut entry_err: Option<ParseError> = None;
+                                loop {
+                                    match next_property(&mut c) {
+                                        Ok(Some(kp)) => {
+                                            if kp.name == "PlayerUId" && kp.payload.len() == 16 {
+                                                if let Ok(raw) =
+                                                    CursorReader::new(kp.payload).read_guid_raw()
+                                                {
+                                                    if !is_zero_guid(&raw) {
+                                                        key_player_uid =
+                                                            Some(format_ue_guid_upper(&raw));
+                                                    }
+                                                }
+                                            } else if kp.name == "InstanceId"
+                                                && kp.payload.len() == 16
+                                            {
+                                                if let Ok(gid) =
+                                                    CursorReader::new(kp.payload).read_guid_hex()
+                                                {
+                                                    instance_id = gid;
+                                                }
+                                            }
                                         }
-                                    } else if kp.name == "InstanceId" && kp.payload.len() == 16 {
-                                        instance_id =
-                                            CursorReader::new(kp.payload).read_guid_hex()?;
+                                        Ok(None) => break,
+                                        Err(e) => {
+                                            entry_err = Some(e);
+                                            break;
+                                        }
                                     }
                                 }
+                                if let Some(e) = entry_err {
+                                    warnings.push(ParseWarning {
+                                        code: "CHAR_RAWDATA_SKIP".to_string(),
+                                        message: format!(
+                                            "CharacterSaveParameterMap 键记录损坏，已保留先前实体并中止该表后续扫描: {e}"
+                                        ),
+                                        recoverable: true,
+                                    });
+                                    break;
+                                }
                                 let mut raw_slice: Option<&[u8]> = None;
-                                while let Some(vp) = next_property(&mut c)? {
-                                    if vp.name == "RawData" {
-                                        raw_slice = Some(read_byte_array(&vp)?);
+                                let mut raw_read_err: Option<ParseError> = None;
+                                loop {
+                                    match next_property(&mut c) {
+                                        Ok(Some(vp)) => {
+                                            if vp.name == "RawData" {
+                                                match read_byte_array(&vp) {
+                                                    Ok(rb) => raw_slice = Some(rb),
+                                                    Err(e) => raw_read_err = Some(e),
+                                                }
+                                            }
+                                        }
+                                        Ok(None) => break,
+                                        Err(e) => {
+                                            entry_err = Some(e);
+                                            break;
+                                        }
                                     }
+                                }
+                                if let Some(e) = entry_err {
+                                    warnings.push(ParseWarning {
+                                        code: "CHAR_RAWDATA_SKIP".to_string(),
+                                        message: format!(
+                                            "角色记录 ({instance_id}) 属性流损坏，已保留先前实体并中止该表后续扫描: {e}"
+                                        ),
+                                        recoverable: true,
+                                    });
+                                    break;
+                                }
+                                if let Some(e) = raw_read_err {
+                                    warnings.push(ParseWarning {
+                                        code: "CHAR_RAWDATA_SKIP".to_string(),
+                                        message: format!(
+                                            "跳过一条 RawData 长度异常的角色记录 ({instance_id}): {e}"
+                                        ),
+                                        recoverable: true,
+                                    });
+                                    continue;
                                 }
                                 if let Some(raw) = raw_slice {
                                     match parse_character_rawdata(raw) {
@@ -842,6 +942,9 @@ fn parse_level_sav(
                         "CharacterContainerSaveData" => {
                             let (count, mut c) = enter_map(&prop)?;
                             for _ in 0..count {
+                                if c.is_eof() {
+                                    break;
+                                }
                                 let mut container_id = String::new();
                                 while let Some(kp) = next_property(&mut c)? {
                                     if kp.name == "ID" && kp.payload.len() == 16 {
@@ -855,20 +958,24 @@ fn parse_level_sav(
                                         let (_st, n, mut sc) = enter_struct_array(&vp)?;
                                         slot_total = n;
                                         for slot_idx in 0..n {
+                                            if sc.is_eof() {
+                                                break;
+                                            }
                                             while let Some(sp) = next_property(&mut sc)? {
                                                 if sp.name == "RawData" {
-                                                    let rb = read_byte_array(&sp)?;
-                                                    if let Some((slot_player_uid, inst_id)) =
-                                                        parse_character_container_slot_rawdata(rb)
-                                                    {
-                                                        out.pal_container_index.insert(
-                                                            inst_id,
-                                                            ContainerSlotLoc {
-                                                                container_id: container_id.clone(),
-                                                                slot_index: slot_idx as u32,
-                                                                slot_player_uid,
-                                                            },
-                                                        );
+                                                    if let Ok(rb) = read_byte_array(&sp) {
+                                                        if let Some((slot_player_uid, inst_id)) =
+                                                            parse_character_container_slot_rawdata(rb)
+                                                        {
+                                                            out.pal_container_index.insert(
+                                                                inst_id,
+                                                                ContainerSlotLoc {
+                                                                    container_id: container_id.clone(),
+                                                                    slot_index: slot_idx as u32,
+                                                                    slot_player_uid,
+                                                                },
+                                                            );
+                                                        }
                                                     }
                                                 }
                                             }
@@ -885,13 +992,26 @@ fn parse_level_sav(
                         "BaseCampSaveData" => {
                             let (count, mut c) = enter_map(&prop)?;
                             for _ in 0..count {
-                                let key_guid = c.read_guid_hex()?;
+                                if c.is_eof() {
+                                    break;
+                                }
+                                let key_guid = match c.read_guid_hex() {
+                                    Ok(g) => g,
+                                    Err(e) => {
+                                        warnings.push(ParseWarning {
+                                            code: "BASECAMP_RAWDATA_SKIP".to_string(),
+                                            message: format!("BaseCampSaveData 键截断，已保留先前据点: {e}"),
+                                            recoverable: true,
+                                        });
+                                        break;
+                                    }
+                                };
                                 let mut base_raw: Option<&[u8]> = None;
                                 let mut worker_container_id: Option<String> = None;
                                 while let Some(vp) = next_property(&mut c)? {
                                     match vp.name.as_str() {
                                         "RawData" => {
-                                            base_raw = Some(read_byte_array(&vp)?);
+                                            base_raw = read_byte_array(&vp).ok();
                                         }
                                         "WorkerDirector" => {
                                             let mut wc = CursorReader::new(vp.payload);
@@ -931,6 +1051,9 @@ fn parse_level_sav(
                             let (_st, count, mut sc) = enter_struct_array(&prop)?;
                             out.map_object_count = count;
                             for _ in 0..count {
+                                if sc.is_eof() {
+                                    break;
+                                }
                                 let mut object_id = String::new();
                                 let mut model_raw: Option<&[u8]> = None;
                                 let mut is_built = true;
@@ -969,9 +1092,12 @@ fn parse_level_sav(
                                                 if c2.name == "ModuleMap" {
                                                     if let Ok((mn, mut mmc)) = enter_map(&c2) {
                                                         for _ in 0..mn {
-                                                            let mk = mmc
-                                                                .read_fstring()
-                                                                .unwrap_or_default();
+                                                            if mmc.is_eof() {
+                                                                break;
+                                                            }
+                                                            let Ok(mk) = mmc.read_fstring() else {
+                                                                break;
+                                                            };
                                                             let is_ic_mod =
                                                                 mk.ends_with("ItemContainer");
                                                             while let Ok(Some(mvp)) =
@@ -1017,14 +1143,16 @@ fn parse_level_sav(
                                                     .insert(ic_id, bc_id.clone());
                                             }
                                             let agg = out.base_objects.entry(bc_id).or_default();
-                                            if is_pal_bed(&object_id) {
-                                                agg.pal_bed_count += 1;
-                                            }
-                                            if is_hot_spring(&object_id) {
-                                                agg.hot_spring_count += 1;
-                                            }
-                                            if is_food_box(&object_id) {
-                                                agg.food_box_count += 1;
+                                            if is_built {
+                                                if is_pal_bed(&object_id) {
+                                                    agg.pal_bed_count += 1;
+                                                }
+                                                if is_hot_spring(&object_id) {
+                                                    agg.hot_spring_count += 1;
+                                                }
+                                                if is_food_box(&object_id) {
+                                                    agg.food_box_count += 1;
+                                                }
                                             }
                                             if !object_id.is_empty()
                                                 && !is_structural_or_noise_object(&object_id)
@@ -1049,6 +1177,9 @@ fn parse_level_sav(
                         "ItemContainerSaveData" => {
                             let (count, mut c) = enter_map(&prop)?;
                             for _ in 0..count {
+                                if c.is_eof() {
+                                    break;
+                                }
                                 let mut cid = String::new();
                                 while let Some(kp) = next_property(&mut c)? {
                                     if kp.name == "ID" && kp.payload.len() == 16 {
@@ -1061,6 +1192,9 @@ fn parse_level_sav(
                                     if vp.name == "Slots" {
                                         let (_st, n, mut sc) = enter_struct_array(&vp)?;
                                         for _ in 0..n {
+                                            if sc.is_eof() {
+                                                break;
+                                            }
                                             let mut item_id_struct: Option<&[u8]> = None;
                                             let mut stack_count: Option<i32> = None;
                                             let mut slot_raw: Option<&[u8]> = None;
@@ -1105,14 +1239,27 @@ fn parse_level_sav(
                         "GroupSaveDataMap" => {
                             let (count, mut c) = enter_map(&prop)?;
                             for _ in 0..count {
-                                let key_guid = c.read_guid_hex()?;
+                                if c.is_eof() {
+                                    break;
+                                }
+                                let key_guid = match c.read_guid_hex() {
+                                    Ok(g) => g,
+                                    Err(e) => {
+                                        warnings.push(ParseWarning {
+                                            code: "GUILD_RAWDATA_FALLBACK".to_string(),
+                                            message: format!("GroupSaveDataMap 键截断，已保留先前公会: {e}"),
+                                            recoverable: true,
+                                        });
+                                        break;
+                                    }
+                                };
                                 let mut gtype = String::new();
                                 let mut raw_slice: Option<&[u8]> = None;
                                 while let Some(vp) = next_property(&mut c)? {
                                     if vp.name == "GroupType" {
                                         gtype = read_prop_string(&vp).unwrap_or_default();
                                     } else if vp.name == "RawData" {
-                                        raw_slice = Some(read_byte_array(&vp)?);
+                                        raw_slice = read_byte_array(&vp).ok();
                                     }
                                 }
                                 if gtype == "EPalGroupType::Guild" {
@@ -1136,7 +1283,20 @@ fn parse_level_sav(
                         "GuildExtraSaveDataMap" => {
                             let (count, mut c) = enter_map(&prop)?;
                             for _ in 0..count {
-                                let guild_id = c.read_guid_hex()?;
+                                if c.is_eof() {
+                                    break;
+                                }
+                                let guild_id = match c.read_guid_hex() {
+                                    Ok(g) => g,
+                                    Err(e) => {
+                                        warnings.push(ParseWarning {
+                                            code: "GUILD_EXTRA_SKIP".to_string(),
+                                            message: format!("GuildExtraSaveDataMap 键截断，已保留先前记录: {e}"),
+                                            recoverable: true,
+                                        });
+                                        break;
+                                    }
+                                };
                                 while let Some(vp) = next_property(&mut c)? {
                                     if vp.name == "GuildItemStorage" {
                                         let mut gc = CursorReader::new(vp.payload);
@@ -1188,9 +1348,15 @@ fn parse_level_sav(
 
                         // 白名单 7：地面掉落物仅计数（不展开完整结构体）
                         "DynamicItemSaveData" => {
-                            let mut c = CursorReader::new(prop.payload);
-                            if c.remaining() >= 4 {
-                                out.dynamic_dropped_item_count = c.read_u32()? as usize;
+                            if prop.prop_type == "MapProperty" {
+                                if let Ok((cnt, _)) = enter_map(&prop) {
+                                    out.dynamic_dropped_item_count = cnt;
+                                }
+                            } else {
+                                let mut c = CursorReader::new(prop.payload);
+                                if c.remaining() >= 4 {
+                                    out.dynamic_dropped_item_count = c.read_u32()? as usize;
+                                }
                             }
                         }
 
@@ -1444,6 +1610,7 @@ pub fn parse_save_bundle(input: &SaveBundleInput<'_>) -> Result<ParsedSaveContra
     }
 
     // 补充公会成员名、guild_id 与个人背包设计图
+    let total_players_count = players_map.len();
     for (uid, p) in players_map.iter_mut() {
         if p.guild_id.is_none() {
             p.guild_id = player_to_guild.get(uid).cloned();
@@ -1451,14 +1618,17 @@ pub fn parse_save_bundle(input: &SaveBundleInput<'_>) -> Result<ParsedSaveContra
         if p.nickname.trim().is_empty() {
             if let Some(name) = guild_member_names.get(uid) {
                 p.nickname = name.clone();
-            } else if let Some(ref lm) = level_meta {
-                if let Some(ref hname) = lm.host_player_name {
-                    p.nickname = hname.clone();
+            } else if uid == "00000000000000000000000000000001" || total_players_count == 1 {
+                if let Some(ref lm) = level_meta {
+                    if let Some(ref hname) = lm.host_player_name {
+                        p.nickname = hname.clone();
+                    }
                 }
             }
         }
         if p.nickname.trim().is_empty() {
-            p.nickname = format!("Player {}", &uid[..uid.len().min(8)]);
+            let prefix: String = uid.chars().take(8).collect();
+            p.nickname = format!("Player {prefix}");
         }
     }
 
@@ -1750,7 +1920,13 @@ pub fn parse_save_bundle(input: &SaveBundleInput<'_>) -> Result<ParsedSaveContra
     let default_guild_id = players
         .first()
         .and_then(|p| p.guild_id.clone())
-        .or_else(|| guilds.first().map(|g| g.guild_id.clone()));
+        .or_else(|| {
+            if guilds.len() == 1 && players.len() <= 1 {
+                guilds.first().map(|g| g.guild_id.clone())
+            } else {
+                None
+            }
+        });
 
     // 9. 解析 GlobalPalStorage.sav（跨世界全局帕鲁箱）
     let mut has_global_pal_storage = false;
@@ -1763,6 +1939,7 @@ pub fn parse_save_bundle(input: &SaveBundleInput<'_>) -> Result<ParsedSaveContra
                 Some(default_player_uid.as_str())
             },
             default_guild_id.as_deref(),
+            &player_to_guild,
             &mut warnings,
         ) {
             Ok((gps_pals, comp, dec_len)) => {

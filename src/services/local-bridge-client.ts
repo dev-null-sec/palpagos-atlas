@@ -13,6 +13,7 @@ export interface LocalBridgeHealth {
   supportsSelfUpdate?: boolean;
   port?: number;
   pid?: number;
+  updateToken?: string;
   worldCount: number;
   defaultWorldId: string | null;
 }
@@ -126,22 +127,31 @@ function stripEtagQuotes(etag: string | null): string {
   return etag.trim().replace(/^W\//, '').replace(/^"+|"+$/g, '');
 }
 
-async function fetchWithTimeout(
-  url: string,
-  init: RequestInit,
-  timeoutMs: number
-): Promise<Response> {
+const bridgeUpdateTokens = new Map<string, string>();
+
+async function withTimeout<T>(
+  timeoutMs: number,
+  run: (signal: AbortSignal) => Promise<T>
+): Promise<T> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    return await fetch(url, {
-      ...init,
-      cache: 'no-store',
-      signal: controller.signal,
-    });
+    return await run(controller.signal);
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function fetchNoStore(
+  url: string,
+  init: RequestInit,
+  signal: AbortSignal
+): Promise<Response> {
+  return fetch(url, {
+    ...init,
+    cache: 'no-store',
+    signal,
+  });
 }
 
 async function parseErrorResponse(resp: Response): Promise<LocalBridgeError> {
@@ -171,22 +181,32 @@ export async function probeLocalBridge(
 ): Promise<LocalBridgeHealth | null> {
   const root = normalizeBaseUrl(baseUrl);
   try {
-    const resp = await fetchWithTimeout(`${root}/api/health`, { method: 'GET' }, timeoutMs);
-    if (!resp.ok) return null;
-    const data = (await resp.json()) as Partial<LocalBridgeHealth>;
-    if (!data.ok || data.mode !== 'read-only') return null;
-    return {
-      ok: true,
-      service: data.service ?? 'pal-save-cli',
-      version: data.version ?? '0.0.0',
-      mode: 'read-only',
-      offlineWeb: Boolean(data.offlineWeb),
-      supportsSelfUpdate: Boolean(data.supportsSelfUpdate),
-      port: typeof data.port === 'number' ? data.port : undefined,
-      pid: typeof data.pid === 'number' ? data.pid : undefined,
-      worldCount: Number(data.worldCount ?? 0),
-      defaultWorldId: data.defaultWorldId ?? null,
-    };
+    return await withTimeout(timeoutMs, async (signal) => {
+      const resp = await fetchNoStore(`${root}/api/health`, { method: 'GET' }, signal);
+      if (!resp.ok) return null;
+      const data = (await resp.json()) as Partial<LocalBridgeHealth>;
+      if (!data.ok || data.mode !== 'read-only') return null;
+      const updateToken =
+        typeof data.updateToken === 'string' && data.updateToken.trim()
+          ? data.updateToken.trim()
+          : undefined;
+      if (updateToken) {
+        bridgeUpdateTokens.set(root, updateToken);
+      }
+      return {
+        ok: true,
+        service: data.service ?? 'pal-save-cli',
+        version: data.version ?? '0.0.0',
+        mode: 'read-only',
+        offlineWeb: Boolean(data.offlineWeb),
+        supportsSelfUpdate: Boolean(data.supportsSelfUpdate),
+        port: typeof data.port === 'number' ? data.port : undefined,
+        pid: typeof data.pid === 'number' ? data.pid : undefined,
+        updateToken,
+        worldCount: Number(data.worldCount ?? 0),
+        defaultWorldId: data.defaultWorldId ?? null,
+      };
+    });
   } catch {
     return null;
   }
@@ -201,11 +221,13 @@ export async function fetchBridgeRemoteManifest<T = Record<string, unknown>>(
 ): Promise<{ source: string; manifest: T } | null> {
   const root = normalizeBaseUrl(baseUrl);
   try {
-    const resp = await fetchWithTimeout(`${root}/api/update/manifest`, { method: 'GET' }, timeoutMs);
-    if (!resp.ok) return null;
-    const raw = (await resp.json()) as { ok?: boolean; source?: string; manifest?: T };
-    if (!raw?.ok || !raw.manifest) return null;
-    return { source: raw.source || 'CNB', manifest: raw.manifest };
+    return await withTimeout(timeoutMs, async (signal) => {
+      const resp = await fetchNoStore(`${root}/api/update/manifest`, { method: 'GET' }, signal);
+      if (!resp.ok) return null;
+      const raw = (await resp.json()) as { ok?: boolean; source?: string; manifest?: T };
+      if (!raw?.ok || !raw.manifest) return null;
+      return { source: raw.source || 'CNB', manifest: raw.manifest };
+    });
   } catch {
     return null;
   }
@@ -219,27 +241,29 @@ export async function fetchBridgeUpdateStatus(
   timeoutMs = 2500
 ): Promise<LocalBridgeUpdateStatus> {
   const root = normalizeBaseUrl(baseUrl);
-  const resp = await fetchWithTimeout(`${root}/api/update/status`, { method: 'GET' }, timeoutMs);
-  if (!resp.ok) {
-    throw await parseErrorResponse(resp);
-  }
-  const raw = (await resp.json()) as Partial<LocalBridgeUpdateStatus>;
-  return {
-    stage: (raw.stage ?? 'idle') as LocalBridgeUpdateStage,
-    percent: Number(raw.percent ?? 0),
-    running: Boolean(raw.running),
-    message: String(raw.message ?? ''),
-    source: raw.source ?? null,
-    targetVersion: raw.targetVersion ?? null,
-    loadedBytes: Number(raw.loadedBytes ?? 0),
-    totalBytes: Number(raw.totalBytes ?? 0),
-    error: raw.error ?? null,
-    updatedAtMs: typeof raw.updatedAtMs === 'number' ? raw.updatedAtMs : undefined,
-  };
+  return withTimeout(timeoutMs, async (signal) => {
+    const resp = await fetchNoStore(`${root}/api/update/status`, { method: 'GET' }, signal);
+    if (!resp.ok) {
+      throw await parseErrorResponse(resp);
+    }
+    const raw = (await resp.json()) as Partial<LocalBridgeUpdateStatus>;
+    return {
+      stage: (raw.stage ?? 'idle') as LocalBridgeUpdateStage,
+      percent: Number(raw.percent ?? 0),
+      running: Boolean(raw.running),
+      message: String(raw.message ?? ''),
+      source: raw.source ?? null,
+      targetVersion: raw.targetVersion ?? null,
+      loadedBytes: Number(raw.loadedBytes ?? 0),
+      totalBytes: Number(raw.totalBytes ?? 0),
+      error: raw.error ?? null,
+      updatedAtMs: typeof raw.updatedAtMs === 'number' ? raw.updatedAtMs : undefined,
+    };
+  });
 }
 
 /**
- * 触发本机 palpagos-atlas.exe 一键在线更新与静默热重启（受本机 Origin 白名单与 X-Pal-Update-Action 防跨站头保护）。
+ * 触发本机 palpagos-atlas.exe 一键在线更新与静默热重启（受本机 Origin 白名单、X-Pal-Update-Action 与一次性会话令牌保护）。
  */
 export async function triggerBridgeOnlineUpdate(options: {
   baseUrl?: string;
@@ -248,20 +272,46 @@ export async function triggerBridgeOnlineUpdate(options: {
 } = {}): Promise<TriggerBridgeUpdateResult> {
   const root = normalizeBaseUrl(options.baseUrl);
   const query = options.force ? '?force=1' : '';
-  const resp = await fetchWithTimeout(
-    `${root}/api/update/apply${query}`,
-    {
-      method: 'POST',
-      headers: {
+  const timeoutMs = options.timeoutMs ?? 8000;
+
+  const sendApply = async (token?: string): Promise<TriggerBridgeUpdateResult> =>
+    withTimeout(timeoutMs, async (signal) => {
+      const headers: Record<string, string> = {
         'X-Pal-Update-Action': 'apply',
-      },
-    },
-    options.timeoutMs ?? 8000
-  );
-  if (!resp.ok) {
-    throw await parseErrorResponse(resp);
+      };
+      if (token) {
+        headers['X-Pal-Update-Token'] = token;
+      }
+      const resp = await fetchNoStore(
+        `${root}/api/update/apply${query}`,
+        { method: 'POST', headers },
+        signal
+      );
+      if (!resp.ok) {
+        throw await parseErrorResponse(resp);
+      }
+      return (await resp.json()) as TriggerBridgeUpdateResult;
+    });
+
+  let token = bridgeUpdateTokens.get(root);
+  if (!token) {
+    const health = await probeLocalBridge(root, Math.min(timeoutMs, 2500));
+    token = health?.updateToken ?? bridgeUpdateTokens.get(root);
   }
-  return (await resp.json()) as TriggerBridgeUpdateResult;
+
+  try {
+    return await sendApply(token);
+  } catch (err) {
+    if (err instanceof LocalBridgeError && err.code === 'UPDATE_TOKEN_INVALID') {
+      bridgeUpdateTokens.delete(root);
+      const refreshed = await probeLocalBridge(root, Math.min(timeoutMs, 2500));
+      const freshToken = refreshed?.updateToken ?? bridgeUpdateTokens.get(root);
+      if (freshToken && freshToken !== token) {
+        return sendApply(freshToken);
+      }
+    }
+    throw err;
+  }
 }
 
 /**
@@ -272,11 +322,13 @@ export async function listBridgeWorlds(
   timeoutMs = 3000
 ): Promise<LocalBridgeWorldList> {
   const root = normalizeBaseUrl(baseUrl);
-  const resp = await fetchWithTimeout(`${root}/api/worlds`, { method: 'GET' }, timeoutMs);
-  if (!resp.ok) {
-    throw await parseErrorResponse(resp);
-  }
-  return (await resp.json()) as LocalBridgeWorldList;
+  return withTimeout(timeoutMs, async (signal) => {
+    const resp = await fetchNoStore(`${root}/api/worlds`, { method: 'GET' }, signal);
+    if (!resp.ok) {
+      throw await parseErrorResponse(resp);
+    }
+    return (await resp.json()) as LocalBridgeWorldList;
+  });
 }
 
 /**
@@ -289,11 +341,13 @@ export async function fetchBridgeSaveStatus(
 ): Promise<LocalBridgeSaveStatus> {
   const root = normalizeBaseUrl(baseUrl);
   const query = worldId ? `?world=${encodeURIComponent(worldId)}` : '';
-  const resp = await fetchWithTimeout(`${root}/api/status${query}`, { method: 'GET' }, timeoutMs);
-  if (!resp.ok) {
-    throw await parseErrorResponse(resp);
-  }
-  return (await resp.json()) as LocalBridgeSaveStatus;
+  return withTimeout(timeoutMs, async (signal) => {
+    const resp = await fetchNoStore(`${root}/api/status${query}`, { method: 'GET' }, signal);
+    if (!resp.ok) {
+      throw await parseErrorResponse(resp);
+    }
+    return (await resp.json()) as LocalBridgeSaveStatus;
+  });
 }
 
 export interface FetchBridgeSaveOptions {
@@ -317,36 +371,34 @@ export async function fetchBridgeSave(
     headers['If-None-Match'] = `"${stripEtagQuotes(options.etag)}"`;
   }
 
-  const resp = await fetchWithTimeout(
-    `${root}/api/save${query}`,
-    { method: 'GET', headers },
-    options.timeoutMs ?? 15000
-  );
+  return withTimeout(options.timeoutMs ?? 15000, async (signal) => {
+    const resp = await fetchNoStore(`${root}/api/save${query}`, { method: 'GET', headers }, signal);
 
-  const respWorldId = resp.headers.get('x-pal-world-id') ?? options.worldId ?? '';
-  const respFingerprint =
-    resp.headers.get('x-pal-fingerprint') ?? stripEtagQuotes(resp.headers.get('etag'));
+    const respWorldId = resp.headers.get('x-pal-world-id') ?? options.worldId ?? '';
+    const respFingerprint =
+      resp.headers.get('x-pal-fingerprint') ?? stripEtagQuotes(resp.headers.get('etag'));
 
-  if (resp.status === 304) {
+    if (resp.status === 304) {
+      return {
+        status: 'not_modified',
+        worldId: respWorldId,
+        fingerprint: respFingerprint || stripEtagQuotes(options.etag ?? null),
+      };
+    }
+
+    if (!resp.ok) {
+      throw await parseErrorResponse(resp);
+    }
+
+    const raw = (await resp.json()) as ParsedSaveContract;
+    const contract = normalizeParsedContract(raw, options.speciesList);
     return {
-      status: 'not_modified',
+      status: 'modified',
       worldId: respWorldId,
-      fingerprint: respFingerprint || stripEtagQuotes(options.etag ?? null),
+      fingerprint: respFingerprint,
+      contract,
     };
-  }
-
-  if (!resp.ok) {
-    throw await parseErrorResponse(resp);
-  }
-
-  const raw = (await resp.json()) as ParsedSaveContract;
-  const contract = normalizeParsedContract(raw, options.speciesList);
-  return {
-    status: 'modified',
-    worldId: respWorldId,
-    fingerprint: respFingerprint,
-    contract,
-  };
+  });
 }
 
 export interface LocalBridgeWatcherOptions {
@@ -450,17 +502,20 @@ export class LocalBridgeWatcher {
 
       const res = await fetchBridgeSave({
         baseUrl: this.baseUrl,
-        worldId: status.worldId,
+        worldId: targetWorldId || status.worldId,
         etag: this.lastFingerprint || undefined,
         speciesList: this.getSpeciesList?.(),
       });
       if (!this.running || currentSeq !== this.seq) return false;
 
       if (res.status === 'modified') {
-        this.worldId = res.worldId || status.worldId;
+        const resolvedWorldId = targetWorldId || res.worldId || status.worldId;
+        if (!this.worldId) {
+          this.worldId = resolvedWorldId;
+        }
         this.lastFingerprint = res.fingerprint || status.fingerprint;
         this.onSaveUpdate({
-          worldId: this.worldId,
+          worldId: resolvedWorldId,
           fingerprint: this.lastFingerprint,
           contract: res.contract,
         });

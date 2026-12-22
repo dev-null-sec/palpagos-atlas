@@ -93,6 +93,15 @@ function matchesSyllableAlignedFull(syls: string[], token: string): boolean {
   return false;
 }
 
+function includesNormalizedToken(haystackLower: string, token: string): boolean {
+  if (haystackLower.includes(token)) return true;
+  const lvMatch = token.match(/^lv(\d+)$/);
+  if (lvMatch && haystackLower.includes(`lv.${lvMatch[1]}`)) {
+    return true;
+  }
+  return false;
+}
+
 function matchZhTokenInString(raw: string, token: string): boolean {
   const entry = getZhEntry(raw);
 
@@ -130,9 +139,9 @@ function matchZhTokenInString(raw: string, token: string): boolean {
     return false;
   }
 
-  // 3. 含数字/符号词（如 #135、55、74,-485、p3-10、lv55）：允许匹配编号、坐标与原文数字
+  // 3. 含数字/符号词（如 #135、55、74,-485、p3-10、lv55）：允许匹配编号、坐标与原文数字（lv55 兼容 Lv.55）
   if (HAS_DIGIT_RE.test(token)) {
-    return entry.rawLower.includes(token);
+    return includesNormalizedToken(entry.rawLower, token);
   }
 
   // 4. 其余纯符号
@@ -181,7 +190,7 @@ export function matchesLocalizedSearch(
       }
     }
     if (enParts.length === 0) return false;
-    return tokens.every((tok) => enParts.some((p) => p.includes(tok)));
+    return tokens.every((tok) => enParts.some((p) => includesNormalizedToken(p, tok)));
   }
 
   // 中文模式（lang === 'zh'）
@@ -213,8 +222,8 @@ export function matchesLocalizedSearch(
   return tokens.every((tok) => {
     // 中文模式下，common / zhDesc 仅响应非纯英文词（汉字或含数字/编号），杜绝英文或长句拼音误命中
     if (!PURE_LATIN_TOKEN_RE.test(tok)) {
-      if (commonLower.some((c) => c.includes(tok))) return true;
-      if (zhDescLower.some((d) => d.includes(tok))) return true;
+      if (commonLower.some((c) => includesNormalizedToken(c, tok))) return true;
+      if (zhDescLower.some((d) => includesNormalizedToken(d, tok))) return true;
     }
     return zhTexts.some((txt) => matchZhTokenInString(txt, tok));
   });

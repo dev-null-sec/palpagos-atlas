@@ -261,7 +261,12 @@ const FACILITY_ZH_TO_EN_MAP: Record<string, string> = {
   发电机: 'Power Generator',
   蓄电池: 'Battery',
   家畜牧场: 'Ranch',
+  古代配种室: 'Ancient Breeding Chamber',
   配种牧场: 'Breeding Farm',
+  古代文明温泉: 'Ancient Hot Spring',
+  和风温泉: 'Japanese Hot Spring',
+  优质温泉: 'High Quality Hot Spring',
+  普通温泉: 'Hot Spring',
   古代巨型熔炉: 'Ancient Gigantic Furnace',
   巨型熔炉: 'Gigantic Furnace',
   电气炉: 'Electric Furnace',
@@ -450,8 +455,10 @@ export function localizeScoreDeductionEn(
     .replace(/(\d+) 只在岗帕鲁带负面词条/, '$1 worker(s) with negative passives');
 
   const translateSpeciesList = (raw: string): string => {
-    if (!speciesZhToEn) return raw;
-    return raw
+    const hadEtc = raw.endsWith('等');
+    const stripped = hadEtc ? raw.slice(0, -1) : raw;
+    if (!speciesZhToEn) return hadEtc ? `${stripped} etc.` : stripped;
+    const translated = stripped
       .split(/[、,，\s]+/)
       .map((tok) => {
         const clean = tok.trim();
@@ -460,12 +467,16 @@ export function localizeScoreDeductionEn(
       })
       .filter(Boolean)
       .join(', ');
+    return hadEtc ? `${translated} etc.` : translated;
   };
 
   let reason = d.reasonZh
     .replace(/实建 (\d+) 张床 < 在岗 (\d+) 只帕鲁/, '$1 beds built < $2 active workers')
     .replace(/在岗 (\d+) 只帕鲁无饲料箱取食/, '$1 active Pals have no Feed Box')
-    .replace(/(\d+) 只在岗在当前档位下建议 ≥(\d+) 座温泉/, '$1 workers recommend ≥$2 Hot Springs at this mode')
+    .replace(
+      /(\d+) 只在岗在当前档位下建议 ≥(\d+) 座温泉(?:（当前折算 ([\d.]+) 座）)?/,
+      (_, w, rec, eq) => `${w} workers recommend ≥${rec} Hot Springs at this mode${eq ? ` (equiv ${eq})` : ''}`
+    )
     .replace(/检测到 (\d+) 座耗电建筑（(.+)），发电覆盖为 0%/, (_, n, list) => `${n} powered structure(s) (${translateInlineFacilities(list)}), 0% power coverage`)
     .replace(/供电覆盖 (\d+)% · 夜行发电覆盖 (\d+)%/, 'Power coverage $1% · Night Electric $2%')
     .replace(/搬运总权 (\d+) < 建议值 (\d+)（产出总权 (\d+)）/, 'Transport score $1 < target $2 (harvest score $3)')
@@ -544,8 +555,8 @@ export function localizeSustainabilityEn(s: BaseSustainabilityCheck): BaseSustai
           .replace(/生食材自产 (\d+) 份\/时已超消耗，补座料理锅\/厨房做沙拉可同步提升工速与回 SAN。/, 'Raw food ($1/hr) exceeds demand—add a kitchen to cook Salads for speed & SAN.')
           .replace(/床位 (\d+)\/(\d+)[、,，]\s*温泉 (\d+) 座( \+ 全据点降SAN -(\d+)%)?[、,，]满足当前强度挂机恢复。/, (_, b, w, sp, _x, pct) => `${b}/${w} beds, ${sp} springs${pct ? ` + base SAN -${pct}%` : ''}—sufficient for idling.`)
           .replace(/帕鲁无床睡觉会持续掉 SAN，很快引发抑郁、骨折或偷懒。/, 'Pals without beds drain SAN fast and develop injuries or slacking.')
-          .replace(/残酷档 SAN 消耗翻倍，(\d+) 只在岗建议至少 (\d+) 座高阶温泉（当前 (\d+) 座）。/, 'Brutal mode doubles SAN drain; $1 Pals recommend ≥$2 springs (currently $3).')
-          .replace(/当前 (\d+) 座温泉(?:（折算 [\d.]+）)?，(卖力档下\s*)?高强度挂机容易出现 SAN 偏低（建 α波\/诊疗所或放菇波可降低需求）。/, '$1 springs may struggle under load—add Alpha Wave, Clinic, or Shroomer Noct.')
+          .replace(/残酷档 SAN 消耗翻倍，(\d+) 只在岗建议至少 (\d+) 座高阶温泉（当前(?:折算 )?([\d.]+) 座）。/, 'Brutal mode doubles SAN drain; $1 Pals recommend ≥$2 springs (equiv $3).')
+          .replace(/当前 (\d+) 座温泉(?:（折算 ([\d.]+)）)?，(卖力档下\s*)?高强度挂机容易出现 SAN 偏低（建 α波\/诊疗所或放菇波可降低需求）。/, (_, cnt, eq, hard) => `${cnt} spring(s)${eq ? ` (equiv ${eq})` : ''} may struggle under ${hard ? 'Hard ' : ''}load—add Alpha Wave, Clinic, or Shroomer Noct.`)
           .replace(/温泉与减 SAN 配置达标，但残酷超频仍会加速伤病，建议常备诊疗所\/药品柜并喂高级料理。/, 'Springs meet targets, but Brutal mode still causes illness—stock meds and high-tier food.')
           .replace(/该据点未放置耗电建筑，无断电停产风险。/, 'No powered buildings placed; zero blackout risk.')
           .replace(/实建 (\d+) 座耗电设施（(.+)），但未检测到发电机。/, '$1 powered buildings ($2), no generator found.')
@@ -564,7 +575,7 @@ export function localizeSustainabilityEn(s: BaseSustainabilityCheck): BaseSustai
             .replace(/厨房\/料理锅 ×/, 'Kitchen ×')
             .replace(/饲料箱 ×/, 'Feed Box ×')
             .replace(/总食量点 /, 'Hunger pts ')
-            .replace(/棉花糖光环 -(\d+)% 饱腹消耗/, 'Woolipop -$1% hunger')
+            .replace(/(?:可可)?棉花糖光环 -(\d+)% 饱腹消耗/, 'Woolipop -$1% hunger')
             .replace(/词条折算食量 /, 'Passive-adj pts ')
             .replace(/农田 ×(\d+)（~(\d+)\/时）/, 'Farms ×$1 (~$2/hr)')
             .replace(/食材放牧 (\d+) 只（~(\d+)\/时）/, 'Food Ranch ×$1 (~$2/hr)')
@@ -612,7 +623,10 @@ export function localizeBaseAuditEn(
       demandFacilityNames: w.demandFacilityNames?.map(translateInlineFacilities),
       topIdleCandidates: w.topIdleCandidates.map((c) => ({
         ...c,
-        reason: c.reason.replace(/工速\+/g, 'Work +').replace(/夜行不断工/g, 'Nocturnal 24h'),
+        reason: c.reason
+          .replace(/工速\+/g, 'Work +')
+          .replace(/夜行不断工/g, 'Nocturnal 24h')
+          .replace(/非夜行·需补不眠\/吸血鬼/g, 'Daytime · add Nocturnal/Vampiric'),
       })),
     })),
   };
@@ -653,6 +667,7 @@ function translateElementsZh(raw: string): string {
 export function localizeCheckTagEn(tag: string): string {
   return tag
     .replace(/替补位顶替/, 'Alt substitute')
+    .replace(/本体\+配招双克制/, 'Body + Move Dual Counter')
     .replace(/一二阶双克制/, 'Dual-phase counter')
     .replace(/一阶克制/, 'P1 counter')
     .replace(/二阶属性克制/, 'P2 counter')
@@ -661,6 +676,7 @@ export function localizeCheckTagEn(tag: string): string {
     .replace(/版本团战强宠/, 'Meta raid pick')
     .replace(/带续航防暴毙/, 'Lifesteal sustain')
     .replace(/(\d+)★ 满配/, '$1★ maxed')
+    .replace(/(\d+)星浓缩/, '$1★ condensed')
     .replace(/(\d+)★ 满级伙伴光环/, '$1★ max Partner Aura')
     .replace(/(\d+)★ 满级光环/, '$1★ max aura')
     .replace(/(\d+) 条战斗词条/, '$1 combat passives')
@@ -669,6 +685,8 @@ export function localizeCheckTagEn(tag: string): string {
     .replace(/(\d+) 虹战/, '$1 rainbow')
     .replace(/高个体 IV (\d+)/, 'High IV $1')
     .replace(/觉醒\+(\d+)/, 'Awaken +$1')
+    .replace(/突变·(.+)/, (_, m) => (/[\u3400-\u9fff\uf900-\ufaff]/.test(m) ? 'Mutated' : `Mutated · ${m}`))
+    .replace(/^已突变$/, 'Mutated')
     .replace(/(\d+) 条玩家增益词条/, '$1 player-buff passives')
     .replace(/(\d+) 条保命\/防词条/, '$1 survival passives')
     .replace(/仓库未持有该体系槽位帕鲁/, 'Missing slot Pal in box')
@@ -678,23 +696,27 @@ export function localizeCheckTagEn(tag: string): string {
     .replace(/等级偏低（Lv\.(\d+)，放出来转属易被秒）/, 'Low Lv.$1 (fragile when summoned)')
     .replace(/等级偏低（Lv\.(\d+)）/, 'Low Lv.$1')
     .replace(/浓缩不足（(\d+)\/(\d+)★，光环倍率未拉满）/, 'Needs $1/$2★ (aura incomplete)')
-    .replace(/浓缩不足（(\d+)\/(\d+)★）/, 'Condense $1/$2★')
+    .replace(/浓缩不足（(\d+)\/(\d+)[★星]）/, 'Condense $1/$2★')
     .replace(/浓缩未满（(\d+)\/(\d+)★，直接影响增伤倍率）/, 'Condense $1/$2★ (cuts buff)')
     .replace(/战斗词条不足（(\d+)\/(\d+) 条）/, 'Combat passives $1/$2')
+    .replace(/战斗词条偏少（仅 1 条）/, 'Few combat passives (1)')
+    .replace(/缺少战斗词条（注意区分打工\/移速词条）/, 'No combat passives (non-work/speed)')
     .replace(/战词不足（(\d+)\/(\d+)）/, 'Combat $1/$2')
     .replace(/缺高阶战斗虹词（(\d+)\/(\d+)）/, 'Rainbow combat $1/$2')
     .replace(/个体偏低（均值 (\d+)，建议 ≥(\d+)）/, 'Low IV (avg $1, rec ≥$2)')
     .replace(/个体偏低（均值 (\d+)）/, 'Low IV (avg $1)')
     .replace(/个体过低（均值 (\d+)，需吃果实拉高）/, 'Very low IV (avg $1—use fruits)')
+    .replace(/未觉醒（世界树「霸」首领建议完成觉醒）/, 'Unawakened (recommended for World Tree Supreme)')
     .replace(/未觉醒（高难\/【霸】核心主C需完成觉醒）/, 'Unawakened (required for Hard/Supreme)')
     .replace(/玩家增益词条不足（(\d+)\/(\d+)，推荐突袭\/铁壁\/装填\/特殊体质）/, 'Player buffs $1/$2 (Vanguard/Stronghold/Reload/Mutant)')
     .replace(/缺少突袭\/铁壁\/装填\/特殊体质等玩家光环词条/, 'Missing player aura passives')
     .replace(/保命词条偏少（(\d+)\/(\d+)，建议守护圣盾\/金刚\/特殊体质）/, 'Survival passives $1/$2 (Aegis/Diamond/Mutant)')
     .replace(/打工配装（含 (\d+) 条工速词条，需换战斗词条）/, 'Worker build ($1 work passives—swap to combat)')
     .replace(/打工配装（含 (\d+) 条工速词条，非战斗主力）/, 'Worker build ($1 work passives—not a fighter)')
-    .replace(/含陷阱技（(.+)）/, 'Trap skill ($1)')
+    .replace(/含陷阱技（(.+?)，建议换果实）/, (_, skills) => `Trap skill (${skills.replace(/、/g, ', ')} — swap fruit)`)
+    .replace(/含陷阱技（(.+)）/, (_, skills) => `Trap skill (${skills.replace(/、/g, ', ')})`)
     .replace(/非克制属性（推荐 (.+)）/, (_, els) => `Off-element (rec ${translateElementsZh(els)})`)
-    .replace(/缺克制输出（推荐 (.+) 或吃 T0 果实）/, (_, els) => `No counter (rec ${translateElementsZh(els)} or T0 fruit)`);
+    .replace(/缺(?:少)?克制输出（推荐 (.+) 或吃(?:T0 |克制)果实）/, (_, els) => `No counter (rec ${translateElementsZh(els)} or counter fruit)`);
 }
 
 export function localizePhaseMatchEn(raw: string): string {

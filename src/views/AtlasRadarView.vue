@@ -1124,7 +1124,15 @@ function markerStatusInfo(m: MapMarker): { text: string; color: string; hint?: s
     if (isSaveCollected(m)) {
       return { text: isZh.value ? '已击败（可重复挑战）' : 'Defeated (Repeatable)', color: '#5eead4' };
     }
-    const captured = m.speciesId ? (props.player.palCaptureCounts[m.speciesId] ?? 0) : 0;
+    const capLower = m.speciesId ? m.speciesId.toLowerCase() : '';
+    let captured = m.speciesId ? (props.player.palCaptureCounts[m.speciesId] ?? 0) : 0;
+    if (captured === 0 && capLower) {
+      for (const [k, v] of Object.entries(props.player.palCaptureCounts ?? {})) {
+        if (k.toLowerCase() === capLower) {
+          captured = Math.max(captured, v);
+        }
+      }
+    }
     const text =
       captured > 0
         ? (isZh.value ? `可重复挑战 · 该物种已收图鉴 ${captured} 只` : `Repeatable · ${captured} captured`)

@@ -133,6 +133,19 @@ function getWorkScore(sp: PalSpecies): number {
   return best;
 }
 
+const ownedCountsLower = computed(() => {
+  const m = new Map<string, number>();
+  for (const [k, v] of Object.entries(props.ownedCounts ?? {})) {
+    const low = k.toLowerCase();
+    m.set(low, (m.get(low) ?? 0) + v);
+  }
+  return m;
+});
+
+function getOwnedCount(speciesId: string): number {
+  return props.ownedCounts[speciesId] ?? ownedCountsLower.value.get(speciesId.toLowerCase()) ?? 0;
+}
+
 const filteredSpecies = computed(() => {
   const kw = keyword.value.trim();
   const elSel = elementFilters.value;
@@ -145,7 +158,7 @@ const filteredSpecies = computed(() => {
     if (wkSel.length > 0 && !wkSel.every((wk) => (sp.workSuitability[wk] ?? 0) > 0)) {
       return false;
     }
-    if (ownedOnly.value && (props.ownedCounts[sp.id] ?? 0) <= 0) return false;
+    if (ownedOnly.value && getOwnedCount(sp.id) <= 0) return false;
     if (regularOnly.value && !sp.allowRegularBreeding) return false;
     if (!kw) return true;
     return matchesLocalizedSearch(
@@ -161,8 +174,8 @@ const filteredSpecies = computed(() => {
 
   return [...list].sort((a, b) => {
     if (sortBy.value === 'owned_desc') {
-      const oa = props.ownedCounts[a.id] ?? 0;
-      const ob = props.ownedCounts[b.id] ?? 0;
+      const oa = getOwnedCount(a.id);
+      const ob = getOwnedCount(b.id);
       if (ob !== oa) return ob - oa;
       return parseZukanSortKey(a.zukanIndex, a.indexOrder) - parseZukanSortKey(b.zukanIndex, b.indexOrder);
     }
@@ -416,8 +429,8 @@ function topWorks(sp: PalSpecies): Array<{ type: WorkSuitabilityType; level: num
               </div>
               <div class="wb-muted" style="font-size: 11.5px; margin-top: 2px;">
                 {{ isZh ? '配种值' : 'Power' }} <b class="tabular-nums">{{ sp.combiRank < 9000 ? sp.combiRank : '--' }}</b>
-                <template v-if="(ownedCounts[sp.id] ?? 0) > 0">
-                  · <span style="color: var(--wb-emerald);">{{ isZh ? `库存 ${ownedCounts[sp.id]} 只` : `Box ×${ownedCounts[sp.id]}` }}</span>
+                <template v-if="getOwnedCount(sp.id) > 0">
+                  · <span style="color: var(--wb-emerald);">{{ isZh ? `库存 ${getOwnedCount(sp.id)} 只` : `Box ×${getOwnedCount(sp.id)}` }}</span>
                 </template>
               </div>
             </div>

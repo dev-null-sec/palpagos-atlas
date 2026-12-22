@@ -1348,8 +1348,8 @@ export const GUIDE_ARCHETYPES_EN = [
 ];
 
 export const SURGERY_CHIPS_EN = {
-  default: ['Work Slave', 'Nocturnal', 'Philanthropist', 'Ferocious', 'Serious', 'Workaholic', 'Mercy Hit', 'Sleek Stroke', 'Mine/Logging Foreman'],
-  chips: ['Bounty: Artisan', 'Bounty: Burly Body', 'Bounty: Musclehead', 'Arena: Serenity', 'Arena: Runner', 'Arena: Infinite Stamina'],
+  default: ['Work Slave', 'Nocturnal', 'Philanthropist', 'Ferocious', 'Serious', 'Workaholic', 'Mercy Hit', 'Sleek Stroke', 'Mine/Logging Foreman', 'Fine Furs'],
+  chips: ['Bounty: Artisan', 'Bounty: Burly Body', 'Bounty: Musclehead', 'Bounty: Vanguard/Stronghold/Motivational', 'Arena: Serenity', 'Arena: Runner', 'Arena: Infinite Stamina', 'Arena: Ace Swimmer', 'Arena: Noble/Reload Master'],
   breedOnly: ['Double-Edged Blade', 'Demon Hand', 'Dimensional Leap', 'God of Destruction', 'Immortal', 'Mutant', 'Babysitter', 'Demon God', 'Remarkable Craftsmanship', 'Swift', 'Vampiric', 'Legend/Witch/Flame/Invader'],
 };
 

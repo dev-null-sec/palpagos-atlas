@@ -19,10 +19,15 @@ import {
   detectPalRole,
   getPalIvGrade,
   scorePalForCombat,
+  scorePalForWork,
   selectHallOfFamePals,
   selectPartyOrFallback,
   stripRichMarkup,
 } from '../../src/utils/poster-scoring.ts';
+import {
+  localizeBaseAuditEn,
+  localizeCheckTagEn,
+} from '../../src/i18n/engine-en.ts';
 import {
   buildNavHash,
   createInitialNavSnapshot,
@@ -1170,7 +1175,7 @@ test('poster-scoring separates Combat/Work/Mount aces, deduplicates species, and
     level: 60,
     condensationStar: 4,
     ivs: { hp: 80, shot: 80, melee: 80, defense: 80 },
-    passiveIds: ['CraftSpeed_up3', 'CraftSpeed_up2', 'Vampire', 'PAL_corporate_slave'],
+    passiveIds: ['CraftSpeed_up3', 'CraftSpeed_up2', 'Vampire', 'PAL_CorporateSlave'],
     location: { kind: 'base', baseCampId: 'camp-1' },
   });
   const partyShark = makePal({
@@ -1243,9 +1248,12 @@ test('navigation-history serializes/parses tabs, sub-tabs, and in-place modal ov
   assert.equal(skillHash, '#codex/paldex?skill=Unique_SheepBall_Roll');
   assert.deepEqual(parseNavHash(skillHash).overlay, { kind: 'codex_skill', skillId: 'Unique_SheepBall_Roll' });
 
-  // Invalid hashes fall back safely to overview
+  // Invalid hashes (including malformed percent encoding) fall back safely without throwing URIError
   assert.equal(parseNavHash('#unknown_xyz').tab, 'overview');
   assert.equal(parseNavHash('').tab, 'overview');
+  const malformed = parseNavHash('#palbox/100%');
+  assert.equal(malformed.tab, 'palbox');
+  assert.equal(malformed.subTab, '100%');
 
   // Same-target deduplication prevents duplicate history stack entries
   assert.equal(
@@ -1265,4 +1273,249 @@ test('navigation-history serializes/parses tabs, sub-tabs, and in-place modal ov
 
   assert.equal(formatNavLocationLabel('guide', 'resource_plan', 'zh'), '游玩攻略 · 资源与肉猪');
   assert.equal(formatNavLocationLabel('codex', 'items', 'en'), 'Codex · Items');
+});
+
+test('审计回归：多人无公会 Fail-Closed、配种性别/自配边界、未完工建筑过滤、海报评分、lv55 搜索与英文零漏翻', () => {
+  // 1. poster-scoring: PAL_CorporateSlave (社畜) 与 CoolTimeReduction_Up_2 (急性子) 必须正常计分
+  const passiveMap = new Map(gameData.passives.map((p) => [p.id, p]));
+  const speciesMap = buildSpeciesLookup(gameData.species);
+  const plainAnubis = makePal({ speciesId: 'Anubis', passiveIds: [] });
+  const slaveAnubis = makePal({ speciesId: 'Anubis', passiveIds: ['PAL_CorporateSlave'] });
+  const impatientAnubis = makePal({ speciesId: 'Anubis', passiveIds: ['CoolTimeReduction_Up_2'] });
+  assert.ok(
+    scorePalForWork(slaveAnubis, passiveMap, speciesMap.get('Anubis')) >
+      scorePalForWork(plainAnubis, passiveMap, speciesMap.get('Anubis')) + 40,
+    'PAL_CorporateSlave（社畜）必须在打工评分中正确加分'
+  );
+  assert.ok(
+    scorePalForCombat(impatientAnubis, passiveMap, speciesMap.get('Anubis')) >
+      scorePalForCombat(plainAnubis, passiveMap, speciesMap.get('Anubis')) + 20,
+    'CoolTimeReduction_Up_2（急性子）必须在战斗评分中正确加分'
+  );
+
+  // 2. 多人档中无所属公会的玩家必须 Fail-Closed（绝不泄露他家据点、在岗帕鲁或公会/据点箱物品）
+  const mpSave = {
+    schemaVersion: 2,
+    worldMeta: {
+      worldName: 'MPTest',
+      inGameDay: 10,
+      hostPlayerLevel: 50,
+      compression: 'PlM1_Oodle',
+      uncompressedBytes: 1024,
+      parseDurationMs: 1,
+      loadedParts: { hasLevelSav: true, hasPlayerSav: true, hasGlobalPalStorage: false, hasWorldOptionSav: false },
+    },
+    guilds: [
+      {
+        guildId: 'GUILD-AAA',
+        guildName: 'Guild A',
+        adminPlayerUid: 'P1',
+        memberPlayerUids: ['P1'],
+        baseCampIds: ['CAMP-A'],
+        guildChestItemCounts: { Cake: 99 },
+      },
+    ],
+    players: [
+      {
+        playerUid: 'P1',
+        nickname: 'Alice',
+        level: 50,
+        guildId: 'GUILD-AAA',
+        inventoryItemCounts: { Wood: 10 },
+        palCaptureCounts: {},
+        technologyPoints: 0,
+        ancientTechnologyPoints: 0,
+        unlockedRecipes: [],
+        relicPossessNum: 0,
+        obtainedRelicGuids: [],
+        unlockedFastTravelGuids: [],
+        obtainedNoteIds: [],
+        defeatedBossIds: [],
+        questProgress: {},
+        ownedSchematicItemIds: [],
+      },
+      {
+        playerUid: 'P2',
+        nickname: 'LonelyBob',
+        level: 20,
+        guildId: undefined,
+        inventoryItemCounts: { Stone: 5 },
+        palCaptureCounts: {},
+        technologyPoints: 0,
+        ancientTechnologyPoints: 0,
+        unlockedRecipes: [],
+        relicPossessNum: 0,
+        obtainedRelicGuids: [],
+        unlockedFastTravelGuids: [],
+        obtainedNoteIds: [],
+        defeatedBossIds: [],
+        questProgress: {},
+        ownedSchematicItemIds: [],
+      },
+    ],
+    defaultPlayerUid: 'P1',
+    pals: [
+      makePal({ instanceId: 'P1-BASE', speciesId: 'Anubis', ownerPlayerUid: 'P1', guildId: 'GUILD-AAA', location: { kind: 'base', baseCampId: 'CAMP-A' } }),
+      makePal({ instanceId: 'P2-BOX', speciesId: 'SheepBall', ownerPlayerUid: 'P2', location: { kind: 'palbox', boxPage: 1, boxSlot: 1 } }),
+    ],
+    baseCamps: [
+      {
+        baseCampId: 'CAMP-A',
+        guildId: 'guild-aaa', // 故意小写验证大小写不敏感匹配
+        name: 'BaseA',
+        workerPalIds: ['P1-BASE'],
+        palBedCount: 1,
+        foodBoxCount: 1,
+        hotSpringCount: 1,
+        facilities: [],
+        storedSchematicItemIds: [],
+        storedItemCounts: { Money: 5000 },
+      },
+    ],
+    health: { dynamicDroppedItemCount: 0, totalCharacterCount: 2, orphanPalCount: 0, mapObjectCount: 0, alerts: [] },
+    warnings: [],
+  };
+  const bobScoped = scopeSaveForPlayer(mpSave, 'P2', true);
+  assert.equal(bobScoped.baseCamps.length, 0, '多人无公会玩家不应看到他家公会据点');
+  assert.deepEqual(bobScoped.pals.map((p) => p.instanceId), ['P2-BOX'], '多人无公会玩家不应看到他家据点在岗帕鲁');
+
+  const bobInv = buildInventoryCountsMap(bobScoped, mpSave.players[1], undefined);
+  assert.equal(bobInv.getCount('Stone'), 5);
+  assert.equal(bobInv.getCount('Cake'), 0, '无公会玩家库存不得混入他家公会箱');
+  assert.equal(bobInv.getCount('Money'), 0, '无公会玩家库存不得混入他家据点箱');
+
+  const aliceInv = buildInventoryCountsMap(mpSave, mpSave.players[0], mpSave.guilds[0]);
+  assert.equal(aliceInv.getCount('Money'), 5000, '大小写差异的 camp.guildId 与 guild.guildId 应正确汇总据点箱');
+
+  // 3. 配种求解器：单词条必出概率不被封顶 0.95；非库存模式不给 0 持有目标构造野生目标自交路线
+  const singleProb = estimateStepInheritance(1, 1, false);
+  assert.equal(singleProb.probability, 1, '唯一词条池必出概率应为 1.0');
+  assert.equal(singleProb.cakes, 1);
+
+  const wildJetRes = solveBreedingCore({
+    targetSpeciesId: 'JetDragon',
+    requiredPassiveIds: [],
+    inventoryOnly: false,
+    maxGenerations: 2,
+    prioritizeHighIv: false,
+    ownedPals: [],
+    speciesList: gameData.species,
+    uniqueCombos: gameData.uniqueCombos,
+  });
+  assert.equal(wildJetRes.routes.length, 0, '玩家 0 持有空涡龙时不应编造“抓两只野生空涡龙自交”废路线');
+
+  // 倒数第二代（remainingGens === 1）必须校验性别限定固定配方（仅持有 ♀暗巫猫 + ♂火绒狐 不得产出 幽巫狐 FoxMage_Dark 作为中间亲代）
+  const wrongGenderInterRes = solveBreedingCore({
+    targetSpeciesId: 'FoxMage_Dark',
+    requiredPassiveIds: ['Legend'],
+    inventoryOnly: true,
+    maxGenerations: 2,
+    prioritizeHighIv: false,
+    ownedPals: [
+      makePal({ instanceId: 'cat-f', speciesId: 'CatMage', gender: 'Female', passiveIds: ['Legend'] }),
+      makePal({ instanceId: 'fox-m', speciesId: 'FoxMage', gender: 'Male', passiveIds: [] }),
+    ],
+    speciesList: gameData.species,
+    uniqueCombos: gameData.uniqueCombos,
+  });
+  assert.equal(
+    wrongGenderInterRes.routes.length,
+    0,
+    '♀暗巫猫 + ♂火绒狐 只能产炽巫猫而非幽巫狐，任何代数都不应产出错误性别限定路线'
+  );
+
+  // 4. 据点审计：未完工蓝图 (isBuilt: false) 不计入设施数与工种需求；候选替补尊重工种 +1 光环
+  const unbuiltAudit = auditBaseCampCore({
+    baseCamp: {
+      baseCampId: 'camp-unbuilt',
+      guildId: 'g1',
+      name: 'BlueprintBase',
+      workerPalIds: ['w-cube'],
+      palBedCount: 2,
+      foodBoxCount: 1,
+      hotSpringCount: 1,
+      facilities: [
+        { objectId: 'WorkSpeedIncrease1', isBuilt: false },
+        { objectId: 'ElectricGenerator_Large', isBuilt: false },
+        { objectId: 'CopperPit_2', isBuilt: true },
+      ],
+      storedSchematicItemIds: [],
+    },
+    candidatePals: [
+      makePal({ instanceId: 'w-cube', speciesId: 'CubeTurtle', location: { kind: 'base', baseCampId: 'camp-unbuilt' } }),
+      makePal({ instanceId: 'idle-anubis', speciesId: 'Anubis', location: { kind: 'palbox', boxPage: 1, boxSlot: 1 } }),
+    ],
+    lockedOtherBasePalIds: [],
+    gameData,
+    focus: 'balanced',
+  });
+  assert.equal(
+    unbuiltAudit.activeBuffs.some((b) => b.id === 'beta_wave'),
+    false,
+    '未完工的 β波发生器蓝图不得计入生效增益'
+  );
+  assert.equal(
+    unbuiltAudit.workBreakdown.some((w) => w.workType === 'GenerateElectricity'),
+    false,
+    '未完工的大型发电机蓝图不得触发发电工种需求'
+  );
+  const miningRow = unbuiltAudit.workBreakdown.find((w) => w.workType === 'Mining');
+  const anubisCand = miningRow?.topIdleCandidates.find((c) => c.pal.instanceId === 'idle-anubis');
+  assert.ok(anubisCand && anubisCand.effectiveLevel >= 4, '重岩龟在岗时闲置阿努比斯替补有效采矿等级应计入 +1 光环');
+
+  // 5. search-match: lv55 兼容 Lv.55（中英文模式均成立）
+  assert.equal(matchesLocalizedSearch('lv55', { zh: ['雷鸣鸟 Lv.55'] }, 'zh'), true);
+  assert.equal(matchesLocalizedSearch('lv55', { en: ['Orserk Lv.55'] }, 'en'), true);
+
+  // 6. engine-en: 小数折算温泉、非夜行替补原因与霸难度审核标签在英文模式零中文残留
+  const enBase = localizeBaseAuditEn({
+    ...unbuiltAudit,
+    scoreBreakdown: [
+      {
+        labelZh: '温泉数量偏少（1/3 座）',
+        delta: -5,
+        reasonZh: '15 只在岗在当前档位下建议 ≥3 座温泉（当前折算 1.5 座）',
+        category: 'bed_san',
+      },
+    ],
+    workBreakdown: [
+      {
+        workType: 'Mining',
+        requiredMinLevel: 2,
+        demandSlots: 3,
+        currentMaxLevel: 3,
+        currentTotalScore: 10,
+        nightCoverageRatio: 0,
+        status: 'night_halt',
+        topIdleCandidates: [
+          {
+            pal: makePal({ speciesId: 'Anubis' }),
+            effectiveLevel: 3,
+            isNocturnal: false,
+            reason: 'Lv.3 · 工速+50% · 非夜行·需补不眠/吸血鬼',
+          },
+        ],
+      },
+    ],
+  });
+  const cjkRe = /[\u3400-\u9fff\uf900-\ufaff]/;
+  assert.equal(cjkRe.test(enBase.scoreBreakdown[0].reasonZh), false, `EN scoreBreakdown leaked CJK: ${enBase.scoreBreakdown[0].reasonZh}`);
+  assert.equal(
+    cjkRe.test(enBase.workBreakdown[0].topIdleCandidates[0].reason),
+    false,
+    `EN topIdleCandidates leaked CJK: ${enBase.workBreakdown[0].topIdleCandidates[0].reason}`
+  );
+  for (const zhTag of [
+    '本体+配招双克制',
+    '4星浓缩',
+    '浓缩不足（2/4星）',
+    '未觉醒（世界树「霸」首领建议完成觉醒）',
+    '战斗词条偏少（仅 1 条）',
+    '缺少战斗词条（注意区分打工/移速词条）',
+    '缺少克制输出（推荐 火 / 冰 或吃克制果实）',
+    '已突变',
+  ]) {
+    const enTag = localizeCheckTagEn(zhTag);
+    assert.equal(cjkRe.test(enTag), false, `EN localizeCheckTagEn leaked CJK for "${zhTag}" -> "${enTag}"`);
+  }
 });

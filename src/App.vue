@@ -839,9 +839,11 @@ async function refreshBridgeNow() {
     await initOrRefreshBridge(true);
     return;
   }
+  const seq = ++bridgeWorldSwitchSeq;
   bridgeProbing.value = true;
   try {
     const list = await listBridgeWorlds();
+    if (seq !== bridgeWorldSwitchSeq) return;
     bridgeWorlds.value = list.worlds;
     const wid = selectedBridgeWorldId.value || list.defaultWorldId || list.worlds[0]?.worldId || '';
     if (wid) selectedBridgeWorldId.value = wid;
@@ -849,6 +851,7 @@ async function refreshBridgeNow() {
       worldId: wid || undefined,
       speciesList: gameData.value.species,
     });
+    if (seq !== bridgeWorldSwitchSeq) return;
     if (res.status === 'modified') {
       bridgeLastSyncLabel.value = formatSyncTime();
       applyParsedSaveContract(res.contract, 'bridge', res.worldId || wid);
@@ -857,13 +860,16 @@ async function refreshBridgeNow() {
       toast.info(isZh.value ? '当前本机存档已是最新，暂无新变动' : 'Local save is already up to date');
     }
   } catch (err) {
+    if (seq !== bridgeWorldSwitchSeq) return;
     uploadHintType.value = 'warning';
     uploadHint.value = isZh.value
       ? `手动刷新本机存档失败：${err instanceof Error ? err.message : String(err)}`
       : `Failed to refresh local save: ${err instanceof Error ? err.message : String(err)}`;
     toast.error(isZh.value ? '刷新本机存档失败，请确认本机服务仍在运行' : 'Refresh failed—ensure the local bridge is running');
   } finally {
-    bridgeProbing.value = false;
+    if (seq === bridgeWorldSwitchSeq) {
+      bridgeProbing.value = false;
+    }
   }
 }
 
@@ -1288,15 +1294,44 @@ const activePlayer = computed(
     currentSave.value.players[0]
 );
 
-const activeGuild = computed(() =>
-  currentSave.value.guilds.find((g) => g.guildId === activePlayer.value?.guildId) ??
-  currentSave.value.guilds.find((g) =>
-    g.memberPlayerUids.some((m) => m.toLowerCase() === (activePlayer.value?.playerUid ?? '').toLowerCase())
-  ) ??
-  currentSave.value.guilds[0]
+const activeGuild = computed(() => {
+  const playerGuildLower = activePlayer.value?.guildId?.toLowerCase() ?? '';
+  const playerUidLower = activePlayer.value?.playerUid?.toLowerCase() ?? '';
+  if (playerGuildLower) {
+    const byId = currentSave.value.guilds.find((g) => g.guildId.toLowerCase() === playerGuildLower);
+    if (byId) return byId;
+  }
+  const byMember = currentSave.value.guilds.find(
+    (g) =>
+      g.memberPlayerUids.some((m) => m.toLowerCase() === playerUidLower) ||
+      g.adminPlayerUid.toLowerCase() === playerUidLower
+  );
+  if (byMember) return byMember;
+  // 多人/多公会存档中绝不盲目回退 guilds[0] 导致无公会玩家串看他家公会数据
+  if (currentSave.value.players.length > 1 || currentSave.value.guilds.length > 1) {
+    return undefined;
+  }
+  return currentSave.value.guilds[0];
+});
+
+const isMultiplayerSave = computed(
+  () => currentSave.value.players.length > 1 || currentSave.value.guilds.length > 1
 );
 
-const isMultiplayerSave = computed(() => currentSave.value.players.length > 1);
+const resolvedUniqueComboCount = computed(() => {
+  const validSpecies = new Set(gameData.value.species.map((s) => s.id.toLowerCase()));
+  let count = 0;
+  for (const u of gameData.value.uniqueCombos) {
+    if (
+      validSpecies.has(u.parentA.toLowerCase()) &&
+      validSpecies.has(u.parentB.toLowerCase()) &&
+      validSpecies.has(u.child.toLowerCase())
+    ) {
+      count += 1;
+    }
+  }
+  return count;
+});
 
 const scopedSave = computed(() =>
   scopeSaveForPlayer(currentSave.value, selectedPlayerUid.value, scopeToActivePlayer.value)
@@ -1318,7 +1353,7 @@ const coreNavItems = computed(() => [
     labelEn: 'Breeding',
     shortEn: 'Breed',
     icon: GitFork,
-    badge: `${gameData.value.uniqueCombos.length}`,
+    badge: `${resolvedUniqueComboCount.value}`,
     hideMobile: false,
   },
   {
@@ -1675,6 +1710,9 @@ const snapshotWorldOptions = computed(() =>
 function onSnapshotWorldChange(sid: string) {
   const found = loadedSnapshots.value.find((s) => s.id === sid);
   if (!found) return;
+  parseSeq++;
+  bridgeWorldSwitchSeq++;
+  parsingSave.value = false;
   selectedSnapshotId.value = sid;
   bridgeAutoFollow.value = false;
   bridgeWatcher?.stop();
@@ -1830,6 +1868,9 @@ async function parsePendingBundle(bundle: SaveInputFileBundle) {
   bridgeWatcher?.stop();
 
   const seq = ++parseSeq;
+  const prevBundle = pendingBundle.value;
+  // 立即更新 pendingBundle，防止解析期间玩家连续补拖 Players/*.sav 或 GlobalPalStorage.sav 丢失主档
+  pendingBundle.value = bundle;
   parsingSave.value = true;
   uploadHintType.value = 'info';
   uploadHint.value = isZh.value
@@ -1839,10 +1880,10 @@ async function parsePendingBundle(bundle: SaveInputFileBundle) {
   try {
     const parsed = await wasmSaveParser.parseFromFiles(bundle, gameData.value.species);
     if (seq !== parseSeq) return;
-    pendingBundle.value = bundle;
     applyParsedSaveContract(parsed, 'wasm');
   } catch (err) {
     if (seq !== parseSeq) return;
+    pendingBundle.value = prevBundle;
     if (err instanceof WasmSaveParseError && err.code === 'WASM_NOT_BUILT') {
       uploadHintType.value = 'warning';
       uploadHint.value = isZh.value

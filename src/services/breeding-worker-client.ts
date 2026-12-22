@@ -47,18 +47,33 @@ function stripReactivity(req: BreedingSolveRequest): BreedingSolveRequest {
       ...s,
       elements: [...s.elements],
       workSuitability: { ...s.workSuitability },
+      learnset: s.learnset ? s.learnset.map((l) => ({ ...l })) : undefined,
     })),
     uniqueCombos: req.uniqueCombos.map((u) => ({ ...u })),
   };
 }
+
+const BREEDING_WORKER_TIMEOUT_MS = 15_000;
 
 let sharedWorker: Worker | null = null;
 let workerFailed = false;
 let nextRequestId = 1;
 const pendingResolvers = new Map<
   number,
-  { resolve: (r: BreedingSolveResult) => void; reject: (err: Error) => void }
+  {
+    resolve: (r: BreedingSolveResult) => void;
+    reject: (err: Error) => void;
+    timer: ReturnType<typeof setTimeout>;
+  }
 >();
+
+function rejectAllBreedingPending(err: Error): void {
+  for (const [, entry] of pendingResolvers) {
+    clearTimeout(entry.timer);
+    entry.reject(err);
+  }
+  pendingResolvers.clear();
+}
 
 function getBreedingWorker(): Worker | null {
   if (workerFailed || typeof Worker === 'undefined') {
@@ -75,6 +90,7 @@ function getBreedingWorker(): Worker | null {
       const { requestId, result, error } = event.data;
       const entry = pendingResolvers.get(requestId);
       if (!entry) return;
+      clearTimeout(entry.timer);
       pendingResolvers.delete(requestId);
       if (error || !result) {
         entry.reject(new Error(error ?? 'Breeding Worker 返回空结果'));
@@ -83,14 +99,17 @@ function getBreedingWorker(): Worker | null {
       }
     };
     worker.onerror = () => {
-      // 例如离线 file:// 源禁止加载 module Worker 时自动安全降级至同源纯算法执行
+      // 例如离线 file:// 源禁止加载 module Worker 时先终止再安全降级至同源纯算法执行
       workerFailed = true;
-      sharedWorker = null;
-      const fallbackError = new Error('Worker 加载受限');
-      for (const [, entry] of pendingResolvers) {
-        entry.reject(fallbackError);
+      if (sharedWorker === worker) {
+        sharedWorker = null;
       }
-      pendingResolvers.clear();
+      try {
+        worker.terminate();
+      } catch {
+        // ignore
+      }
+      rejectAllBreedingPending(new Error('Worker 加载受限'));
     };
     sharedWorker = worker;
     return worker;
@@ -125,13 +144,32 @@ export async function solveBreedingInWorker(
   const requestId = nextRequestId++;
   try {
     return await new Promise<BreedingSolveResult>((resolve, reject) => {
-      pendingResolvers.set(requestId, { resolve, reject });
+      const timer = setTimeout(() => {
+        if (!pendingResolvers.delete(requestId)) return;
+        if (sharedWorker === worker) {
+          sharedWorker = null;
+        }
+        try {
+          worker.terminate();
+        } catch {
+          // ignore
+        }
+        reject(new Error('Breeding Worker 求解超时'));
+      }, BREEDING_WORKER_TIMEOUT_MS);
+
+      pendingResolvers.set(requestId, { resolve, reject, timer });
       const msg: BreedingWorkerRequestMessage = {
         requestId,
         request: plainReq,
         options: plainOptions,
       };
-      worker.postMessage(msg);
+      try {
+        worker.postMessage(msg);
+      } catch (postErr) {
+        clearTimeout(timer);
+        pendingResolvers.delete(requestId);
+        reject(postErr instanceof Error ? postErr : new Error(String(postErr)));
+      }
     });
   } catch {
     return solveBreedingCore(plainReq, plainOptions);
@@ -143,5 +181,7 @@ export function disposeBreedingWorker(): void {
     sharedWorker.terminate();
     sharedWorker = null;
   }
-  pendingResolvers.clear();
+  if (pendingResolvers.size > 0) {
+    rejectAllBreedingPending(new Error('Breeding Worker 已释放'));
+  }
 }

@@ -71,6 +71,15 @@ function makeSampleContract(worldName, speciesId) {
   };
 }
 
+async function waitForCondition(predicate, timeoutMs = 2000, stepMs = 15) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (predicate()) return true;
+    await new Promise((r) => setTimeout(r, stepMs));
+  }
+  return predicate();
+}
+
 test('local-bridge-client: 离线静默探测、ETag 304 与指纹变化热更新回调', async () => {
   // 1) 未监听端口安静返回 null，不抛异常
   const offline = await probeLocalBridge('http://127.0.0.1:1', 300);
@@ -95,6 +104,7 @@ test('local-bridge-client: 离线静默探测、ETag 304 与指纹变化热更�
           supportsSelfUpdate: true,
           port: 17865,
           pid: 4242,
+          updateToken: 'mock-session-token-1234',
           worldCount: 1,
           defaultWorldId: 'w_mock1',
         })
@@ -122,6 +132,11 @@ test('local-bridge-client: 离线静默探测、ETag 304 与指纹变化热更�
       if (req.method !== 'POST' || req.headers['x-pal-update-action'] !== 'apply') {
         res.writeHead(403, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ error: 'CSRF_GUARD_REQUIRED', message: 'forbidden' }));
+        return;
+      }
+      if (req.headers['x-pal-update-token'] !== 'mock-session-token-1234') {
+        res.writeHead(403, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'UPDATE_TOKEN_INVALID', message: 'bad token' }));
         return;
       }
       res.writeHead(202, { 'Content-Type': 'application/json' });
@@ -227,33 +242,40 @@ test('local-bridge-client: 离线静默探测、ETag 304 与指纹变化热更�
       getSpeciesList: () => gameData.species,
       onSaveUpdate: (payload) => updates.push(payload),
     });
-    watcher.start();
-    // 等待 start() 内首轮 pollNow 完成
-    await new Promise((r) => setTimeout(r, 80));
-    assert.equal(updates.length, 1);
-    const fetchesAfterFirst = saveFetchCount;
+    try {
+      watcher.start();
+      // 等待 start() 内首轮 pollNow 完成
+      assert.equal(await waitForCondition(() => updates.length >= 1), true);
+      assert.equal(updates.length, 1);
+      const fetchesAfterFirst = saveFetchCount;
 
-    const changed1 = await watcher.pollNow();
-    assert.equal(changed1, false, '指纹未变时不应重复拉取 /api/save');
-    assert.equal(saveFetchCount, fetchesAfterFirst);
+      const changed1 = await watcher.pollNow();
+      assert.equal(changed1, false, '指纹未变时不应重复拉取 /api/save');
+      assert.equal(saveFetchCount, fetchesAfterFirst);
 
-    currentFp = 'fp_v2';
-    currentWorldName = 'MockWorldV2';
-    const changed2 = await watcher.pollNow();
-    assert.equal(changed2, true, '指纹变化后应立刻拉取新存档');
-    assert.equal(updates.length, 2);
-    assert.equal(updates[1].contract.worldMeta.worldName, 'MockWorldV2');
+      currentFp = 'fp_v2';
+      currentWorldName = 'MockWorldV2';
+      const changed2 = await watcher.pollNow();
+      assert.equal(changed2, true, '指纹变化后应立刻拉取新存档');
+      assert.equal(updates.length, 2);
+      assert.equal(updates[1].contract.worldMeta.worldName, 'MockWorldV2');
 
-    // 验证 pollNow 进行中调用 setWorldId 会触发 pendingRepoll 立即补拉新世界（无需干等下一周期）
-    currentFp = 'fp_v3';
-    currentWorldName = 'MockWorldV3';
-    const pendingPoll = watcher.pollNow();
-    watcher.setWorldId('w_mock2');
-    await pendingPoll;
-    await new Promise((r) => setTimeout(r, 80));
-    assert.equal(updates.length, 3, 'inFlight 期间切世界应在完成后立即补拉新世界');
-    assert.equal(updates[2].contract.worldMeta.worldName, 'MockWorldV3');
-    watcher.stop();
+      // 验证 pollNow 进行中调用 setWorldId 会触发 pendingRepoll 立即补拉新世界（无需干等下一周期）
+      currentFp = 'fp_v3';
+      currentWorldName = 'MockWorldV3';
+      const pendingPoll = watcher.pollNow();
+      watcher.setWorldId('w_mock2');
+      await pendingPoll;
+      assert.equal(
+        await waitForCondition(() => updates.length >= 3),
+        true,
+        'inFlight 期间切世界应在完成后立即补拉新世界'
+      );
+      assert.equal(updates[2].contract.worldMeta.worldName, 'MockWorldV3');
+      assert.equal(updates[2].worldId, 'w_mock2', '显式切世界后不应被默认响应头覆盖 worldId');
+    } finally {
+      watcher.stop();
+    }
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }
@@ -396,17 +418,20 @@ test('真进程 E2E：pal-save-cli serve + 双真档脱敏多世界发现 + 304 
       getSpeciesList: () => gameData.species,
       onSaveUpdate: (p) => pushed.push(p),
     });
-    watcher.start();
-    await new Promise((r) => setTimeout(r, 120));
-    assert.equal(pushed.length, 1);
+    try {
+      watcher.start();
+      assert.equal(await waitForCondition(() => pushed.length >= 1, 5000), true);
+      assert.equal(pushed.length, 1);
 
-    // 修改 Level.sav mtime 模拟游戏自动保存
-    fs.utimesSync(path.join(world2026, 'Level.sav'), nowSec + 5, nowSec + 5);
-    const hotReloaded = await watcher.pollNow();
-    assert.equal(hotReloaded, true, '游戏存盘后 Watcher 应感知新指纹并重新拉取');
-    assert.equal(pushed.length, 2);
-    assert.notEqual(pushed[0].fingerprint, pushed[1].fingerprint);
-    watcher.stop();
+      // 修改 Level.sav mtime 模拟游戏自动保存
+      fs.utimesSync(path.join(world2026, 'Level.sav'), nowSec + 5, nowSec + 5);
+      const hotReloaded = await watcher.pollNow();
+      assert.equal(hotReloaded, true, '游戏存盘后 Watcher 应感知新指纹并重新拉取');
+      assert.equal(pushed.length, 2);
+      assert.notEqual(pushed[0].fingerprint, pushed[1].fingerprint);
+    } finally {
+      watcher.stop();
+    }
 
     console.log(
       `  [BRIDGE E2E] ${baseUrl} | worlds=${worldList.worlds.length} | pals=${first.contract.pals.length} (matched=${hits}) | hotReload=OK`

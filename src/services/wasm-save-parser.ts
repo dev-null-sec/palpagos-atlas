@@ -77,6 +77,11 @@ export function normalizeParsedContract(
   contract: ParsedSaveContract,
   speciesList?: PalSpecies[]
 ): ParsedSaveContract {
+  if (!Array.isArray(contract.pals)) contract.pals = [];
+  if (!Array.isArray(contract.players)) contract.players = [];
+  if (!Array.isArray(contract.guilds)) contract.guilds = [];
+  if (!Array.isArray(contract.baseCamps)) contract.baseCamps = [];
+
   if (speciesList && speciesList.length > 0) {
     const exactSet = new Set(speciesList.map((s) => s.id));
     const lowerMap = new Map(speciesList.map((s) => [s.id.toLowerCase(), s.id]));
@@ -87,7 +92,7 @@ export function normalizeParsedContract(
     }
     for (const player of contract.players) {
       const nextCaptures: Record<string, number> = {};
-      for (const [k, v] of Object.entries(player.palCaptureCounts)) {
+      for (const [k, v] of Object.entries(player.palCaptureCounts ?? {})) {
         const ck = canon(k);
         nextCaptures[ck] = Math.max(nextCaptures[ck] ?? 0, v);
       }
@@ -181,17 +186,31 @@ function resolveDefaultWasmBaseUrl(): string {
   return './wasm/';
 }
 
+const PARSE_WORKER_TIMEOUT_MS = 60_000;
+
 export class WasmSaveParserClient implements ISaveParserClient {
   private worker: Worker | null = null;
   private nextRequestId = 1;
   private pending = new Map<
     number,
-    { resolve: (c: ParsedSaveContract) => void; reject: (e: Error) => void }
+    {
+      resolve: (c: ParsedSaveContract) => void;
+      reject: (e: Error) => void;
+      timer: ReturnType<typeof setTimeout>;
+    }
   >();
   private readonly wasmBaseUrl?: string;
 
   constructor(wasmBaseUrl?: string) {
     this.wasmBaseUrl = wasmBaseUrl;
+  }
+
+  private rejectAllPending(err: Error): void {
+    for (const [, entry] of this.pending) {
+      clearTimeout(entry.timer);
+      entry.reject(err);
+    }
+    this.pending.clear();
   }
 
   private ensureWorker(): Worker {
@@ -206,6 +225,7 @@ export class WasmSaveParserClient implements ISaveParserClient {
       const { requestId, contract, errorCode, errorMessage } = event.data;
       const entry = this.pending.get(requestId);
       if (!entry) return;
+      clearTimeout(entry.timer);
       this.pending.delete(requestId);
       if (contract) {
         entry.resolve(contract);
@@ -219,15 +239,19 @@ export class WasmSaveParserClient implements ISaveParserClient {
       }
     };
     worker.onerror = (ev) => {
+      if (this.worker === worker) {
+        this.worker = null;
+      }
+      try {
+        worker.terminate();
+      } catch {
+        // ignore
+      }
       const err = new WasmSaveParseError(
         'PARSE_FAILED',
         `存档解析 Worker 异常退出：${ev.message || '未知错误'}`
       );
-      for (const [, entry] of this.pending) {
-        entry.reject(err);
-      }
-      this.pending.clear();
-      this.worker = null;
+      this.rejectAllPending(err);
     };
     this.worker = worker;
     return worker;
@@ -265,13 +289,37 @@ export class WasmSaveParserClient implements ISaveParserClient {
     const wasmBaseUrl = this.wasmBaseUrl ?? resolveDefaultWasmBaseUrl();
 
     const rawContract = await new Promise<ParsedSaveContract>((resolve, reject) => {
-      this.pending.set(requestId, { resolve, reject });
+      const timer = setTimeout(() => {
+        if (!this.pending.delete(requestId)) return;
+        if (this.worker === worker) {
+          this.worker = null;
+        }
+        try {
+          worker.terminate();
+        } catch {
+          // ignore
+        }
+        reject(new WasmSaveParseError('PARSE_FAILED', '存档解析超时，请检查文件是否损坏或重试。'));
+      }, PARSE_WORKER_TIMEOUT_MS);
+
+      this.pending.set(requestId, { resolve, reject, timer });
       const msg: SaveParserWorkerRequest = {
         requestId,
         wasmBaseUrl,
         bundle: buffers,
       };
-      worker.postMessage(msg, transferables);
+      try {
+        worker.postMessage(msg, transferables);
+      } catch (err) {
+        clearTimeout(timer);
+        this.pending.delete(requestId);
+        reject(
+          new WasmSaveParseError(
+            'PARSE_FAILED',
+            `向解析 Worker 投递存档数据失败：${err instanceof Error ? err.message : String(err)}`
+          )
+        );
+      }
     });
 
     return normalizeParsedContract(rawContract, speciesList);
@@ -283,11 +331,7 @@ export class WasmSaveParserClient implements ISaveParserClient {
       this.worker = null;
     }
     if (this.pending.size > 0) {
-      const err = new WasmSaveParseError('PARSE_FAILED', '存档解析器已关闭。');
-      for (const [, entry] of this.pending) {
-        entry.reject(err);
-      }
-      this.pending.clear();
+      this.rejectAllPending(new WasmSaveParseError('PARSE_FAILED', '存档解析器已关闭。'));
     }
   }
 }

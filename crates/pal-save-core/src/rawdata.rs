@@ -158,6 +158,8 @@ pub fn parse_save_parameter_props(payload: &[u8]) -> Result<RawSaveParameter, Pa
     let mut is_awakening_flag = false;
 
     let mut c = CursorReader::new(payload);
+    let mut base_work_bonus: BTreeMap<String, u8> = BTreeMap::new();
+    let mut overflow_work_bonus: BTreeMap<String, u8> = BTreeMap::new();
     while let Some(prop) = next_property(&mut c)? {
         match prop.name.as_str() {
             "IsPlayer" => {
@@ -276,6 +278,9 @@ pub fn parse_save_parameter_props(payload: &[u8]) -> Result<RawSaveParameter, Pa
                 let is_overflow = prop.name == "WorkSuitabilityOverflowGrantedRankList";
                 if let Ok((_st, count, mut ac)) = enter_struct_array(&prop) {
                     for _ in 0..count {
+                        if ac.is_eof() {
+                            break;
+                        }
                         let mut suit = String::new();
                         let mut rank: i32 = 0;
                         while let Ok(Some(ep)) = next_property(&mut ac) {
@@ -292,12 +297,12 @@ pub fn parse_save_parameter_props(payload: &[u8]) -> Result<RawSaveParameter, Pa
                         if !suit.is_empty() && suit != "None" && suit != "MAX" && rank > 0 {
                             let val = rank.clamp(1, 255) as u8;
                             if is_overflow {
-                                out.work_suitability_bonus
+                                overflow_work_bonus
                                     .entry(suit)
                                     .and_modify(|cur| *cur = cur.saturating_add(val))
                                     .or_insert(val);
                             } else {
-                                out.work_suitability_bonus
+                                base_work_bonus
                                     .entry(suit)
                                     .and_modify(|cur| *cur = (*cur).max(val))
                                     .or_insert(val);
@@ -342,6 +347,16 @@ pub fn parse_save_parameter_props(payload: &[u8]) -> Result<RawSaveParameter, Pa
             }
             _ => {}
         }
+    }
+
+    for (suit, val) in base_work_bonus {
+        out.work_suitability_bonus.insert(suit, val);
+    }
+    for (suit, val) in overflow_work_bonus {
+        out.work_suitability_bonus
+            .entry(suit)
+            .and_modify(|cur| *cur = cur.saturating_add(val))
+            .or_insert(val);
     }
 
     if out.nickname.is_none() {
@@ -506,8 +521,13 @@ pub fn parse_item_slot_entry(
             if p.name == "StaticId" {
                 if let Ok(s) = read_prop_string(&p) {
                     if !s.is_empty() && s != "None" {
-                        let cnt = stack_count.unwrap_or(1).max(1) as u32;
-                        return Some((s, cnt));
+                        if let Some(raw_cnt) = stack_count {
+                            if raw_cnt <= 0 {
+                                return None;
+                            }
+                            return Some((s, raw_cnt as u32));
+                        }
+                        return Some((s, 1));
                     }
                 }
             }
@@ -550,11 +570,14 @@ pub fn parse_guild_lab_rawdata(raw: &[u8]) -> Option<(BTreeMap<String, f32>, Opt
     }
     let mut c = CursorReader::new(raw);
     let count = c.read_u32().ok()? as usize;
-    if count > 4096 {
+    if count > 4096 || count > c.remaining() / 8 {
         return None;
     }
     let mut progress = BTreeMap::new();
     for _ in 0..count {
+        if c.is_eof() {
+            return None;
+        }
         let id = c.read_fstring().ok()?;
         let work_amount = c.read_f32().ok()?;
         if !id.is_empty() && id != "None" && work_amount.is_finite() && work_amount > 0.0 {
@@ -576,7 +599,7 @@ pub fn parse_guild_lab_rawdata(raw: &[u8]) -> Option<(BTreeMap<String, f32>, Opt
 
 fn read_guid_array(c: &mut CursorReader<'_>, max_count: usize) -> Result<Vec<String>, ParseError> {
     let n = c.read_u32()? as usize;
-    if n > max_count {
+    if n > max_count || n > c.remaining() / 16 {
         return Err(ParseError::GvasScanFailed(format!(
             "GUID 数组长度异常: {n}"
         )));

@@ -290,7 +290,7 @@ def main():
             "allowRegularBreeding": allow_regular,
             "maleProbability": KNOWN_MALE_PROB.get(pid.lower(), 50),
             "isNocturnal": "Dark" in elems,
-            "foodAmount": int(stats.get("food_amount", 3) or 3),
+            "foodAmount": int(stats["food_amount"]) if stats.get("food_amount") is not None else 3,
             "workSuitability": work_clean,
             "canAwaken": True,
             "unlockTechLevel": min(80, max(1, int(stats.get("rarity", 1) or 1) * 4)),
@@ -301,7 +301,7 @@ def main():
             "partnerSkillDescEn": p.get("description") or "",
             "rarity": int(stats.get("rarity", 1) or 1),
             "baseHp": int(stats.get("hp", 0) or 0),
-            "baseAttack": int(max(stats.get("shot_attack", 0) or 0, stats.get("melee_attack", 0) or 0)),
+            "baseAttack": int(stats.get("shot_attack") if stats.get("shot_attack") is not None else (stats.get("melee_attack", 0) or 0)),
             "baseDefense": int(stats.get("defense", 0) or 0),
             "learnset": pal_learn,
         })
