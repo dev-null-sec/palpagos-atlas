@@ -54,23 +54,9 @@ const showSpecialSources = ref(false);
 const speciesMap = computed(() => buildSpeciesLookup(props.gameData.species));
 const inventoryIndex = computed(() => buildInventoryCountsMap(props.save, props.player, props.guild));
 
-const UNLISTED_MATERIAL_LABELS: Record<string, { zh: string; en: string }> = {
-  PalSummon_NightLady_Parts: { zh: '贝菈诺娃的石板碎片', en: "Bellanoir's Slab Fragment" },
-  PalSummon_NightLady_Dark_Parts: { zh: '贝菈露洁的石板碎片', en: "Bellanoir Libero's Slab Fragment" },
-  PalSummon_KingBahamut_Dragon_Parts: { zh: '殁殃的石板碎片', en: 'Blazamut Ryu Slab Fragment' },
-  PalSummon_DarkMechaDragon_Parts: { zh: '杰诺多兰的石板碎片', en: 'Xenolord Slab Fragment' },
-  PalSummon_LegendDeer_Parts: { zh: '默世鹿的石板碎片', en: 'Hartalis Slab Fragment' },
-  PalSummon_NightLady_Dark_Parts_2: { zh: '【极】贝菈露洁的石板碎片', en: 'Bellanoir Libero (Ultra) Slab Fragment' },
-  PalSummon_KingBahamut_Dragon_Parts_2: { zh: '【极】殁殃的石板碎片', en: 'Blazamut Ryu (Ultra) Slab Fragment' },
-  PalSummon_DarkMechaDragon_Parts_2: { zh: '【极】杰诺多兰的石板碎片', en: 'Xenolord (Ultra) Slab Fragment' },
-  PalSummon_LegendDeer_Parts_2: { zh: '【极】默世鹿的石板碎片', en: 'Hartalis (Ultra) Slab Fragment' },
-};
-
 function materialDisplayName(itemId: string): string {
   const hit = itemMap.value.get(itemId);
   if (hit) return isZh.value ? hit.nameZh : hit.nameEn;
-  const fallback = UNLISTED_MATERIAL_LABELS[itemId];
-  if (fallback) return isZh.value ? fallback.zh : fallback.en;
   return itemId;
 }
 

@@ -217,12 +217,14 @@ export async function probeLocalBridge(
  */
 export async function fetchBridgeRemoteManifest<T = Record<string, unknown>>(
   baseUrl?: string,
-  timeoutMs = 14000
+  timeoutMs = 14000,
+  force = false
 ): Promise<{ source: string; manifest: T } | null> {
   const root = normalizeBaseUrl(baseUrl);
+  const qs = force ? '?force=1' : '';
   try {
     return await withTimeout(timeoutMs, async (signal) => {
-      const resp = await fetchNoStore(`${root}/api/update/manifest`, { method: 'GET' }, signal);
+      const resp = await fetchNoStore(`${root}/api/update/manifest${qs}`, { method: 'GET' }, signal);
       if (!resp.ok) return null;
       const raw = (await resp.json()) as { ok?: boolean; source?: string; manifest?: T };
       if (!raw?.ok || !raw.manifest) return null;

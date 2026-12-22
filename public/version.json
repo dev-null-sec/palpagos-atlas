@@ -1,22 +1,27 @@
 {
-  "version": "1.0.0",
-  "tag": "v1.0.0",
-  "releasedAt": "2026-12-21",
-  "minCliVersion": "1.0.0",
-  "title": "正式版首发：1.1 全面适配、配队备战体检与中英文双语",
+  "version": "1.0.1",
+  "tag": "v1.0.1",
+  "releasedAt": "2026-12-22",
+  "minCliVersion": "1.0.1",
+  "title": "1.1 实机数据校准、多人存档隔离与在线更新安全加固",
   "highlights": [
-    "本地只读与增量更新：网页版拖入世界存档文件夹即可读取（不上传、不改档）；Windows 便携版支持在线增量更新（CNB 国内镜像优先、逐文件完整性校验，纯界面或数据改动免重启，旧版自动回退整包）。",
-    "1.1 实档联动与全站拼音搜索：直接解析存档「帕鲁工作研究所」168 项永久进度与背包/公会箱/据点箱真实库存，自动联动至据点产能估算、资源规划页、物品图鉴与配种蛋糕余量；全站搜索接入全拼与首字母简拼，中英文搜索严格隔离。",
-    "280 张高阶设计图精确掉点、资源肉猪攻略与真实库存配种：逐一校对 280 张传奇/史诗设计图至 1.1 对应野外头目（支持一键定位地图）、高难塔主、油田/世界树宝箱与竞技场兑换；新增「资源规划与肉猪流水线」与 1,100+ 物品/料理/配方双向反查。",
-    "配队备战、双图互动地图、一图流名片与中英文双语：内置 6 套战斗配队、14 项首领备战体检、主岛（534 点，含 29 捕食者与 33 通缉犯）与世界树（60 点）双图；支持导出一图流档案卡（横版 16:10 / 竖版长图、隐私打码）与帕鲁箱单宠毕业展示卡，完整支持简体中文 / English 实时切换，兼容多人联机公会隔离与 Mod 存档。"
+    "1.1 实机数据校准与石板碎片补齐：对照 1.1 实机解包修复 10 项技能冷却、6 项世界树技能分类、枯星龙食量（0）以及 12 项物品描述内部代号；补齐全部 9 枚团本石板碎片条目与官方图标，合成配方原料双向反查零断链。",
+    "多人存档隔离与解析边界加固：修复联机/多人存档下的玩家总览与公会归属隔离，避免不同玩家的帕鲁与进度互相串台；补齐 Oodle / GVAS 解析器内存与嵌套深度上限校验，遇到截断或异常存档时安全报错而不卡死。",
+    "本机服务与一键更新安全加固：本机只读服务新增进程会话令牌、仅放行官方页面来源，并支持手动「检查更新」强制绕过 60 秒缓存；更新脚本默认强制 SHA-256 校验、防压缩包路径穿越并完善失败自动回滚（含更新脚本自身）。"
   ],
-  "githubReleaseUrl": "https://github.com/dev-null-sec/palpagos-atlas/releases/tag/v1.0.0",
-  "cnbReleaseUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/releases/tag/v1.0.0",
-  "githubZipUrl": "https://github.com/dev-null-sec/palpagos-atlas/releases/download/v1.0.0/palpagos-atlas-v1.0.0-windows-x64.zip",
-  "cnbZipUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/releases/download/v1.0.0/palpagos-atlas-v1.0.0-windows-x64.zip",
+  "githubReleaseUrl": "https://github.com/dev-null-sec/palpagos-atlas/releases/tag/v1.0.1",
+  "cnbReleaseUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/releases/tag/v1.0.1",
+  "githubZipUrl": "https://github.com/dev-null-sec/palpagos-atlas/releases/download/v1.0.1/palpagos-atlas-v1.0.1-windows-x64.zip",
+  "cnbZipUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/releases/download/v1.0.1/palpagos-atlas-v1.0.1-windows-x64.zip",
   "cnbUpdateManifestUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/git/raw/update-feed/latest/update-manifest.json",
   "githubUpdateManifestUrl": "https://raw.githubusercontent.com/dev-null-sec/palpagos-atlas/update-feed/latest/update-manifest.json",
   "history": [
+    {
+      "version": "1.0.1",
+      "date": "2026-12-22",
+      "title": "1.1 实机数据校准、多人存档隔离与在线更新安全加固",
+      "summary": "校准 1.1 实机技能冷却/分类、枯星龙食量与物品描述，补齐 9 枚团本石板碎片条目及图标；修复多人存档玩家/公会数据串台并加固 Oodle/GVAS 解析器边界；为本机只读服务与增量更新脚本补充会话令牌、手动查更去缓存、强制 SHA-256 校验及失败回滚。"
+    },
     {
       "version": "1.0.0",
       "date": "2026-12-21",

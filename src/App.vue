@@ -86,7 +86,7 @@ import {
   type NavTabId,
 } from '@/utils/navigation-history';
 
-const APP_VERSION = '1.0.0';
+const APP_VERSION = '1.0.1';
 const REMOTE_VERSION_ENDPOINTS: Array<{ label: string; url: string }> = [
   { label: '本地清单', url: './version.json' },
   { label: 'GitHub Pages', url: 'https://dev-null-sec.github.io/palpagos-atlas/version.json' },
@@ -961,7 +961,7 @@ async function checkRemoteVersion(preferRemote = false) {
       const currentKnownVer = remoteManifest.value?.version ?? APP_VERSION;
       // 本机服务已连接时优先通过本地桥接拉取 CNB 国内镜像（规避浏览器 CORS 拦截），失败再回退网页直连源
       if (bridgeConnected.value) {
-        const viaBridge = await fetchBridgeRemoteManifest<VersionManifest>();
+        const viaBridge = await fetchBridgeRemoteManifest<VersionManifest>(undefined, 14000, preferRemote);
         if (viaBridge?.manifest?.version) {
           remoteSourceHit =
             viaBridge.source === 'CNB' ? (isZh.value ? 'CNB 国内镜像' : 'CNB Mirror') : viaBridge.source;

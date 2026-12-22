@@ -19347,7 +19347,7 @@
       "allowRegularBreeding": false,
       "maleProbability": 50,
       "isNocturnal": false,
-      "foodAmount": 3,
+      "foodAmount": 0,
       "workSuitability": {},
       "canAwaken": true,
       "unlockTechLevel": 40,

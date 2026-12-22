@@ -8,6 +8,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 import {
+  fetchBridgeRemoteManifest,
   fetchBridgeSave,
   fetchBridgeUpdateStatus,
   listBridgeWorlds,
@@ -107,6 +108,18 @@ test('local-bridge-client: 离线静默探测、ETag 304 与指纹变化热更�
           updateToken: 'mock-session-token-1234',
           worldCount: 1,
           defaultWorldId: 'w_mock1',
+        })
+      );
+      return;
+    }
+    if (url.pathname === '/api/update/manifest') {
+      const forced = url.searchParams.get('force') === '1';
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          ok: true,
+          source: forced ? 'CNB-FORCE' : 'CNB',
+          manifest: { version: '1.0.1', forced },
         })
       );
       return;
@@ -218,6 +231,13 @@ test('local-bridge-client: 离线静默探测、ETag 304 与指纹变化热更�
     assert.equal(updateStatus.stage, 'downloading');
     assert.equal(updateStatus.percent, 48);
     assert.equal(updateStatus.loadedBytes, 4_800_000);
+
+    const manifestCached = await fetchBridgeRemoteManifest(baseUrl, 3000, false);
+    assert.equal(manifestCached?.source, 'CNB');
+    assert.equal(manifestCached?.manifest?.forced, false);
+    const manifestForced = await fetchBridgeRemoteManifest(baseUrl, 3000, true);
+    assert.equal(manifestForced?.source, 'CNB-FORCE');
+    assert.equal(manifestForced?.manifest?.forced, true);
 
     const applied = await triggerBridgeOnlineUpdate({ baseUrl, force: true });
     assert.equal(applied.ok, true);

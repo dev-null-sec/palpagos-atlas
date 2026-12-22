@@ -50,10 +50,7 @@ const MANIFEST_CACHE_TTL_SECS: u64 = 60;
 const PARSE_RETRY_ATTEMPTS: usize = 3;
 const PARSE_RETRY_DELAY_MS: u64 = 150;
 
-const DEFAULT_ALLOWED_HTTPS_ORIGINS: &[&str] = &[
-    "https://dev-null-sec.github.io",
-    "https://luo-5.github.io",
-];
+const DEFAULT_ALLOWED_HTTPS_ORIGINS: &[&str] = &["https://dev-null-sec.github.io"];
 
 #[derive(Debug, Clone)]
 pub struct ServerConfig {
@@ -812,7 +809,7 @@ fn handle_client_connection(mut stream: TcpStream, rt: &BridgeRuntime) {
         "/api/status" => handle_status(&mut stream, rt, &req, allowed_origin),
         "/api/save" | "/api/save/latest" => handle_save(&mut stream, rt, &req, allowed_origin),
         "/api/update/status" => handle_update_status(&mut stream, rt, allowed_origin),
-        "/api/update/manifest" => handle_update_manifest(&mut stream, rt, allowed_origin),
+        "/api/update/manifest" => handle_update_manifest(&mut stream, rt, &req, allowed_origin),
         path if !path.starts_with("/api/") => {
             if let Some(ref web_dir) = rt.config.static_web_dir {
                 handle_static_file(&mut stream, web_dir, path, allowed_origin);
@@ -1182,35 +1179,42 @@ fn fetch_json_via_curl(url: &str) -> Option<Value> {
 fn handle_update_manifest(
     stream: &mut TcpStream,
     rt: &BridgeRuntime,
+    req: &HttpRequest,
     allowed_origin: Option<&str>,
 ) {
-    let cached_hit = {
-        let guard = rt.cache.lock().unwrap_or_else(|e| e.into_inner());
-        guard.manifest.as_ref().and_then(|c| {
-            if c.fetched_at.elapsed() < Duration::from_secs(MANIFEST_CACHE_TTL_SECS) {
-                Some((c.source, c.manifest.clone()))
-            } else {
-                None
-            }
-        })
-    };
-    if let Some((source, manifest)) = cached_hit {
-        write_json(
-            stream,
-            &ResponseOptions {
-                status: 200,
-                reason: "OK",
-                allowed_origin,
-                include_pna: false,
-                extra_headers: &[],
-            },
-            &json!({
-                "ok": true,
-                "source": source,
-                "manifest": manifest,
-            }),
-        );
-        return;
+    let force = req
+        .query
+        .get("force")
+        .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"));
+    if !force {
+        let cached_hit = {
+            let guard = rt.cache.lock().unwrap_or_else(|e| e.into_inner());
+            guard.manifest.as_ref().and_then(|c| {
+                if c.fetched_at.elapsed() < Duration::from_secs(MANIFEST_CACHE_TTL_SECS) {
+                    Some((c.source, c.manifest.clone()))
+                } else {
+                    None
+                }
+            })
+        };
+        if let Some((source, manifest)) = cached_hit {
+            write_json(
+                stream,
+                &ResponseOptions {
+                    status: 200,
+                    reason: "OK",
+                    allowed_origin,
+                    include_pna: false,
+                    extra_headers: &[],
+                },
+                &json!({
+                    "ok": true,
+                    "source": source,
+                    "manifest": manifest,
+                }),
+            );
+            return;
+        }
     }
 
     // 单飞锁防并发请求触发外网 curl 风暴
@@ -1218,33 +1222,35 @@ fn handle_update_manifest(
         .manifest_fetch_lock
         .lock()
         .unwrap_or_else(|e| e.into_inner());
-    let rechecked = {
-        let guard = rt.cache.lock().unwrap_or_else(|e| e.into_inner());
-        guard.manifest.as_ref().and_then(|c| {
-            if c.fetched_at.elapsed() < Duration::from_secs(MANIFEST_CACHE_TTL_SECS) {
-                Some((c.source, c.manifest.clone()))
-            } else {
-                None
-            }
-        })
-    };
-    if let Some((source, manifest)) = rechecked {
-        write_json(
-            stream,
-            &ResponseOptions {
-                status: 200,
-                reason: "OK",
-                allowed_origin,
-                include_pna: false,
-                extra_headers: &[],
-            },
-            &json!({
-                "ok": true,
-                "source": source,
-                "manifest": manifest,
-            }),
-        );
-        return;
+    if !force {
+        let rechecked = {
+            let guard = rt.cache.lock().unwrap_or_else(|e| e.into_inner());
+            guard.manifest.as_ref().and_then(|c| {
+                if c.fetched_at.elapsed() < Duration::from_secs(MANIFEST_CACHE_TTL_SECS) {
+                    Some((c.source, c.manifest.clone()))
+                } else {
+                    None
+                }
+            })
+        };
+        if let Some((source, manifest)) = rechecked {
+            write_json(
+                stream,
+                &ResponseOptions {
+                    status: 200,
+                    reason: "OK",
+                    allowed_origin,
+                    include_pna: false,
+                    extra_headers: &[],
+                },
+                &json!({
+                    "ok": true,
+                    "source": source,
+                    "manifest": manifest,
+                }),
+            );
+            return;
+        }
     }
 
     for (source, url) in REMOTE_MANIFEST_SOURCES {
@@ -2328,7 +2334,8 @@ mod tests {
         assert!(is_allowed_origin("https://dev-null-sec.github.io", &extra));
         assert!(is_allowed_origin("https://custom.example.com", &extra));
 
-        // 严防绕过攻击与多租户裸域放行
+        // 严防绕过攻击与非官方 / 多租户裸域放行
+        assert!(!is_allowed_origin("https://luo-5.github.io", &extra));
         assert!(!is_allowed_origin("https://cnb.cool", &extra));
         assert!(!is_allowed_origin("http://localhost.evil.com", &extra));
         assert!(!is_allowed_origin("http://127.0.0.1.evil.com", &extra));

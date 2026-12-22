@@ -90,8 +90,7 @@ $AllowedDownloadHosts = @(
     'objects.githubusercontent.com',
     'release-assets.githubusercontent.com',
     'raw.githubusercontent.com',
-    'dev-null-sec.github.io',
-    'luo-5.github.io'
+    'dev-null-sec.github.io'
 )
 
 function Sanitize-ErrorText([string]$Text) {
@@ -1111,7 +1110,12 @@ try {
             }
         }
         if (-not $expectedFullHash -and [string]::IsNullOrWhiteSpace($LocalFeedDir)) {
-            $shaFileName = "palpagos-atlas-v$remoteVer-windows-x64.zip.sha256"
+            $remoteTag = if ($manifest -and $manifest.PSObject.Properties['tag'] -and -not [string]::IsNullOrWhiteSpace([string]$manifest.tag)) {
+                [string]$manifest.tag
+            } else {
+                "v$remoteVer"
+            }
+            $shaFileName = "palpagos-atlas-$remoteTag-windows-x64.zip.sha256"
             $shaCandidates = @()
             $cnbFeedDir = Get-UrlDirectory $cnbFeedManifestUrl
             $ghFeedDir = Get-UrlDirectory $ghFeedManifestUrl
@@ -1168,6 +1172,11 @@ try {
 
         $exeBackup = "$exePath.bak"
         $webBackup = "$webDir.bak"
+        $scriptBackupDir = Join-Path $tempBase 'rollback-scripts'
+        $origBatPath = Join-Path $rootDir '一键更新工作台.bat'
+        $origSelfScriptPath = Join-Path $rootDir 'scripts\update-workbench.ps1'
+        $batBackup = Join-Path $scriptBackupDir '一键更新工作台.bat'
+        $selfScriptBackup = Join-Path $scriptBackupDir 'update-workbench.ps1'
 
         try {
             Write-UiLog ''
@@ -1176,12 +1185,20 @@ try {
 
             if (Test-Path -LiteralPath $exeBackup) { Remove-Item -LiteralPath $exeBackup -Force -ErrorAction SilentlyContinue }
             if (Test-Path -LiteralPath $webBackup) { Remove-Item -LiteralPath $webBackup -Recurse -Force -ErrorAction SilentlyContinue }
+            if (Test-Path -LiteralPath $scriptBackupDir) { Remove-Item -LiteralPath $scriptBackupDir -Recurse -Force -ErrorAction SilentlyContinue }
+            New-Item -ItemType Directory -Force -Path $scriptBackupDir | Out-Null
 
             if (Test-Path -LiteralPath $exePath) {
                 Copy-Item -LiteralPath $exePath -Destination $exeBackup -Force
             }
             if (Test-Path -LiteralPath $webDir) {
                 Move-Item -LiteralPath $webDir -Destination $webBackup -Force
+            }
+            if (Test-Path -LiteralPath $origBatPath) {
+                Copy-Item -LiteralPath $origBatPath -Destination $batBackup -Force
+            }
+            if (Test-Path -LiteralPath $origSelfScriptPath) {
+                Copy-Item -LiteralPath $origSelfScriptPath -Destination $selfScriptBackup -Force
             }
 
             $copiedExe = $false
@@ -1255,6 +1272,17 @@ try {
                 } catch {
                     $restoreOk = $false
                 }
+            }
+            if (Test-Path -LiteralPath $batBackup) {
+                try {
+                    Copy-Item -LiteralPath $batBackup -Destination $origBatPath -Force
+                } catch {}
+            }
+            if (Test-Path -LiteralPath $selfScriptBackup) {
+                try {
+                    New-Item -ItemType Directory -Force -Path (Join-Path $rootDir 'scripts') | Out-Null
+                    Copy-Item -LiteralPath $selfScriptBackup -Destination $origSelfScriptPath -Force
+                } catch {}
             }
             if ($restoreOk -and (Test-Path -LiteralPath $exeBackup)) {
                 Remove-Item -LiteralPath $exeBackup -Force -ErrorAction SilentlyContinue

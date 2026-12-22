@@ -810,6 +810,31 @@ export function localizeEndgameVerdictEn(
 }
 
 export function getEnglishVersionManifest(appVersion: string, base: VersionManifest): VersionManifest {
+  if (base.version === '1.0.1') {
+    return {
+      ...base,
+      title: '1.1 Data Calibration, Co-op Isolation & Updater Hardening',
+      highlights: [
+        '1.1 Pak Data Calibration & Slab Fragments: Fixed 10 skill cooldowns, 6 World Tree skill categories, Blightstar Dragon food amount (0), and 12 unexpanded internal item names; added all 9 Raid Boss Slab Fragments with official sprites so crafting recipes resolve with zero broken links.',
+        'Co-op Save Isolation & Parser Hardening: Fixed player/guild scoping on multiplayer saves so teammates\' Pals and progress no longer mix together; added strict bounds and nesting guards in the Oodle/GVAS save parser to reject corrupted or truncated files cleanly.',
+        'Local Bridge & Updater Security: Locked bridge origins strictly to the official site, added per-process update session tokens and cache-bypassing manual update checks, enforced fail-closed SHA-256 checks + Zip Slip protection, and expanded automatic rollback on failure.',
+      ],
+      history: [
+        {
+          version: '1.0.1',
+          date: base.releasedAt || '2026-12-22',
+          title: '1.1 Data Calibration, Co-op Isolation & Updater Hardening',
+          summary: 'Calibrated 1.1 skill cooldowns/categories, WorldTreeDragon food amount, and item descriptions; added all 9 Raid Boss Slab Fragments with sprites; fixed co-op player/guild scoping and Oodle/GVAS parser bounds; hardened local bridge session tokens, manual update check refresh, SHA-256 verification, and rollback.',
+        },
+        {
+          version: '1.0.0',
+          date: '2026-12-21',
+          title: 'Launch Release: Full 1.1 Support, Boss Readiness & Bilingual UI',
+          summary: 'Shipped Ranch Overview, box-based Breeding Lab, 6 meta teams & 14 boss checks, Base Production & 24h telemetry, Palpagos/World Tree dual maps (with Predator & Bounty layers), 6-stage & Resource/Butcher guides, Palbox & 280 schematics, 290-species + 1,100+ items/recipes Codex, Landscape/Portrait HD Profile Posters & Single-Pal Build Cards, ZH/EN switching, and CNB mirror updates.',
+        },
+      ],
+    };
+  }
   const isV1 = base.version === '1.0.0' || !base.title;
   if (!isV1) return base;
   return {

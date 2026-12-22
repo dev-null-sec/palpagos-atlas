@@ -25,6 +25,8 @@ for (const mustBreed of ['Cowpal', 'SnowTigerBeastMan', 'KingAlpaca_ice', 'Volca
 }
 const cowpalSp = bundle.species.find((s) => s.id === 'Cowpal');
 assert(cowpalSp && cowpalSp.baseAttack === 50, `Expected Cowpal baseAttack=50 (ShotAttack), got ${cowpalSp?.baseAttack}`);
+const wtDragon = bundle.species.find((s) => s.id === 'WorldTreeDragon');
+assert(wtDragon && wtDragon.foodAmount === 0, `Expected WorldTreeDragon foodAmount=0 (1.1 pak verified), got ${wtDragon?.foodAmount}`);
 const emptyLearnsets = bundle.species.filter((s) => !Array.isArray(s.learnset) || s.learnset.length === 0);
 assert(emptyLearnsets.length === 0, `Expected all species to have populated learnsets, empty: ${emptyLearnsets.map((s) => s.id).join(', ')}`);
 const actIdSet = new Set(bundle.activeSkills.map((a) => a.id));
@@ -120,6 +122,27 @@ for (const [spId, info] of Object.entries(extra.palExtra)) {
   }
   for (const r of info.ranchDrops || []) {
     assert(extraItemSet.has(r), `Ranch itemId missing from encyclopedia_extra.items: ${spId} -> ${r}`);
+  }
+}
+const requiredSlabFragments = [
+  'PalSummon_NightLady_Parts',
+  'PalSummon_NightLady_Dark_Parts',
+  'PalSummon_KingBahamut_Dragon_Parts',
+  'PalSummon_DarkMechaDragon_Parts',
+  'PalSummon_LegendDeer_Parts',
+  'PalSummon_NightLady_Dark_Parts_2',
+  'PalSummon_KingBahamut_Dragon_Parts_2',
+  'PalSummon_DarkMechaDragon_Parts_2',
+  'PalSummon_LegendDeer_Parts_2',
+];
+for (const fragId of requiredSlabFragments) {
+  assert(extraItemSet.has(fragId), `Missing Raid Boss slab fragment in encyclopedia_extra.items: ${fragId}`);
+}
+for (const it of extra.items) {
+  for (const rec of it.recipes || []) {
+    for (const mat of rec.materials || []) {
+      assert(extraItemSet.has(mat.itemId), `Recipe ingredient missing from encyclopedia_extra.items: ${it.id} -> ${mat.itemId}`);
+    }
   }
 }
 

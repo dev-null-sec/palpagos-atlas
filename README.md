@@ -11,7 +11,7 @@
 
 <p>
   <a href="https://github.com/dev-null-sec/palpagos-atlas/releases/latest">
-    <img src="https://img.shields.io/badge/Release-v1.0.0-C9A45C?style=flat-square" alt="Release v1.0.0" />
+    <img src="https://img.shields.io/badge/Release-v1.0.1-C9A45C?style=flat-square" alt="Release v1.0.1" />
   </a>
   <img src="https://img.shields.io/badge/Platforms-Win%20%C2%B7%20Mac%20%C2%B7%20Linux-0EA5E9?style=flat-square" alt="Platforms" />
   <img src="https://img.shields.io/badge/Palworld-1.0%20%2F%201.1-2DD4BF?style=flat-square" alt="Palworld 1.0 / 1.1" />
