@@ -1028,11 +1028,19 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
                     <img :src="getElementIcon(el)" alt="" style="width: 13px; height: 13px;" />
                     {{ getElementLabel(el, lang) }}
                   </span>
+                  <span v-if="endgameReport.boss.bossElements.length === 0" class="wb-el-chip">
+                    {{ isZh ? '无元素' : 'Typeless' }}
+                  </span>
                   <ArrowRight :size="12" style="color: #5eead4;" />
-                  <span style="font-size: 11.5px; color: #6ee7b7; font-weight: 600;">{{ isZh ? '弱' : 'Weak' }}</span>
-                  <span v-for="el in endgameReport.boss.counterElements" :key="`c1-${el}`" class="wb-el-chip is-counter">
-                    <img :src="getElementIcon(el)" alt="" style="width: 13px; height: 13px;" />
-                    {{ getElementLabel(el, lang) }}
+                  <template v-if="endgameReport.boss.counterElements.length > 0">
+                    <span style="font-size: 11.5px; color: #6ee7b7; font-weight: 600;">{{ isZh ? '弱' : 'Weak' }}</span>
+                    <span v-for="el in endgameReport.boss.counterElements" :key="`c1-${el}`" class="wb-el-chip is-counter">
+                      <img :src="getElementIcon(el)" alt="" style="width: 13px; height: 13px;" />
+                      {{ getElementLabel(el, lang) }}
+                    </span>
+                  </template>
+                  <span v-else class="wb-el-chip">
+                    {{ isZh ? '无属性弱点' : 'No Weakness' }}
                   </span>
 
                   <template v-if="endgameReport.boss.phase2Elements && endgameReport.boss.phase2CounterElements">

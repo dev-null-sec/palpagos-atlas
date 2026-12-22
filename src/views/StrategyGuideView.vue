@@ -456,11 +456,19 @@ const COMBAT_ARCHETYPES = [
                     <img :src="getElementIcon(el)" alt="" style="width: 13px; height: 13px;" />
                     {{ getElementLabel(el, lang) }}
                   </span>
+                  <span v-if="boss.bossElements.length === 0" class="wb-el-chip">
+                    {{ isZh ? '无元素' : 'Typeless' }}
+                  </span>
                   <ArrowRight :size="12" style="color: #5eead4;" />
-                  <span style="font-size: 11.5px; color: #6ee7b7; font-weight: 600;">{{ isZh ? '弱 2×' : 'Weak 2×' }}</span>
-                  <span v-for="el in boss.weakElements" :key="`w-${el}`" class="wb-el-chip is-counter">
-                    <img :src="getElementIcon(el)" alt="" style="width: 13px; height: 13px;" />
-                    {{ getElementLabel(el, lang) }}
+                  <template v-if="boss.weakElements.length > 0">
+                    <span style="font-size: 11.5px; color: #6ee7b7; font-weight: 600;">{{ isZh ? '弱 2×' : 'Weak 2×' }}</span>
+                    <span v-for="el in boss.weakElements" :key="`w-${el}`" class="wb-el-chip is-counter">
+                      <img :src="getElementIcon(el)" alt="" style="width: 13px; height: 13px;" />
+                      {{ getElementLabel(el, lang) }}
+                    </span>
+                  </template>
+                  <span v-else class="wb-el-chip">
+                    {{ isZh ? '无属性弱点' : 'No Weakness' }}
                   </span>
                 </div>
                 <div v-if="getBossClearDetail(boss).items.length > 0" style="display: flex; align-items: center; gap: 5px; flex-wrap: wrap; margin-top: 6px;">
