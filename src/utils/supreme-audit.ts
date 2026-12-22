@@ -97,7 +97,20 @@ export function auditSupremeBossReadiness(
   const recommendedRosterSize = isRaidArmy ? 15 : 5;
   const requireAwakening = !isRaidArmy && boss.minAwakeningTier > 0;
 
-  const scored = ownedPals.map((pal) => {
+  const dedupedPals = Array.from(
+    ownedPals
+      .reduce((acc, pal) => {
+        const key = pal.instanceId || `${pal.speciesId}:${acc.size}`;
+        const existing = acc.get(key);
+        if (!existing || (existing.location?.kind === 'global_storage' && pal.location?.kind !== 'global_storage')) {
+          acc.set(key, pal);
+        }
+        return acc;
+      }, new Map<string, ParsedPalInstance>())
+      .values()
+  );
+
+  const scored = dedupedPals.map((pal) => {
     const sp = spMap.get(pal.speciesId);
     const passedChecks: string[] = [];
     const gaps: string[] = [];
@@ -113,7 +126,10 @@ export function auditSupremeBossReadiness(
       (sk) => sk && sk.element !== 'None' && boss.counterElements.includes(sk.element)
     );
 
-    if (hasSpeciesCounter) {
+    if (boss.counterElements.length === 0) {
+      passedChecks.push('无属性弱点 · 泛用直伤');
+      score += 24;
+    } else if (hasSpeciesCounter) {
       passedChecks.push(hasSkillCounter ? '本体+配招双克制' : '属性克制');
       score += 28;
     } else if (hasSkillCounter) {

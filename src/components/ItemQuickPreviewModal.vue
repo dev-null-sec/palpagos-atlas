@@ -167,6 +167,9 @@ function formatQty(minQty: number, maxQty: number): string {
 }
 
 function formatDuration(sec: number): string {
+  if (sec < 60) {
+    return isZh.value ? `${sec} 秒` : `${sec}s`;
+  }
   const m = Math.round(sec / 60);
   return isZh.value ? `${m} 分钟` : `${m} min`;
 }
@@ -176,15 +179,20 @@ function formatBuffEffect(type: string, value: number): string {
     WorkSpeed: { zh: '工作速度', en: 'Work Speed', suffix: '%' },
     Attack: { zh: '攻击力', en: 'Attack', suffix: '%' },
     Defense: { zh: '防御力', en: 'Defense', suffix: '%' },
-    SanityReduction: { zh: 'SAN 消耗减缓', en: 'SAN Drain', suffix: '%' },
-    HungerReduction: { zh: '饱食消耗减缓', en: 'Hunger Drain', suffix: '%' },
-    MaxHP: { zh: '生命上限', en: 'Max HP', suffix: '%' },
-    MoveSpeed: { zh: '移动速度', en: 'Move Speed', suffix: '%' },
+    HungerResist: { zh: '饱食度消耗减缓', en: 'Slower Hunger', suffix: '%' },
+    SANResist: { zh: 'SAN 值下降减缓', en: 'Slower SAN Drop', suffix: '%' },
+    Regene_Hp: { zh: '持续回复生命', en: 'HP Regen', suffix: '' },
+    Exp_Increase: { zh: '经验获取提升', en: 'EXP Gain', suffix: '%' },
+    FullStomachKeep: { zh: '饱食度维持不降', en: 'Prevent Hunger Drop', suffix: '' },
+    LeanBackAndKnockbackInvalid: { zh: '免疫硬直与击退', en: 'Knockback Immunity', suffix: '' },
+    ExplosionResist: { zh: '抗爆炸伤害', en: 'Explosion Resist', suffix: '%' },
   };
   const meta = map[type];
   if (!meta) return `${type} ${value > 0 ? `+${value}` : value}`;
+  const label = isZh.value ? meta.zh : meta.en;
+  if (type === 'FullStomachKeep' || type === 'LeanBackAndKnockbackInvalid') return label;
   const sign = value > 0 ? '+' : '';
-  return `${isZh.value ? meta.zh : meta.en} ${sign}${value}${meta.suffix ?? ''}`;
+  return `${label} ${sign}${value}${meta.suffix ?? ''}`;
 }
 
 function conditionLabel(cond?: string): string {
