@@ -205,6 +205,13 @@ function formatLoc(pal: ParsedPalInstance): string {
         <div style="min-width: 0;">
           <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
             <PalElementIcons :elements="species.elements" :size="14" :lang="lang" />
+            <span
+              v-if="species.elements.length === 0"
+              class="wb-pill-stat"
+              style="padding: 1px 6px; font-size: 11px;"
+            >
+              {{ isZh ? '无元素' : 'Typeless' }}
+            </span>
             <strong style="font-size: 16px; color: #f8fafc;">
               {{ isZh ? species.nameZh : species.nameEn }}
             </strong>

@@ -86,7 +86,7 @@ import {
   type NavTabId,
 } from '@/utils/navigation-history';
 
-const APP_VERSION = '1.0.1';
+const APP_VERSION = '1.0.2';
 const REMOTE_VERSION_ENDPOINTS: Array<{ label: string; url: string }> = [
   { label: '本地清单', url: './version.json' },
   { label: 'GitHub Pages', url: 'https://dev-null-sec.github.io/palpagos-atlas/version.json' },
@@ -699,6 +699,9 @@ function applyParsedSaveContract(
   if (!hasPrevPlayer) {
     selectedPlayerUid.value =
       parsed.defaultPlayerUid || parsed.players[0]?.playerUid || DEMO_SAVE_SNAPSHOT.defaultPlayerUid;
+  }
+  if (activeOverlay.value?.kind === 'poster' && activeOverlay.value.palInstanceId) {
+    syncOverlayRefs(activeOverlay.value);
   }
 
   const parts = parsed.worldMeta.loadedParts;

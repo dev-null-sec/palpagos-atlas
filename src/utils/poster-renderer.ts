@@ -11,7 +11,7 @@ import type {
   ParsedSaveContract,
   PlayerProgressSummary,
 } from '../contracts/save-schema';
-import { auditBaseCampCore, buildSpeciesLookup, type SpeciesLookup } from '../workers/base-audit.core';
+import { auditBaseCampCore, buildSpeciesLookup, dedupeBaseWorkers, type SpeciesLookup } from '../workers/base-audit.core';
 import { evaluateGuildLabResearch } from '../data/lab-research';
 import { formatBaseCampName, formatSpeciesDisplayName } from './display-names';
 import {
@@ -560,6 +560,7 @@ function buildRanchContext(opts: RanchPosterOptions): ComputedRanchContext {
       .filter((p) => p.estimatedPerHour > 0)
       .sort((a, b) => b.estimatedPerHour - a.estimatedPerHour)
       .slice(0, 2);
+    const builtFacCount = camp.facilities.filter((f) => f.isBuilt !== false).length;
     const topOutputText =
       topProd.length > 0
         ? topProd
@@ -572,8 +573,8 @@ function buildRanchContext(opts: RanchPosterOptions): ComputedRanchContext {
             })
             .join(' · ')
         : isZh
-          ? `${camp.facilities.length} 处设施运行中`
-          : `${camp.facilities.length} facilities`;
+          ? `${builtFacCount} 处设施运行中`
+          : `${builtFacCount} facilities`;
 
     return {
       name: hidePrivacy
@@ -585,7 +586,7 @@ function buildRanchContext(opts: RanchPosterOptions): ComputedRanchContext {
       topOutputText,
     };
   });
-  const totalWorkers = guildCamps.reduce((sum, c) => sum + c.workerPalIds.length, 0);
+  const totalWorkers = guildCamps.reduce((sum, c) => sum + dedupeBaseWorkers(c.workerPalIds, save.pals).length, 0);
 
   // Core stock highlights (pick 6 most informative real metrics)
   const inv = buildInventoryCountsMap(save, player, guild);

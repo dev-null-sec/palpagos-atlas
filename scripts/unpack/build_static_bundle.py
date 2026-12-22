@@ -285,7 +285,7 @@ def main():
             "indexOrder": pal_info_order.get(pid.lower(), idx),
             "nameZh": ov_zh or loc_zh.get("name") or p.get("name") or pid,
             "nameEn": ov_en or p.get("name") or pid,
-            "elements": elems or ["Normal"],
+            "elements": elems,
             "combiRank": combi_rank,
             "allowRegularBreeding": allow_regular,
             "maleProbability": KNOWN_MALE_PROB.get(pid.lower(), 50),
@@ -506,6 +506,15 @@ def main():
         elif "Prod_Furnace" in type_b or "Furnace" in fid or "Cooking" in fid or "Kitchen" in fid or "CampFire" in fid:
             req_work = "EmitFlame"
             min_lv = 3 if ("3" in fid or "4" in fid or "Electric" in fid) else (2 if "Huge" in fid or "2" in fid else 1)
+            cat = "production"
+        elif "MedicineBox" in fid or "EnergyStorage" in fid:
+            req_work = None
+            min_lv = 2 if "EnergyStorage" in fid else 1
+            cat = "power" if "EnergyStorage" in fid else "production"
+        elif "FishingPond" in fid:
+            req_work = "Handcraft"
+            min_lv = 1
+            slots = 3
             cat = "production"
         elif "Medicine" in fid or "Cauldron" in fid:
             req_work = "ProductMedicine"
@@ -754,7 +763,6 @@ def main():
             "steps": [
                 {"stepId": "defeat_tower", "labelZh": "击败高塔首领佐伊", "hintZh": "回流旧档若已通关可直接激活"},
                 {"stepId": "Sub_TowerBossAwaken_GrassBoss", "labelZh": "完成佐伊觉醒委托", "hintZh": "Quest ID: Sub_TowerBossAwaken_GrassBoss"},
-                {"stepId": "Sub_TowerBossRejoin_Awaken_GrassBoss", "labelZh": "完成佐伊再加入仪式", "hintZh": "Quest ID: Sub_TowerBossRejoin_Awaken_GrassBoss"},
             ],
         },
         {
@@ -878,28 +886,28 @@ def main():
                 "nameZh": "【霸】深海巨兽 · 奥沧鲸",
                 "nameEn": "Supreme Panthalus",
                 "recommendedLevel": 80,
-                "bossElements": ["Water", "Dragon"],
-                "counterElements": ["Electricity", "Ice"],
+                "bossElements": ["Water"],
+                "counterElements": ["Electricity"],
                 "minAwakeningTier": 1,
-                "minCondensationStar": 3,
-                "keyMechanicsTipZh": "高血量范围跃击，建议准备 Lv.75~80 已觉醒、高浓缩电或冰系主力（优先带高爆发雷/冰主动技）。",
+                "minCondensationStar": 4,
+                "keyMechanicsTipZh": "纯水属性海空巨兽，海啸阶段会生成上升气流；建议用空骑雷鸣鸟或电针妖转雷人形队配等离子炮/远程雷技输出，避免用地面站桩帕鲁硬抗。",
             },
             {
                 "id": "Supreme_WorldTreeDragon",
-                "nameZh": "【霸】世界树巨龙",
-                "nameEn": "Supreme WorldTree Dragon",
+                "nameZh": "【霸】世界树巨龙 · 枯星龙",
+                "nameEn": "Supreme Astralym",
                 "recommendedLevel": 80,
-                "bossElements": ["Dragon", "Leaf"],
-                "counterElements": ["Ice", "Fire"],
+                "bossElements": [],
+                "counterElements": [],
                 "minAwakeningTier": 1,
                 "minCondensationStar": 4,
-                "keyMechanicsTipZh": "高频光束扫射，极度依赖 4 星浓缩 + 觉醒状态与高防御 IV。",
+                "keyMechanicsTipZh": "终局无元素巨龙，全屏星光轰炸与最后 10% 锁血斩杀极高压；主流用满魂觉醒「默世鹿」无敌盾贴脸光之雨，或「毒流贝菈露洁（蛊刺妖+吓丝妮+兔绣袖）」爆发斩杀。",
             },
             {
                 "id": "Raid_Xenolord_Ultra",
                 "nameZh": "【极】异星霸主 · 杰诺多兰",
                 "nameEn": "Xenolord (Ultra)",
-                "recommendedLevel": 65,
+                "recommendedLevel": 80,
                 "bossElements": ["Dark", "Dragon"],
                 "counterElements": ["Ice", "Dragon"],
                 "minAwakeningTier": 1,
@@ -910,7 +918,7 @@ def main():
                 "id": "Raid_BlazamutRyu_Ultra",
                 "nameZh": "【极】裂焰魔龙 · 殁殃",
                 "nameEn": "Blazamut Ryu (Ultra)",
-                "recommendedLevel": 60,
+                "recommendedLevel": 80,
                 "bossElements": ["Dragon", "Fire"],
                 "counterElements": ["Water", "Ice", "Earth"],
                 "minAwakeningTier": 0,
@@ -921,7 +929,7 @@ def main():
                 "id": "Raid_BellanoirLibero_Ultra",
                 "nameZh": "【极】暗黑魔女 · 贝菈露洁",
                 "nameEn": "Bellanoir Libero (Ultra)",
-                "recommendedLevel": 55,
+                "recommendedLevel": 80,
                 "bossElements": ["Dark"],
                 "counterElements": ["Dragon", "Fire"],
                 "minAwakeningTier": 0,
