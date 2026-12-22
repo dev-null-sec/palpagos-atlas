@@ -38,6 +38,10 @@ fn lookup_embedded_asset(rel: &str) -> Option<&'static [u8]> {
 
 #[cfg(target_os = "windows")]
 const CREATE_NO_WINDOW: u32 = 0x08000000;
+#[cfg(target_os = "windows")]
+const CREATE_NEW_PROCESS_GROUP: u32 = 0x00000200;
+#[cfg(target_os = "windows")]
+const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x01000000;
 const UPDATE_CSRF_HEADER: &str = "x-pal-update-action";
 const UPDATE_TOKEN_HEADER: &str = "x-pal-update-token";
 
@@ -1469,45 +1473,68 @@ fn handle_update_apply(
         &serde_json::to_vec(&initial_status).unwrap_or_default(),
     );
 
-    #[cfg(target_os = "windows")]
-    let mut cmd = Command::new(resolve_windows_system_exe(
-        r"WindowsPowerShell\v1.0\powershell.exe",
-        "powershell.exe",
-    ));
-    #[cfg(not(target_os = "windows"))]
-    let mut cmd = Command::new("powershell.exe");
-    cmd.args([
-        "-NoProfile",
-        "-ExecutionPolicy",
-        "Bypass",
-        "-WindowStyle",
-        "Hidden",
-        "-File",
-    ])
-    .arg(&temp_script)
-    .arg("-HotRestart")
-    .arg("-InstallDir")
-    .arg(&install_dir)
-    .arg("-ProgressFile")
-    .arg(&status_file)
-    .arg("-WaitPid")
-    .arg(pid.to_string())
-    .arg("-Port")
-    .arg(rt.listen_port.to_string())
-    .arg("-SaveDir")
-    .arg(&rt.config.save_root);
-    if force {
-        cmd.arg("-Force");
-    }
-    cmd.stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    #[cfg(target_os = "windows")]
-    {
-        cmd.creation_flags(CREATE_NO_WINDOW);
-    }
+    let build_updater_cmd = || {
+        #[cfg(target_os = "windows")]
+        let mut cmd = Command::new(resolve_windows_system_exe(
+            r"WindowsPowerShell\v1.0\powershell.exe",
+            "powershell.exe",
+        ));
+        #[cfg(not(target_os = "windows"))]
+        let mut cmd = Command::new("powershell.exe");
+        cmd.args([
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-WindowStyle",
+            "Hidden",
+            "-File",
+        ])
+        .arg(&temp_script)
+        .arg("-HotRestart")
+        .arg("-InstallDir")
+        .arg(&install_dir)
+        .arg("-ProgressFile")
+        .arg(&status_file)
+        .arg("-WaitPid")
+        .arg(pid.to_string())
+        .arg("-Port")
+        .arg(rt.listen_port.to_string())
+        .arg("-CurrentBridgeVersion")
+        .arg(env!("CARGO_PKG_VERSION"))
+        .arg("-SaveDir")
+        .arg(&rt.config.save_root);
+        if force {
+            cmd.arg("-Force");
+        }
+        cmd.stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        cmd
+    };
 
-    match cmd.spawn() {
+    #[cfg(target_os = "windows")]
+    let spawn_result = {
+        let mut breakaway_cmd = build_updater_cmd();
+        breakaway_cmd.creation_flags(
+            CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP | CREATE_BREAKAWAY_FROM_JOB,
+        );
+        match breakaway_cmd.spawn() {
+            Ok(child) => Ok(child),
+            Err(e)
+                if e.kind() == std::io::ErrorKind::PermissionDenied
+                    || e.raw_os_error() == Some(5) =>
+            {
+                let mut fallback_cmd = build_updater_cmd();
+                fallback_cmd.creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP);
+                fallback_cmd.spawn()
+            }
+            Err(e) => Err(e),
+        }
+    };
+    #[cfg(not(target_os = "windows"))]
+    let spawn_result = build_updater_cmd().spawn();
+
+    match spawn_result {
         Ok(_) => {
             write_json(
                 stream,

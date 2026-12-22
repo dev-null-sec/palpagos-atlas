@@ -187,7 +187,7 @@ function openExternal(url: string) {
       </span>
     </template>
 
-    <div style="display: flex; flex-direction: column; gap: 15px;">
+    <div class="wb-cl-modal-body">
       <!-- 顶部一体状态与下载通道卡 -->
       <div class="wb-cl-topcard">
         <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
@@ -285,7 +285,7 @@ function openExternal(url: string) {
             <button
               type="button"
               class="wb-cl-resync-link"
-              @click="emit('apply-online-update', hasCliUpdate || !hasAppUpdate)"
+              @click="emit('apply-online-update', !hasAppUpdate && !hasCliUpdate)"
             >
               {{ isZh ? '重试在线更新' : 'Retry Update' }}
             </button>
@@ -298,7 +298,7 @@ function openExternal(url: string) {
             type="button"
             class="wb-tool-btn is-primary"
             :disabled="updateApplying"
-            @click="emit('apply-online-update', hasCliUpdate)"
+            @click="emit('apply-online-update', false)"
           >
             <Loader2 v-if="updateApplying" :size="13" class="wb-spin" />
             <Download v-else :size="13" />
@@ -348,8 +348,9 @@ function openExternal(url: string) {
         </div>
       </div>
 
-      <!-- 本版主要更新说明 -->
-      <div>
+      <div class="wb-cl-scroll-body">
+        <!-- 本版主要更新说明 -->
+        <div>
         <div class="wb-cl-section-head">
           <div style="display: flex; align-items: center; gap: 8px; min-width: 0;">
             <span
@@ -404,6 +405,7 @@ function openExternal(url: string) {
             </div>
           </div>
         </div>
+      </div>
       </div>
 
       <!-- 底部固定操作栏 -->

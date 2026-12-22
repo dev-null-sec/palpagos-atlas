@@ -86,7 +86,7 @@ import {
   type NavTabId,
 } from '@/utils/navigation-history';
 
-const APP_VERSION = '1.0.2';
+const APP_VERSION = '1.0.3';
 const REMOTE_VERSION_ENDPOINTS: Array<{ label: string; url: string }> = [
   { label: '本地清单', url: './version.json' },
   { label: 'GitHub Pages', url: 'https://dev-null-sec.github.io/palpagos-atlas/version.json' },
@@ -2395,7 +2395,7 @@ onBeforeUnmount(() => {
                 class="wb-notice-btn"
                 style="border-color: rgba(45, 212, 191, 0.52); color: #5eead4;"
                 :disabled="updateApplying"
-                @click="startBridgeOnlineUpdate(hasCliUpdate)"
+                @click="startBridgeOnlineUpdate(false)"
               >
                 {{ updateApplying ? (isZh ? '正在更新…' : 'Updating…') : (isZh ? '立即在线更新' : 'Update Now') }}
               </button>

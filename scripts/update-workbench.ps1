@@ -29,6 +29,7 @@ param(
     [string]$ProgressFile = '',
     [int]$WaitPid = 0,
     [int]$Port = 17865,
+    [string]$CurrentBridgeVersion = '',
     [string]$SaveDir = '',
     [string]$LocalFeedDir = '',
     [switch]$AllowUnverified
@@ -616,7 +617,13 @@ try {
     Write-UiLog "工作目录：$rootDir" 'DarkGray'
 
     $localVer = Get-LocalVersion
-    Write-UiLog "当前本地版本：v$localVer" 'Gray'
+    $effectiveLocalVer = $localVer
+    if (-not [string]::IsNullOrWhiteSpace($CurrentBridgeVersion)) {
+        if ((Compare-SemVer $CurrentBridgeVersion.Trim() $effectiveLocalVer) -lt 0) {
+            $effectiveLocalVer = $CurrentBridgeVersion.Trim()
+        }
+    }
+    Write-UiLog "当前本地版本：v$localVer$(if ($effectiveLocalVer -ne $localVer) { "（运行中主程序 v$effectiveLocalVer）" } else { '' })" 'Gray'
 
     Write-UpdateProgress -Stage 'checking' -Percent 8 -Running $true -Message '正在检查 CNB / GitHub 最新版本清单…'
 
@@ -661,11 +668,11 @@ try {
         Write-UiLog "更新主题：$($manifest.title)" 'White'
     }
 
-    if (-not $Force -and (Compare-SemVer $remoteVer $localVer) -le 0) {
+    if (-not $Force -and (Compare-SemVer $remoteVer $effectiveLocalVer) -le 0) {
         Write-UiLog ''
-        Write-UiLog "当前已是最新版本（v$localVer），无需更新。如需强制重新覆盖可附带 -Force 参数运行。" 'Green'
+        Write-UiLog "当前已是最新版本（v$effectiveLocalVer），无需更新。如需强制重新覆盖可附带 -Force 参数运行。" 'Green'
         Write-UpdateProgress -Stage 'up_to_date' -Percent 100 -Running $false `
-            -Message "当前已是最新版本（v$localVer），无需更新。" `
+            -Message "当前已是最新版本（v$effectiveLocalVer），无需更新。" `
             -Source $manifestSourceName -TargetVersion $remoteVer
         exit 0
     }
@@ -717,7 +724,7 @@ try {
     if ($canTryIncremental -and $remotePatchManifest) {
         $neededPacks = New-Object System.Collections.Generic.List[string]
         $remoteMinCli = if ($remotePatchManifest.minCliVersion) { [string]$remotePatchManifest.minCliVersion } else { '1.0.0' }
-        $needExe = $Force -or ($localPatchManifest.engineSourceHash -ne $remotePatchManifest.engineSourceHash) -or ((Compare-SemVer $remoteMinCli $localVer) -gt 0) -or (-not (Test-Path -LiteralPath $exePath))
+        $needExe = $Force -or ($localPatchManifest.engineSourceHash -ne $remotePatchManifest.engineSourceHash) -or ((Compare-SemVer $remoteMinCli $effectiveLocalVer) -gt 0) -or (-not (Test-Path -LiteralPath $exePath))
 
         foreach ($pk in @('core', 'wasm', 'media', 'exe')) {
             $rMeta = $remotePatchManifest.packs.$pk

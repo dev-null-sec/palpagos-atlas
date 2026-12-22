@@ -811,6 +811,43 @@ export function localizeEndgameVerdictEn(
 }
 
 export function getEnglishVersionManifest(appVersion: string, base: VersionManifest): VersionManifest {
+  if (base.version === '1.0.3') {
+    return {
+      ...base,
+      title: 'True Incremental One-Click Updates, Job-Safe Hot-Restart & Modal Scroll Fix',
+      highlights: [
+        'True Incremental Downloads on UI Click: Fixed the Update Now / Retry Update buttons passing force=true whenever a bridge update was present (which forced re-downloading the unchanged 12.4 MB media pack and fell back to the full 27 MB zip); clicking Update Now now strictly downloads only changed delta packs (skips unchanged media and reloads with zero restart for UI/data-only releases).',
+        'Job-Safe Windows Hot-Restart: The local bridge now spawns the updater with breakaway process-group flags (with automatic fallback) and passes the running bridge version explicitly, preventing terminal/launcher Job Objects from terminating the updater mid-replacement.',
+        'Changelog Modal Viewport Fit: Added an internal scroll area to the Changelog & Updates modal while pinning the status/progress card and bottom action bar, fixing footer button clipping on 1440×900 and laptop viewports.',
+      ],
+      history: [
+        {
+          version: '1.0.3',
+          date: base.releasedAt || '2026-12-22',
+          title: 'True Incremental One-Click Updates, Job-Safe Hot-Restart & Modal Scroll Fix',
+          summary: 'Fixed Update Now buttons accidentally forcing full-zip downloads instead of incremental patches; hardened Windows updater spawning with Job Object breakaway + explicit bridge version check; pinned Changelog modal header/progress/footer with internal body scrolling so buttons never clip.',
+        },
+        {
+          version: '1.0.2',
+          date: '2026-12-22',
+          title: '1.1 Zoe Quest & Typeless Astralym, World Tree Base Pinning & Deep-Link Fixes',
+          summary: 'Fixed Zoe 1.1 quest completion, typeless Astralym display/auditing, World Tree base camp coordinate mapping & jump-to-map, Fishing Pond/Medicine Rack/Accumulator work types, unfinished blueprint & wooden/pickup filtering, Global Palbox dedup in boss audits, Item Quick Preview buff labels, deep-link reloads, poster base totals, and CNB mirror prune protection.',
+        },
+        {
+          version: '1.0.1',
+          date: '2026-12-22',
+          title: '1.1 Data Calibration, Co-op Isolation & Updater Hardening',
+          summary: 'Calibrated 1.1 skill cooldowns/categories, Blightstar Dragon food amount, and item descriptions; added all 9 Raid Boss Slab Fragments with sprites; fixed co-op player/guild scoping and Oodle/GVAS parser bounds; hardened local bridge session tokens, manual update check refresh, SHA-256 verification, and rollback.',
+        },
+        {
+          version: '1.0.0',
+          date: '2026-12-21',
+          title: 'Launch Release: Full 1.1 Support, Boss Readiness & Bilingual UI',
+          summary: 'Shipped Ranch Overview, box-based Breeding Lab, 6 meta teams & 14 boss checks, Base Production & 24h telemetry, Palpagos/World Tree dual maps (with Predator & Bounty layers), 6-stage & Resource/Butcher guides, Palbox & 280 schematics, 290-species + 1,100+ items/recipes Codex, Landscape/Portrait HD Profile Posters & Single-Pal Build Cards, ZH/EN switching, and CNB mirror updates.',
+        },
+      ],
+    };
+  }
   if (base.version === '1.0.2') {
     return {
       ...base,

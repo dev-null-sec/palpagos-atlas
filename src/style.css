@@ -581,7 +581,26 @@ body,
 }
 
 /* 更新公告弹窗精致排版 */
+.wb-cl-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-height: calc(100vh - 130px);
+  overflow: hidden;
+}
+
+.wb-cl-scroll-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-right: 4px;
+}
+
 .wb-cl-topcard {
+  flex-shrink: 0;
   padding: 13px 15px;
   border-radius: 11px;
   background: #131e21;
@@ -716,9 +735,6 @@ body,
   display: flex;
   flex-direction: column;
   gap: 8px;
-  max-height: 170px;
-  overflow-y: auto;
-  padding-right: 4px;
 }
 
 .wb-cl-history-item {
@@ -729,6 +745,7 @@ body,
 }
 
 .wb-cl-footer {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;

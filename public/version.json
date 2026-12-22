@@ -1,21 +1,27 @@
 {
-  "version": "1.0.2",
-  "tag": "v1.0.2",
+  "version": "1.0.3",
+  "tag": "v1.0.3",
   "releasedAt": "2026-12-22",
-  "minCliVersion": "1.0.2",
-  "title": "1.1 佐伊任务链、枯星龙无元素属性、世界树据点定位与深链接修复",
+  "minCliVersion": "1.0.3",
+  "title": "真增量一键热更新修复、终端/启动器热重启防中断与更新弹窗排版优化",
   "highlights": [
-    "1.1 任务链与枯星龙数据对齐：移除 1.1 实机中不存在的佐伊再加入步骤，高塔招募与 9/9 任务进度可正常点亮完成；枯星龙还原为「无元素 / 无属性弱点」并同步至图鉴、原地快查弹窗、攻略与备战审计，补齐英文任务提示并将【极】团本推荐等级统一至 Lv.80。",
-    "世界树据点精准落点与据点体检降噪：在世界树建家的存档按官方子图层边界映射，点击「地图定位」自动切入世界树图层并居中；修正药品柜/蓄电器（无需帕鲁驻守）与垂钓池（手工作业）工种，跳过未完工蓝图并过滤木质墙顶与地面拾取物；团本/「霸」备战对全局箱副本按 instanceId 去重防双算。",
-    "物品快查增益译名、深链接重载与海报修复：原地物品快查补齐 36 种料理/药剂增益译名与 60 秒内秒级显示；直开或刷新 ?detail= / ?skill= / ?poster= 链接及手动修改 Hash 不再定格旧骨架或回弹旧页（同步兼容本机读档刷新单宠晒卡）；修复 5 座以上据点一图流总数显示，并加固 CNB 镜像同步防误删保护。"
+    "修复界面点「立即在线更新」误退化全量下载：修正顶部更新条与弹窗内更新/重试按钮在主程序可升级时误传 force=true 的问题，不再强制重下未变动的 12.4 MB 媒体资源包；此后点按钮将真正按分包哈希只下载变更部分（纯界面/数据更新更可免重启秒升）。",
+    "加固 Windows 热重启进程脱离与版本比对：本机服务拉起更新脚本时优先启用进程组与 Job Object 脱离标志（受限时自动降级兼容），并显式传递运行中主程序版本号，避免从部分终端或启动器运行程序时热重启被父进程连坐中止。",
+    "修复更新公告弹窗在 1440×900 及笔记本屏幕底部裁切：顶部状态/进度卡与底部操作栏固定常驻，中部更新说明与历史版本区统一改为单区平滑滚动，导出排查日志与关闭按钮始终完整可见。"
   ],
-  "githubReleaseUrl": "https://github.com/dev-null-sec/palpagos-atlas/releases/tag/v1.0.2",
-  "cnbReleaseUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/releases/tag/v1.0.2",
-  "githubZipUrl": "https://github.com/dev-null-sec/palpagos-atlas/releases/download/v1.0.2/palpagos-atlas-v1.0.2-windows-x64.zip",
-  "cnbZipUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/releases/download/v1.0.2/palpagos-atlas-v1.0.2-windows-x64.zip",
+  "githubReleaseUrl": "https://github.com/dev-null-sec/palpagos-atlas/releases/tag/v1.0.3",
+  "cnbReleaseUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/releases/tag/v1.0.3",
+  "githubZipUrl": "https://github.com/dev-null-sec/palpagos-atlas/releases/download/v1.0.3/palpagos-atlas-v1.0.3-windows-x64.zip",
+  "cnbZipUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/releases/download/v1.0.3/palpagos-atlas-v1.0.3-windows-x64.zip",
   "cnbUpdateManifestUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/git/raw/update-feed/latest/update-manifest.json",
   "githubUpdateManifestUrl": "https://raw.githubusercontent.com/dev-null-sec/palpagos-atlas/update-feed/latest/update-manifest.json",
   "history": [
+    {
+      "version": "1.0.3",
+      "date": "2026-12-22",
+      "title": "真增量一键热更新修复、终端/启动器热重启防中断与更新弹窗排版优化",
+      "summary": "修复界面「立即在线更新」按钮误传 force 导致回退下载 27 MB 整包的问题，恢复真增量按需拉包；加固本机更新脚本拉起时的 Windows Job Object 脱离保护与主程序版本显式比对；重构更新弹窗为顶底固定、中部滚动布局，解决 1440×900 底部按钮裁切。"
+    },
     {
       "version": "1.0.2",
       "date": "2026-12-22",
