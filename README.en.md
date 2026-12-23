@@ -11,7 +11,7 @@ Open your local world save folder (with live auto-refresh on Windows) to plan br
 
 <p>
   <a href="https://github.com/dev-null-sec/palpagos-atlas/releases/latest">
-    <img src="https://img.shields.io/badge/Release-v1.0.4-C9A45C?style=flat-square" alt="Release v1.0.4" />
+    <img src="https://img.shields.io/badge/Release-v1.0.5-C9A45C?style=flat-square" alt="Release v1.0.5" />
   </a>
   <img src="https://img.shields.io/badge/Platforms-Win%20%C2%B7%20Mac%20%C2%B7%20Linux-0EA5E9?style=flat-square" alt="Platforms" />
   <img src="https://img.shields.io/badge/Palworld-1.0%20%2F%201.1-2DD4BF?style=flat-square" alt="Palworld 1.0 / 1.1" />
@@ -89,7 +89,8 @@ Open your local world save folder (with live auto-refresh on Windows) to plan br
 
 ### Option B: Windows Portable Bundle (Offline UI + Auto-Refresh)
 1. Download and extract the latest `.zip` from **[GitHub Releases](https://github.com/dev-null-sec/palpagos-atlas/releases/latest)** (or **[CNB Mirror](https://cnb.cool/dev-null-sec/palpagos-atlas/-/releases)**).
-2. Double-click **`palpagos-atlas.exe`** to auto-detect local Palworld saves and open the workbench; the page refreshes automatically whenever the game saves.
+2. Double-click **`palpagos-atlas.exe`** to auto-detect both Steam client saves and Steam `PalServer` dedicated server saves (if not found, a folder picker pops up and saves your choice to `save-root.txt`) and open the workbench; the page refreshes automatically whenever the game saves.
+3. To pass a custom server save path explicitly, open `cmd` in the folder and run `palpagos-atlas.exe --dir "D:\path\Pal\Saved\SaveGames\0"` (opens the browser automatically; avoid a trailing `\` before the closing quote).
 3. When updates arrive, click the version badge in the top-left and choose **Online Update** to download only what changed (UI/data patches are under 1 MB and reload without restarting the app; older builds fall back cleanly to the full zip once).
 
 ---
@@ -144,6 +145,15 @@ Yes. Opening the app loads a built-in 1.1 sample save by default so you can expl
 <summary><strong>5. How do I report a parsing issue or data mismatch?</strong></summary>
 
 Click **More Tools → Export Diagnostic Log** in the top-right corner (the exported file contains no local file paths or SteamID) and attach it on **[GitHub Issues](https://github.com/dev-null-sec/palpagos-atlas/issues/new/choose)**.
+
+</details>
+
+<details>
+<summary><strong>6. I host a dedicated server (PalServer) or keep saves elsewhere—what should I do?</strong></summary>
+
+- **Local Windows PalServer**: Starting in `v1.0.5`, double-clicking `palpagos-atlas.exe` automatically scans Steam `PalServer\Pal\Saved\SaveGames\0` libraries (skipping empty client folders). If your server sits in a custom path, pick the folder in the popup dialog (or drag it into the console)—your selection is remembered in `save-root.txt`.
+- **CLI / Shortcut**: Run `palpagos-atlas.exe --dir "D:\path\SaveGames\0"` (no need to add `serve` or `--open`; full-width dashes and `--dir=` are also accepted; avoid a trailing `\` right before `"`).
+- **Remote / Cloud server**: The local bridge binds strictly to `127.0.0.1`; download the world folder locally and drop it into the browser web app instead.
 
 </details>
 

@@ -55,6 +55,7 @@ const PARSE_RETRY_ATTEMPTS: usize = 3;
 const PARSE_RETRY_DELAY_MS: u64 = 150;
 
 const DEFAULT_ALLOWED_HTTPS_ORIGINS: &[&str] = &["https://dev-null-sec.github.io"];
+pub const SAVE_ROOT_CONFIG_FILE: &str = "save-root.txt";
 
 #[derive(Debug, Clone)]
 pub struct ServerConfig {
@@ -279,31 +280,265 @@ impl Drop for RunningBridgeServer {
     }
 }
 
-/// 自动探测本机《幻兽帕鲁》默认存档根目录（优先环境变量 `PALPAGOS_SAVE_ROOT`，其次 Windows `%LOCALAPPDATA%\Pal\Saved\SaveGames`）。
-pub fn detect_default_save_root() -> Option<PathBuf> {
-    if let Ok(explicit) = env::var("PALPAGOS_SAVE_ROOT") {
-        let p = PathBuf::from(explicit);
-        if p.exists() {
-            return Some(p);
+fn clean_path_text(raw: &str) -> String {
+    let mut s = raw.trim().trim_start_matches('\u{FEFF}').trim().to_string();
+    loop {
+        let trimmed = s
+            .trim_matches(|c| matches!(c, '"' | '\'' | '“' | '”' | '‘' | '’'))
+            .trim();
+        if trimmed.len() == s.len() {
+            break;
+        }
+        s = trimmed.to_string();
+    }
+    let is_drive_root = s.len() == 3
+        && s.as_bytes()[0].is_ascii_alphabetic()
+        && s.as_bytes()[1] == b':'
+        && (s.as_bytes()[2] == b'\\' || s.as_bytes()[2] == b'/');
+    if !is_drive_root {
+        while s.ends_with('\\') || s.ends_with('/') {
+            s.pop();
+            let now_drive_bare = s.len() == 2 && s.as_bytes()[0].is_ascii_alphabetic() && s.as_bytes()[1] == b':';
+            if now_drive_bare {
+                s.push('\\');
+                break;
+            }
         }
     }
-    if let Ok(local_app_data) = env::var("LOCALAPPDATA") {
-        let steam_default = PathBuf::from(local_app_data)
-            .join("Pal")
-            .join("Saved")
-            .join("SaveGames");
-        if steam_default.exists() {
-            return Some(steam_default);
+    s
+}
+
+/// 规整用户粘贴/拖入的存档路径：去 BOM/外层引号/多余尾斜杠，若误指到 `Level.sav` 则自动上退到世界目录。
+pub fn normalize_user_save_path(raw: &str) -> PathBuf {
+    let cleaned = clean_path_text(raw);
+    let path = PathBuf::from(&cleaned);
+    if path.is_file() {
+        let fname = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .map(|n| n.to_ascii_lowercase())
+            .unwrap_or_default();
+        if fname.ends_with(".sav") {
+            if let Some(parent) = path.parent() {
+                let parent_name = parent
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .map(|n| n.to_ascii_lowercase())
+                    .unwrap_or_default();
+                if parent_name == "players" {
+                    if let Some(world_dir) = parent.parent() {
+                        return world_dir.to_path_buf();
+                    }
+                }
+                return parent.to_path_buf();
+            }
+        }
+    }
+    path
+}
+
+fn saved_root_config_path() -> Option<PathBuf> {
+    env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.join(SAVE_ROOT_CONFIG_FILE)))
+}
+
+/// 读取玩家上次通过弹窗或拖拽记住的自定义存档目录（位于程序同级 `save-root.txt`）。
+pub fn load_saved_save_root() -> Option<PathBuf> {
+    let cfg = saved_root_config_path()?;
+    let raw = fs::read_to_string(cfg).ok()?;
+    let cleaned = clean_path_text(&raw);
+    if cleaned.is_empty() {
+        return None;
+    }
+    let path = normalize_user_save_path(&cleaned);
+    if path.is_dir() {
+        Some(path)
+    } else {
+        None
+    }
+}
+
+/// 将玩家交互选择的存档目录保存到程序同级 `save-root.txt`（升级时保留，删掉即可重选）。
+pub fn persist_saved_save_root(path: &Path) -> std::io::Result<PathBuf> {
+    let cfg = saved_root_config_path().ok_or_else(|| {
+        std::io::Error::new(std::io::ErrorKind::NotFound, "无法定位程序所在目录")
+    })?;
+    let line = format!("{}\n", path.display());
+    write_file_atomic(&cfg, line.as_bytes())?;
+    Ok(cfg)
+}
+
+/// 从 Steam 的 `libraryfolders.vdf` 文本中解析所有库目录路径（纯文本解析，无外部依赖）。
+pub fn parse_steam_library_paths(vdf_content: &str) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for line in vdf_content.lines() {
+        let trimmed = line.trim();
+        let Some(rest) = trimmed.strip_prefix("\"path\"") else {
+            continue;
+        };
+        let after_key = rest.trim_start();
+        let Some(after_open) = after_key.strip_prefix('"') else {
+            continue;
+        };
+        let Some(end_idx) = after_open.rfind('"') else {
+            continue;
+        };
+        let raw_path = after_open[..end_idx].replace("\\\\", "\\");
+        if raw_path.is_empty() {
+            continue;
+        }
+        let pb = PathBuf::from(raw_path);
+        if !out.contains(&pb) {
+            out.push(pb);
+        }
+    }
+    out
+}
+
+fn collect_pal_server_candidates(base_candidates: &mut Vec<PathBuf>) {
+    // 1) 若玩家把便携版直接放到开服目录里，直接探测同级或上级 PalServer 存档位置
+    if let Ok(exe) = env::current_exe() {
+        if let Some(exe_dir) = exe.parent() {
+            for anc in exe_dir.ancestors().take(3) {
+                for rel in [
+                    "Pal/Saved/SaveGames/0",
+                    "Pal/Saved/SaveGames",
+                    "PalServer/Pal/Saved/SaveGames/0",
+                    "PalServer/Pal/Saved/SaveGames",
+                ] {
+                    let cand = anc.join(rel);
+                    if !base_candidates.contains(&cand) {
+                        base_candidates.push(cand);
+                    }
+                }
+            }
+        }
+    }
+
+    // 2) 通过常见 Steam 安装目录及 libraryfolders.vdf 探测跨盘安装的 PalServer 专属服存档
+    let mut steam_roots: Vec<PathBuf> = Vec::new();
+    for env_key in ["ProgramFiles(x86)", "ProgramFiles"] {
+        if let Ok(val) = env::var(env_key) {
+            let sr = PathBuf::from(val).join("Steam");
+            if sr.is_dir() && !steam_roots.contains(&sr) {
+                steam_roots.push(sr);
+            }
         }
     }
     if let Ok(home) = env::var("HOME") {
-        let steam_proton = PathBuf::from(home)
-            .join(".local/share/Steam/steamapps/compatdata/1623730/pfx/drive_c/users/steamuser/AppData/Local/Pal/Saved/SaveGames");
-        if steam_proton.exists() {
-            return Some(steam_proton);
+        let linux_steam = PathBuf::from(home).join(".local/share/Steam");
+        if linux_steam.is_dir() && !steam_roots.contains(&linux_steam) {
+            steam_roots.push(linux_steam);
         }
     }
-    None
+
+    let mut libraries = steam_roots.clone();
+    for sr in &steam_roots {
+        let vdf = sr.join("steamapps").join("libraryfolders.vdf");
+        if let Ok(text) = fs::read_to_string(&vdf) {
+            for lib in parse_steam_library_paths(&text) {
+                if !libraries.contains(&lib) {
+                    libraries.push(lib);
+                }
+            }
+        }
+    }
+
+    for lib in libraries {
+        for rel in [
+            "steamapps/common/PalServer/Pal/Saved/SaveGames/0",
+            "steamapps/common/PalServer/Pal/Saved/SaveGames",
+        ] {
+            let cand = lib.join(rel);
+            if !base_candidates.contains(&cand) {
+                base_candidates.push(cand);
+            }
+        }
+    }
+}
+
+/// 在多个候选目录中优先返回首个确实包含 `Level.sav` 的目录；若都不含世界则退回首个存在的目录。
+pub fn pick_best_save_root(candidates: &[PathBuf]) -> Option<PathBuf> {
+    let mut first_existing: Option<PathBuf> = None;
+    for p in candidates {
+        if !p.exists() {
+            continue;
+        }
+        if first_existing.is_none() {
+            first_existing = Some(p.clone());
+        }
+        if !discover_worlds(p).is_empty() {
+            return Some(p.clone());
+        }
+    }
+    first_existing
+}
+
+#[derive(Debug, Clone)]
+pub struct AutoDetectedSaveRoot {
+    pub path: PathBuf,
+    pub from_saved_config: bool,
+    pub world_count: usize,
+}
+
+/// 自动探测本机《幻兽帕鲁》存档目录：
+/// 优先级：`PALPAGOS_SAVE_ROOT` > 程序同级 `save-root.txt` > 单机默认目录 / Proton / Steam PalServer 开服目录。
+/// 当多个默认目录并存时，优先选择确实含有 `Level.sav` 世界文件的目录（避免单机空目录遮蔽开服存档）。
+pub fn detect_default_save_root_detailed() -> Option<AutoDetectedSaveRoot> {
+    if let Ok(explicit) = env::var("PALPAGOS_SAVE_ROOT") {
+        let p = normalize_user_save_path(&explicit);
+        if p.exists() {
+            let wc = discover_worlds(&p).len();
+            return Some(AutoDetectedSaveRoot {
+                path: p,
+                from_saved_config: false,
+                world_count: wc,
+            });
+        }
+    }
+    if let Some(saved) = load_saved_save_root() {
+        let wc = discover_worlds(&saved).len();
+        if wc > 0 {
+            return Some(AutoDetectedSaveRoot {
+                path: saved,
+                from_saved_config: true,
+                world_count: wc,
+            });
+        }
+    }
+
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Ok(local_app_data) = env::var("LOCALAPPDATA") {
+        candidates.push(
+            PathBuf::from(local_app_data)
+                .join("Pal")
+                .join("Saved")
+                .join("SaveGames"),
+        );
+    }
+    if let Ok(home) = env::var("HOME") {
+        candidates.push(
+            PathBuf::from(home).join(
+                ".local/share/Steam/steamapps/compatdata/1623730/pfx/drive_c/users/steamuser/AppData/Local/Pal/Saved/SaveGames",
+            ),
+        );
+    }
+    collect_pal_server_candidates(&mut candidates);
+
+    let best = pick_best_save_root(&candidates)?;
+    let wc = discover_worlds(&best).len();
+    Some(AutoDetectedSaveRoot {
+        path: best,
+        from_saved_config: false,
+        world_count: wc,
+    })
+}
+
+/// 自动探测本机《幻兽帕鲁》默认存档根目录（含环境变量、记住的目录、单机默认与 Steam PalServer 专属服）。
+#[allow(dead_code)]
+pub fn detect_default_save_root() -> Option<PathBuf> {
+    detect_default_save_root_detailed().map(|r| r.path)
 }
 
 /// 启动只读本地伴侣微服务（强制仅绑定 `127.0.0.1`），返回可编程控制的句柄（用于集成测试）。
@@ -393,7 +628,14 @@ where
     eprintln!("================================================================");
     eprintln!("《帕洛斯图志》本地只读伴侣微服务已启动（纯只读，绝不修改存档）");
     eprintln!("  监听地址: http://{actual_addr}（仅本机 127.0.0.1 可访问）");
-    eprintln!("  存档状态: 已自动挂载本机存档目录（发现 {} 个世界，路径已脱敏隐藏）", worlds.len());
+    if worlds.is_empty() {
+        eprintln!("  存档状态: 当前未挂载有效世界存档（发现 0 个世界）");
+        eprintln!("  解决提示: 1) 直接把包含 Level.sav 的世界文件夹拖进浏览器网页即可使用；");
+        eprintln!("            2) 如需实时跟进开服存档，请关闭本窗口后运行：");
+        eprintln!("               palpagos-atlas.exe --dir \"<含 Level.sav 的世界文件夹或 SaveGames\\0>\"");
+    } else {
+        eprintln!("  存档状态: 已挂载存档目录（发现 {} 个世界，路径已脱敏隐藏）", worlds.len());
+    }
     eprintln!("  只读接口: GET /api/health | /api/worlds | /api/status | /api/save");
     eprintln!("  按 Ctrl+C 或关闭本窗口即可停止服务");
     eprintln!("================================================================");
@@ -1840,13 +2082,18 @@ fn evict_stale_cache_entries(cache: &mut BridgeCache) {
 // 存档目录自动发现、脱敏世界 ID、指纹与抗撕裂解析
 // ============================================================================
 
+pub fn discover_world_count(root: &Path) -> usize {
+    discover_worlds(root).len()
+}
+
 fn discover_worlds(root: &Path) -> Vec<DiscoveredWorld> {
     if !root.exists() {
         return Vec::new();
     }
 
     let mut world_dirs = Vec::new();
-    collect_world_dirs(root, 0, 2, &mut world_dirs);
+    // 支持从世界目录(0) / SaveGames\0(1) / SaveGames(2) / Pal\Saved(3) / PalServer 根目录(5) 向下扫描
+    collect_world_dirs(root, 0, 5, &mut world_dirs);
 
     let mut worlds = Vec::with_capacity(world_dirs.len());
     for dir in world_dirs {
@@ -1885,9 +2132,25 @@ fn collect_world_dirs(dir: &Path, depth: usize, max_depth: usize, out: &mut Vec<
             };
             let low = name.to_ascii_lowercase();
             !name.starts_with('.')
-                && low != "backup"
-                && low != "palworld-pal-editor-backup"
-                && low != "players"
+                && !matches!(
+                    low.as_str(),
+                    "backup"
+                        | "backups"
+                        | "palworld-pal-editor-backup"
+                        | "players"
+                        | "binaries"
+                        | "config"
+                        | "content"
+                        | "crashes"
+                        | "engine"
+                        | "logs"
+                        | "mods"
+                        | "steamapps"
+                        | "webcache"
+                        | "webcache_4147"
+                        | "webcache_4430"
+                        | "node_modules"
+                )
         })
         .collect();
     subdirs.sort();
@@ -2590,6 +2853,66 @@ mod tests {
         assert!(cc_lines[0].to_ascii_lowercase().contains("no-cache"));
 
         srv.shutdown();
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_steam_vdf_parser_and_save_root_helpers() {
+        let vdf = r#"
+"libraryfolders"
+{
+	"0"
+	{
+		"path"		"C:\\Program Files (x86)\\Steam"
+	}
+	"1"
+	{
+		"path"		"D:\\SteamLibrary"
+	}
+}
+"#;
+        let libs = parse_steam_library_paths(vdf);
+        assert_eq!(libs.len(), 2);
+        assert_eq!(libs[0], PathBuf::from(r"C:\Program Files (x86)\Steam"));
+        assert_eq!(libs[1], PathBuf::from(r"D:\SteamLibrary"));
+
+        // 规整带全角引号、空格、尾斜杠的路径
+        let cleaned = normalize_user_save_path("  “D:\\PalServer\\Pal\\Saved\\SaveGames\\0\\”  ");
+        assert_eq!(cleaned, PathBuf::from(r"D:\PalServer\Pal\Saved\SaveGames\0"));
+
+        // 验证多级 PalServer 根目录（depth=5）扫描与跳过空单机目录优先选择含世界目录
+        let tmp = env::temp_dir().join(format!(
+            "pal_server_discover_test_{}_{}",
+            std::process::id(),
+            now_unix_ms()
+        ));
+        let empty_client = tmp.join("client_empty");
+        let server_root = tmp.join("PalServer");
+        let world_dir = server_root
+            .join("Pal")
+            .join("Saved")
+            .join("SaveGames")
+            .join("0")
+            .join("WORLD_SERVER_ABC");
+        let ignored_dir = server_root.join("Content").join("ShouldSkip");
+        fs::create_dir_all(&empty_client).unwrap();
+        fs::create_dir_all(&world_dir).unwrap();
+        fs::create_dir_all(&ignored_dir).unwrap();
+        fs::write(world_dir.join("Level.sav"), build_minimal_gvas_plz("ServerWorld")).unwrap();
+        fs::write(ignored_dir.join("Level.sav"), build_minimal_gvas_plz("FakeWorld")).unwrap();
+
+        let worlds = discover_worlds(&server_root);
+        assert_eq!(worlds.len(), 1, "应能从 PalServer 根目录自动扫到 depth=5 的世界并忽略 Content");
+
+        let picked = pick_best_save_root(&[empty_client, server_root.clone()]);
+        assert_eq!(picked, Some(server_root), "应跳过空单机目录，优先选中实际包含 Level.sav 的开服目录");
+
+        // 误传 Level.sav 文件时自动回退到其父级世界目录
+        assert_eq!(
+            normalize_user_save_path(&world_dir.join("Level.sav").to_string_lossy()),
+            world_dir
+        );
+
         let _ = fs::remove_dir_all(&tmp);
     }
 }

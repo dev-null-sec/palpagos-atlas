@@ -1,21 +1,27 @@
 {
-  "version": "1.0.4",
-  "tag": "v1.0.4",
-  "releasedAt": "2026-12-23",
-  "minCliVersion": "1.0.3",
-  "title": "1.1 实机解包 Boss 血量/联机倍率校准、双【霸】双轨备战与配队/果实全量升级",
+  "version": "1.0.5",
+  "tag": "v1.0.5",
+  "releasedAt": "2026-12-24",
+  "minCliVersion": "1.0.5",
+  "title": "开服（PalServer）存档自动探测、找不到弹窗选择与 --dir 参数全面容错",
   "highlights": [
-    "实机 .pak 解包校准全量首领单人血量、减伤、攻击倍率与多人倍率：修正【霸】枯星龙为实机 Lv.120（单人 6,433 万 / 减伤 55% / 有效血量 1.43 亿）与【霸】奥沧鲸（4,865.4 万 / 减伤 25% / 有效血量 6,487 万），并全量标注多人联机血量倍率（双【霸】2–4 人仅 +5%～+15%，困难高塔 2–4 人 1.4×～2.1×）。",
-    "双【霸】终局备战升级为「双轨体检」并扩充至 10 套 1.1 配队：同时核验竞技场内置终端 15 只抗秒杀大军（推荐金刚之躯/传说/鬼神/不死或救世主，奥沧鲸严格采用纯飞行/浮空阵容）与随身 5 只保命/机制队；新增唤冬兽冰极冻域多段、觉醒默世鹿、双枯星龙轮切（保留「恒稳态」）、双【霸】终端保命 4 套配队及配种预设，收录启示录/沙尘暴/缠根牢狱 T0 巨型多段果实。",
-    "终局阶段攻略与免重启增量更新完善：修正阶段六推进顺序（【极】石板 → 高难枯星龙 Lv.100 → 【霸】奥沧鲸 → 【霸】枯星龙 Lv.120）与 30 秒属性盾机制；修复纯前端/数据增量热更后版本比对误报主程序可升级的问题，v1.0.3 便携版可直接免重启秒升至 v1.0.4。"
+    "自动探测 Steam PalServer 独立开服存档：双击 palpagos-atlas.exe 除单机默认目录外，会自动读取 Steam libraryfolders.vdf 与程序周边目录探测 PalServer\\Pal\\Saved\\SaveGames\\0；多个目录并存时优先选择真正含有 Level.sav 的目录（避免单机空目录遮蔽开服存档），扫描深度扩展至 5 层并跳过 Content/Logs 等无关大目录。",
+    "找不到存档不再直接退出：双击未探测到有效世界时，自动弹出置顶 Windows 文件夹选择窗口（同时支持把文件夹直接拖进黑框窗口），选一次后记住到程序同级 save-root.txt（自动更新时保留，删掉即可重选）；取消或跳过也会照常打开离线工作台。",
+    "根治 --dir 命令行与快捷方式体验：不用再手加 serve 或 --open，执行 palpagos-atlas.exe --dir \"路径\" 直接启动工作台并弹浏览器；自动兼容中文全角横线（－－dir）、--dir=路径、忘打空格与误指到 Level.sav 文件的情况；修复挂载 0 个世界时前端轮询报 404 的问题。"
   ],
-  "githubReleaseUrl": "https://github.com/dev-null-sec/palpagos-atlas/releases/tag/v1.0.4",
-  "cnbReleaseUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/releases/tag/v1.0.4",
-  "githubZipUrl": "https://github.com/dev-null-sec/palpagos-atlas/releases/download/v1.0.4/palpagos-atlas-v1.0.4-windows-x64.zip",
-  "cnbZipUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/releases/download/v1.0.4/palpagos-atlas-v1.0.4-windows-x64.zip",
+  "githubReleaseUrl": "https://github.com/dev-null-sec/palpagos-atlas/releases/tag/v1.0.5",
+  "cnbReleaseUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/releases/tag/v1.0.5",
+  "githubZipUrl": "https://github.com/dev-null-sec/palpagos-atlas/releases/download/v1.0.5/palpagos-atlas-v1.0.5-windows-x64.zip",
+  "cnbZipUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/releases/download/v1.0.5/palpagos-atlas-v1.0.5-windows-x64.zip",
   "cnbUpdateManifestUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/git/raw/update-feed/latest/update-manifest.json",
   "githubUpdateManifestUrl": "https://raw.githubusercontent.com/dev-null-sec/palpagos-atlas/update-feed/latest/update-manifest.json",
   "history": [
+    {
+      "version": "1.0.5",
+      "date": "2026-12-24",
+      "title": "开服（PalServer）存档自动探测、找不到弹窗选择与 --dir 参数全面容错",
+      "summary": "新增 Steam PalServer 独立开服存档自动探测（读取 libraryfolders.vdf 与周边目录，优先选中含 Level.sav 目录，支持 5 层安全扫描）；双击找不到存档时自动弹出文件夹选择窗口并支持黑框拖入与 save-root.txt 记忆；兼容不带 serve 的 --dir 自动开浏览器、全角横线 －－dir、--dir=路径及误传 Level.sav；消除 0 世界时的前端轮询 404。"
+    },
     {
       "version": "1.0.4",
       "date": "2026-12-23",

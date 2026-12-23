@@ -86,7 +86,7 @@ import {
   type NavTabId,
 } from '@/utils/navigation-history';
 
-const APP_VERSION = '1.0.4';
+const APP_VERSION = '1.0.5';
 const REMOTE_VERSION_ENDPOINTS: Array<{ label: string; url: string }> = [
   { label: '本地清单', url: './version.json' },
   { label: 'GitHub Pages', url: 'https://dev-null-sec.github.io/palpagos-atlas/version.json' },
@@ -795,6 +795,20 @@ async function initOrRefreshBridge(manualProbe = false) {
     bridgePid.value = health.pid ?? null;
     const list = await listBridgeWorlds();
     bridgeWorlds.value = list.worlds;
+    if (list.worlds.length === 0) {
+      selectedBridgeWorldId.value = '';
+      bridgeWatcher?.stop();
+      bridgeWatcher = null;
+      if (manualProbe) {
+        toast.warning(
+          isZh.value
+            ? '本机伴侣已连接，但当前目录下未找到 Level.sav；可直接把世界文件夹拖进网页，或重跑 palpagos-atlas.exe 指定开服存档目录'
+            : 'Local bridge connected, but no Level.sav was found in the mounted folder. Drop your world folder into the browser or restart palpagos-atlas.exe with --dir.',
+          5500
+        );
+      }
+      return;
+    }
     const targetWorldId =
       list.worlds.find((w) => w.worldId === selectedBridgeWorldId.value)?.worldId ??
       list.defaultWorldId ??
@@ -848,6 +862,18 @@ async function refreshBridgeNow() {
     const list = await listBridgeWorlds();
     if (seq !== bridgeWorldSwitchSeq) return;
     bridgeWorlds.value = list.worlds;
+    if (list.worlds.length === 0) {
+      selectedBridgeWorldId.value = '';
+      bridgeWatcher?.stop();
+      bridgeWatcher = null;
+      toast.warning(
+        isZh.value
+          ? '当前挂载目录下未发现 Level.sav，请确认选到 SaveGames\\0 或含 Level.sav 的世界文件夹（或直接拖入浏览器）'
+          : 'No Level.sav found in the mounted directory. Point to SaveGames\\0 or a world folder (or drop it into the browser).',
+        5000
+      );
+      return;
+    }
     const wid = selectedBridgeWorldId.value || list.defaultWorldId || list.worlds[0]?.worldId || '';
     if (wid) selectedBridgeWorldId.value = wid;
     const res = await fetchBridgeSave({

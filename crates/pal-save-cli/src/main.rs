@@ -4,12 +4,13 @@ use pal_save_core::{
     decompress_sav, detect_container_magic, parse_save_bundle, PlayerSavInput, SaveBundleInput,
 };
 use server::{
-    detect_bundled_web_dir, detect_default_save_root, has_embedded_web,
-    run_bridge_server_blocking, ServerConfig, DEFAULT_BRIDGE_PORT,
+    detect_bundled_web_dir, detect_default_save_root_detailed, discover_world_count,
+    has_embedded_web, normalize_user_save_path, persist_saved_save_root,
+    run_bridge_server_blocking, ServerConfig, DEFAULT_BRIDGE_PORT, SAVE_ROOT_CONFIG_FILE,
 };
 use std::env;
 use std::fs;
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -20,13 +21,18 @@ const LOCAL_PREVIEW_ADDR: ([u8; 4], u16) = ([127, 0, 0, 1], 5173);
 
 fn print_usage() {
     eprintln!("用法:");
-    eprintln!("  双击运行（无参数）              自动探测存档、开启 127.0.0.1:17865 跟进服务并打开工作台网页");
-    eprintln!("  pal-save-cli <存档目录 | .sav> [--pretty] [--summary] [--header-only]");
-    eprintln!("  pal-save-cli serve [--dir <存档根目录|世界目录>] [--port <17865>] [--allow-origin <Origin>] [--open]");
+    eprintln!("  双击运行（无参数）              自动探测单机/开服存档（未找到则弹窗选择并记住），开启本地工作台");
+    eprintln!("  palpagos-atlas.exe --dir \"<存档目录>\"");
+    eprintln!("                                  直接以指定存档目录启动本地只读工作台并自动打开浏览器（支持开服端）");
+    eprintln!("  palpagos-atlas.exe serve [--dir \"<存档根目录|世界目录>\"] [--port 17865] [--open] [--no-browser]");
+    eprintln!("                                  手动启动本地只读伴侣服务（命令行默认不弹浏览器，加 --open 自动打开）");
+    eprintln!("  palpagos-atlas.exe <存档目录 | .sav> [--pretty] [--summary] [--header-only]");
+    eprintln!("                                  一次性命令行解析导出 JSON");
     eprintln!();
     eprintln!("说明:");
-    eprintln!("  - 一次性解析：传入目录时自动扫描 Level.sav / LevelMeta.sav / WorldOption.sav / Players/*.sav / GlobalPalStorage.sav");
-    eprintln!("  - 本地只读伴侣（serve / --serve）：仅监听 127.0.0.1，纯只读不改档，支持 F5 热刷新与脱敏多世界发现");
+    eprintln!("  - 支持自动探测 Steam 单机默认目录及 Steam PalServer 开服存档目录；");
+    eprintln!("  - 弹窗/拖入选择的目录会记住在程序同级 {SAVE_ROOT_CONFIG_FILE}（删掉即可重选）；");
+    eprintln!("  - 全程纯只读不改档，仅监听 127.0.0.1 本机回环。");
 }
 
 fn pick_workbench_url(port: u16, has_offline_web: bool) -> String {
@@ -50,8 +56,8 @@ fn open_browser_url(url: &str) {
     let _ = Command::new("xdg-open").arg(url).spawn();
 }
 
-fn pause_if_interactive(double_clicked: bool) {
-    if double_clicked {
+fn pause_if_interactive(interactive: bool) {
+    if interactive {
         eprintln!();
         eprintln!("按 Enter 键退出...");
         let mut buf = [0u8; 1];
@@ -59,11 +65,248 @@ fn pause_if_interactive(double_clicked: bool) {
     }
 }
 
+fn normalize_leading_dashes(token: &str) -> String {
+    let mut chars = token.chars().peekable();
+    let mut dash_count = 0usize;
+    let mut had_unicode_dash = false;
+    while let Some(&c) = chars.peek() {
+        if c == '-' {
+            dash_count += 1;
+            chars.next();
+        } else if matches!(c, '\u{FF0D}' | '\u{2013}' | '\u{2014}' | '\u{2212}') {
+            dash_count += 1;
+            had_unicode_dash = true;
+            chars.next();
+        } else {
+            break;
+        }
+    }
+    if !had_unicode_dash || dash_count == 0 {
+        return token.to_string();
+    }
+    let rest: String = chars.collect();
+    let lower_rest = rest.to_ascii_lowercase();
+    let is_long_flag = [
+        "dir",
+        "port",
+        "open",
+        "browser",
+        "no-browser",
+        "pick-dir",
+        "allow-origin",
+        "serve",
+        "help",
+    ]
+    .iter()
+    .any(|kw| {
+        lower_rest == *kw
+            || lower_rest.starts_with(&format!("{kw}="))
+            || (*kw == "dir" && rest.len() > 3 && looks_like_glued_path(&rest[3..]))
+    });
+    if dash_count >= 2 || is_long_flag {
+        format!("--{rest}")
+    } else {
+        format!("-{rest}")
+    }
+}
+
+/// 预处理命令行参数：自动兼容中文全角横线（`－－dir`）、`--dir=路径` 以及忘打空格的 `--dir"D:\..."` / `--dirD:\...`。
+fn expand_friendly_args(raw_args: &[String]) -> Vec<String> {
+    let mut out = Vec::with_capacity(raw_args.len() + 2);
+    for raw in raw_args {
+        let norm = normalize_leading_dashes(raw);
+        let lower = norm.to_ascii_lowercase();
+        if let Some(val) = norm
+            .strip_prefix("--dir=")
+            .or_else(|| norm.strip_prefix("-d="))
+        {
+            out.push("--dir".to_string());
+            out.push(val.to_string());
+            continue;
+        }
+        if lower.starts_with("--dir") && norm.len() > 5 {
+            let tail = &norm[5..];
+            if looks_like_glued_path(tail) {
+                out.push("--dir".to_string());
+                out.push(tail.to_string());
+                continue;
+            }
+        }
+        if let Some(val) = norm
+            .strip_prefix("--port=")
+            .or_else(|| norm.strip_prefix("-p="))
+        {
+            out.push("--port".to_string());
+            out.push(val.to_string());
+            continue;
+        }
+        if let Some(val) = norm.strip_prefix("--allow-origin=") {
+            out.push("--allow-origin".to_string());
+            out.push(val.to_string());
+            continue;
+        }
+        out.push(match lower.as_str() {
+            "serve" | "--serve" => norm.to_ascii_lowercase(),
+            "--dir" | "-d" => "--dir".to_string(),
+            "--port" | "-p" => "--port".to_string(),
+            "--open" | "--browser" => "--open".to_string(),
+            "--no-browser" => "--no-browser".to_string(),
+            "--pick-dir" => "--pick-dir".to_string(),
+            "--allow-origin" => "--allow-origin".to_string(),
+            "-h" | "--help" => "--help".to_string(),
+            _ => norm,
+        });
+    }
+    out
+}
+
+fn looks_like_glued_path(tail: &str) -> bool {
+    let t = tail.trim_start();
+    if t.starts_with('"') || t.starts_with('\'') || t.starts_with('“') || t.starts_with('\\') || t.starts_with('/') {
+        return true;
+    }
+    let bytes = t.as_bytes();
+    bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && (bytes[2] == b'\\' || bytes[2] == b'/')
+}
+
+fn is_one_shot_cli_mode(args: &[String]) -> bool {
+    args.iter()
+        .any(|a| matches!(a.as_str(), "--pretty" | "--summary" | "--header-only"))
+}
+
+fn should_route_to_serve(args: &[String]) -> bool {
+    if args.is_empty() {
+        return true;
+    }
+    if is_one_shot_cli_mode(args) {
+        return false;
+    }
+    args.iter().any(|a| {
+        matches!(
+            a.as_str(),
+            "serve" | "--serve" | "--dir" | "--port" | "--open" | "--no-browser" | "--pick-dir" | "--allow-origin"
+        )
+    })
+}
+
+#[cfg(target_os = "windows")]
+fn try_windows_folder_dialog(description: &str) -> Option<PathBuf> {
+    let ps_script = "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; \
+        Add-Type -AssemblyName System.Windows.Forms | Out-Null; \
+        $owner = New-Object System.Windows.Forms.Form -Property @{ TopMost = $true; ShowInTaskbar = $false; StartPosition = 'CenterScreen'; Width = 1; Height = 1 }; \
+        $owner.Opacity = 0; \
+        $dlg = New-Object System.Windows.Forms.FolderBrowserDialog; \
+        $dlg.Description = $env:PALPAGOS_PICKER_TITLE; \
+        $dlg.RootFolder = [System.Environment+SpecialFolder]::MyComputer; \
+        $dlg.ShowNewFolderButton = $false; \
+        $owner.Show(); $owner.Activate(); \
+        $res = $dlg.ShowDialog($owner); \
+        $owner.Dispose(); \
+        if ($res -eq [System.Windows.Forms.DialogResult]::OK -and $dlg.SelectedPath) { [Console]::Out.Write($dlg.SelectedPath) }";
+
+    let sys_root = env::var_os("SystemRoot")
+        .or_else(|| env::var_os("WINDIR"))
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+    let ps_exe = sys_root.join("System32/WindowsPowerShell/v1.0/powershell.exe");
+    let program = if ps_exe.is_file() {
+        ps_exe
+    } else {
+        PathBuf::from("powershell.exe")
+    };
+
+    let output = Command::new(program)
+        .args(["-NoProfile", "-STA", "-Command", ps_script])
+        .env("PALPAGOS_PICKER_TITLE", description)
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    if text.is_empty() {
+        return None;
+    }
+    let path = normalize_user_save_path(&text);
+    if path.exists() {
+        Some(path)
+    } else {
+        None
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn try_windows_folder_dialog(_description: &str) -> Option<PathBuf> {
+    None
+}
+
+fn prompt_save_root_interactive() -> Option<PathBuf> {
+    eprintln!();
+    eprintln!("================================================================");
+    eprintln!("未找到包含 Level.sav 的《幻兽帕鲁》存档目录。");
+    eprintln!("  · 单机默认：%LOCALAPPDATA%\\Pal\\Saved\\SaveGames");
+    eprintln!("  · 开服默认：<PalServer 安装目录>\\Pal\\Saved\\SaveGames\\0");
+    eprintln!("正在弹出文件夹选择窗口（请选择 SaveGames\\0 或含 Level.sav 的世界文件夹）...");
+    eprintln!("================================================================");
+
+    let dialog_title = "请选择《幻兽帕鲁》存档目录（含 Level.sav 的世界文件夹或 SaveGames\\0）";
+    if let Some(picked) = try_windows_folder_dialog(dialog_title) {
+        let wc = discover_world_count(&picked);
+        eprintln!("已选择目录（发现 {wc} 个世界，路径已脱敏隐藏）");
+        if wc > 0 {
+            if persist_saved_save_root(&picked).is_ok() {
+                eprintln!("已记住该存档目录（保存于程序同级 {SAVE_ROOT_CONFIG_FILE}，删掉可重新选择）。");
+            }
+            return Some(picked);
+        }
+        eprintln!("提示: 所选目录下未发现 Level.sav，可改用下方拖拽/粘贴方式重试。");
+    }
+
+    eprintln!();
+    eprintln!("也可以直接把含 Level.sav 的世界文件夹拖进本窗口（或粘贴完整路径）后按 Enter：");
+    eprintln!("（直接按 Enter 跳过，仍将打开离线工作台，可手动把存档文件夹拖进浏览器）");
+    loop {
+        eprint!("存档目录 > ");
+        let _ = io::stderr().flush();
+        let mut line = String::new();
+        if io::stdin().read_line(&mut line).is_err() {
+            return None;
+        }
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            return None;
+        }
+        let candidate = normalize_user_save_path(trimmed);
+        if !candidate.exists() {
+            eprintln!("路径不存在，请检查引号/空格后再试（直接按 Enter 可跳过）: {}", candidate.display());
+            continue;
+        }
+        let wc = discover_world_count(&candidate);
+        if wc > 0 {
+            if persist_saved_save_root(&candidate).is_ok() {
+                eprintln!("已挂载并记住该存档目录（发现 {wc} 个世界，保存于 {SAVE_ROOT_CONFIG_FILE}）。");
+            }
+            return Some(candidate);
+        }
+        eprintln!("该目录下未扫到 Level.sav（请选到 SaveGames\\0 或直接含 Level.sav 的文件夹，也可直接按 Enter 跳过）。");
+    }
+}
+
+fn empty_save_root_placeholder() -> PathBuf {
+    env::temp_dir().join("palpagos-atlas-no-save-mounted")
+}
+
 fn run_serve_command(args: &[String], double_clicked: bool) -> ! {
     let mut dir: Option<PathBuf> = None;
     let mut port: u16 = DEFAULT_BRIDGE_PORT;
     let mut extra_allowed_origins: Vec<String> = Vec::new();
-    let mut open_browser = double_clicked;
+    let mut explicit_open = false;
+    let mut explicit_no_browser = false;
+    let mut force_pick_dir = false;
+    let has_serve_keyword = args.iter().any(|a| a == "serve" || a == "--serve");
 
     let mut i = 0;
     while i < args.len() {
@@ -72,19 +315,25 @@ fn run_serve_command(args: &[String], double_clicked: bool) -> ! {
                 i += 1;
             }
             "--open" | "--browser" => {
-                open_browser = true;
+                explicit_open = true;
                 i += 1;
             }
             "--no-browser" => {
-                open_browser = false;
+                explicit_no_browser = true;
+                i += 1;
+            }
+            "--pick-dir" => {
+                force_pick_dir = true;
                 i += 1;
             }
             "--dir" | "-d" => {
                 let Some(val) = args.get(i + 1) else {
-                    eprintln!("参数 --dir 缺少目录路径");
+                    eprintln!("参数 --dir 缺少目录路径。");
+                    eprintln!("正确示例: palpagos-atlas.exe --dir \"D:\\PalServer\\Pal\\Saved\\SaveGames\\0\"");
+                    pause_if_interactive(!explicit_no_browser);
                     std::process::exit(2);
                 };
-                dir = Some(PathBuf::from(val));
+                dir = Some(normalize_user_save_path(val));
                 i += 2;
             }
             "--port" | "-p" => {
@@ -111,32 +360,56 @@ fn run_serve_command(args: &[String], double_clicked: bool) -> ! {
                 std::process::exit(0);
             }
             other if !other.starts_with('-') && dir.is_none() => {
-                dir = Some(PathBuf::from(other));
+                dir = Some(normalize_user_save_path(other));
                 i += 1;
             }
             other => {
                 eprintln!("未知参数: {other}");
+                eprintln!("注意: 参数前缀必须使用两个英文短横 --dir，且与路径之间留一个空格，路径结尾引号前不要带 \\。");
                 print_usage();
+                pause_if_interactive(double_clicked || (!has_serve_keyword && !explicit_no_browser));
                 std::process::exit(2);
             }
         }
     }
 
-    let save_root = match dir.or_else(detect_default_save_root) {
-        Some(p) => p,
-        None => {
-            eprintln!("未自动探测到《幻兽帕鲁》默认存档目录（%LOCALAPPDATA%\\Pal\\Saved\\SaveGames）。");
-            eprintln!("请通过 --dir <存档根目录或世界目录> 手动指定。");
-            pause_if_interactive(double_clicked);
+    // 体验修复：若用户未写 serve 直接执行 `palpagos-atlas.exe --dir "路径"`，视作启动工作台并自动弹浏览器
+    let open_browser = if explicit_no_browser {
+        false
+    } else if explicit_open || double_clicked || (!has_serve_keyword && dir.is_some()) {
+        true
+    } else {
+        false
+    };
+    let interactive_console = double_clicked || force_pick_dir || (!has_serve_keyword && !explicit_no_browser);
+
+    let save_root = if force_pick_dir {
+        prompt_save_root_interactive().unwrap_or_else(empty_save_root_placeholder)
+    } else if let Some(explicit_dir) = dir {
+        if !explicit_dir.exists() {
+            eprintln!("指定的存档目录不存在: {}", explicit_dir.display());
+            if explicit_dir.to_string_lossy().contains('"') {
+                eprintln!("提示: 检测到路径中包含多余引号，请确认英文双引号结尾前没有反斜杠 \\（例如写成 \"...\\0\" 而不是 \"...\\0\\\"）。");
+            }
+            pause_if_interactive(interactive_console);
             std::process::exit(1);
         }
+        explicit_dir
+    } else {
+        let detected = detect_default_save_root_detailed();
+        match detected {
+            Some(found) if found.world_count > 0 || !interactive_console => {
+                if found.from_saved_config {
+                    eprintln!("已加载上次记住的存档目录（来自 {SAVE_ROOT_CONFIG_FILE}，删掉该文件可重新选择）");
+                }
+                found.path
+            }
+            _ => {
+                // 双击启动且未在默认单机/PalServer 目录发现任何世界存档：弹窗/拖拽选择，跳过则仍打开离线网页
+                prompt_save_root_interactive().unwrap_or_else(empty_save_root_placeholder)
+            }
+        }
     };
-
-    if !save_root.exists() {
-        eprintln!("指定的存档目录不存在: {}", save_root.display());
-        pause_if_interactive(double_clicked);
-        std::process::exit(1);
-    }
 
     let static_web_dir = detect_bundled_web_dir();
     let embedded_web_ready = has_embedded_web();
@@ -160,6 +433,9 @@ fn run_serve_command(args: &[String], double_clicked: bool) -> ! {
             let url = pick_workbench_url(addr.port(), has_offline_web);
             eprintln!("正在打开工作台网页: {url}");
             open_browser_url(&url);
+        } else {
+            let url = pick_workbench_url(addr.port(), has_offline_web);
+            eprintln!("提示: 当前命令行模式未带 --open，不会自动弹浏览器。请手动访问 {url}（或加 --open 自动打开）。");
         }
     }) {
         if double_clicked && e.kind() == io::ErrorKind::AddrInUse {
@@ -169,7 +445,7 @@ fn run_serve_command(args: &[String], double_clicked: bool) -> ! {
             std::process::exit(0);
         }
         eprintln!("本地伴侣微服务启动失败: {e}");
-        pause_if_interactive(double_clicked);
+        pause_if_interactive(interactive_console);
         std::process::exit(1);
     }
     std::process::exit(0);
@@ -184,20 +460,19 @@ fn read_if_exists(path: &Path) -> Option<Vec<u8>> {
 }
 
 fn main() {
-    let args: Vec<String> = env::args().skip(1).collect();
-    if args.is_empty() {
-        // 无参数双击运行：直接作为独立伴侣启动只读微服并打开工作台网页（无需额外启动脚本）
+    let raw_args: Vec<String> = env::args().skip(1).collect();
+    if raw_args.is_empty() {
+        // 无参数双击运行：自动探测单机/开服存档（找不到则弹窗选择），并启动本地只读服务打开工作台
         run_serve_command(&[], true);
     }
 
+    let args = expand_friendly_args(&raw_args);
     if args.iter().any(|a| a == "-h" || a == "--help") {
         print_usage();
         std::process::exit(0);
     }
 
-    if args.first().is_some_and(|a| a == "serve" || a == "--serve")
-        || args.iter().any(|a| a == "--serve")
-    {
+    if should_route_to_serve(&args) {
         run_serve_command(&args, false);
     }
 
@@ -396,5 +671,34 @@ fn main() {
             eprintln!("解析失败: {e}");
             std::process::exit(1);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_friendly_args_normalization() {
+        // 中文全角横线 + 忘打空格 + 带引号路径
+        let r1 = expand_friendly_args(&["－－dir\"D:\\PalServer\\Pal\\Saved\\SaveGames\\0\"".to_string()]);
+        assert_eq!(r1, vec!["--dir", "\"D:\\PalServer\\Pal\\Saved\\SaveGames\\0\""]);
+        assert!(should_route_to_serve(&r1));
+
+        // 忘打空格的盘符路径
+        let r2 = expand_friendly_args(&["－－dirD:\\PalServer\\SaveGames\\0".to_string()]);
+        assert_eq!(r2, vec!["--dir", "D:\\PalServer\\SaveGames\\0"]);
+        assert!(should_route_to_serve(&r2));
+
+        // --dir=path 形式与 --port=17866
+        let r3 = expand_friendly_args(&["--dir=D:\\Saves".to_string(), "—port=17866".to_string()]);
+        assert_eq!(r3, vec!["--dir", "D:\\Saves", "--port", "17866"]);
+        assert!(should_route_to_serve(&r3));
+
+        // 一次性 CLI 模式不受影响
+        let r4 = expand_friendly_args(&["D:\\Saves\\Level.sav".to_string(), "--summary".to_string()]);
+        assert!(!should_route_to_serve(&r4));
+        let r5 = expand_friendly_args(&["D:\\Saves\\Level.sav".to_string()]);
+        assert!(!should_route_to_serve(&r5));
     }
 }
