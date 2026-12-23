@@ -234,11 +234,11 @@ function openExternal(url: string) {
                 : 'Connected with incremental updates: downloads only what changed (UI/data patches reload with no restart) and falls back to the full bundle if needed.'
             }}
           </template>
-          <template v-else-if="bridgeConnected && !bridgeSupportsSelfUpdate && hasCliUpdate">
+          <template v-else-if="bridgeConnected && !bridgeSupportsSelfUpdate">
             {{
               isZh
-                ? `当前运行的本机程序（v${bridgeVersion}）为早期版本，重新下载最新便携包替换一次后，后续即可直接在弹窗内一键更新并热重启。`
-                : `Your local bridge (v${bridgeVersion}) is an earlier build. Replace it once from Releases to enable one-click hot updates.`
+                ? `当前本机程序（v${bridgeVersion}）旁边未找到更新脚本（scripts/update-workbench.ps1），暂时无法弹窗一键更新。请将完整压缩包解压到同一目录后再运行（勿只单拖 exe），或从下方下载最新便携包替换。`
+                : `Local bridge (v${bridgeVersion}) did not find scripts/update-workbench.ps1 next to the executable, so in-app updating is unavailable. Extract the full portable zip into one folder (do not move only the .exe) or download the latest bundle below.`
             }}
           </template>
           <template v-else>

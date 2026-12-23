@@ -11,7 +11,7 @@
 
 <p>
   <a href="https://github.com/dev-null-sec/palpagos-atlas/releases/latest">
-    <img src="https://img.shields.io/badge/Release-v1.0.5-C9A45C?style=flat-square" alt="Release v1.0.5" />
+    <img src="https://img.shields.io/badge/Release-v1.0.6-C9A45C?style=flat-square" alt="Release v1.0.6" />
   </a>
   <img src="https://img.shields.io/badge/Platforms-Win%20%C2%B7%20Mac%20%C2%B7%20Linux-0EA5E9?style=flat-square" alt="Platforms" />
   <img src="https://img.shields.io/badge/Palworld-1.0%20%2F%201.1-2DD4BF?style=flat-square" alt="Palworld 1.0 / 1.1" />
@@ -89,7 +89,7 @@
 
 ### 方式二：Windows 便携版（自带离线界面，游戏存盘自动刷新）
 1. 从 **[国内镜像（CNB）](https://cnb.cool/dev-null-sec/palpagos-atlas/-/releases)** 或 **[GitHub Releases](https://github.com/dev-null-sec/palpagos-atlas/releases/latest)** 下载压缩包并解压到本地普通目录。
-2. 双击运行 **`palpagos-atlas.exe`**，会自动查找本机单机与 Steam `PalServer` 开服存档（找不到会弹出文件夹选择窗口并自动记住到 `save-root.txt`）并在浏览器打开工作台。
+2. 双击运行 **`palpagos-atlas.exe`**，会自动查找本机单机与 Steam `PalServer` 开服存档（找不到会弹出文件夹选择窗口并自动记住到 `save-root.txt`）并在浏览器打开工作台；启动后自动驻留任务栏右下角托盘（Win11 可在 `^` 折叠区查看），左键打开网页、右键可重选存档目录或干净退出。
 3. 游戏内保存存档后，页面自动刷新最新数据；顶栏可直接切换本机不同的世界存档。
 4. 如需手动指定开服或自定义路径，可在该目录地址栏输入 `cmd` 回车后运行：`palpagos-atlas.exe --dir "D:\路径\Pal\Saved\SaveGames\0"`（自动打开浏览器；英文 `--dir` 后留空格，路径结尾引号前别留 `\`）。
 5. 后续有新版本时，点页面左上角版本号弹窗里的 **「立即在线更新」** 会自动只下载变动的部分（纯界面或攻略数据改动不到 1 MB，也不用重启程序；老版本升级会自动补一次完整包）。也可双击目录里的 **`一键更新工作台.bat`** 更新。

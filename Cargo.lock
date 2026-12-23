@@ -313,7 +313,7 @@ dependencies = [
 
 [[package]]
 name = "pal-save-cli"
-version = "1.0.5"
+version = "1.0.6"
 dependencies = [
  "flate2",
  "pal-save-core",
@@ -322,7 +322,7 @@ dependencies = [
 
 [[package]]
 name = "pal-save-core"
-version = "1.0.5"
+version = "1.0.6"
 dependencies = [
  "flate2",
  "oozextract",
@@ -333,7 +333,7 @@ dependencies = [
 
 [[package]]
 name = "pal-save-wasm"
-version = "1.0.5"
+version = "1.0.6"
 dependencies = [
  "pal-save-core",
  "serde_json",

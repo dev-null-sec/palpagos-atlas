@@ -1,4 +1,5 @@
 mod server;
+mod tray;
 
 use pal_save_core::{
     decompress_sav, detect_container_magic, parse_save_bundle, PlayerSavInput, SaveBundleInput,
@@ -8,6 +9,10 @@ use server::{
     has_embedded_web, normalize_user_save_path, persist_saved_save_root,
     run_bridge_server_blocking, ServerConfig, DEFAULT_BRIDGE_PORT, SAVE_ROOT_CONFIG_FILE,
 };
+#[cfg(target_os = "windows")]
+use server::start_bridge_server_background;
+#[cfg(target_os = "windows")]
+use std::sync::Arc;
 use std::env;
 use std::fs;
 use std::io::{self, Read, Write};
@@ -24,7 +29,7 @@ fn print_usage() {
     eprintln!("  双击运行（无参数）              自动探测单机/开服存档（未找到则弹窗选择并记住），开启本地工作台");
     eprintln!("  palpagos-atlas.exe --dir \"<存档目录>\"");
     eprintln!("                                  直接以指定存档目录启动本地只读工作台并自动打开浏览器（支持开服端）");
-    eprintln!("  palpagos-atlas.exe serve [--dir \"<存档根目录|世界目录>\"] [--port 17865] [--open] [--no-browser]");
+    eprintln!("  palpagos-atlas.exe serve [--dir \"<存档根目录|世界目录>\"] [--port 17865] [--open] [--no-browser] [--tray|--no-tray]");
     eprintln!("                                  手动启动本地只读伴侣服务（命令行默认不弹浏览器，加 --open 自动打开）");
     eprintln!("  palpagos-atlas.exe <存档目录 | .sav> [--pretty] [--summary] [--header-only]");
     eprintln!("                                  一次性命令行解析导出 JSON");
@@ -92,6 +97,8 @@ fn normalize_leading_dashes(token: &str) -> String {
         "open",
         "browser",
         "no-browser",
+        "tray",
+        "no-tray",
         "pick-dir",
         "allow-origin",
         "serve",
@@ -151,6 +158,8 @@ fn expand_friendly_args(raw_args: &[String]) -> Vec<String> {
             "--port" | "-p" => "--port".to_string(),
             "--open" | "--browser" => "--open".to_string(),
             "--no-browser" => "--no-browser".to_string(),
+            "--tray" => "--tray".to_string(),
+            "--no-tray" => "--no-tray".to_string(),
             "--pick-dir" => "--pick-dir".to_string(),
             "--allow-origin" => "--allow-origin".to_string(),
             "-h" | "--help" => "--help".to_string(),
@@ -187,7 +196,7 @@ fn should_route_to_serve(args: &[String]) -> bool {
     args.iter().any(|a| {
         matches!(
             a.as_str(),
-            "serve" | "--serve" | "--dir" | "--port" | "--open" | "--no-browser" | "--pick-dir" | "--allow-origin"
+            "serve" | "--serve" | "--dir" | "--port" | "--open" | "--no-browser" | "--tray" | "--no-tray" | "--pick-dir" | "--allow-origin"
         )
     })
 }
@@ -299,12 +308,48 @@ fn empty_save_root_placeholder() -> PathBuf {
     env::temp_dir().join("palpagos-atlas-no-save-mounted")
 }
 
+fn is_port_already_listening(port: u16) -> bool {
+    if port == 0 {
+        return false;
+    }
+    let addr = SocketAddr::from(([127, 0, 0, 1], port));
+    TcpStream::connect_timeout(&addr, Duration::from_millis(120)).is_ok()
+}
+
+fn handle_already_running(
+    port: u16,
+    has_offline_web: bool,
+    has_explicit_dir: bool,
+    open_browser: bool,
+    interactive_console: bool,
+) -> ! {
+    let url = pick_workbench_url(port, has_offline_web);
+    if has_explicit_dir {
+        eprintln!("提示: 本机伴侣服务已在端口 {port} 运行中，未重复启动。");
+        eprintln!("  · 如需切换到新指定的存档目录，请先右击任务栏托盘图标选「重新选择存档目录…」或「退出《帕洛斯图志》」后再启动；");
+        eprintln!("  · 如需同时查看两个不同存档目录，请在命令末尾加上 --port {} 并行运行。", if port == 17865 { 17866 } else { port + 1 });
+        if open_browser {
+            eprintln!("正在为您打开已在运行的工作台网页: {url}");
+            open_browser_url(&url);
+        }
+        pause_if_interactive(interactive_console);
+    } else {
+        eprintln!("本机伴侣服务已在端口 {port} 运行中，直接为您打开工作台网页: {url}");
+        if open_browser {
+            open_browser_url(&url);
+        }
+    }
+    std::process::exit(0);
+}
+
 fn run_serve_command(args: &[String], double_clicked: bool) -> ! {
     let mut dir: Option<PathBuf> = None;
     let mut port: u16 = DEFAULT_BRIDGE_PORT;
     let mut extra_allowed_origins: Vec<String> = Vec::new();
     let mut explicit_open = false;
     let mut explicit_no_browser = false;
+    let mut explicit_tray = false;
+    let mut explicit_no_tray = false;
     let mut force_pick_dir = false;
     let has_serve_keyword = args.iter().any(|a| a == "serve" || a == "--serve");
 
@@ -320,6 +365,14 @@ fn run_serve_command(args: &[String], double_clicked: bool) -> ! {
             }
             "--no-browser" => {
                 explicit_no_browser = true;
+                i += 1;
+            }
+            "--tray" => {
+                explicit_tray = true;
+                i += 1;
+            }
+            "--no-tray" => {
+                explicit_no_tray = true;
                 i += 1;
             }
             "--pick-dir" => {
@@ -382,6 +435,16 @@ fn run_serve_command(args: &[String], double_clicked: bool) -> ! {
         false
     };
     let interactive_console = double_clicked || force_pick_dir || (!has_serve_keyword && !explicit_no_browser);
+    let has_explicit_dir = dir.is_some();
+
+    let static_web_dir = detect_bundled_web_dir();
+    let embedded_web_ready = has_embedded_web();
+    let has_offline_web = static_web_dir.is_some() || embedded_web_ready;
+
+    // 体验修复：在弹窗选目录之前先探测端口是否已启动，避免重复双击时白弹一次文件夹选择窗
+    if port != 0 && (double_clicked || (open_browser && !has_serve_keyword)) && is_port_already_listening(port) {
+        handle_already_running(port, has_offline_web, has_explicit_dir, open_browser, interactive_console);
+    }
 
     let save_root = if force_pick_dir {
         prompt_save_root_interactive().unwrap_or_else(empty_save_root_placeholder)
@@ -411,9 +474,6 @@ fn run_serve_command(args: &[String], double_clicked: bool) -> ! {
         }
     };
 
-    let static_web_dir = detect_bundled_web_dir();
-    let embedded_web_ready = has_embedded_web();
-    let has_offline_web = static_web_dir.is_some() || embedded_web_ready;
     if let Some(ref web_dir) = static_web_dir {
         eprintln!("已检测到随包离线工作台: {}（优先加载本地磁盘目录）", web_dir.display());
     } else if embedded_web_ready {
@@ -428,6 +488,73 @@ fn run_serve_command(args: &[String], double_clicked: bool) -> ! {
         extra_allowed_origins,
         static_web_dir,
     };
+
+    #[cfg(target_os = "windows")]
+    {
+        let hidden_console = tray::is_console_hidden();
+        let enable_tray = !explicit_no_tray
+            && (explicit_tray || double_clicked || open_browser || hidden_console)
+            && (explicit_tray || double_clicked || port != 0);
+        if enable_tray {
+            match start_bridge_server_background(config) {
+                Ok(handle) => {
+                    let handle = Arc::new(handle);
+                    let bound_port = handle.local_addr().port();
+                    let url = pick_workbench_url(bound_port, has_offline_web);
+                    if open_browser {
+                        eprintln!("正在打开工作台网页: {url}");
+                        open_browser_url(&url);
+                    }
+                    let hid_console = tray::hide_console_if_owned();
+                    let show_balloon = hid_console || hidden_console;
+                    let app_dir = env::current_exe()
+                        .ok()
+                        .and_then(|p| p.parent().map(Path::to_path_buf));
+                    let handle_wc = Arc::clone(&handle);
+                    let handle_pick = Arc::clone(&handle);
+                    let url_open = url.clone();
+                    let app_dir_open = app_dir.clone();
+                    tray::run_tray_loop(
+                        tray::TrayCallbacks {
+                            version: env!("CARGO_PKG_VERSION").to_string(),
+                            port: bound_port,
+                            app_dir,
+                            get_world_count: Arc::new(move || handle_wc.world_count()),
+                            open_web: Arc::new(move || open_browser_url(&url_open)),
+                            pick_save_dir: Arc::new(move || {
+                                let title = "请选择《幻兽帕鲁》存档目录（含 Level.sav 的世界文件夹或 SaveGames\\0）";
+                                let picked = try_windows_folder_dialog(title)?;
+                                let count = discover_world_count(&picked);
+                                if count > 0 {
+                                    let _ = handle_pick.set_save_root(picked.clone());
+                                    let _ = persist_saved_save_root(&picked);
+                                }
+                                Some(Ok(count))
+                            }),
+                            open_app_dir: Arc::new(move || {
+                                if let Some(ref d) = app_dir_open {
+                                    let _ = Command::new("explorer.exe").arg(d).spawn();
+                                }
+                            }),
+                        },
+                        show_balloon,
+                    );
+                    std::process::exit(0);
+                }
+                Err(e) => {
+                    if (double_clicked || (open_browser && !has_serve_keyword))
+                        && e.kind() == io::ErrorKind::AddrInUse
+                    {
+                        handle_already_running(port, has_offline_web, has_explicit_dir, open_browser, interactive_console);
+                    }
+                    eprintln!("本地伴侣微服务启动失败: {e}");
+                    pause_if_interactive(interactive_console);
+                    std::process::exit(1);
+                }
+            }
+        }
+    }
+
     if let Err(e) = run_bridge_server_blocking(config, move |addr| {
         if open_browser {
             let url = pick_workbench_url(addr.port(), has_offline_web);
@@ -438,11 +565,10 @@ fn run_serve_command(args: &[String], double_clicked: bool) -> ! {
             eprintln!("提示: 当前命令行模式未带 --open，不会自动弹浏览器。请手动访问 {url}（或加 --open 自动打开）。");
         }
     }) {
-        if double_clicked && e.kind() == io::ErrorKind::AddrInUse {
-            let url = pick_workbench_url(port, has_offline_web);
-            eprintln!("本机伴侣服务已在端口 {port} 运行中，直接为您打开工作台网页: {url}");
-            open_browser_url(&url);
-            std::process::exit(0);
+        if (double_clicked || (open_browser && !has_serve_keyword))
+            && e.kind() == io::ErrorKind::AddrInUse
+        {
+            handle_already_running(port, has_offline_web, has_explicit_dir, open_browser, interactive_console);
         }
         eprintln!("本地伴侣微服务启动失败: {e}");
         pause_if_interactive(interactive_console);

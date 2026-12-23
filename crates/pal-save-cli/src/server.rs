@@ -10,7 +10,7 @@ use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 use std::thread;
 #[cfg(test)]
 use std::thread::JoinHandle;
@@ -213,24 +213,49 @@ fn try_acquire_connection_slot(counter: &Arc<AtomicUsize>) -> Option<ConnectionS
     }
 }
 
-/// 探测可执行文件同级或上级目录的在线更新脚本（`scripts/update-workbench.ps1`）。
-pub fn detect_updater_script() -> Option<(PathBuf, PathBuf)> {
-    #[cfg(target_os = "windows")]
-    {
-        if let Ok(exe) = env::current_exe() {
-            if let Some(exe_dir) = exe.parent() {
-                let bundled = exe_dir.join("scripts").join("update-workbench.ps1");
-                if bundled.is_file() {
-                    return Some((exe_dir.to_path_buf(), bundled));
-                }
+#[cfg(target_os = "windows")]
+const EMBEDDED_UPDATER_PS1: &[u8] = include_bytes!("../../../scripts/update-workbench.ps1");
+
+#[cfg(target_os = "windows")]
+pub enum UpdaterScriptSource {
+    ExternalFile(PathBuf),
+    Embedded(&'static [u8]),
+}
+
+#[cfg(target_os = "windows")]
+fn stage_updater_script(source: &UpdaterScriptSource, dest: &Path) -> std::io::Result<()> {
+    match source {
+        UpdaterScriptSource::ExternalFile(src) => fs::copy(src, dest).map(|_| ()),
+        UpdaterScriptSource::Embedded(bytes) => {
+            if bytes.starts_with(&[0xEF, 0xBB, 0xBF]) {
+                fs::write(dest, bytes)
+            } else {
+                let mut buf = Vec::with_capacity(bytes.len() + 3);
+                buf.extend_from_slice(&[0xEF, 0xBB, 0xBF]);
+                buf.extend_from_slice(bytes);
+                fs::write(dest, buf)
             }
         }
-        None
     }
-    #[cfg(not(target_os = "windows"))]
-    {
-        None
+}
+
+/// 探测在线更新脚本：优先使用同级目录 `scripts/update-workbench.ps1`；
+/// 若玩家只单拖出 `palpagos-atlas.exe`（或从 `target/release/` 启动），自动回退到内置脚本。
+#[cfg(target_os = "windows")]
+pub fn detect_updater_script() -> Option<(PathBuf, UpdaterScriptSource)> {
+    let exe = env::current_exe().ok()?;
+    let exe_dir = exe.parent()?.to_path_buf();
+    let bundled = exe_dir.join("scripts").join("update-workbench.ps1");
+    if bundled.is_file() {
+        Some((exe_dir, UpdaterScriptSource::ExternalFile(bundled)))
+    } else {
+        Some((exe_dir, UpdaterScriptSource::Embedded(EMBEDDED_UPDATER_PS1)))
     }
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn detect_updater_script() -> Option<(PathBuf, ())> {
+    None
 }
 
 fn update_status_file_path(port: u16) -> PathBuf {
@@ -239,12 +264,56 @@ fn update_status_file_path(port: u16) -> PathBuf {
 
 struct BridgeRuntime {
     config: ServerConfig,
+    save_root: RwLock<PathBuf>,
     listen_port: u16,
     update_token: String,
     cache: Mutex<BridgeCache>,
     update_lock: Mutex<()>,
     manifest_fetch_lock: Mutex<()>,
     active_connections: Arc<AtomicUsize>,
+}
+
+impl BridgeRuntime {
+    fn current_save_root(&self) -> PathBuf {
+        self.save_root
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    fn set_save_root(&self, new_root: PathBuf) -> usize {
+        {
+            let mut guard = self.save_root.write().unwrap_or_else(|e| e.into_inner());
+            *guard = new_root.clone();
+        }
+        {
+            let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+            cache.parsed_by_world.clear();
+            cache.meta_by_stamp.clear();
+        }
+        discover_worlds(&new_root).len()
+    }
+}
+
+#[allow(dead_code)]
+pub struct RunningBridgeHandle {
+    addr: SocketAddr,
+    runtime: Arc<BridgeRuntime>,
+}
+
+#[allow(dead_code)]
+impl RunningBridgeHandle {
+    pub fn local_addr(&self) -> SocketAddr {
+        self.addr
+    }
+
+    pub fn world_count(&self) -> usize {
+        discover_worlds(&self.runtime.current_save_root()).len()
+    }
+
+    pub fn set_save_root(&self, new_root: PathBuf) -> usize {
+        self.runtime.set_save_root(new_root)
+    }
 }
 
 #[cfg(test)]
@@ -550,6 +619,7 @@ pub fn start_bridge_server(config: ServerConfig) -> std::io::Result<RunningBridg
     let shutdown = Arc::new(AtomicBool::new(false));
     let shutdown_loop = Arc::clone(&shutdown);
     let runtime = Arc::new(BridgeRuntime {
+        save_root: RwLock::new(config.save_root.clone()),
         config,
         listen_port: actual_addr.port(),
         update_token: generate_session_token(),
@@ -606,42 +676,24 @@ pub fn start_bridge_server(config: ServerConfig) -> std::io::Result<RunningBridg
     })
 }
 
-/// 阻塞运行只读本地伴侣微服务，直到进程被外部信号终止。
-pub fn run_bridge_server_blocking<F>(config: ServerConfig, on_ready: F) -> std::io::Result<()>
-where
-    F: FnOnce(SocketAddr),
-{
-    let bind_addr = SocketAddr::from(([127, 0, 0, 1], config.port));
-    let listener = TcpListener::bind(bind_addr)?;
-    let actual_addr = listener.local_addr()?;
-    let runtime = Arc::new(BridgeRuntime {
-        config: config.clone(),
-        listen_port: actual_addr.port(),
-        update_token: generate_session_token(),
-        cache: Mutex::new(BridgeCache::default()),
-        update_lock: Mutex::new(()),
-        manifest_fetch_lock: Mutex::new(()),
-        active_connections: Arc::new(AtomicUsize::new(0)),
-    });
-
-    let worlds = discover_worlds(&config.save_root);
+fn print_server_banner(actual_addr: SocketAddr, world_count: usize) {
     eprintln!("================================================================");
     eprintln!("《帕洛斯图志》本地只读伴侣微服务已启动（纯只读，绝不修改存档）");
     eprintln!("  监听地址: http://{actual_addr}（仅本机 127.0.0.1 可访问）");
-    if worlds.is_empty() {
+    if world_count == 0 {
         eprintln!("  存档状态: 当前未挂载有效世界存档（发现 0 个世界）");
         eprintln!("  解决提示: 1) 直接把包含 Level.sav 的世界文件夹拖进浏览器网页即可使用；");
-        eprintln!("            2) 如需实时跟进开服存档，请关闭本窗口后运行：");
+        eprintln!("            2) 如需实时跟进开服存档，可右击托盘图标选「重新选择存档目录…」或运行：");
         eprintln!("               palpagos-atlas.exe --dir \"<含 Level.sav 的世界文件夹或 SaveGames\\0>\"");
     } else {
-        eprintln!("  存档状态: 已挂载存档目录（发现 {} 个世界，路径已脱敏隐藏）", worlds.len());
+        eprintln!("  存档状态: 已挂载存档目录（发现 {world_count} 个世界，路径已脱敏隐藏）");
     }
     eprintln!("  只读接口: GET /api/health | /api/worlds | /api/status | /api/save");
-    eprintln!("  按 Ctrl+C 或关闭本窗口即可停止服务");
+    eprintln!("  退出方式: 右击任务栏右下角托盘图标选「退出」，或在本窗口按 Ctrl+C");
     eprintln!("================================================================");
+}
 
-    on_ready(actual_addr);
-
+fn accept_loop(listener: TcpListener, runtime: Arc<BridgeRuntime>) {
     for incoming in listener.incoming() {
         match incoming {
             Ok(mut stream) => {
@@ -670,6 +722,61 @@ where
             }
         }
     }
+}
+
+/// 在后台线程启动只读本地伴侣微服务（供 Windows 系统托盘主线程托管退出与热切存档目录）。
+#[allow(dead_code)]
+pub fn start_bridge_server_background(config: ServerConfig) -> std::io::Result<RunningBridgeHandle> {
+    let bind_addr = SocketAddr::from(([127, 0, 0, 1], config.port));
+    let listener = TcpListener::bind(bind_addr)?;
+    let actual_addr = listener.local_addr()?;
+    let runtime = Arc::new(BridgeRuntime {
+        save_root: RwLock::new(config.save_root.clone()),
+        config,
+        listen_port: actual_addr.port(),
+        update_token: generate_session_token(),
+        cache: Mutex::new(BridgeCache::default()),
+        update_lock: Mutex::new(()),
+        manifest_fetch_lock: Mutex::new(()),
+        active_connections: Arc::new(AtomicUsize::new(0)),
+    });
+
+    let world_count = discover_worlds(&runtime.current_save_root()).len();
+    print_server_banner(actual_addr, world_count);
+
+    let rt_loop = Arc::clone(&runtime);
+    thread::spawn(move || accept_loop(listener, rt_loop));
+
+    Ok(RunningBridgeHandle {
+        addr: actual_addr,
+        runtime,
+    })
+}
+
+/// 阻塞运行只读本地伴侣微服务，直到进程被外部信号终止。
+pub fn run_bridge_server_blocking<F>(config: ServerConfig, on_ready: F) -> std::io::Result<()>
+where
+    F: FnOnce(SocketAddr),
+{
+    let bind_addr = SocketAddr::from(([127, 0, 0, 1], config.port));
+    let listener = TcpListener::bind(bind_addr)?;
+    let actual_addr = listener.local_addr()?;
+    let runtime = Arc::new(BridgeRuntime {
+        save_root: RwLock::new(config.save_root.clone()),
+        config: config.clone(),
+        listen_port: actual_addr.port(),
+        update_token: generate_session_token(),
+        cache: Mutex::new(BridgeCache::default()),
+        update_lock: Mutex::new(()),
+        manifest_fetch_lock: Mutex::new(()),
+        active_connections: Arc::new(AtomicUsize::new(0)),
+    });
+
+    let worlds = discover_worlds(&runtime.current_save_root());
+    print_server_banner(actual_addr, worlds.len());
+
+    on_ready(actual_addr);
+    accept_loop(listener, runtime);
     Ok(())
 }
 
@@ -1306,7 +1413,7 @@ fn handle_embedded_static_file(
 }
 
 fn handle_health(stream: &mut TcpStream, rt: &BridgeRuntime, allowed_origin: Option<&str>) {
-    let worlds = discover_worlds(&rt.config.save_root);
+    let worlds = discover_worlds(&rt.current_save_root());
     let default_world_id = worlds.first().map(|w| w.world_id.as_str());
     write_json(
         stream,
@@ -1680,7 +1787,14 @@ fn handle_update_apply(
         now_unix_ms()
     ));
 
-    if let Err(e) = fs::copy(&script_src, &temp_script) {
+    #[cfg(target_os = "windows")]
+    let stage_result = stage_updater_script(&script_src, &temp_script);
+    #[cfg(not(target_os = "windows"))]
+    let stage_result: std::io::Result<()> = Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "unsupported platform",
+    ));
+    if let Err(e) = stage_result {
         write_json(
             stream,
             &ResponseOptions {
@@ -1744,7 +1858,7 @@ fn handle_update_apply(
         .arg("-CurrentBridgeVersion")
         .arg(env!("CARGO_PKG_VERSION"))
         .arg("-SaveDir")
-        .arg(&rt.config.save_root);
+        .arg(rt.current_save_root());
         if force {
             cmd.arg("-Force");
         }
@@ -1827,7 +1941,7 @@ fn handle_update_apply(
 }
 
 fn handle_worlds(stream: &mut TcpStream, rt: &BridgeRuntime, allowed_origin: Option<&str>) {
-    let worlds = discover_worlds(&rt.config.save_root);
+    let worlds = discover_worlds(&rt.current_save_root());
     let default_world_id = worlds.first().map(|w| w.world_id.as_str());
 
     let mut items = Vec::with_capacity(worlds.len());
@@ -1893,7 +2007,7 @@ fn handle_status(
     req: &HttpRequest,
     allowed_origin: Option<&str>,
 ) {
-    let worlds = discover_worlds(&rt.config.save_root);
+    let worlds = discover_worlds(&rt.current_save_root());
     let requested = req.query.get("world").map(String::as_str);
     let world = match select_world(&worlds, requested) {
         Ok(w) => w,
@@ -1955,7 +2069,7 @@ fn handle_save(
     req: &HttpRequest,
     allowed_origin: Option<&str>,
 ) {
-    let worlds = discover_worlds(&rt.config.save_root);
+    let worlds = discover_worlds(&rt.current_save_root());
     let requested = req.query.get("world").map(String::as_str);
     let world = match select_world(&worlds, requested) {
         Ok(w) => w,
@@ -2914,5 +3028,25 @@ mod tests {
         );
 
         let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn test_embedded_updater_script_has_utf8_bom_and_stages() {
+        assert!(
+            EMBEDDED_UPDATER_PS1.starts_with(&[0xEF, 0xBB, 0xBF]),
+            "内置 update-workbench.ps1 必须带 UTF-8 BOM 以兼容 PowerShell 5.1"
+        );
+        let (_, src) = detect_updater_script().expect("Windows 应始终提供内置更新脚本");
+        let tmp = env::temp_dir().join(format!(
+            "pal_embedded_updater_test_{}_{}.ps1",
+            std::process::id(),
+            now_unix_ms()
+        ));
+        stage_updater_script(&src, &tmp).expect("应成功释放更新脚本");
+        let written = fs::read(&tmp).expect("read staged script");
+        assert!(written.starts_with(&[0xEF, 0xBB, 0xBF]));
+        assert!(written.len() > 20_000);
+        let _ = fs::remove_file(&tmp);
     }
 }

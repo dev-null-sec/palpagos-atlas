@@ -1,21 +1,27 @@
 {
-  "version": "1.0.5",
-  "tag": "v1.0.5",
+  "version": "1.0.6",
+  "tag": "v1.0.6",
   "releasedAt": "2026-12-24",
-  "minCliVersion": "1.0.5",
-  "title": "开服（PalServer）存档自动探测、找不到弹窗选择与 --dir 参数全面容错",
+  "minCliVersion": "1.0.6",
+  "title": "Windows 系统托盘常驻、内置更新脚本（单拖 exe 也能更新）与重复启动体验优化",
   "highlights": [
-    "自动探测 Steam PalServer 独立开服存档：双击 palpagos-atlas.exe 除单机默认目录外，会自动读取 Steam libraryfolders.vdf 与程序周边目录探测 PalServer\\Pal\\Saved\\SaveGames\\0；多个目录并存时优先选择真正含有 Level.sav 的目录（避免单机空目录遮蔽开服存档），扫描深度扩展至 5 层并跳过 Content/Logs 等无关大目录。",
-    "找不到存档不再直接退出：双击未探测到有效世界时，自动弹出置顶 Windows 文件夹选择窗口（同时支持把文件夹直接拖进黑框窗口），选一次后记住到程序同级 save-root.txt（自动更新时保留，删掉即可重选）；取消或跳过也会照常打开离线工作台。",
-    "根治 --dir 命令行与快捷方式体验：不用再手加 serve 或 --open，执行 palpagos-atlas.exe --dir \"路径\" 直接启动工作台并弹浏览器；自动兼容中文全角横线（－－dir）、--dir=路径、忘打空格与误指到 Level.sav 文件的情况；修复挂载 0 个世界时前端轮询报 404 的问题。"
+    "新增 Windows 任务栏系统托盘常驻（零黑框打扰）：双击启动或在线热重启后自动在任务栏右下角驻留品牌图标（Win11 可能在 ^ 折叠区），左键打开工作台网页，右键可查看端口与世界数、「重新选择存档目录…」（免重启热切换并记住）、「打开程序所在目录」或一键干净「退出《帕洛斯图志》」。",
+    "更新脚本内置进主程序并修复误导文案：即使只单拖出 palpagos-atlas.exe（旁边没有 scripts/update-workbench.ps1），也能自动释放带 UTF-8 BOM 的内置脚本完成在线更新；弹窗与检查更新提示条同步按真实更新能力提示，不再误报「为早期版本」。",
+    "优化重复启动体验：重复双击时在弹选目录窗前先检测 17865 端口是否已在运行，避免重复弹窗；带 --dir 快捷方式重复启动时也会友好打开现有网页并提示如何在托盘中切换目录或并行指定 --port 17866。"
   ],
-  "githubReleaseUrl": "https://github.com/dev-null-sec/palpagos-atlas/releases/tag/v1.0.5",
-  "cnbReleaseUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/releases/tag/v1.0.5",
-  "githubZipUrl": "https://github.com/dev-null-sec/palpagos-atlas/releases/download/v1.0.5/palpagos-atlas-v1.0.5-windows-x64.zip",
-  "cnbZipUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/releases/download/v1.0.5/palpagos-atlas-v1.0.5-windows-x64.zip",
+  "githubReleaseUrl": "https://github.com/dev-null-sec/palpagos-atlas/releases/tag/v1.0.6",
+  "cnbReleaseUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/releases/tag/v1.0.6",
+  "githubZipUrl": "https://github.com/dev-null-sec/palpagos-atlas/releases/download/v1.0.6/palpagos-atlas-v1.0.6-windows-x64.zip",
+  "cnbZipUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/releases/download/v1.0.6/palpagos-atlas-v1.0.6-windows-x64.zip",
   "cnbUpdateManifestUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/git/raw/update-feed/latest/update-manifest.json",
   "githubUpdateManifestUrl": "https://raw.githubusercontent.com/dev-null-sec/palpagos-atlas/update-feed/latest/update-manifest.json",
   "history": [
+    {
+      "version": "1.0.6",
+      "date": "2026-12-24",
+      "title": "Windows 系统托盘常驻、内置更新脚本（单拖 exe 也能更新）与重复启动体验优化",
+      "summary": "新增原生 Win32 任务栏系统托盘（双击/热重启后常驻，支持左键打开网页、右键热切存档目录/打开目录/干净退出，自动隐藏独立黑框）；将 scripts/update-workbench.ps1 内置进主程序并修复缺脚本时的误导提示文案；前置端口占用检测，修复重复双击白弹选目录窗与带 --dir 重复启动报错的问题。"
+    },
     {
       "version": "1.0.5",
       "date": "2026-12-24",

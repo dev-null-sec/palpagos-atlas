@@ -11,7 +11,7 @@ Open your local world save folder (with live auto-refresh on Windows) to plan br
 
 <p>
   <a href="https://github.com/dev-null-sec/palpagos-atlas/releases/latest">
-    <img src="https://img.shields.io/badge/Release-v1.0.5-C9A45C?style=flat-square" alt="Release v1.0.5" />
+    <img src="https://img.shields.io/badge/Release-v1.0.6-C9A45C?style=flat-square" alt="Release v1.0.6" />
   </a>
   <img src="https://img.shields.io/badge/Platforms-Win%20%C2%B7%20Mac%20%C2%B7%20Linux-0EA5E9?style=flat-square" alt="Platforms" />
   <img src="https://img.shields.io/badge/Palworld-1.0%20%2F%201.1-2DD4BF?style=flat-square" alt="Palworld 1.0 / 1.1" />
@@ -89,7 +89,7 @@ Open your local world save folder (with live auto-refresh on Windows) to plan br
 
 ### Option B: Windows Portable Bundle (Offline UI + Auto-Refresh)
 1. Download and extract the latest `.zip` from **[GitHub Releases](https://github.com/dev-null-sec/palpagos-atlas/releases/latest)** (or **[CNB Mirror](https://cnb.cool/dev-null-sec/palpagos-atlas/-/releases)**).
-2. Double-click **`palpagos-atlas.exe`** to auto-detect both Steam client saves and Steam `PalServer` dedicated server saves (if not found, a folder picker pops up and saves your choice to `save-root.txt`) and open the workbench; the page refreshes automatically whenever the game saves.
+2. Double-click **`palpagos-atlas.exe`** to auto-detect both Steam client saves and Steam `PalServer` dedicated server saves (if not found, a folder picker pops up and saves your choice to `save-root.txt`) and open the workbench; the app docks in your taskbar system tray (check `^` on Windows 11) so you can left-click to open or right-click to switch save folders and exit cleanly.
 3. To pass a custom server save path explicitly, open `cmd` in the folder and run `palpagos-atlas.exe --dir "D:\path\Pal\Saved\SaveGames\0"` (opens the browser automatically; avoid a trailing `\` before the closing quote).
 3. When updates arrive, click the version badge in the top-left and choose **Online Update** to download only what changed (UI/data patches are under 1 MB and reload without restarting the app; older builds fall back cleanly to the full zip once).
 

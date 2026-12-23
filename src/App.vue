@@ -86,7 +86,7 @@ import {
   type NavTabId,
 } from '@/utils/navigation-history';
 
-const APP_VERSION = '1.0.5';
+const APP_VERSION = '1.0.6';
 const REMOTE_VERSION_ENDPOINTS: Array<{ label: string; url: string }> = [
   { label: '本地清单', url: './version.json' },
   { label: 'GitHub Pages', url: 'https://dev-null-sec.github.io/palpagos-atlas/version.json' },
@@ -1016,10 +1016,15 @@ async function checkRemoteVersion(preferRemote = false) {
     if (preferRemote) {
       const latestVer = remoteManifest.value?.version ?? APP_VERSION;
       if (hasAppUpdate.value || hasCliUpdate.value) {
+        const canSelfUpdate = bridgeConnected.value && bridgeSupportsSelfUpdate.value;
         toast.info(
           isZh.value
-            ? `发现新版本 v${latestVer}，可直接在弹窗内一键更新或下载便携包`
-            : `Update v${latestVer} available—update directly in the dialog or download the portable zip`,
+            ? canSelfUpdate
+              ? `发现新版本 v${latestVer}，可直接在弹窗内一键更新`
+              : `发现新版本 v${latestVer}，请在弹窗内下载最新便携包`
+            : canSelfUpdate
+              ? `Update v${latestVer} available—click Update Now inside the dialog`
+              : `Update v${latestVer} available—download the latest portable zip from the dialog`,
           4200
         );
       } else if (remoteSourceHit) {
