@@ -4,6 +4,14 @@ import { normalizeParsedContract } from './wasm-save-parser.ts';
 
 export const DEFAULT_LOCAL_BRIDGE_URL = 'http://127.0.0.1:17865';
 
+export type SaveRootSource =
+  | 'env'
+  | 'saved_config'
+  | 'singleplayer'
+  | 'pal_server'
+  | 'custom'
+  | 'unmounted';
+
 export interface LocalBridgeHealth {
   ok: boolean;
   service: string;
@@ -11,11 +19,56 @@ export interface LocalBridgeHealth {
   mode: 'read-only';
   offlineWeb?: boolean;
   supportsSelfUpdate?: boolean;
+  supportsSaveRootConfig?: boolean;
+  saveRootMounted?: boolean;
+  saveRootSource?: SaveRootSource;
+  saveRootDisplay?: string | null;
   port?: number;
   pid?: number;
   updateToken?: string;
   worldCount: number;
   defaultWorldId: string | null;
+}
+
+export interface LocalBridgeSaveRootCandidate {
+  id: string;
+  source: SaveRootSource;
+  displayPath: string;
+  worldCount: number;
+  isCurrent: boolean;
+}
+
+export interface LocalBridgeSaveRootInfo {
+  ok: boolean;
+  mounted: boolean;
+  displayPath: string | null;
+  source: SaveRootSource;
+  worldCount: number;
+  canBrowseFolder: boolean;
+  candidates: LocalBridgeSaveRootCandidate[];
+}
+
+export interface SetBridgeSaveRootResult {
+  ok: boolean;
+  applied: boolean;
+  displayPath: string;
+  source: SaveRootSource;
+  worldCount: number;
+  defaultWorldId: string | null;
+  worlds: LocalBridgeWorldSummary[];
+}
+
+export interface PickBridgeSaveRootResult {
+  ok: boolean;
+  cancelled: boolean;
+  applied: boolean;
+  error?: string;
+  message?: string;
+  displayPath?: string;
+  source?: SaveRootSource;
+  worldCount?: number;
+  defaultWorldId?: string | null;
+  worlds?: LocalBridgeWorldSummary[];
 }
 
 export type LocalBridgeUpdateStage =
@@ -200,6 +253,12 @@ export async function probeLocalBridge(
         mode: 'read-only',
         offlineWeb: Boolean(data.offlineWeb),
         supportsSelfUpdate: Boolean(data.supportsSelfUpdate),
+        supportsSaveRootConfig: Boolean(data.supportsSaveRootConfig),
+        saveRootMounted:
+          typeof data.saveRootMounted === 'boolean' ? data.saveRootMounted : undefined,
+        saveRootSource: data.saveRootSource as SaveRootSource | undefined,
+        saveRootDisplay:
+          typeof data.saveRootDisplay === 'string' ? data.saveRootDisplay : null,
         port: typeof data.port === 'number' ? data.port : undefined,
         pid: typeof data.pid === 'number' ? data.pid : undefined,
         updateToken,
@@ -316,6 +375,117 @@ export async function triggerBridgeOnlineUpdate(options: {
   }
 }
 
+async function sendAuthenticatedBridgePost<T>(options: {
+  baseUrl?: string;
+  endpoint: string;
+  action: string;
+  body?: Record<string, unknown>;
+  timeoutMs?: number;
+}): Promise<T> {
+  const root = normalizeBaseUrl(options.baseUrl);
+  const timeoutMs = options.timeoutMs ?? 8000;
+
+  const sendOnce = async (token?: string): Promise<T> =>
+    withTimeout(timeoutMs, async (signal) => {
+      const headers: Record<string, string> = {
+        'X-Pal-Bridge-Action': options.action,
+      };
+      if (token) {
+        headers['X-Pal-Update-Token'] = token;
+      }
+      let payload: string | undefined;
+      if (options.body !== undefined) {
+        headers['Content-Type'] = 'application/json';
+        payload = JSON.stringify(options.body);
+      }
+      const resp = await fetchNoStore(
+        `${root}${options.endpoint}`,
+        { method: 'POST', headers, body: payload },
+        signal
+      );
+      if (!resp.ok) {
+        throw await parseErrorResponse(resp);
+      }
+      return (await resp.json()) as T;
+    });
+
+  let token = bridgeUpdateTokens.get(root);
+  if (!token) {
+    const health = await probeLocalBridge(root, Math.min(timeoutMs, 2500));
+    token = health?.updateToken ?? bridgeUpdateTokens.get(root);
+  }
+
+  try {
+    return await sendOnce(token);
+  } catch (err) {
+    if (err instanceof LocalBridgeError && err.code === 'UPDATE_TOKEN_INVALID') {
+      bridgeUpdateTokens.delete(root);
+      const refreshed = await probeLocalBridge(root, Math.min(timeoutMs, 2500));
+      const freshToken = refreshed?.updateToken ?? bridgeUpdateTokens.get(root);
+      if (freshToken && freshToken !== token) {
+        return sendOnce(freshToken);
+      }
+    }
+    throw err;
+  }
+}
+
+/**
+ * 查询本机伴侣当前挂载的脱敏存档目录与本机自动发现的所有候选目录（单机 / PalServer 开服等）。
+ */
+export async function fetchBridgeSaveRoot(
+  baseUrl?: string,
+  timeoutMs = 3500
+): Promise<LocalBridgeSaveRootInfo> {
+  const root = normalizeBaseUrl(baseUrl);
+  return withTimeout(timeoutMs, async (signal) => {
+    const resp = await fetchNoStore(`${root}/api/save-root`, { method: 'GET' }, signal);
+    if (!resp.ok) {
+      throw await parseErrorResponse(resp);
+    }
+    return (await resp.json()) as LocalBridgeSaveRootInfo;
+  });
+}
+
+/**
+ * 热切换本机伴侣监听的存档目录（支持手动路径或候选目录 ID），立即生效并持久化到 save-root.txt。
+ */
+export async function setBridgeSaveRoot(options: {
+  path?: string;
+  candidateId?: string;
+  baseUrl?: string;
+  timeoutMs?: number;
+}): Promise<SetBridgeSaveRootResult> {
+  const body: Record<string, unknown> = {};
+  if (options.candidateId) {
+    body.candidateId = options.candidateId;
+  } else {
+    body.path = options.path ?? '';
+  }
+  return sendAuthenticatedBridgePost<SetBridgeSaveRootResult>({
+    baseUrl: options.baseUrl,
+    endpoint: '/api/save-root',
+    action: 'set-save-root',
+    body,
+    timeoutMs: options.timeoutMs ?? 12000,
+  });
+}
+
+/**
+ * 唤起本机现代 Windows 资源管理器文件夹选择框（带地址栏），选完自动热切并记住。
+ */
+export async function pickBridgeSaveRoot(options: {
+  baseUrl?: string;
+  timeoutMs?: number;
+} = {}): Promise<PickBridgeSaveRootResult> {
+  return sendAuthenticatedBridgePost<PickBridgeSaveRootResult>({
+    baseUrl: options.baseUrl,
+    endpoint: '/api/save-root/pick',
+    action: 'pick-save-root',
+    timeoutMs: options.timeoutMs ?? 5 * 60 * 1000,
+  });
+}
+
 /**
  * 获取本地伴侣自动发现的脱敏世界列表（不含用户名、SteamID 或磁盘绝对路径）。
  */
@@ -414,6 +584,7 @@ export interface LocalBridgeWatcherOptions {
     contract: ParsedSaveContract;
   }) => void;
   onStatusChange?: (connected: boolean, detail?: string) => void;
+  onWorldsChanged?: () => void;
 }
 
 /**
@@ -428,6 +599,7 @@ export class LocalBridgeWatcher {
   private readonly getSpeciesList?: () => PalSpecies[] | undefined;
   private readonly onSaveUpdate: LocalBridgeWatcherOptions['onSaveUpdate'];
   private readonly onStatusChange?: LocalBridgeWatcherOptions['onStatusChange'];
+  private readonly onWorldsChanged?: LocalBridgeWatcherOptions['onWorldsChanged'];
 
   private worldId?: string;
   private lastFingerprint = '';
@@ -446,6 +618,7 @@ export class LocalBridgeWatcher {
     this.getSpeciesList = options.getSpeciesList;
     this.onSaveUpdate = options.onSaveUpdate;
     this.onStatusChange = options.onStatusChange;
+    this.onWorldsChanged = options.onWorldsChanged;
   }
 
   start(): void {
@@ -525,6 +698,17 @@ export class LocalBridgeWatcher {
       }
       return false;
     } catch (err) {
+      if (
+        this.running &&
+        currentSeq === this.seq &&
+        err instanceof LocalBridgeError &&
+        (err.code === 'WORLD_NOT_FOUND' || err.code === 'NO_SAVES_FOUND')
+      ) {
+        // 本机目录通过托盘或其它窗口热切换时，自动通知上层重新拉取世界列表而不是误报断连
+        this.lastFingerprint = '';
+        this.onWorldsChanged?.();
+        return false;
+      }
       if (this.running && currentSeq === this.seq && this.connected) {
         this.connected = false;
         this.onStatusChange?.(false, err instanceof Error ? err.message : String(err));

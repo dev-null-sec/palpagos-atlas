@@ -1,3 +1,4 @@
+use crate::folder_picker::{pick_folder_modern, FolderPickOutcome};
 use pal_save_core::{parse_save_bundle, LoadedSaveParts, PlayerSavInput, SaveBundleInput};
 use serde_json::{json, Value};
 use std::collections::hash_map::RandomState;
@@ -9,14 +10,12 @@ use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::thread;
 #[cfg(test)]
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-#[cfg(test)]
-use std::sync::atomic::AtomicBool;
 #[cfg(target_os = "windows")]
 use std::os::windows::process::CommandExt;
 
@@ -44,12 +43,15 @@ const CREATE_NEW_PROCESS_GROUP: u32 = 0x00000200;
 const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x01000000;
 const UPDATE_CSRF_HEADER: &str = "x-pal-update-action";
 const UPDATE_TOKEN_HEADER: &str = "x-pal-update-token";
+const BRIDGE_ACTION_HEADER: &str = "x-pal-bridge-action";
 
 pub const DEFAULT_BRIDGE_PORT: u16 = 17865;
 const MAX_REQUEST_HEADER_BYTES: usize = 16 * 1024;
+const MAX_REQUEST_BODY_BYTES: usize = 16 * 1024;
 const MAX_CONCURRENT_CONNECTIONS: usize = 32;
 const MAX_CACHED_WORLDS: usize = 4;
 const MAX_CACHED_META: usize = 64;
+const MAX_SCAN_DIRS: usize = 1500;
 const MANIFEST_CACHE_TTL_SECS: u64 = 60;
 const PARSE_RETRY_ATTEMPTS: usize = 3;
 const PARSE_RETRY_DELAY_MS: u64 = 150;
@@ -57,9 +59,41 @@ const PARSE_RETRY_DELAY_MS: u64 = 150;
 const DEFAULT_ALLOWED_HTTPS_ORIGINS: &[&str] = &["https://dev-null-sec.github.io"];
 pub const SAVE_ROOT_CONFIG_FILE: &str = "save-root.txt";
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SaveRootSource {
+    Env,
+    SavedConfig,
+    Singleplayer,
+    PalServer,
+    Custom,
+    Unmounted,
+}
+
+impl SaveRootSource {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            SaveRootSource::Env => "env",
+            SaveRootSource::SavedConfig => "saved_config",
+            SaveRootSource::Singleplayer => "singleplayer",
+            SaveRootSource::PalServer => "pal_server",
+            SaveRootSource::Custom => "custom",
+            SaveRootSource::Unmounted => "unmounted",
+        }
+    }
+}
+
+pub fn empty_save_root_placeholder() -> PathBuf {
+    env::temp_dir().join("palpagos-atlas-no-save-mounted")
+}
+
+pub fn is_empty_save_root_placeholder(path: &Path) -> bool {
+    path == empty_save_root_placeholder()
+}
+
 #[derive(Debug, Clone)]
 pub struct ServerConfig {
     pub save_root: PathBuf,
+    pub save_root_source: SaveRootSource,
     pub port: u16,
     pub extra_allowed_origins: Vec<String>,
     /// 随包附带的离线静态前端目录（`web/` 或 `dist/`），存在时由 `http://127.0.0.1:<port>/` 直接托管，国内无梯子也能秒开。
@@ -264,12 +298,13 @@ fn update_status_file_path(port: u16) -> PathBuf {
 
 struct BridgeRuntime {
     config: ServerConfig,
-    save_root: RwLock<PathBuf>,
+    save_root: RwLock<(PathBuf, SaveRootSource)>,
     listen_port: u16,
     update_token: String,
     cache: Mutex<BridgeCache>,
     update_lock: Mutex<()>,
     manifest_fetch_lock: Mutex<()>,
+    picker_busy: AtomicBool,
     active_connections: Arc<AtomicUsize>,
 }
 
@@ -278,20 +313,28 @@ impl BridgeRuntime {
         self.save_root
             .read()
             .unwrap_or_else(|e| e.into_inner())
+            .0
             .clone()
     }
 
-    fn set_save_root(&self, new_root: PathBuf) -> usize {
+    fn current_save_root_with_source(&self) -> (PathBuf, SaveRootSource) {
+        self.save_root
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    fn set_save_root_with_source(&self, new_root: PathBuf, source: SaveRootSource) -> Vec<DiscoveredWorld> {
         {
             let mut guard = self.save_root.write().unwrap_or_else(|e| e.into_inner());
-            *guard = new_root.clone();
+            *guard = (new_root.clone(), source);
         }
         {
             let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
             cache.parsed_by_world.clear();
             cache.meta_by_stamp.clear();
         }
-        discover_worlds(&new_root).len()
+        discover_worlds(&new_root)
     }
 }
 
@@ -307,12 +350,18 @@ impl RunningBridgeHandle {
         self.addr
     }
 
+    pub fn current_save_root(&self) -> PathBuf {
+        self.runtime.current_save_root()
+    }
+
     pub fn world_count(&self) -> usize {
         discover_worlds(&self.runtime.current_save_root()).len()
     }
 
     pub fn set_save_root(&self, new_root: PathBuf) -> usize {
-        self.runtime.set_save_root(new_root)
+        self.runtime
+            .set_save_root_with_source(new_root, SaveRootSource::Custom)
+            .len()
     }
 }
 
@@ -349,6 +398,38 @@ impl Drop for RunningBridgeServer {
     }
 }
 
+fn expand_leading_env_vars(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if !trimmed.starts_with('%') {
+        return trimmed.to_string();
+    }
+    let Some(end_idx) = trimmed[1..].find('%') else {
+        return trimmed.to_string();
+    };
+    let var_name = &trimmed[1..1 + end_idx];
+    let rest = &trimmed[2 + end_idx..];
+    let allowed = [
+        "LOCALAPPDATA",
+        "APPDATA",
+        "USERPROFILE",
+        "PROGRAMFILES",
+        "PROGRAMFILES(X86)",
+    ];
+    let Some(matched_key) = allowed
+        .iter()
+        .find(|k| k.eq_ignore_ascii_case(var_name))
+    else {
+        return trimmed.to_string();
+    };
+    let val = env::var(matched_key)
+        .or_else(|_| env::var(var_name))
+        .ok();
+    match val {
+        Some(v) if !v.is_empty() => format!("{}{}", v.trim_end_matches(['\\', '/']), rest),
+        _ => trimmed.to_string(),
+    }
+}
+
 fn clean_path_text(raw: &str) -> String {
     let mut s = raw.trim().trim_start_matches('\u{FEFF}').trim().to_string();
     loop {
@@ -360,6 +441,7 @@ fn clean_path_text(raw: &str) -> String {
         }
         s = trimmed.to_string();
     }
+    s = expand_leading_env_vars(&s);
     let is_drive_root = s.len() == 3
         && s.as_bytes()[0].is_ascii_alphabetic()
         && s.as_bytes()[1] == b':'
@@ -377,7 +459,8 @@ fn clean_path_text(raw: &str) -> String {
     s
 }
 
-/// 规整用户粘贴/拖入的存档路径：去 BOM/外层引号/多余尾斜杠，若误指到 `Level.sav` 则自动上退到世界目录。
+/// 规整用户粘贴/拖入的存档路径：去 BOM/外层引号/多余尾斜杠、展开 `%LOCALAPPDATA%` 等常用环境变量；
+/// 若误指到 `Level.sav` 或 `Players` 子目录，则自动上退到世界目录。
 pub fn normalize_user_save_path(raw: &str) -> PathBuf {
     let cleaned = clean_path_text(raw);
     let path = PathBuf::from(&cleaned);
@@ -402,8 +485,132 @@ pub fn normalize_user_save_path(raw: &str) -> PathBuf {
                 return parent.to_path_buf();
             }
         }
+    } else if path.is_dir() {
+        let dir_name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .map(|n| n.to_ascii_lowercase())
+            .unwrap_or_default();
+        if dir_name == "players" {
+            if let Some(world_dir) = path.parent() {
+                if world_dir.join("Level.sav").is_file() {
+                    return world_dir.to_path_buf();
+                }
+            }
+        }
     }
     path
+}
+
+/// 隐私脱敏展示路径：自动隐藏 Windows 用户名（`Users\***`）与 17 位 SteamID 目录，避免截图或录屏泄露隐私。
+pub fn mask_path_for_display(path: &Path) -> String {
+    let raw = path.to_string_lossy();
+    let sep = if raw.contains('\\') || cfg!(target_os = "windows") {
+        '\\'
+    } else {
+        '/'
+    };
+    let is_unc = raw.starts_with(r"\\");
+    let has_leading_slash = !is_unc && raw.starts_with('/');
+    let trimmed = if is_unc {
+        raw.trim_start_matches('\\')
+    } else if has_leading_slash {
+        raw.trim_start_matches('/')
+    } else {
+        raw.as_ref()
+    };
+    let parts: Vec<&str> = trimmed
+        .split(['\\', '/'])
+        .filter(|s| !s.is_empty())
+        .collect();
+    if parts.is_empty() {
+        return raw.into_owned();
+    }
+
+    let mut masked: Vec<String> = Vec::with_capacity(parts.len());
+    let mut prev_lower = String::new();
+    for (idx, seg) in parts.iter().enumerate() {
+        let cur_lower = seg.to_ascii_lowercase();
+        let should_mask_user = matches!(prev_lower.as_str(), "users" | "home")
+            && !matches!(cur_lower.as_str(), "public" | "default" | "shared");
+        let should_mask_steamid = prev_lower == "savegames"
+            && seg.len() >= 10
+            && seg.bytes().all(|b| b.is_ascii_digit());
+        if idx > 0 && (should_mask_user || should_mask_steamid) {
+            masked.push("***".to_string());
+        } else {
+            masked.push((*seg).to_string());
+        }
+        prev_lower = cur_lower;
+    }
+
+    let joined = masked.join(&sep.to_string());
+    if is_unc {
+        format!(r"\\{joined}")
+    } else if has_leading_slash {
+        format!("/{joined}")
+    } else if joined.len() == 2 && joined.as_bytes()[1] == b':' {
+        format!("{joined}\\")
+    } else {
+        joined
+    }
+}
+
+/// 安全校验用户输入的存档根目录：阻止空路径、盘符根目录与系统关键目录，避免误扫描整个磁盘。
+pub fn validate_save_root_path(path: &Path) -> Result<(), (&'static str, String)> {
+    let raw = path.to_string_lossy();
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(("EMPTY_PATH", "请先输入或选择存档目录路径。".to_string()));
+    }
+
+    // 禁止裸盘符根目录（如 C:\ / D:\）与 POSIX 根目录 /
+    let norm_lower = trimmed.replace('/', "\\").to_ascii_lowercase();
+    let is_win_drive_root = (norm_lower.len() == 2 && norm_lower.as_bytes()[1] == b':')
+        || (norm_lower.len() == 3
+            && norm_lower.as_bytes()[0].is_ascii_alphabetic()
+            && norm_lower.as_bytes()[1] == b':'
+            && norm_lower.as_bytes()[2] == b'\\');
+    if is_win_drive_root || norm_lower == "\\" || trimmed == "/" {
+        return Err((
+            "UNSAFE_ROOT_PATH",
+            "请不要直接填写整个盘符根目录（例如 C:\\ 或 D:\\），请具体到 PalServer、SaveGames\\0 或含 Level.sav 的世界文件夹。".to_string(),
+        ));
+    }
+
+    let trimmed_no_slash = norm_lower.trim_end_matches('\\');
+    let forbidden_sys_roots = [
+        "\\windows",
+        "\\program files",
+        "\\program files (x86)",
+        "\\users",
+        "\\programdata",
+    ];
+    if trimmed_no_slash.len() > 2
+        && trimmed_no_slash.as_bytes()[1] == b':'
+        && forbidden_sys_roots
+            .iter()
+            .any(|suffix| &trimmed_no_slash[2..] == *suffix)
+    {
+        return Err((
+            "UNSAFE_ROOT_PATH",
+            "该目录范围过大，请进一步选到 PalServer、SaveGames\\0 或包含 Level.sav 的具体世界目录。".to_string(),
+        ));
+    }
+
+    if !path.exists() {
+        return Err((
+            "PATH_NOT_FOUND",
+            "本机找不到该路径。请确认路径拼写正确且本电脑可直接访问（若服务器部署在远程云主机，请将存档同步/挂载到本机，或在云主机桌面运行本工具）。".to_string(),
+        ));
+    }
+    if !path.is_dir() {
+        return Err((
+            "NOT_A_DIRECTORY",
+            "所填路径是普通文件而非文件夹，请选择包含 Level.sav 的世界文件夹或 SaveGames\\0 目录。".to_string(),
+        ));
+    }
+    Ok(())
 }
 
 fn saved_root_config_path() -> Option<PathBuf> {
@@ -525,6 +732,28 @@ fn collect_pal_server_candidates(base_candidates: &mut Vec<PathBuf>) {
             }
         }
     }
+
+    // 3) 探测常见独立 SteamCMD / 一键开服工具固定根目录（轻量 exists 探测，不递归扫盘）
+    #[cfg(target_os = "windows")]
+    {
+        for drive in ['C', 'D', 'E', 'F', 'G'] {
+            let root = PathBuf::from(format!("{drive}:\\"));
+            if !root.is_dir() {
+                continue;
+            }
+            for rel in [
+                r"PalServer\Pal\Saved\SaveGames\0",
+                r"PalworldServer\Pal\Saved\SaveGames\0",
+                r"steamcmd\steamapps\common\PalServer\Pal\Saved\SaveGames\0",
+                r"SteamCMD\steamapps\common\PalServer\Pal\Saved\SaveGames\0",
+            ] {
+                let cand = root.join(rel);
+                if cand.is_dir() && !base_candidates.contains(&cand) {
+                    base_candidates.push(cand);
+                }
+            }
+        }
+    }
 }
 
 /// 在多个候选目录中优先返回首个确实包含 `Level.sav` 的目录；若都不含世界则退回首个存在的目录。
@@ -545,14 +774,90 @@ pub fn pick_best_save_root(candidates: &[PathBuf]) -> Option<PathBuf> {
 }
 
 #[derive(Debug, Clone)]
+pub struct SaveRootCandidate {
+    pub id: String,
+    pub path: PathBuf,
+    pub source: SaveRootSource,
+    pub world_count: usize,
+}
+
+fn canonical_dedup_key(path: &Path) -> String {
+    let resolved = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let s = resolved.to_string_lossy().replace('/', "\\");
+    let stripped = s.strip_prefix(r"\\?\").unwrap_or(&s);
+    stripped.trim_end_matches('\\').to_ascii_lowercase()
+}
+
+/// 枚举本机同时存在且含有效世界存档的所有候选目录（支持单机与开服双修玩家一键切换，不再互相遮蔽）。
+pub fn discover_candidate_save_roots() -> Vec<SaveRootCandidate> {
+    let mut raw_list: Vec<(PathBuf, SaveRootSource)> = Vec::new();
+    if let Ok(explicit) = env::var("PALPAGOS_SAVE_ROOT") {
+        let p = normalize_user_save_path(&explicit);
+        if p.is_dir() {
+            raw_list.push((p, SaveRootSource::Env));
+        }
+    }
+    if let Some(saved) = load_saved_save_root() {
+        raw_list.push((saved, SaveRootSource::SavedConfig));
+    }
+    if let Ok(local_app_data) = env::var("LOCALAPPDATA") {
+        raw_list.push((
+            PathBuf::from(local_app_data)
+                .join("Pal")
+                .join("Saved")
+                .join("SaveGames"),
+            SaveRootSource::Singleplayer,
+        ));
+    }
+    if let Ok(home) = env::var("HOME") {
+        raw_list.push((
+            PathBuf::from(home).join(
+                ".local/share/Steam/steamapps/compatdata/1623730/pfx/drive_c/users/steamuser/AppData/Local/Pal/Saved/SaveGames",
+            ),
+            SaveRootSource::Singleplayer,
+        ));
+    }
+    let mut server_cands = Vec::new();
+    collect_pal_server_candidates(&mut server_cands);
+    for p in server_cands {
+        raw_list.push((p, SaveRootSource::PalServer));
+    }
+
+    let mut seen = Vec::<String>::new();
+    let mut out = Vec::new();
+    for (p, src) in raw_list {
+        if !p.is_dir() {
+            continue;
+        }
+        let key = canonical_dedup_key(&p);
+        if seen.contains(&key) {
+            continue;
+        }
+        let wc = discover_worlds(&p).len();
+        if wc == 0 {
+            continue;
+        }
+        seen.push(key.clone());
+        out.push(SaveRootCandidate {
+            id: format!("cand_{:016x}", fnv1a_64(key.as_bytes())),
+            path: p,
+            source: src,
+            world_count: wc,
+        });
+    }
+    out
+}
+
+#[derive(Debug, Clone)]
 pub struct AutoDetectedSaveRoot {
     pub path: PathBuf,
+    pub source: SaveRootSource,
     pub from_saved_config: bool,
     pub world_count: usize,
 }
 
 /// 自动探测本机《幻兽帕鲁》存档目录：
-/// 优先级：`PALPAGOS_SAVE_ROOT` > 程序同级 `save-root.txt` > 单机默认目录 / Proton / Steam PalServer 开服目录。
+/// 优先级：`PALPAGOS_SAVE_ROOT` > 程序同级 `save-root.txt` > 单机默认目录 / Proton / Steam & 常见 PalServer 开服目录。
 /// 当多个默认目录并存时，优先选择确实含有 `Level.sav` 世界文件的目录（避免单机空目录遮蔽开服存档）。
 pub fn detect_default_save_root_detailed() -> Option<AutoDetectedSaveRoot> {
     if let Ok(explicit) = env::var("PALPAGOS_SAVE_ROOT") {
@@ -561,6 +866,7 @@ pub fn detect_default_save_root_detailed() -> Option<AutoDetectedSaveRoot> {
             let wc = discover_worlds(&p).len();
             return Some(AutoDetectedSaveRoot {
                 path: p,
+                source: SaveRootSource::Env,
                 from_saved_config: false,
                 world_count: wc,
             });
@@ -571,15 +877,16 @@ pub fn detect_default_save_root_detailed() -> Option<AutoDetectedSaveRoot> {
         if wc > 0 {
             return Some(AutoDetectedSaveRoot {
                 path: saved,
+                source: SaveRootSource::SavedConfig,
                 from_saved_config: true,
                 world_count: wc,
             });
         }
     }
 
-    let mut candidates: Vec<PathBuf> = Vec::new();
+    let mut sp_candidates: Vec<PathBuf> = Vec::new();
     if let Ok(local_app_data) = env::var("LOCALAPPDATA") {
-        candidates.push(
+        sp_candidates.push(
             PathBuf::from(local_app_data)
                 .join("Pal")
                 .join("Saved")
@@ -587,18 +894,32 @@ pub fn detect_default_save_root_detailed() -> Option<AutoDetectedSaveRoot> {
         );
     }
     if let Ok(home) = env::var("HOME") {
-        candidates.push(
+        sp_candidates.push(
             PathBuf::from(home).join(
                 ".local/share/Steam/steamapps/compatdata/1623730/pfx/drive_c/users/steamuser/AppData/Local/Pal/Saved/SaveGames",
             ),
         );
     }
-    collect_pal_server_candidates(&mut candidates);
+    let mut server_candidates: Vec<PathBuf> = Vec::new();
+    collect_pal_server_candidates(&mut server_candidates);
 
-    let best = pick_best_save_root(&candidates)?;
+    let mut all_candidates = sp_candidates.clone();
+    for p in &server_candidates {
+        if !all_candidates.contains(p) {
+            all_candidates.push(p.clone());
+        }
+    }
+
+    let best = pick_best_save_root(&all_candidates)?;
     let wc = discover_worlds(&best).len();
+    let source = if server_candidates.contains(&best) && !sp_candidates.contains(&best) {
+        SaveRootSource::PalServer
+    } else {
+        SaveRootSource::Singleplayer
+    };
     Some(AutoDetectedSaveRoot {
         path: best,
+        source,
         from_saved_config: false,
         world_count: wc,
     })
@@ -619,13 +940,14 @@ pub fn start_bridge_server(config: ServerConfig) -> std::io::Result<RunningBridg
     let shutdown = Arc::new(AtomicBool::new(false));
     let shutdown_loop = Arc::clone(&shutdown);
     let runtime = Arc::new(BridgeRuntime {
-        save_root: RwLock::new(config.save_root.clone()),
+        save_root: RwLock::new((config.save_root.clone(), config.save_root_source)),
         config,
         listen_port: actual_addr.port(),
         update_token: generate_session_token(),
         cache: Mutex::new(BridgeCache::default()),
         update_lock: Mutex::new(()),
         manifest_fetch_lock: Mutex::new(()),
+        picker_busy: AtomicBool::new(false),
         active_connections: Arc::new(AtomicUsize::new(0)),
     });
 
@@ -731,13 +1053,14 @@ pub fn start_bridge_server_background(config: ServerConfig) -> std::io::Result<R
     let listener = TcpListener::bind(bind_addr)?;
     let actual_addr = listener.local_addr()?;
     let runtime = Arc::new(BridgeRuntime {
-        save_root: RwLock::new(config.save_root.clone()),
+        save_root: RwLock::new((config.save_root.clone(), config.save_root_source)),
         config,
         listen_port: actual_addr.port(),
         update_token: generate_session_token(),
         cache: Mutex::new(BridgeCache::default()),
         update_lock: Mutex::new(()),
         manifest_fetch_lock: Mutex::new(()),
+        picker_busy: AtomicBool::new(false),
         active_connections: Arc::new(AtomicUsize::new(0)),
     });
 
@@ -762,13 +1085,14 @@ where
     let listener = TcpListener::bind(bind_addr)?;
     let actual_addr = listener.local_addr()?;
     let runtime = Arc::new(BridgeRuntime {
-        save_root: RwLock::new(config.save_root.clone()),
+        save_root: RwLock::new((config.save_root.clone(), config.save_root_source)),
         config: config.clone(),
         listen_port: actual_addr.port(),
         update_token: generate_session_token(),
         cache: Mutex::new(BridgeCache::default()),
         update_lock: Mutex::new(()),
         manifest_fetch_lock: Mutex::new(()),
+        picker_busy: AtomicBool::new(false),
         active_connections: Arc::new(AtomicUsize::new(0)),
     });
 
@@ -789,6 +1113,7 @@ struct HttpRequest {
     path: String,
     query: HashMap<String, String>,
     headers: HashMap<String, String>,
+    body: Vec<u8>,
 }
 
 fn read_bounded_line<R: BufRead>(
@@ -860,11 +1185,29 @@ fn read_http_request(stream: &mut TcpStream) -> Result<HttpRequest, (u16, &'stat
         }
     }
 
+    let mut body = Vec::new();
+    if let Some(cl_raw) = headers.get("content-length") {
+        let cl = cl_raw
+            .trim()
+            .parse::<usize>()
+            .map_err(|_| (400u16, "Bad Request"))?;
+        if cl > MAX_REQUEST_BODY_BYTES {
+            return Err((413, "Payload Too Large"));
+        }
+        if cl > 0 {
+            body.resize(cl, 0);
+            reader
+                .read_exact(&mut body)
+                .map_err(|_| (400u16, "Bad Request"))?;
+        }
+    }
+
     Ok(HttpRequest {
         method,
         path,
         query,
         headers,
+        body,
     })
 }
 
@@ -1016,7 +1359,7 @@ fn write_http_response(
             "Access-Control-Allow-Origin: {origin}\r\n\
              Vary: Origin\r\n\
              Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n\
-             Access-Control-Allow-Headers: If-None-Match, Content-Type, X-Pal-Update-Action, X-Pal-Update-Token\r\n\
+             Access-Control-Allow-Headers: If-None-Match, Content-Type, X-Pal-Update-Action, X-Pal-Update-Token, X-Pal-Bridge-Action\r\n\
              Access-Control-Expose-Headers: ETag, X-Pal-World-Id, X-Pal-Fingerprint\r\n"
         ));
         if opts.include_pna {
@@ -1131,10 +1474,23 @@ fn handle_client_connection(mut stream: TcpStream, rt: &BridgeRuntime) {
         return;
     }
 
-    // 仅允许受防跨站头保护的 /api/update/apply 使用 POST；所有存档读取路由严格维持只读 GET / OPTIONS。
-    if req.method == "POST" && req.path == "/api/update/apply" {
-        handle_update_apply(&mut stream, rt, &req, allowed_origin);
-        return;
+    // 仅允许受防跨站头与会话令牌保护的更新/目录配置端点使用 POST；所有存档读取路由严格维持只读 GET / OPTIONS。
+    if req.method == "POST" {
+        match req.path.as_str() {
+            "/api/update/apply" => {
+                handle_update_apply(&mut stream, rt, &req, allowed_origin);
+                return;
+            }
+            "/api/save-root" => {
+                handle_save_root_set(&mut stream, rt, &req, allowed_origin);
+                return;
+            }
+            "/api/save-root/pick" => {
+                handle_save_root_pick(&mut stream, rt, &req, allowed_origin);
+                return;
+            }
+            _ => {}
+        }
     }
 
     if req.method != "GET" {
@@ -1161,6 +1517,7 @@ fn handle_client_connection(mut stream: TcpStream, rt: &BridgeRuntime) {
         "/api/worlds" => handle_worlds(&mut stream, rt, allowed_origin),
         "/api/status" => handle_status(&mut stream, rt, &req, allowed_origin),
         "/api/save" | "/api/save/latest" => handle_save(&mut stream, rt, &req, allowed_origin),
+        "/api/save-root" => handle_save_root_get(&mut stream, rt, allowed_origin),
         "/api/update/status" => handle_update_status(&mut stream, rt, allowed_origin),
         "/api/update/manifest" => handle_update_manifest(&mut stream, rt, &req, allowed_origin),
         path if !path.starts_with("/api/") => {
@@ -1413,7 +1770,14 @@ fn handle_embedded_static_file(
 }
 
 fn handle_health(stream: &mut TcpStream, rt: &BridgeRuntime, allowed_origin: Option<&str>) {
-    let worlds = discover_worlds(&rt.current_save_root());
+    let (cur_root, cur_source) = rt.current_save_root_with_source();
+    let mounted = !is_empty_save_root_placeholder(&cur_root) && cur_root.exists();
+    let display_path = if mounted {
+        Some(mask_path_for_display(&cur_root))
+    } else {
+        None
+    };
+    let worlds = discover_worlds(&cur_root);
     let default_world_id = worlds.first().map(|w| w.world_id.as_str());
     write_json(
         stream,
@@ -1432,6 +1796,10 @@ fn handle_health(stream: &mut TcpStream, rt: &BridgeRuntime, allowed_origin: Opt
             "offlineWeb": rt.config.static_web_dir.is_some() || has_embedded_web(),
             "embeddedWeb": has_embedded_web(),
             "supportsSelfUpdate": detect_updater_script().is_some(),
+            "supportsSaveRootConfig": true,
+            "saveRootMounted": mounted,
+            "saveRootSource": if mounted { cur_source.as_str() } else { SaveRootSource::Unmounted.as_str() },
+            "saveRootDisplay": display_path,
             "port": rt.listen_port,
             "pid": std::process::id(),
             "updateToken": rt.update_token,
@@ -1439,6 +1807,464 @@ fn handle_health(stream: &mut TcpStream, rt: &BridgeRuntime, allowed_origin: Opt
             "defaultWorldId": default_world_id,
         }),
     );
+}
+
+fn verify_mutating_bridge_request(
+    stream: &mut TcpStream,
+    rt: &BridgeRuntime,
+    req: &HttpRequest,
+    allowed_origin: Option<&str>,
+    action_header: &str,
+    expected_action: &str,
+) -> bool {
+    if allowed_origin.is_none() {
+        write_json(
+            stream,
+            &ResponseOptions {
+                status: 403,
+                reason: "Forbidden",
+                allowed_origin: None,
+                include_pna: false,
+                extra_headers: &[],
+            },
+            &json!({
+                "error": "ORIGIN_REQUIRED",
+                "message": "该操作必须来自受信任的工作台页面来源（缺少 Origin 请求头）。"
+            }),
+        );
+        return false;
+    }
+
+    let csrf_ok = req
+        .headers
+        .get(action_header)
+        .is_some_and(|v| v.eq_ignore_ascii_case(expected_action));
+    if !csrf_ok {
+        write_json(
+            stream,
+            &ResponseOptions {
+                status: 403,
+                reason: "Forbidden",
+                allowed_origin,
+                include_pna: false,
+                extra_headers: &[],
+            },
+            &json!({
+                "error": "CSRF_GUARD_REQUIRED",
+                "message": format!("缺少合法的防跨站确认请求头（{action_header}: {expected_action}）。")
+            }),
+        );
+        return false;
+    }
+
+    let token_ok = req
+        .headers
+        .get(UPDATE_TOKEN_HEADER)
+        .is_some_and(|v| constant_time_eq(v.trim(), &rt.update_token));
+    if !token_ok {
+        write_json(
+            stream,
+            &ResponseOptions {
+                status: 403,
+                reason: "Forbidden",
+                allowed_origin,
+                include_pna: false,
+                extra_headers: &[],
+            },
+            &json!({
+                "error": "UPDATE_TOKEN_INVALID",
+                "message": "本机会话令牌缺失或已失效，请刷新页面后重试。"
+            }),
+        );
+        return false;
+    }
+    true
+}
+
+fn build_world_summaries(rt: &BridgeRuntime, worlds: &[DiscoveredWorld]) -> Vec<Value> {
+    let mut items = Vec::with_capacity(worlds.len());
+    for (idx, w) in worlds.iter().enumerate() {
+        let preview = resolve_world_preview(rt, w, idx + 1);
+        items.push(json!({
+            "worldId": w.world_id,
+            "worldName": preview.world_name,
+            "inGameDay": preview.in_game_day,
+            "hostPlayerLevel": preview.host_player_level,
+            "lastModifiedMs": w.last_modified_ms,
+            "fingerprint": w.fingerprint,
+            "playerCount": w.player_savs.len(),
+            "loadedParts": w.loaded_parts,
+        }));
+    }
+    items
+}
+
+fn handle_save_root_get(stream: &mut TcpStream, rt: &BridgeRuntime, allowed_origin: Option<&str>) {
+    let (cur_root, cur_source) = rt.current_save_root_with_source();
+    let mounted = !is_empty_save_root_placeholder(&cur_root) && cur_root.exists();
+    let worlds = discover_worlds(&cur_root);
+    let cur_key = if mounted {
+        Some(canonical_dedup_key(&cur_root))
+    } else {
+        None
+    };
+
+    let candidates: Vec<Value> = discover_candidate_save_roots()
+        .into_iter()
+        .map(|c| {
+            let is_current = cur_key
+                .as_deref()
+                .is_some_and(|k| k == canonical_dedup_key(&c.path));
+            json!({
+                "id": c.id,
+                "source": c.source.as_str(),
+                "displayPath": mask_path_for_display(&c.path),
+                "worldCount": c.world_count,
+                "isCurrent": is_current,
+            })
+        })
+        .collect();
+
+    write_json(
+        stream,
+        &ResponseOptions {
+            status: 200,
+            reason: "OK",
+            allowed_origin,
+            include_pna: false,
+            extra_headers: &[],
+        },
+        &json!({
+            "ok": true,
+            "mounted": mounted,
+            "displayPath": if mounted { Some(mask_path_for_display(&cur_root)) } else { None },
+            "source": if mounted { cur_source.as_str() } else { SaveRootSource::Unmounted.as_str() },
+            "worldCount": worlds.len(),
+            "canBrowseFolder": cfg!(target_os = "windows"),
+            "candidates": candidates,
+        }),
+    );
+}
+
+fn handle_save_root_set(
+    stream: &mut TcpStream,
+    rt: &BridgeRuntime,
+    req: &HttpRequest,
+    allowed_origin: Option<&str>,
+) {
+    if !verify_mutating_bridge_request(
+        stream,
+        rt,
+        req,
+        allowed_origin,
+        BRIDGE_ACTION_HEADER,
+        "set-save-root",
+    ) {
+        return;
+    }
+
+    let payload: Value = match serde_json::from_slice(&req.body) {
+        Ok(v) => v,
+        Err(_) => {
+            write_json(
+                stream,
+                &ResponseOptions {
+                    status: 400,
+                    reason: "Bad Request",
+                    allowed_origin,
+                    include_pna: false,
+                    extra_headers: &[],
+                },
+                &json!({
+                    "error": "INVALID_JSON",
+                    "message": "请求体格式无效。"
+                }),
+            );
+            return;
+        }
+    };
+
+    let (target_path, target_source) = if let Some(cid) = payload
+        .get("candidateId")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        let found = discover_candidate_save_roots()
+            .into_iter()
+            .find(|c| c.id == cid);
+        match found {
+            Some(c) => (c.path, c.source),
+            None => {
+                write_json(
+                    stream,
+                    &ResponseOptions {
+                        status: 404,
+                        reason: "Not Found",
+                        allowed_origin,
+                        include_pna: false,
+                        extra_headers: &[],
+                    },
+                    &json!({
+                        "error": "CANDIDATE_NOT_FOUND",
+                        "message": "候选目录已失效或不存在，请刷新后重试或手动粘贴路径。"
+                    }),
+                );
+                return;
+            }
+        }
+    } else if let Some(raw_path) = payload.get("path").and_then(Value::as_str) {
+        (normalize_user_save_path(raw_path), SaveRootSource::Custom)
+    } else {
+        write_json(
+            stream,
+            &ResponseOptions {
+                status: 400,
+                reason: "Bad Request",
+                allowed_origin,
+                include_pna: false,
+                extra_headers: &[],
+            },
+            &json!({
+                "error": "EMPTY_PATH",
+                "message": "请先输入或选择存档目录路径。"
+            }),
+        );
+        return;
+    };
+
+    if let Err((code, msg)) = validate_save_root_path(&target_path) {
+        write_json(
+            stream,
+            &ResponseOptions {
+                status: 400,
+                reason: "Bad Request",
+                allowed_origin,
+                include_pna: false,
+                extra_headers: &[],
+            },
+            &json!({
+                "error": code,
+                "message": msg,
+                "displayPath": mask_path_for_display(&target_path),
+            }),
+        );
+        return;
+    }
+
+    let worlds = discover_worlds(&target_path);
+    if worlds.is_empty() {
+        write_json(
+            stream,
+            &ResponseOptions {
+                status: 422,
+                reason: "Unprocessable Entity",
+                allowed_origin,
+                include_pna: false,
+                extra_headers: &[],
+            },
+            &json!({
+                "error": "NO_WORLDS_IN_DIR",
+                "message": "目录存在，但未扫描到 Level.sav 世界存档（已保留原目录）。请再往里进到 SaveGames\\0 或直接包含 Level.sav 的具体世界文件夹。",
+                "displayPath": mask_path_for_display(&target_path),
+                "worldCount": 0,
+            }),
+        );
+        return;
+    }
+
+    let applied_worlds = rt.set_save_root_with_source(target_path.clone(), target_source);
+    let _ = persist_saved_save_root(&target_path);
+    let items = build_world_summaries(rt, &applied_worlds);
+    let default_world_id = applied_worlds.first().map(|w| w.world_id.as_str());
+
+    write_json(
+        stream,
+        &ResponseOptions {
+            status: 200,
+            reason: "OK",
+            allowed_origin,
+            include_pna: false,
+            extra_headers: &[],
+        },
+        &json!({
+            "ok": true,
+            "applied": true,
+            "displayPath": mask_path_for_display(&target_path),
+            "source": target_source.as_str(),
+            "worldCount": applied_worlds.len(),
+            "defaultWorldId": default_world_id,
+            "worlds": items,
+        }),
+    );
+}
+
+fn handle_save_root_pick(
+    stream: &mut TcpStream,
+    rt: &BridgeRuntime,
+    req: &HttpRequest,
+    allowed_origin: Option<&str>,
+) {
+    if !verify_mutating_bridge_request(
+        stream,
+        rt,
+        req,
+        allowed_origin,
+        BRIDGE_ACTION_HEADER,
+        "pick-save-root",
+    ) {
+        return;
+    }
+
+    if rt
+        .picker_busy
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        write_json(
+            stream,
+            &ResponseOptions {
+                status: 409,
+                reason: "Conflict",
+                allowed_origin,
+                include_pna: false,
+                extra_headers: &[],
+            },
+            &json!({
+                "error": "PICKER_BUSY",
+                "message": "系统文件夹选择窗口已经打开，请先在任务栏切换并完成选择。"
+            }),
+        );
+        return;
+    }
+
+    struct PickerBusyGuard<'a>(&'a AtomicBool);
+    impl Drop for PickerBusyGuard<'_> {
+        fn drop(&mut self) {
+            self.0.store(false, Ordering::SeqCst);
+        }
+    }
+    let _busy_guard = PickerBusyGuard(&rt.picker_busy);
+
+    let cur_root = rt.current_save_root();
+    let initial = if !is_empty_save_root_placeholder(&cur_root) && cur_root.is_dir() {
+        Some(cur_root)
+    } else {
+        None
+    };
+
+    let outcome = pick_folder_modern(
+        "请选择《幻兽帕鲁》存档目录（含 Level.sav 的世界文件夹或 SaveGames\\0）",
+        initial.as_deref(),
+    );
+
+    match outcome {
+        FolderPickOutcome::Cancelled => {
+            write_json(
+                stream,
+                &ResponseOptions {
+                    status: 200,
+                    reason: "OK",
+                    allowed_origin,
+                    include_pna: false,
+                    extra_headers: &[],
+                },
+                &json!({
+                    "ok": true,
+                    "cancelled": true,
+                    "applied": false,
+                }),
+            );
+        }
+        FolderPickOutcome::Error(err_msg) => {
+            write_json(
+                stream,
+                &ResponseOptions {
+                    status: 500,
+                    reason: "Internal Server Error",
+                    allowed_origin,
+                    include_pna: false,
+                    extra_headers: &[],
+                },
+                &json!({
+                    "error": "PICKER_FAILED",
+                    "message": err_msg,
+                }),
+            );
+        }
+        FolderPickOutcome::Selected(raw_picked) => {
+            let target_path = normalize_user_save_path(&raw_picked.to_string_lossy());
+            if let Err((code, msg)) = validate_save_root_path(&target_path) {
+                write_json(
+                    stream,
+                    &ResponseOptions {
+                        status: 200,
+                        reason: "OK",
+                        allowed_origin,
+                        include_pna: false,
+                        extra_headers: &[],
+                    },
+                    &json!({
+                        "ok": true,
+                        "cancelled": false,
+                        "applied": false,
+                        "error": code,
+                        "message": msg,
+                        "displayPath": mask_path_for_display(&target_path),
+                        "worldCount": 0,
+                    }),
+                );
+                return;
+            }
+            let worlds = discover_worlds(&target_path);
+            if worlds.is_empty() {
+                write_json(
+                    stream,
+                    &ResponseOptions {
+                        status: 200,
+                        reason: "OK",
+                        allowed_origin,
+                        include_pna: false,
+                        extra_headers: &[],
+                    },
+                    &json!({
+                        "ok": true,
+                        "cancelled": false,
+                        "applied": false,
+                        "error": "NO_WORLDS_IN_DIR",
+                        "message": "所选目录下未扫描到 Level.sav（已保留原目录）。请再往里选到 SaveGames\\0 或直接含 Level.sav 的世界文件夹。",
+                        "displayPath": mask_path_for_display(&target_path),
+                        "worldCount": 0,
+                    }),
+                );
+                return;
+            }
+            let applied_worlds = rt.set_save_root_with_source(target_path.clone(), SaveRootSource::Custom);
+            let _ = persist_saved_save_root(&target_path);
+            let items = build_world_summaries(rt, &applied_worlds);
+            let default_world_id = applied_worlds.first().map(|w| w.world_id.as_str());
+            write_json(
+                stream,
+                &ResponseOptions {
+                    status: 200,
+                    reason: "OK",
+                    allowed_origin,
+                    include_pna: false,
+                    extra_headers: &[],
+                },
+                &json!({
+                    "ok": true,
+                    "cancelled": false,
+                    "applied": true,
+                    "displayPath": mask_path_for_display(&target_path),
+                    "source": SaveRootSource::Custom.as_str(),
+                    "worldCount": applied_worlds.len(),
+                    "defaultWorldId": default_world_id,
+                    "worlds": items,
+                }),
+            );
+        }
+    }
 }
 
 fn now_unix_ms() -> u64 {
@@ -1858,7 +2684,14 @@ fn handle_update_apply(
         .arg("-CurrentBridgeVersion")
         .arg(env!("CARGO_PKG_VERSION"))
         .arg("-SaveDir")
-        .arg(rt.current_save_root());
+        .arg({
+            let cur = rt.current_save_root();
+            if is_empty_save_root_placeholder(&cur) || !cur.exists() {
+                PathBuf::new()
+            } else {
+                cur
+            }
+        });
         if force {
             cmd.arg("-Force");
         }
@@ -1943,21 +2776,7 @@ fn handle_update_apply(
 fn handle_worlds(stream: &mut TcpStream, rt: &BridgeRuntime, allowed_origin: Option<&str>) {
     let worlds = discover_worlds(&rt.current_save_root());
     let default_world_id = worlds.first().map(|w| w.world_id.as_str());
-
-    let mut items = Vec::with_capacity(worlds.len());
-    for (idx, w) in worlds.iter().enumerate() {
-        let preview = resolve_world_preview(rt, w, idx + 1);
-        items.push(json!({
-            "worldId": w.world_id,
-            "worldName": preview.world_name,
-            "inGameDay": preview.in_game_day,
-            "hostPlayerLevel": preview.host_player_level,
-            "lastModifiedMs": w.last_modified_ms,
-            "fingerprint": w.fingerprint,
-            "playerCount": w.player_savs.len(),
-            "loadedParts": w.loaded_parts,
-        }));
-    }
+    let items = build_world_summaries(rt, &worlds);
 
     write_json(
         stream,
@@ -2206,8 +3025,9 @@ fn discover_worlds(root: &Path) -> Vec<DiscoveredWorld> {
     }
 
     let mut world_dirs = Vec::new();
-    // 支持从世界目录(0) / SaveGames\0(1) / SaveGames(2) / Pal\Saved(3) / PalServer 根目录(5) 向下扫描
-    collect_world_dirs(root, 0, 5, &mut world_dirs);
+    let mut visited = 0usize;
+    // 支持从世界目录(0) / SaveGames\0(1) / SaveGames(2) / Pal\Saved(3) / PalServer 根目录(5) 向下扫描，带上限防卡顿
+    collect_world_dirs(root, 0, 5, &mut visited, &mut world_dirs);
 
     let mut worlds = Vec::with_capacity(world_dirs.len());
     for dir in world_dirs {
@@ -2224,7 +3044,17 @@ fn discover_worlds(root: &Path) -> Vec<DiscoveredWorld> {
     worlds
 }
 
-fn collect_world_dirs(dir: &Path, depth: usize, max_depth: usize, out: &mut Vec<PathBuf>) {
+fn collect_world_dirs(
+    dir: &Path,
+    depth: usize,
+    max_depth: usize,
+    visited: &mut usize,
+    out: &mut Vec<PathBuf>,
+) {
+    if *visited >= MAX_SCAN_DIRS {
+        return;
+    }
+    *visited += 1;
     if dir.join("Level.sav").is_file() {
         out.push(dir.to_path_buf());
         return;
@@ -2269,7 +3099,10 @@ fn collect_world_dirs(dir: &Path, depth: usize, max_depth: usize, out: &mut Vec<
         .collect();
     subdirs.sort();
     for sub in subdirs {
-        collect_world_dirs(&sub, depth + 1, max_depth, out);
+        if *visited >= MAX_SCAN_DIRS {
+            break;
+        }
+        collect_world_dirs(&sub, depth + 1, max_depth, visited, out);
     }
 }
 
@@ -2770,6 +3603,7 @@ mod tests {
 
         let srv = start_bridge_server(ServerConfig {
             save_root: tmp.clone(),
+            save_root_source: SaveRootSource::Custom,
             port: 0,
             extra_allowed_origins: Vec::new(),
             static_web_dir: None,
@@ -2944,6 +3778,7 @@ mod tests {
 
         let srv = start_bridge_server(ServerConfig {
             save_root: tmp.clone(),
+            save_root_source: SaveRootSource::Custom,
             port: 0,
             extra_allowed_origins: Vec::new(),
             static_web_dir: Some(web_dir),
@@ -3048,5 +3883,171 @@ mod tests {
         assert!(written.starts_with(&[0xEF, 0xBB, 0xBF]));
         assert!(written.len() > 20_000);
         let _ = fs::remove_file(&tmp);
+    }
+
+    #[test]
+    fn test_save_root_api_security_masking_and_hot_swap() {
+        // 1. 隐私脱敏与 Players 子目录回退单元测试
+        assert_eq!(
+            mask_path_for_display(Path::new(r"C:\Users\ZhangSan\AppData\Local\Pal\Saved\SaveGames\76561198012345678\ABC")),
+            r"C:\Users\***\AppData\Local\Pal\Saved\SaveGames\***\ABC"
+        );
+        assert_eq!(
+            mask_path_for_display(Path::new(r"D:\PalServer\Pal\Saved\SaveGames\0\WORLD1")),
+            r"D:\PalServer\Pal\Saved\SaveGames\0\WORLD1"
+        );
+        assert!(validate_save_root_path(Path::new(r"C:\")).is_err());
+        assert!(validate_save_root_path(Path::new(r"C:\Windows")).is_err());
+
+        // 2. 启动带两个独立世界目录的集成测试服务
+        let tmp = env::temp_dir().join(format!(
+            "pal_save_root_api_test_{}_{}",
+            std::process::id(),
+            now_unix_ms()
+        ));
+        let root_a = tmp.join("root_a");
+        let world_a = root_a.join("WORLD_A");
+        let root_b = tmp.join("root_b");
+        let world_b = root_b.join("WORLD_B");
+        let world_b_players = world_b.join("Players");
+        let empty_dir = tmp.join("empty_dir");
+        fs::create_dir_all(&world_a).unwrap();
+        fs::create_dir_all(&world_b_players).unwrap();
+        fs::create_dir_all(&empty_dir).unwrap();
+        fs::write(world_a.join("Level.sav"), build_minimal_gvas_plz("WorldAlpha")).unwrap();
+        fs::write(
+            world_b.join("Level.sav"),
+            build_minimal_gvas_plz("WorldBetaServerLongerNameForDistinctSize"),
+        )
+        .unwrap();
+
+        // 误传 Players 子文件夹本身应自动回退到世界目录
+        assert_eq!(
+            normalize_user_save_path(&world_b_players.to_string_lossy()),
+            world_b
+        );
+
+        let srv = start_bridge_server(ServerConfig {
+            save_root: root_a.clone(),
+            save_root_source: SaveRootSource::Singleplayer,
+            port: 0,
+            extra_allowed_origins: Vec::new(),
+            static_web_dir: None,
+        })
+        .expect("start bridge server");
+        let addr = srv.local_addr();
+
+        // /api/health 应声明 supportsSaveRootConfig=true 并返回 updateToken
+        let (st_h, _, body_h) = send_raw_http(
+            addr,
+            "GET /api/health HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: http://localhost:5173\r\n\r\n",
+        );
+        assert_eq!(st_h, 200);
+        let h_json: Value = serde_json::from_str(&body_h).unwrap();
+        assert_eq!(h_json["supportsSaveRootConfig"], true);
+        assert_eq!(h_json["saveRootMounted"], true);
+        assert_eq!(h_json["worldCount"], 1);
+        let tok = h_json["updateToken"].as_str().unwrap().to_string();
+
+        // GET /api/save-root 正常返回脱敏路径
+        let (st_sr, _, body_sr) = send_raw_http(
+            addr,
+            "GET /api/save-root HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: http://localhost:5173\r\n\r\n",
+        );
+        assert_eq!(st_sr, 200);
+        let sr_json: Value = serde_json::from_str(&body_sr).unwrap();
+        assert_eq!(sr_json["mounted"], true);
+        assert_eq!(sr_json["worldCount"], 1);
+
+        // 安全拦截：无 CSRF 头 / 错令牌必须 403
+        let body_valid = json!({ "path": world_b.to_string_lossy() }).to_string();
+        let (st_no_csrf, _, _) = send_raw_http(
+            addr,
+            &format!(
+                "POST /api/save-root HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: http://localhost:5173\r\nX-Pal-Update-Token: {tok}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body_valid}",
+                body_valid.len()
+            ),
+        );
+        assert_eq!(st_no_csrf, 403);
+
+        let (st_bad_tok, _, _) = send_raw_http(
+            addr,
+            &format!(
+                "POST /api/save-root HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: http://localhost:5173\r\nX-Pal-Bridge-Action: set-save-root\r\nX-Pal-Update-Token: deadbeef\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body_valid}",
+                body_valid.len()
+            ),
+        );
+        assert_eq!(st_bad_tok, 403);
+
+        // 传入盘符根目录必须 400 UNSAFE_ROOT_PATH
+        let body_root = json!({ "path": "C:\\" }).to_string();
+        let (st_unsafe, _, resp_unsafe) = send_raw_http(
+            addr,
+            &format!(
+                "POST /api/save-root HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: http://localhost:5173\r\nX-Pal-Bridge-Action: set-save-root\r\nX-Pal-Update-Token: {tok}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body_root}",
+                body_root.len()
+            ),
+        );
+        assert_eq!(st_unsafe, 400);
+        assert!(resp_unsafe.contains("UNSAFE_ROOT_PATH"));
+
+        // 传入存在但 0 世界的目录必须 422 NO_WORLDS_IN_DIR 且保留原目录
+        let body_empty = json!({ "path": empty_dir.to_string_lossy() }).to_string();
+        let (st_empty, _, resp_empty) = send_raw_http(
+            addr,
+            &format!(
+                "POST /api/save-root HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: http://localhost:5173\r\nX-Pal-Bridge-Action: set-save-root\r\nX-Pal-Update-Token: {tok}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body_empty}",
+                body_empty.len()
+            ),
+        );
+        assert_eq!(st_empty, 422);
+        assert!(resp_empty.contains("NO_WORLDS_IN_DIR"));
+
+        // 确认原目录未被覆盖，仍能读到 root_a 的世界（未切换到 world_b）
+        let (st_before, _, save_before) = send_raw_http(
+            addr,
+            "GET /api/save HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
+        );
+        assert_eq!(st_before, 200);
+        let save_before_json: Value = serde_json::from_str(&save_before).unwrap();
+        let before_bytes = save_before_json["worldMeta"]["uncompressedBytes"]
+            .as_u64()
+            .unwrap();
+
+        // 传入带引号的 Players 子文件夹 -> 自动回退到 world_b 并立刻热切换！
+        let quoted_players = format!("  \"{}\\\"  ", world_b_players.to_string_lossy());
+        let body_swap = json!({ "path": quoted_players }).to_string();
+        let (st_swap, _, resp_swap) = send_raw_http(
+            addr,
+            &format!(
+                "POST /api/save-root HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: http://localhost:5173\r\nX-Pal-Bridge-Action: set-save-root\r\nX-Pal-Update-Token: {tok}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body_swap}",
+                body_swap.len()
+            ),
+        );
+        assert_eq!(st_swap, 200, "热切换失败: {resp_swap}");
+        let swap_json: Value = serde_json::from_str(&resp_swap).unwrap();
+        assert_eq!(swap_json["applied"], true);
+        assert_eq!(swap_json["worldCount"], 1);
+
+        // 切换后立即读 /api/save 应返回新世界（字节数与原世界明确不同，证明缓存已清空并热切换）
+        let (st_after, _, save_after) = send_raw_http(
+            addr,
+            "GET /api/save HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
+        );
+        assert_eq!(st_after, 200);
+        let save_after_json: Value = serde_json::from_str(&save_after).unwrap();
+        let after_bytes = save_after_json["worldMeta"]["uncompressedBytes"]
+            .as_u64()
+            .unwrap();
+        assert!(
+            after_bytes > before_bytes,
+            "热切换后应读取新的 world_b 存档 (before={before_bytes}, after={after_bytes})"
+        );
+
+        srv.shutdown();
+        if let Some(cfg) = saved_root_config_path() {
+            let _ = fs::remove_file(cfg);
+        }
+        let _ = fs::remove_dir_all(&tmp);
     }
 }

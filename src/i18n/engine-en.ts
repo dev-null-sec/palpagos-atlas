@@ -849,6 +849,67 @@ export function localizeEndgameVerdictEn(
 }
 
 export function getEnglishVersionManifest(appVersion: string, base: VersionManifest): VersionManifest {
+  if (base.version === '1.0.7') {
+    return {
+      ...base,
+      title: 'In-App Save Folder Config (Solo / PalServer Live Sync) & Modern Windows Picker',
+      highlights: [
+        'In-App Local Save Folder Setup (No CLI Needed): Paste any solo or dedicated server (PalServer / SteamCMD) save path directly inside the workbench to validate, mount, remember in save-root.txt, and start 4s live auto-sync immediately. When no save is found on launch, the app opens straight into the browser with a guided setup dialog and banner—no blocking console prompt.',
+        'Modern Native Windows Folder Picker & Multi-Folder Switching: Replaced the legacy tree dialog with a zero-dependency Win32 Explorer folder picker (with editable address bar). Lists all detected Solo and PalServer save roots so dual-mode players can switch with one click; tray folder changes now auto-sync open browser tabs too.',
+        'Hardened Security & Privacy Masking: Save-root endpoints enforce loopback Host, allowlisted Origin, anti-CSRF header, and per-process session token checks; blocks drive/system roots with bounded scanning, auto-expands %LOCALAPPDATA% and steps up from Players/Level.sav, and masks Windows usernames and SteamIDs in displayed paths.',
+      ],
+      history: [
+        {
+          version: '1.0.7',
+          date: base.releasedAt || '2026-12-24',
+          title: 'In-App Save Folder Config (Solo / PalServer Live Sync) & Modern Windows Picker',
+          summary: 'Added an in-app Local Save Folder & Live Sync dialog (manual path input with instant diagnostics, native Win32 Explorer folder picker with address bar, and one-click Solo/PalServer candidate switching); opens straight into the web setup guide instead of blocking console dialogs when 0 worlds are found; auto-syncs browser tabs on tray folder switches and masks usernames/SteamIDs.',
+        },
+        {
+          version: '1.0.6',
+          date: '2026-12-24',
+          title: 'Windows System Tray, Embedded Updater & Smoother Re-Launch',
+          summary: 'Added a zero-dependency Win32 system tray icon (left-click opens workbench; right-click switches save folder live, opens app folder, or exits cleanly; auto-hides standalone console windows); embedded update-workbench.ps1 inside the executable and fixed misleading missing-script notices; moved port-in-use detection ahead of folder picking and polished duplicate --dir launches.',
+        },
+        {
+          version: '1.0.5',
+          date: '2026-12-24',
+          title: 'Dedicated Server (PalServer) Auto-Detect, Folder Picker & Forgiving --dir CLI',
+          summary: 'Added Steam PalServer auto-discovery via libraryfolders.vdf and adjacent folders (preferring roots with Level.sav, depth 5 scan), topmost Windows folder picker + console drag-in remembered in save-root.txt, forgiving --dir CLI routing (auto-opens browser without serve/--open, full-width dash & Level.sav normalization), and zero-world polling guard.',
+        },
+        {
+          version: '1.0.4',
+          date: '2026-12-23',
+          title: '1.1 Pak-Verified Boss HP/Co-op Scaling, Dual-Track Supreme Audits & Meta Team Overhaul',
+          summary: 'Calibrated all Hard Tower, Raid, and Supreme boss solo HP, DR, ATK, and co-op HP scaling from 1.1 .pak files; upgraded Supreme Panthalus and Astralym audits to 15-Pal Arena Palbox + 5-Pal Survival dual-track checks; expanded to 10 teams (Frostallion multi-hit, Awakened Hartalis, Dual Astralym Steadfast, Supreme Survival) and T0 giant-boss fruits (Apocalypse, Sand Twister, Circle Vine); fixed Stage 6 order and bridge version checks on UI-only hot updates.',
+        },
+        {
+          version: '1.0.3',
+          date: '2026-12-22',
+          title: 'True Incremental One-Click Updates, Job-Safe Hot-Restart & Modal Scroll Fix',
+          summary: 'Fixed Update Now buttons accidentally forcing full-zip downloads instead of incremental patches; hardened Windows updater spawning with Job Object breakaway + explicit bridge version check; pinned Changelog modal header/progress/footer with internal body scrolling so buttons never clip.',
+        },
+        {
+          version: '1.0.2',
+          date: '2026-12-22',
+          title: '1.1 Zoe Quest & Typeless Astralym, World Tree Base Pinning & Deep-Link Fixes',
+          summary: 'Fixed Zoe 1.1 quest completion, typeless Astralym display/auditing, World Tree base camp coordinate mapping & jump-to-map, Fishing Pond/Medicine Rack/Accumulator work types, unfinished blueprint & wooden/pickup filtering, Global Palbox dedup in boss audits, Item Quick Preview buff labels, deep-link reloads, poster base totals, and CNB mirror prune protection.',
+        },
+        {
+          version: '1.0.1',
+          date: '2026-12-22',
+          title: '1.1 Data Calibration, Co-op Isolation & Updater Hardening',
+          summary: 'Calibrated 1.1 skill cooldowns/categories, Blightstar Dragon food amount, and item descriptions; added all 9 Raid Boss Slab Fragments with sprites; fixed co-op player/guild scoping and Oodle/GVAS parser bounds; hardened local bridge session tokens, manual update check refresh, SHA-256 verification, and rollback.',
+        },
+        {
+          version: '1.0.0',
+          date: '2026-12-21',
+          title: 'Launch Release: Full 1.1 Support, Boss Readiness & Bilingual UI',
+          summary: 'Shipped Ranch Overview, box-based Breeding Lab, 6 meta teams & 14 boss checks, Base Production & 24h telemetry, Palpagos/World Tree dual maps (with Predator & Bounty layers), 6-stage & Resource/Butcher guides, Palbox & 280 schematics, 290-species + 1,100+ items/recipes Codex, Landscape/Portrait HD Profile Posters & Single-Pal Build Cards, ZH/EN switching, and CNB mirror updates.',
+        },
+      ],
+    };
+  }
   if (base.version === '1.0.6') {
     return {
       ...base,

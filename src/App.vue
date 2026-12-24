@@ -23,6 +23,7 @@ import {
   Compass,
   Database,
   Factory,
+  FolderCog,
   GitFork,
   Globe,
   Image as ImageIcon,
@@ -40,13 +41,16 @@ import { scopeSaveForPlayer } from '@/services/save-scoping';
 import {
   fetchBridgeRemoteManifest,
   fetchBridgeSave,
+  fetchBridgeSaveRoot,
   fetchBridgeUpdateStatus,
   listBridgeWorlds,
   LocalBridgeWatcher,
   probeLocalBridge,
   triggerBridgeOnlineUpdate,
+  type LocalBridgeSaveRootInfo,
   type LocalBridgeUpdateStatus,
   type LocalBridgeWorldSummary,
+  type SaveRootSource,
 } from '@/services/local-bridge-client';
 import {
   mergeSaveBundles,
@@ -72,6 +76,7 @@ import PosterExportModal from '@/components/PosterExportModal.vue';
 import PalQuickPreviewModal from '@/components/PalQuickPreviewModal.vue';
 import ItemQuickPreviewModal from '@/components/ItemQuickPreviewModal.vue';
 import ChangelogModal, { type VersionManifest } from '@/components/ChangelogModal.vue';
+import SaveRootModal from '@/components/SaveRootModal.vue';
 import ToastHost from '@/components/ToastHost.vue';
 import { TEAM_PRESETS } from '@/data/team-presets';
 import { useToast } from '@/utils/toast';
@@ -86,7 +91,7 @@ import {
   type NavTabId,
 } from '@/utils/navigation-history';
 
-const APP_VERSION = '1.0.6';
+const APP_VERSION = '1.0.7';
 const REMOTE_VERSION_ENDPOINTS: Array<{ label: string; url: string }> = [
   { label: '本地清单', url: './version.json' },
   { label: 'GitHub Pages', url: 'https://dev-null-sec.github.io/palpagos-atlas/version.json' },
@@ -643,6 +648,11 @@ const bridgeConnected = ref(false);
 const bridgeVersion = ref<string | null>(null);
 const bridgeOfflineWeb = ref(false);
 const bridgeSupportsSelfUpdate = ref(false);
+const bridgeSupportsSaveRootConfig = ref(false);
+const bridgeSaveRootInfo = ref<LocalBridgeSaveRootInfo | null>(null);
+const showSaveRootModal = ref(false);
+const saveRootNoticeDismissed = ref(false);
+let hasAutoPromptedSaveRoot = false;
 const bridgePid = ref<number | null>(null);
 const bridgeProbing = ref(false);
 const bridgeAutoFollow = ref(true);
@@ -767,6 +777,8 @@ async function initOrRefreshBridge(manualProbe = false) {
       bridgeVersion.value = null;
       bridgeOfflineWeb.value = false;
       bridgeSupportsSelfUpdate.value = false;
+      bridgeSupportsSaveRootConfig.value = false;
+      bridgeSaveRootInfo.value = null;
       bridgePid.value = null;
       bridgeWatcher?.stop();
       bridgeWatcher = null;
@@ -792,18 +804,33 @@ async function initOrRefreshBridge(manualProbe = false) {
     bridgeVersion.value = health.version;
     bridgeOfflineWeb.value = Boolean(health.offlineWeb);
     bridgeSupportsSelfUpdate.value = Boolean(health.supportsSelfUpdate);
+    bridgeSupportsSaveRootConfig.value = Boolean(health.supportsSaveRootConfig);
     bridgePid.value = health.pid ?? null;
+    if (health.supportsSaveRootConfig) {
+      fetchBridgeSaveRoot()
+        .then((sr) => {
+          bridgeSaveRootInfo.value = sr;
+        })
+        .catch(() => {
+          // ignore
+        });
+    } else {
+      bridgeSaveRootInfo.value = null;
+    }
     const list = await listBridgeWorlds();
     bridgeWorlds.value = list.worlds;
     if (list.worlds.length === 0) {
       selectedBridgeWorldId.value = '';
       bridgeWatcher?.stop();
       bridgeWatcher = null;
-      if (manualProbe) {
+      if (bridgeSupportsSaveRootConfig.value && (manualProbe || (!isRealSaveLoaded.value && !hasAutoPromptedSaveRoot))) {
+        hasAutoPromptedSaveRoot = true;
+        showSaveRootModal.value = true;
+      } else if (manualProbe) {
         toast.warning(
           isZh.value
-            ? '本机伴侣已连接，但当前目录下未找到 Level.sav；可直接把世界文件夹拖进网页，或重跑 palpagos-atlas.exe 指定开服存档目录'
-            : 'Local bridge connected, but no Level.sav was found in the mounted folder. Drop your world folder into the browser or restart palpagos-atlas.exe with --dir.',
+            ? '本机伴侣已连接，但当前目录下未找到 Level.sav；可直接把世界文件夹拖进网页，或更新至最新版在网页内设置目录'
+            : 'Local bridge connected, but no Level.sav was found in the mounted folder. Drop your world folder or update the bridge to configure the folder in-app.',
           5500
         );
       }
@@ -828,6 +855,9 @@ async function initOrRefreshBridge(manualProbe = false) {
         },
         onStatusChange: (connected) => {
           bridgeConnected.value = connected;
+        },
+        onWorldsChanged: () => {
+          void initOrRefreshBridge(false);
         },
       });
     } else if (targetWorldId) {
@@ -946,6 +976,81 @@ function onBridgeAutoFollowChange(enabled: boolean) {
     bridgeWatcher?.stop();
     toast.info(isZh.value ? '已暂停自动跟进，可随时点击「刷新存档」手动同步' : 'Live sync paused—click Refresh anytime');
   }
+}
+
+function openSaveRootModal() {
+  showSaveRootModal.value = true;
+}
+
+async function onSaveRootApplied(payload: {
+  displayPath: string;
+  source: SaveRootSource;
+  worldCount: number;
+  defaultWorldId: string | null;
+  worlds: LocalBridgeWorldSummary[];
+}) {
+  const seq = ++bridgeWorldSwitchSeq;
+  bridgeWorlds.value = payload.worlds;
+  saveRootNoticeDismissed.value = false;
+  showSaveRootModal.value = false;
+  bridgeAutoFollow.value = true;
+
+  const targetWorldId = payload.defaultWorldId ?? payload.worlds[0]?.worldId ?? '';
+  selectedBridgeWorldId.value = targetWorldId;
+
+  if (bridgeSupportsSaveRootConfig.value) {
+    fetchBridgeSaveRoot()
+      .then((sr) => {
+        bridgeSaveRootInfo.value = sr;
+      })
+      .catch(() => {});
+  }
+
+  bridgeWatcher?.stop();
+  bridgeWatcher = new LocalBridgeWatcher({
+    worldId: targetWorldId || undefined,
+    intervalMs: 4000,
+    getSpeciesList: () => gameData.value.species,
+    onSaveUpdate: ({ worldId, contract }) => {
+      if (worldId) selectedBridgeWorldId.value = worldId;
+      bridgeLastSyncLabel.value = formatSyncTime();
+      applyParsedSaveContract(contract, 'bridge', worldId || selectedBridgeWorldId.value);
+    },
+    onStatusChange: (connected) => {
+      bridgeConnected.value = connected;
+    },
+    onWorldsChanged: () => {
+      void initOrRefreshBridge(false);
+    },
+  });
+
+  if (targetWorldId) {
+    bridgeProbing.value = true;
+    try {
+      const res = await fetchBridgeSave({
+        worldId: targetWorldId,
+        speciesList: gameData.value.species,
+      });
+      if (seq === bridgeWorldSwitchSeq && res.status === 'modified') {
+        bridgeLastSyncLabel.value = formatSyncTime();
+        applyParsedSaveContract(res.contract, 'bridge', res.worldId || targetWorldId);
+      }
+    } catch {
+      // 交由 watcher 重试
+    } finally {
+      if (seq === bridgeWorldSwitchSeq) {
+        bridgeProbing.value = false;
+      }
+    }
+  }
+
+  bridgeWatcher.start();
+  toast.success(
+    isZh.value
+      ? `已挂载存档目录并开启自动跟进（发现 ${payload.worldCount} 个世界）`
+      : `Save folder applied & live sync started (${payload.worldCount} world(s))`,
+    4000
+  );
 }
 
 const bridgeWorldOptions = computed(() =>
@@ -1723,17 +1828,30 @@ function triggerFolderSelect() {
   folderInputRef.value?.click();
 }
 
-const importSaveOptions = computed<DropdownOption[]>(() =>
-  isZh.value
+const importSaveOptions = computed<DropdownOption[]>(() => {
+  const base: DropdownOption[] = isZh.value
     ? [
-        { label: '选择整个世界文件夹（推荐，一次读齐）', key: 'pick-folder' },
+        { label: '选择整个世界文件夹（一次性读取）', key: 'pick-folder' },
         { label: '选择单个 / 多个 .sav 文件', key: 'pick-files' },
       ]
     : [
-        { label: 'Select World Save Folder (Recommended)', key: 'pick-folder' },
+        { label: 'Select World Save Folder (One-Shot)', key: 'pick-folder' },
         { label: 'Select Single / Multiple .sav Files', key: 'pick-files' },
-      ]
-);
+      ];
+  if (bridgeConnected.value && bridgeSupportsSaveRootConfig.value) {
+    return [
+      {
+        label: isZh.value
+          ? '设置本机自动跟进目录（开服 / 自定义路径）'
+          : 'Configure Live-Sync Save Folder (Solo / Server)',
+        key: 'config-save-root',
+      },
+      { type: 'divider', key: 'div-bridge-save-root' },
+      ...base,
+    ];
+  }
+  return base;
+});
 
 const selectedSnapshotId = ref('');
 
@@ -1792,6 +1910,12 @@ const moreToolsOptions = computed<DropdownOption[]>(() => {
         { label: `Changelog & Updates (v${APP_VERSION})`, key: 'changelog' },
         { label: 'Export Diagnostic Log', key: 'diagnostic' },
       ];
+  if (bridgeConnected.value && bridgeSupportsSaveRootConfig.value) {
+    opts.splice(4, 0, {
+      label: isZh.value ? '设置本机存档目录（自动跟进）' : 'Configure Local Save Folder',
+      key: 'config-save-root',
+    });
+  }
   if (isRealSaveLoaded.value) {
     opts.push({
       label: isZh.value ? '清空并切回 1.1 示范档' : 'Reset to 1.1 Demo Save',
@@ -1825,6 +1949,10 @@ function onMoreToolsSelect(key: string) {
     switchTab('codex');
     return;
   }
+  if (key === 'config-save-root') {
+    openSaveRootModal();
+    return;
+  }
   if (key === 'poster') {
     openRanchPoster();
     return;
@@ -1853,6 +1981,13 @@ function onMoreToolsSelect(key: string) {
     window.open('https://github.com/dev-null-sec/palpagos-atlas/issues/new/choose', '_blank', 'noopener,noreferrer');
   }
 }
+
+const showSaveRootNoticeBar = computed(
+  () =>
+    bridgeConnected.value &&
+    bridgeWorlds.value.length === 0 &&
+    !saveRootNoticeDismissed.value
+);
 
 const showNoticeBar = computed(() => {
   if (noticeDismissed.value) return false;
@@ -1883,6 +2018,10 @@ const noticeBarSummary = computed(() => {
 });
 
 function onImportSaveSelect(key: string) {
+  if (key === 'config-save-root') {
+    openSaveRootModal();
+    return;
+  }
   if (key === 'pick-folder') {
     triggerFolderSelect();
     return;
@@ -2148,35 +2287,72 @@ onBeforeUnmount(() => {
             </n-dropdown>
 
             <template v-if="bridgeConnected">
-              <n-tooltip trigger="hover" placement="bottom">
-                <template #trigger>
-                  <button
-                    type="button"
-                    class="wb-tool-btn"
-                    :class="{ 'is-live': bridgeAutoFollow }"
-                    @click="onBridgeAutoFollowChange(!bridgeAutoFollow)"
-                  >
-                    <span class="wb-live-dot" :class="{ 'is-on': bridgeAutoFollow }" />
-                    <span>{{ bridgeAutoFollow ? (isZh ? '实时跟进' : 'Live Sync') : (isZh ? '跟进已暂停' : 'Paused') }}</span>
-                  </button>
-                </template>
-                <div style="font-size: 12px; line-height: 1.6;">
-                  <div>{{ isZh ? `本机只读服务已连接（v${bridgeVersion ?? '?'}）` : `Local read-only bridge connected (v${bridgeVersion ?? '?'})` }}</div>
-                  <div v-if="bridgeLastSyncLabel">{{ isZh ? `最近同步：${bridgeLastSyncLabel}` : `Last sync: ${bridgeLastSyncLabel}` }}</div>
-                  <div>{{ isZh ? '点击切换游戏存盘自动刷新开关' : 'Click to toggle auto-refresh on save' }}</div>
-                </div>
-              </n-tooltip>
+              <template v-if="bridgeWorlds.length > 0">
+                <n-tooltip trigger="hover" placement="bottom">
+                  <template #trigger>
+                    <button
+                      type="button"
+                      class="wb-tool-btn"
+                      :class="{ 'is-live': bridgeAutoFollow }"
+                      @click="onBridgeAutoFollowChange(!bridgeAutoFollow)"
+                    >
+                      <span class="wb-live-dot" :class="{ 'is-on': bridgeAutoFollow }" />
+                      <span>{{ bridgeAutoFollow ? (isZh ? '实时跟进' : 'Live Sync') : (isZh ? '跟进已暂停' : 'Paused') }}</span>
+                    </button>
+                  </template>
+                  <div style="font-size: 12px; line-height: 1.6; max-width: 300px;">
+                    <div>{{ isZh ? `本机只读服务已连接（v${bridgeVersion ?? '?'}）` : `Local read-only bridge connected (v${bridgeVersion ?? '?'})` }}</div>
+                    <div v-if="bridgeSaveRootInfo?.displayPath" style="color: #94a3b8; word-break: break-all;">
+                      {{ isZh ? `监听目录：${bridgeSaveRootInfo.displayPath}` : `Watched: ${bridgeSaveRootInfo.displayPath}` }}
+                    </div>
+                    <div v-if="bridgeLastSyncLabel">{{ isZh ? `最近同步：${bridgeLastSyncLabel}` : `Last sync: ${bridgeLastSyncLabel}` }}</div>
+                    <div>{{ isZh ? '点击切换游戏存盘自动刷新开关' : 'Click to toggle auto-refresh on save' }}</div>
+                  </div>
+                </n-tooltip>
 
-              <button
-                type="button"
-                class="wb-tool-btn"
-                :disabled="bridgeProbing"
-                :title="isZh ? '立即从本机重新读取最新存档' : 'Reload latest save from disk'"
-                @click="refreshBridgeNow"
-              >
-                <RefreshCw :size="13" :class="{ 'wb-spin': bridgeProbing }" />
-                <span>{{ isZh ? '刷新' : 'Refresh' }}</span>
-              </button>
+                <button
+                  type="button"
+                  class="wb-tool-btn"
+                  :disabled="bridgeProbing"
+                  :title="isZh ? '立即从本机重新读取最新存档' : 'Reload latest save from disk'"
+                  @click="refreshBridgeNow"
+                >
+                  <RefreshCw :size="13" :class="{ 'wb-spin': bridgeProbing }" />
+                  <span>{{ isZh ? '刷新' : 'Refresh' }}</span>
+                </button>
+
+                <button
+                  v-if="bridgeSupportsSaveRootConfig"
+                  type="button"
+                  class="wb-tool-btn is-ghost"
+                  :title="isZh ? '设置或切换本机存档目录（单机 / PalServer 开服）' : 'Configure or switch local save folder'"
+                  :aria-label="isZh ? '设置本机存档目录' : 'Configure local save folder'"
+                  @click="openSaveRootModal"
+                >
+                  <FolderCog :size="14" />
+                  <span>{{ isZh ? '目录' : 'Folder' }}</span>
+                </button>
+              </template>
+              <template v-else>
+                <button
+                  type="button"
+                  class="wb-tool-btn is-gold"
+                  :title="isZh ? '设置单机或开服（PalServer）存档目录以开启自动跟进' : 'Set solo or PalServer save folder for live sync'"
+                  @click="openSaveRootModal"
+                >
+                  <FolderCog :size="13" />
+                  <span>{{ isZh ? '未定位存档 · 设置目录' : 'No Save · Set Folder' }}</span>
+                </button>
+                <button
+                  type="button"
+                  class="wb-tool-btn"
+                  :disabled="bridgeProbing"
+                  :title="isZh ? '重新扫描当前目录' : 'Rescan mounted folder'"
+                  @click="refreshBridgeNow"
+                >
+                  <RefreshCw :size="13" :class="{ 'wb-spin': bridgeProbing }" />
+                </button>
+              </template>
             </template>
             <button
               v-else
@@ -2316,6 +2492,15 @@ onBeforeUnmount(() => {
               :options="bridgeWorldOptions"
               @update:value="onBridgeWorldChange"
             />
+            <button
+              v-else-if="bridgeConnected && bridgeWorlds.length === 0 && bridgeSupportsSaveRootConfig"
+              type="button"
+              class="wb-tool-btn is-gold"
+              @click="openSaveRootModal"
+            >
+              <FolderCog :size="12" />
+              <span>{{ isZh ? '设置存档目录' : 'Set Save Folder' }}</span>
+            </button>
             <n-select
               v-else-if="snapshotWorldOptions.length > 1"
               :value="selectedSnapshotId"
@@ -2406,6 +2591,37 @@ onBeforeUnmount(() => {
 
         <main class="wb-main">
           <div class="wb-main-inner" :class="{ 'is-wide': activeTab === 'atlas' }">
+          <!-- 未在默认位置找到存档时的可视化设置引导条 -->
+          <div v-if="showSaveRootNoticeBar" class="wb-notice-bar">
+            <div class="wb-notice-main">
+              <span
+                style="padding: 1px 7px; border-radius: 5px; font-size: 11px; font-weight: 600; background: rgba(234,182,77,0.18); color: #f3c86b; flex-shrink: 0;"
+              >
+                {{ isZh ? '未挂载存档' : 'No Save' }}
+              </span>
+              <span class="wb-notice-text">
+                {{
+                  isZh
+                    ? '本机服务已连接，但当前未找到存档（正显示 1.1 示范档）— 粘贴或选择你的单机 / 开服存档目录即可自动跟进'
+                    : 'Local bridge connected with no save found (showing 1.1 demo) — paste or pick your solo / PalServer save folder for live sync'
+                }}
+              </span>
+            </div>
+            <div class="wb-notice-actions">
+              <button
+                type="button"
+                class="wb-notice-btn"
+                style="border-color: rgba(45, 212, 191, 0.52); color: #5eead4;"
+                @click="openSaveRootModal"
+              >
+                {{ isZh ? '设置存档目录' : 'Set Save Folder' }}
+              </button>
+              <button type="button" class="wb-notice-btn is-ghost" @click="saveRootNoticeDismissed = true">
+                {{ isZh ? '知道了' : 'Dismiss' }}
+              </button>
+            </div>
+          </div>
+
           <!-- 仅在存在版本更新时显示轻量公告条 -->
           <div v-if="showNoticeBar" class="wb-notice-bar">
             <div class="wb-notice-main">
@@ -2645,6 +2861,17 @@ onBeforeUnmount(() => {
         :pal="posterTargetPal"
         :app-version="APP_VERSION"
         @update:show="(v) => { if (!v) closeSingleOverlay(); }"
+      />
+
+      <SaveRootModal
+        :show="showSaveRootModal"
+        :lang="lang"
+        :bridge-connected="bridgeConnected"
+        :bridge-version="bridgeVersion"
+        :bridge-supports-save-root-config="bridgeSupportsSaveRootConfig"
+        :initial-info="bridgeSaveRootInfo"
+        @update:show="(v) => { showSaveRootModal = v; }"
+        @applied="onSaveRootApplied"
       />
 
       <ChangelogModal

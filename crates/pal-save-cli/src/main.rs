@@ -1,16 +1,19 @@
+mod folder_picker;
 mod server;
 mod tray;
 
+use folder_picker::{pick_folder_modern, FolderPickOutcome};
 use pal_save_core::{
     decompress_sav, detect_container_magic, parse_save_bundle, PlayerSavInput, SaveBundleInput,
 };
 use server::{
     detect_bundled_web_dir, detect_default_save_root_detailed, discover_world_count,
-    has_embedded_web, normalize_user_save_path, persist_saved_save_root,
-    run_bridge_server_blocking, ServerConfig, DEFAULT_BRIDGE_PORT, SAVE_ROOT_CONFIG_FILE,
+    empty_save_root_placeholder, has_embedded_web, normalize_user_save_path,
+    persist_saved_save_root, run_bridge_server_blocking, SaveRootSource, ServerConfig,
+    DEFAULT_BRIDGE_PORT, SAVE_ROOT_CONFIG_FILE,
 };
 #[cfg(target_os = "windows")]
-use server::start_bridge_server_background;
+use server::{is_empty_save_root_placeholder, start_bridge_server_background};
 #[cfg(target_os = "windows")]
 use std::sync::Arc;
 use std::env;
@@ -201,55 +204,18 @@ fn should_route_to_serve(args: &[String]) -> bool {
     })
 }
 
-#[cfg(target_os = "windows")]
-fn try_windows_folder_dialog(description: &str) -> Option<PathBuf> {
-    let ps_script = "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; \
-        Add-Type -AssemblyName System.Windows.Forms | Out-Null; \
-        $owner = New-Object System.Windows.Forms.Form -Property @{ TopMost = $true; ShowInTaskbar = $false; StartPosition = 'CenterScreen'; Width = 1; Height = 1 }; \
-        $owner.Opacity = 0; \
-        $dlg = New-Object System.Windows.Forms.FolderBrowserDialog; \
-        $dlg.Description = $env:PALPAGOS_PICKER_TITLE; \
-        $dlg.RootFolder = [System.Environment+SpecialFolder]::MyComputer; \
-        $dlg.ShowNewFolderButton = $false; \
-        $owner.Show(); $owner.Activate(); \
-        $res = $dlg.ShowDialog($owner); \
-        $owner.Dispose(); \
-        if ($res -eq [System.Windows.Forms.DialogResult]::OK -and $dlg.SelectedPath) { [Console]::Out.Write($dlg.SelectedPath) }";
-
-    let sys_root = env::var_os("SystemRoot")
-        .or_else(|| env::var_os("WINDIR"))
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
-    let ps_exe = sys_root.join("System32/WindowsPowerShell/v1.0/powershell.exe");
-    let program = if ps_exe.is_file() {
-        ps_exe
-    } else {
-        PathBuf::from("powershell.exe")
-    };
-
-    let output = Command::new(program)
-        .args(["-NoProfile", "-STA", "-Command", ps_script])
-        .env("PALPAGOS_PICKER_TITLE", description)
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
+fn try_windows_folder_dialog(description: &str, initial_dir: Option<&Path>) -> Option<PathBuf> {
+    match pick_folder_modern(description, initial_dir) {
+        FolderPickOutcome::Selected(raw) => {
+            let path = normalize_user_save_path(&raw.to_string_lossy());
+            if path.exists() {
+                Some(path)
+            } else {
+                None
+            }
+        }
+        FolderPickOutcome::Cancelled | FolderPickOutcome::Error(_) => None,
     }
-    let text = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    if text.is_empty() {
-        return None;
-    }
-    let path = normalize_user_save_path(&text);
-    if path.exists() {
-        Some(path)
-    } else {
-        None
-    }
-}
-
-#[cfg(not(target_os = "windows"))]
-fn try_windows_folder_dialog(_description: &str) -> Option<PathBuf> {
-    None
 }
 
 fn prompt_save_root_interactive() -> Option<PathBuf> {
@@ -262,7 +228,7 @@ fn prompt_save_root_interactive() -> Option<PathBuf> {
     eprintln!("================================================================");
 
     let dialog_title = "请选择《幻兽帕鲁》存档目录（含 Level.sav 的世界文件夹或 SaveGames\\0）";
-    if let Some(picked) = try_windows_folder_dialog(dialog_title) {
+    if let Some(picked) = try_windows_folder_dialog(dialog_title, None) {
         let wc = discover_world_count(&picked);
         eprintln!("已选择目录（发现 {wc} 个世界，路径已脱敏隐藏）");
         if wc > 0 {
@@ -276,7 +242,7 @@ fn prompt_save_root_interactive() -> Option<PathBuf> {
 
     eprintln!();
     eprintln!("也可以直接把含 Level.sav 的世界文件夹拖进本窗口（或粘贴完整路径）后按 Enter：");
-    eprintln!("（直接按 Enter 跳过，仍将打开离线工作台，可手动把存档文件夹拖进浏览器）");
+    eprintln!("（直接按 Enter 跳过，仍将打开离线工作台，可在网页内直接粘贴/选择存档目录）");
     loop {
         eprint!("存档目录 > ");
         let _ = io::stderr().flush();
@@ -302,10 +268,6 @@ fn prompt_save_root_interactive() -> Option<PathBuf> {
         }
         eprintln!("该目录下未扫到 Level.sav（请选到 SaveGames\\0 或直接含 Level.sav 的文件夹，也可直接按 Enter 跳过）。");
     }
-}
-
-fn empty_save_root_placeholder() -> PathBuf {
-    env::temp_dir().join("palpagos-atlas-no-save-mounted")
 }
 
 fn is_port_already_listening(port: u16) -> bool {
@@ -446,8 +408,11 @@ fn run_serve_command(args: &[String], double_clicked: bool) -> ! {
         handle_already_running(port, has_offline_web, has_explicit_dir, open_browser, interactive_console);
     }
 
-    let save_root = if force_pick_dir {
-        prompt_save_root_interactive().unwrap_or_else(empty_save_root_placeholder)
+    let (save_root, save_root_source) = if force_pick_dir {
+        match prompt_save_root_interactive() {
+            Some(p) => (p, SaveRootSource::Custom),
+            None => (empty_save_root_placeholder(), SaveRootSource::Unmounted),
+        }
     } else if let Some(explicit_dir) = dir {
         if !explicit_dir.exists() {
             eprintln!("指定的存档目录不存在: {}", explicit_dir.display());
@@ -457,19 +422,20 @@ fn run_serve_command(args: &[String], double_clicked: bool) -> ! {
             pause_if_interactive(interactive_console);
             std::process::exit(1);
         }
-        explicit_dir
+        (explicit_dir, SaveRootSource::Custom)
     } else {
         let detected = detect_default_save_root_detailed();
         match detected {
-            Some(found) if found.world_count > 0 || !interactive_console => {
+            Some(found) if found.world_count > 0 => {
                 if found.from_saved_config {
-                    eprintln!("已加载上次记住的存档目录（来自 {SAVE_ROOT_CONFIG_FILE}，删掉该文件可重新选择）");
+                    eprintln!("已加载上次记住的存档目录（来自 {SAVE_ROOT_CONFIG_FILE}，可在网页内随时切换）");
                 }
-                found.path
+                (found.path, found.source)
             }
             _ => {
-                // 双击启动且未在默认单机/PalServer 目录发现任何世界存档：弹窗/拖拽选择，跳过则仍打开离线网页
-                prompt_save_root_interactive().unwrap_or_else(empty_save_root_placeholder)
+                // 未在默认单机/开服目录发现有效存档：直接拉起工作台网页，在页面内通过图形界面粘贴或浏览目录（不再阻塞在黑框前）
+                eprintln!("提示: 暂未在默认路径发现含 Level.sav 的存档，已直接启动工作台，请在网页内设置存档目录。");
+                (empty_save_root_placeholder(), SaveRootSource::Unmounted)
             }
         }
     };
@@ -484,6 +450,7 @@ fn run_serve_command(args: &[String], double_clicked: bool) -> ! {
 
     let config = ServerConfig {
         save_root,
+        save_root_source,
         port,
         extra_allowed_origins,
         static_web_dir,
@@ -523,13 +490,25 @@ fn run_serve_command(args: &[String], double_clicked: bool) -> ! {
                             open_web: Arc::new(move || open_browser_url(&url_open)),
                             pick_save_dir: Arc::new(move || {
                                 let title = "请选择《幻兽帕鲁》存档目录（含 Level.sav 的世界文件夹或 SaveGames\\0）";
-                                let picked = try_windows_folder_dialog(title)?;
-                                let count = discover_world_count(&picked);
-                                if count > 0 {
-                                    let _ = handle_pick.set_save_root(picked.clone());
-                                    let _ = persist_saved_save_root(&picked);
+                                let cur = handle_pick.current_save_root();
+                                let initial = if !is_empty_save_root_placeholder(&cur) && cur.is_dir() {
+                                    Some(cur)
+                                } else {
+                                    None
+                                };
+                                match pick_folder_modern(title, initial.as_deref()) {
+                                    FolderPickOutcome::Selected(raw) => {
+                                        let picked = normalize_user_save_path(&raw.to_string_lossy());
+                                        let count = discover_world_count(&picked);
+                                        if count > 0 {
+                                            let _ = handle_pick.set_save_root(picked.clone());
+                                            let _ = persist_saved_save_root(&picked);
+                                        }
+                                        Some(Ok(count))
+                                    }
+                                    FolderPickOutcome::Cancelled => None,
+                                    FolderPickOutcome::Error(err) => Some(Err(err)),
                                 }
-                                Some(Ok(count))
                             }),
                             open_app_dir: Arc::new(move || {
                                 if let Some(ref d) = app_dir_open {

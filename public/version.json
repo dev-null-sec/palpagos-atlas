@@ -1,21 +1,27 @@
 {
-  "version": "1.0.6",
-  "tag": "v1.0.6",
+  "version": "1.0.7",
+  "tag": "v1.0.7",
   "releasedAt": "2026-12-24",
-  "minCliVersion": "1.0.6",
-  "title": "Windows 系统托盘常驻、内置更新脚本（单拖 exe 也能更新）与重复启动体验优化",
+  "minCliVersion": "1.0.7",
+  "title": "网页内可视化设置存档目录（开服 / 自定义路径直填即自动跟进）与现代文件夹选择器",
   "highlights": [
-    "新增 Windows 任务栏系统托盘常驻（零黑框打扰）：双击启动或在线热重启后自动在任务栏右下角驻留品牌图标（Win11 可能在 ^ 折叠区），左键打开工作台网页，右键可查看端口与世界数、「重新选择存档目录…」（免重启热切换并记住）、「打开程序所在目录」或一键干净「退出《帕洛斯图志》」。",
-    "更新脚本内置进主程序并修复误导文案：即使只单拖出 palpagos-atlas.exe（旁边没有 scripts/update-workbench.ps1），也能自动释放带 UTF-8 BOM 的内置脚本完成在线更新；弹窗与检查更新提示条同步按真实更新能力提示，不再误报「为早期版本」。",
-    "优化重复启动体验：重复双击时在弹选目录窗前先检测 17865 端口是否已在运行，避免重复弹窗；带 --dir 快捷方式重复启动时也会友好打开现有网页并提示如何在托盘中切换目录或并行指定 --port 17866。"
+    "网页内直接配置与热切换本机存档目录（告别命令行 --dir）：本机伴侣在线时，可在工作台内直接粘贴单机或开服（PalServer / SteamCMD / 面板）存档路径并立即生效、持久记住与自动跟进；未自动找到存档时不再被黑框/旧弹窗拦截，直接进入网页并弹出配置面板与顶部引导条，实时诊断路径不存在、空目录或远程云服边界。",
+    "原生现代 Windows 文件夹选择器 + 单机/开服多目录一键切换：以零依赖 Win32 现代资源管理器文件夹窗（自带顶部地址栏可粘贴、秒开不依赖 PowerShell）替换旧版树状窗；自动列出本机同时探测到的单机与开服候选目录，双修玩家点一下即可免重启切换且不会互相遮蔽；托盘切换目录也会自动同步到已打开的浏览器。",
+    "路径安全与隐私加固：网页修改目录采用与一键更新同级的本机回环 + 白名单 Origin + 防跨站头 + 一次性会话令牌保护，拦截盘符/系统根目录并限制扫描上限；支持 %LOCALAPPDATA% 环境变量与 Players/Level.sav 自动回退，界面展示自动脱敏用户名与 SteamID。"
   ],
-  "githubReleaseUrl": "https://github.com/dev-null-sec/palpagos-atlas/releases/tag/v1.0.6",
-  "cnbReleaseUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/releases/tag/v1.0.6",
-  "githubZipUrl": "https://github.com/dev-null-sec/palpagos-atlas/releases/download/v1.0.6/palpagos-atlas-v1.0.6-windows-x64.zip",
-  "cnbZipUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/releases/download/v1.0.6/palpagos-atlas-v1.0.6-windows-x64.zip",
+  "githubReleaseUrl": "https://github.com/dev-null-sec/palpagos-atlas/releases/tag/v1.0.7",
+  "cnbReleaseUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/releases/tag/v1.0.7",
+  "githubZipUrl": "https://github.com/dev-null-sec/palpagos-atlas/releases/download/v1.0.7/palpagos-atlas-v1.0.7-windows-x64.zip",
+  "cnbZipUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/releases/download/v1.0.7/palpagos-atlas-v1.0.7-windows-x64.zip",
   "cnbUpdateManifestUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/git/raw/update-feed/latest/update-manifest.json",
   "githubUpdateManifestUrl": "https://raw.githubusercontent.com/dev-null-sec/palpagos-atlas/update-feed/latest/update-manifest.json",
   "history": [
+    {
+      "version": "1.0.7",
+      "date": "2026-12-24",
+      "title": "网页内可视化设置存档目录（开服 / 自定义路径直填即自动跟进）与现代文件夹选择器",
+      "summary": "新增网页内「本机存档目录与自动跟进」设置面板（支持手动粘贴路径、原生 Win32 现代文件夹选择器、单机/PalServer 多候选目录一键切换与实时诊断反馈）；双击找不到存档时不再被黑框/旧弹窗阻塞，直接进入网页引导配置；托盘切换目录自动同步浏览器；加固目录热切换接口会话令牌/Origin/路径脱敏与盘符拦截。"
+    },
     {
       "version": "1.0.6",
       "date": "2026-12-24",

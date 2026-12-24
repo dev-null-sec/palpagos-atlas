@@ -349,7 +349,7 @@ mod imp {
                         match res {
                             Some(Ok(count)) => {
                                 let msg = if count > 0 {
-                                    format!("发现 {count} 个世界，已记住目录；刷新浏览器即可查看。")
+                                    format!("发现 {count} 个世界，已记住目录并同步到工作台网页。")
                                 } else {
                                     "所选目录未找到 Level.sav，已保留原存档目录（请选到 SaveGames\\0 或含 Level.sav 的文件夹）。".to_string()
                                 };

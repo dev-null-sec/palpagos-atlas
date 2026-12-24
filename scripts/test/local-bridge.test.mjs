@@ -10,10 +10,13 @@ import { fileURLToPath } from 'node:url';
 import {
   fetchBridgeRemoteManifest,
   fetchBridgeSave,
+  fetchBridgeSaveRoot,
   fetchBridgeUpdateStatus,
   listBridgeWorlds,
   LocalBridgeWatcher,
+  pickBridgeSaveRoot,
   probeLocalBridge,
+  setBridgeSaveRoot,
   triggerBridgeOnlineUpdate,
 } from '../../src/services/local-bridge-client.ts';
 
@@ -103,6 +106,10 @@ test('local-bridge-client: 离线静默探测、ETag 304 与指纹变化热更�
           mode: 'read-only',
           offlineWeb: true,
           supportsSelfUpdate: true,
+          supportsSaveRootConfig: true,
+          saveRootMounted: true,
+          saveRootSource: 'singleplayer',
+          saveRootDisplay: 'C:\\Users\\***\\AppData\\Local\\Pal\\Saved\\SaveGames',
           port: 17865,
           pid: 4242,
           updateToken: 'mock-session-token-1234',
@@ -172,7 +179,78 @@ test('local-bridge-client: 离线静默探测、ETag 304 与指纹变化热更�
       );
       return;
     }
+    if (url.pathname === '/api/save-root' && req.method === 'GET') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          ok: true,
+          mounted: true,
+          displayPath: 'C:\\Users\\***\\AppData\\Local\\Pal\\Saved\\SaveGames',
+          source: 'singleplayer',
+          worldCount: 1,
+          canBrowseFolder: true,
+          candidates: [
+            {
+              id: 'cand_sp',
+              source: 'singleplayer',
+              displayPath: 'C:\\Users\\***\\AppData\\Local\\Pal\\Saved\\SaveGames',
+              worldCount: 1,
+              isCurrent: true,
+            },
+          ],
+        })
+      );
+      return;
+    }
+    if (url.pathname === '/api/save-root' && req.method === 'POST') {
+      if (
+        req.headers['x-pal-bridge-action'] !== 'set-save-root' ||
+        req.headers['x-pal-update-token'] !== 'mock-session-token-1234'
+      ) {
+        res.writeHead(403, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'CSRF_GUARD_REQUIRED', message: 'forbidden' }));
+        return;
+      }
+      let rawBody = '';
+      req.on('data', (chunk) => {
+        rawBody += chunk;
+      });
+      req.on('end', () => {
+        const parsed = JSON.parse(rawBody || '{}');
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            ok: true,
+            applied: true,
+            displayPath: parsed.path || 'D:\\PalServer\\Pal\\Saved\\SaveGames\\0',
+            source: 'custom',
+            worldCount: 1,
+            defaultWorldId: 'w_server_1',
+            worlds: [],
+          })
+        );
+      });
+      return;
+    }
+    if (url.pathname === '/api/save-root/pick' && req.method === 'POST') {
+      if (
+        req.headers['x-pal-bridge-action'] !== 'pick-save-root' ||
+        req.headers['x-pal-update-token'] !== 'mock-session-token-1234'
+      ) {
+        res.writeHead(403, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'CSRF_GUARD_REQUIRED', message: 'forbidden' }));
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, cancelled: true, applied: false }));
+      return;
+    }
     if (url.pathname === '/api/status') {
+      if (url.searchParams.get('world') === 'w_deleted_by_tray') {
+        res.writeHead(404, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'WORLD_NOT_FOUND', message: 'world changed' }));
+        return;
+      }
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(
         JSON.stringify({
@@ -225,7 +303,23 @@ test('local-bridge-client: 离线静默探测、ETag 304 与指纹变化热更�
     assert.ok(health?.ok);
     assert.equal(health.mode, 'read-only');
     assert.equal(health.supportsSelfUpdate, true);
+    assert.equal(health.supportsSaveRootConfig, true);
     assert.equal(health.pid, 4242);
+
+    const srInfo = await fetchBridgeSaveRoot(baseUrl);
+    assert.equal(srInfo.mounted, true);
+    assert.equal(srInfo.canBrowseFolder, true);
+    assert.equal(srInfo.candidates.length, 1);
+
+    const srApplied = await setBridgeSaveRoot({
+      baseUrl,
+      path: 'D:\\PalServer\\Pal\\Saved\\SaveGames\\0',
+    });
+    assert.equal(srApplied.applied, true);
+    assert.equal(srApplied.defaultWorldId, 'w_server_1');
+
+    const srPicked = await pickBridgeSaveRoot({ baseUrl });
+    assert.equal(srPicked.cancelled, true);
 
     const updateStatus = await fetchBridgeUpdateStatus(baseUrl);
     assert.equal(updateStatus.stage, 'downloading');
@@ -254,13 +348,17 @@ test('local-bridge-client: 离线静默探测、ETag 304 与指纹变化热更�
     const cached = await fetchBridgeSave({ baseUrl, etag: first.fingerprint });
     assert.equal(cached.status, 'not_modified');
 
-    // Watcher 首次拉取 -> 指纹不变跳过 -> 指纹变化触发第二次拉取
+    // Watcher 首次拉取 -> 指纹不变跳过 -> 指纹变化触发第二次拉取 -> 托盘切目录 404 WORLD_NOT_FOUND 触发 onWorldsChanged
     const updates = [];
+    let worldsChangedCalls = 0;
     const watcher = new LocalBridgeWatcher({
       baseUrl,
       intervalMs: 60_000,
       getSpeciesList: () => gameData.species,
       onSaveUpdate: (payload) => updates.push(payload),
+      onWorldsChanged: () => {
+        worldsChangedCalls++;
+      },
     });
     try {
       watcher.start();
@@ -293,6 +391,13 @@ test('local-bridge-client: 离线静默探测、ETag 304 与指纹变化热更�
       );
       assert.equal(updates[2].contract.worldMeta.worldName, 'MockWorldV3');
       assert.equal(updates[2].worldId, 'w_mock2', '显式切世界后不应被默认响应头覆盖 worldId');
+
+      watcher.setWorldId('w_deleted_by_tray');
+      assert.equal(
+        await waitForCondition(() => worldsChangedCalls >= 1),
+        true,
+        '托盘切换目录导致旧 worldId 返回 404 时应触发 onWorldsChanged 自动同步'
+      );
     } finally {
       watcher.stop();
     }
