@@ -194,6 +194,15 @@ pub fn decompress_sav(bytes: &[u8]) -> Result<DecompressedSave, ParseError> {
             }
             ("PlM1_Oodle", out)
         }
+        (b"PlZ", 0x30) => {
+            if payload.len() > MAX_UNCOMPRESSED_BYTES {
+                return Err(ParseError::DecompressFailed(format!(
+                    "未压缩 PlZ(0x30) 存档体积超限: {} 字节",
+                    payload.len()
+                )));
+            }
+            ("PlZ_0x30_Raw", payload.to_vec())
+        }
         (b"PlZ", other) | (b"PlM", other) => {
             return Err(ParseError::DecompressFailed(format!(
                 "暂不支持的 save_type: 0x{other:02X}"
@@ -214,4 +223,24 @@ pub fn decompress_sav(bytes: &[u8]) -> Result<DecompressedSave, ParseError> {
         gvas_bytes,
         warnings,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_decompress_uncompressed_plz_0x30() {
+        let gvas = b"GVAS_RAW_TEST_PAYLOAD";
+        let mut raw = Vec::new();
+        raw.extend_from_slice(&(gvas.len() as u32).to_le_bytes());
+        raw.extend_from_slice(&(gvas.len() as u32).to_le_bytes());
+        raw.extend_from_slice(b"PlZ");
+        raw.push(0x30);
+        raw.extend_from_slice(gvas);
+
+        let dec = decompress_sav(&raw).expect("PlZ 0x30 should pass through");
+        assert_eq!(dec.compression, "PlZ_0x30_Raw");
+        assert_eq!(dec.gvas_bytes, gvas);
+    }
 }

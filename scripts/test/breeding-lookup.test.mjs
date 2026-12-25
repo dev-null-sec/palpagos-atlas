@@ -97,6 +97,15 @@ test('predictBreedingChild & findAllParentPairsForTarget: 特殊固定配方与�
   const selfDuck = ciPairs.find((p) => p.a.id === 'Blueplatypus' && p.b.id === 'Blueplatypus');
   assert.ok(selfDuck && selfDuck.ownedA === 2 && selfDuck.ownedPairScore === 2, 'ownedCounts 查表应大小写不敏感');
 
+  // 同种自交必须至少持有 2 只才算双亲齐全（ownedPairScore=2）；仅 1 只时应为 1，不得虚报双亲齐全
+  const singleAnubisPairs = findAllParentPairsForTarget('Anubis', index, { Anubis: 1 });
+  const selfAnubis1 = singleAnubisPairs.find((p) => p.a.id === 'Anubis' && p.b.id === 'Anubis');
+  assert.ok(selfAnubis1, '应包含阿努比斯同种自交配方');
+  assert.equal(selfAnubis1.ownedPairScore, 1, '仅持有 1 只阿努比斯时同种自交 ownedPairScore 应为 1');
+  const doubleAnubisPairs = findAllParentPairsForTarget('Anubis', index, { Anubis: 2 });
+  const selfAnubis2 = doubleAnubisPairs.find((p) => p.a.id === 'Anubis' && p.b.id === 'Anubis');
+  assert.equal(selfAnubis2?.ownedPairScore, 2, '持有 2 只阿努比斯时同种自交 ownedPairScore 应为 2');
+
   // 帕鲁手术台 1.1 芯片归属回归（含 8 枚补齐芯片与游泳健将/悠然泳姿纠偏）
   assert.equal(getPassiveAcquisition({ id: 'SwimSpeed_up_1', tier: 'white' }).channel, 'surgery_default');
   assert.equal(getPassiveAcquisition({ id: 'SwimSpeed_up_2', tier: 'gold' }).channel, 'surgery_arena');

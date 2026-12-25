@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { NButton, NInput, NModal, NPagination, NSelect, NSwitch, NTag } from 'naive-ui';
+import { NButton, NEmpty, NInput, NModal, NPagination, NSelect, NSwitch, NTag } from 'naive-ui';
 import { ArrowUpDown, Check, Lock, RotateCcw, Search, Trash2, X } from 'lucide-vue-next';
 import type { PassiveRankTier, PassiveSkill } from '@/contracts/game-data';
 import { stripUeRichText } from '@/utils/display-names';
@@ -227,10 +227,10 @@ function tierMeta(tier: PassiveRankTier): { label: string; type: 'info' | 'warni
           <n-select v-model:value="sortBy" size="small" style="width: 178px;" :options="sortOptions" />
         </div>
 
-        <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer; user-select: none;">
-          <n-switch v-model:value="ownedOnly" size="small" />
+        <span class="wb-switch-row" @click="ownedOnly = !ownedOnly">
+          <n-switch :value="ownedOnly" size="small" @update:value="(v) => (ownedOnly = v)" @click.stop />
           <span class="wb-muted">{{ isZh ? '仅仓库持有' : 'Owned Only' }}</span>
-        </label>
+        </span>
 
         <n-button v-if="hasActiveFilters" size="tiny" quaternary type="info" @click="resetFilters">
           <template #icon><RotateCcw :size="12" /></template>
@@ -312,7 +312,18 @@ function tierMeta(tier: PassiveRankTier): { label: string; type: 'info' | 'warni
       </div>
 
       <!-- 词条卡片网格 -->
+      <div v-if="pagedPassives.length === 0" style="padding: 28px 12px;">
+        <n-empty :description="isZh ? '没有符合当前筛选条件的被动词条。' : 'No passives match the active filters.'">
+          <template v-if="hasActiveFilters" #extra>
+            <n-button size="tiny" quaternary type="info" @click="resetFilters">
+              <template #icon><RotateCcw :size="12" /></template>
+              {{ isZh ? '重置筛选' : 'Reset Filters' }}
+            </n-button>
+          </template>
+        </n-empty>
+      </div>
       <div
+        v-else
         style="display: grid; grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr)); gap: 9px; max-height: 46vh; overflow-y: auto; padding-right: 4px;"
       >
         <button
@@ -363,7 +374,7 @@ function tierMeta(tier: PassiveRankTier): { label: string; type: 'info' | 'warni
           </div>
 
           <div class="wb-muted" style="font-size: 12px; line-height: 1.4;">
-            {{ stripUeRichText(lang === 'zh' ? p.descZh : p.descEn) }}
+            {{ stripUeRichText(lang === 'zh' ? p.descZh : (p.descEn || p.descZh)) }}
           </div>
 
           <div v-if="(ownedPassiveCounts[p.id] ?? 0) > 0" style="font-size: 11px; color: var(--wb-emerald);">

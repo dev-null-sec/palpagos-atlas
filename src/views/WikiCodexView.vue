@@ -225,6 +225,15 @@ const ownedBySpecies = computed(() => {
     if (arr) arr.push(p);
     else map.set(canon, [p]);
   }
+  for (const arr of map.values()) {
+    arr.sort((a, b) => {
+      if (b.condensationStar !== a.condensationStar) return b.condensationStar - a.condensationStar;
+      if (b.level !== a.level) return b.level - a.level;
+      const ivA = a.ivs.hp + Math.max(a.ivs.shot, a.ivs.melee) + a.ivs.defense;
+      const ivB = b.ivs.hp + Math.max(b.ivs.shot, b.ivs.melee) + b.ivs.defense;
+      return ivB - ivA;
+    });
+  }
   return map;
 });
 
@@ -315,9 +324,13 @@ watch(showPalDetailModal, (open) => {
   }
 }, { immediate: true });
 
-watch(subTab, (tab) => {
-  if (tab === 'items') void ensureExtraLoaded();
-});
+watch(
+  subTab,
+  (tab) => {
+    if (tab === 'items') void ensureExtraLoaded();
+  },
+  { immediate: true }
+);
 
 watch(
   () => [props.initialSpeciesId, props.initialItemId, props.initialSubTab, props.navigationTick] as const,
@@ -752,6 +765,7 @@ const learnersOfSelectedSkill = computed(() => {
         role="tab"
         class="wb-subtab"
         :class="{ 'is-active': subTab === 'paldex' }"
+        :aria-selected="subTab === 'paldex'"
         @click="subTab = 'paldex'"
       >
         <span>{{ isZh ? '帕鲁全图鉴' : 'Paldeck' }}</span>
@@ -762,6 +776,7 @@ const learnersOfSelectedSkill = computed(() => {
         role="tab"
         class="wb-subtab"
         :class="{ 'is-active': subTab === 'items' }"
+        :aria-selected="subTab === 'items'"
         @click="subTab = 'items'"
       >
         <span>{{ isZh ? '物品与配方' : 'Items & Recipes' }}</span>
@@ -772,6 +787,7 @@ const learnersOfSelectedSkill = computed(() => {
         role="tab"
         class="wb-subtab"
         :class="{ 'is-active': subTab === 'passive' }"
+        :aria-selected="subTab === 'passive'"
         @click="subTab = 'passive'"
       >
         <span>{{ isZh ? '被动词条' : 'Passives' }}</span>
@@ -782,6 +798,7 @@ const learnersOfSelectedSkill = computed(() => {
         role="tab"
         class="wb-subtab"
         :class="{ 'is-active': subTab === 'active' }"
+        :aria-selected="subTab === 'active'"
         @click="subTab = 'active'"
       >
         <span>{{ isZh ? '主动技能与果实' : 'Active Skills & Fruits' }}</span>
@@ -953,7 +970,7 @@ const learnersOfSelectedSkill = computed(() => {
                   style="display: inline-flex; align-items: center; gap: 2px; font-size: 11px; color: var(--wb-text-soft);"
                   :style="palWorkFilters.includes(String(wk) as WorkSuitabilityType) ? 'color: #5eead4; font-weight: 700;' : ''"
                 >
-                  <img :src="getWorkIcon(String(wk))" style="width: 12px; height: 12px;" />
+                  <img :src="getWorkIcon(String(wk))" alt="" style="width: 12px; height: 12px;" />
                   <span class="tabular-nums">{{ lv }}</span>
                 </span>
               </div>
@@ -995,7 +1012,6 @@ const learnersOfSelectedSkill = computed(() => {
         :save="save"
         :player="player"
         :guild="guild"
-        :game-data="gameData"
         :species-map="speciesMap"
         :initial-item-id="focusedItemTargetId"
         :navigation-tick="itemNavTick"
@@ -1276,13 +1292,17 @@ const learnersOfSelectedSkill = computed(() => {
         <div
           v-for="sk in pagedActiveSkills"
           :key="sk.id"
+          role="button"
+          tabindex="0"
           class="wb-card wb-card-interactive"
           style="padding: 12px 14px; display: flex; flex-direction: column;"
           @click="openActiveSkillModal(sk, false)"
+          @keydown.enter.prevent="openActiveSkillModal(sk, false)"
+          @keydown.space.prevent="openActiveSkillModal(sk, false)"
         >
           <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
             <span style="display: inline-flex; align-items: center; gap: 6px;">
-              <img v-if="sk.element !== 'None'" :src="getElementIcon(sk.element)" style="width: 16px; height: 16px;" />
+              <img v-if="sk.element !== 'None'" :src="getElementIcon(sk.element)" alt="" style="width: 16px; height: 16px;" />
               <strong style="font-size: 13.5px;">{{ isZh ? sk.nameZh : sk.nameEn }}</strong>
             </span>
             <span style="display: inline-flex; gap: 5px; font-size: 11px; align-items: center; flex-shrink: 0;">
@@ -1343,13 +1363,13 @@ const learnersOfSelectedSkill = computed(() => {
           ← {{ backLabel || (isZh ? '返回上一项' : 'Back') }}
         </n-button>
       </template>
-      <div v-if="selectedSpecies" style="display: flex; flex-direction: column; gap: 14px;">
+      <div v-if="selectedSpecies" class="wb-modal-scroll-body" style="display: flex; flex-direction: column; gap: 14px;">
         <div style="display: flex; gap: 14px; align-items: center; flex-wrap: wrap;">
           <PalAvatar :species="selectedSpecies" :species-id="selectedSpecies.id" :size="68" :lang="lang" />
           <div style="flex: 1; min-width: 220px;">
             <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
               <span v-for="el in selectedSpecies.elements" :key="el" class="wb-pill-stat">
-                <img :src="getElementIcon(el)" style="width: 14px; height: 14px;" />
+                <img :src="getElementIcon(el)" alt="" style="width: 14px; height: 14px;" />
                 {{ getElementLabel(el, lang) }}
               </span>
               <span v-if="selectedSpecies.elements.length === 0" class="wb-pill-stat">
@@ -1396,7 +1416,7 @@ const learnersOfSelectedSkill = computed(() => {
                 :key="wk"
                 style="display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; color: #e2edea; background: rgba(148,179,174,0.12); padding: 2px 8px; border-radius: 6px; border: 1px solid rgba(148,179,174,0.16);"
               >
-                <img :src="getWorkIcon(String(wk))" style="width: 13px; height: 13px;" />
+                <img :src="getWorkIcon(String(wk))" alt="" style="width: 13px; height: 13px;" />
                 <span>{{ getWorkLabel(String(wk) as WorkSuitabilityType, lang) }}</span>
                 <b class="tabular-nums" style="color: #5eead4;">Lv.{{ lv }}</b>
               </span>
@@ -1583,16 +1603,21 @@ const learnersOfSelectedSkill = computed(() => {
             <div
               v-for="ls in selectedSpecies.learnset"
               :key="ls.skillId"
+              role="button"
+              tabindex="0"
               class="wb-card wb-card-interactive"
               style="padding: 6px 8px; border-radius: 8px; font-size: 12px;"
               :title="isZh ? '点击反查该技能的全部可学帕鲁' : 'Click to view all Pals learning this move'"
               @click="openSkillFromDetail(ls.skillId)"
+              @keydown.enter.prevent="openSkillFromDetail(ls.skillId)"
+              @keydown.space.prevent="openSkillFromDetail(ls.skillId)"
             >
               <div style="display: flex; justify-content: space-between; align-items: center;">
                 <span style="display: inline-flex; align-items: center; gap: 4px;">
                   <img
                     v-if="activeSkillMap.get(ls.skillId)?.element && activeSkillMap.get(ls.skillId)?.element !== 'None'"
                     :src="getElementIcon(activeSkillMap.get(ls.skillId)!.element as PalElementType)"
+                    alt=""
                     style="width: 13px; height: 13px;"
                   />
                   <strong>{{ (isZh ? activeSkillMap.get(ls.skillId)?.nameZh : activeSkillMap.get(ls.skillId)?.nameEn) ?? ls.skillId }}</strong>
@@ -1625,6 +1650,13 @@ const learnersOfSelectedSkill = computed(() => {
                 {{ isZh ? '高亮定位' : 'Locate' }}
               </n-button>
             </div>
+            <div
+              v-if="getPalBestStats(selectedSpecies.id).count > 12"
+              class="wb-muted"
+              style="font-size: 11px; text-align: center; padding-top: 2px;"
+            >
+              {{ isZh ? `已按星级/等级/IV 优先展示前 12 只，其余 ${getPalBestStats(selectedSpecies.id).count - 12} 只可在帕鲁箱查看` : `Showing top 12 by stars/Lv/IV (+${getPalBestStats(selectedSpecies.id).count - 12} more in Palbox)` }}
+            </div>
           </div>
         </div>
       </div>
@@ -1641,7 +1673,7 @@ const learnersOfSelectedSkill = computed(() => {
       :title="selectedActiveSkill ? (isZh ? `${selectedActiveSkill.nameZh} · 升级习得物种` : `${selectedActiveSkill.nameEn} · Learned By`) : ''"
       @update:show="(v) => { if (!v) emit('close-modal'); }"
     >
-      <div v-if="selectedActiveSkill" style="display: flex; flex-direction: column; gap: 12px;">
+      <div v-if="selectedActiveSkill" class="wb-modal-scroll-body" style="display: flex; flex-direction: column; gap: 12px;">
         <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
           <div class="wb-muted" style="font-size: 12.5px; line-height: 1.5;">
             {{ isZh ? '威力' : 'PWR' }} <b style="color: #f8fafc;">{{ selectedActiveSkill.power }}</b> · {{ isZh ? '冷却' : 'CD' }} <b style="color: #f8fafc;">{{ selectedActiveSkill.cooldown }}s</b> ·
@@ -1695,9 +1727,13 @@ const learnersOfSelectedSkill = computed(() => {
           <div
             v-for="row in learnersOfSelectedSkill"
             :key="row.sp.id"
+            role="button"
+            tabindex="0"
             class="wb-card wb-card-interactive"
             style="display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px;"
             @click="openPalDetail(row.sp)"
+            @keydown.enter.prevent="openPalDetail(row.sp)"
+            @keydown.space.prevent="openPalDetail(row.sp)"
           >
             <PalAvatar :species="row.sp" :species-id="row.sp.id" :size="30" :lang="lang" />
             <div style="min-width: 0;">

@@ -113,18 +113,27 @@ export function getEffectiveWorkLevels(
     if (!baseLv || baseLv <= 0) continue;
     const work = workKey as WorkSuitabilityType;
     const bookBonus = pal.workSuitabilityBonus?.[work] ?? 0;
-    result.push({ work, level: baseLv + starBonus + bookBonus });
+    let passiveBonus = 0;
+    if (work === 'MonsterFarm') {
+      if (pal.passiveIds.includes('WorkSuitabilityAddRank_MonsterFarm_2')) passiveBonus = 2;
+      else if (pal.passiveIds.includes('WorkSuitabilityAddRank_MonsterFarm_1')) passiveBonus = 1;
+    }
+    result.push({ work, level: Math.min(10, baseLv + starBonus + bookBonus + passiveBonus) });
   }
   result.sort((a, b) => b.level - a.level);
   return result;
 }
 
+export function getPalAtkIv(pal: ParsedPalInstance): number {
+  return Math.max(pal.ivs.shot ?? 0, pal.ivs.melee ?? 0);
+}
+
 export function getPalAverageIv(pal: ParsedPalInstance): number {
-  return Math.round((pal.ivs.hp + pal.ivs.shot + pal.ivs.defense) / 3);
+  return Math.round((pal.ivs.hp + getPalAtkIv(pal) + pal.ivs.defense) / 3);
 }
 
 export function getPalIvGrade(pal: ParsedPalInstance): { grade: string; color: string } {
-  const sum = pal.ivs.hp + pal.ivs.shot + pal.ivs.defense;
+  const sum = pal.ivs.hp + getPalAtkIv(pal) + pal.ivs.defense;
   if (sum >= 295) return { grade: 'S+', color: '#68ffd8' };
   if (sum >= 270) return { grade: 'S', color: '#fcd34d' };
   if (sum >= 240) return { grade: 'A', color: '#38bdf8' };
@@ -162,7 +171,7 @@ export function scorePalForCombat(
   if (pureMountPts >= 40 && combatPassivePts <= 32) rolePenalty += 180;
   if (pureWorkPts >= 45 && combatPassivePts <= 20) rolePenalty += 180;
 
-  const avgIv = (pal.ivs.hp + pal.ivs.shot + pal.ivs.defense) / 3;
+  const avgIv = (pal.ivs.hp + getPalAtkIv(pal) + pal.ivs.defense) / 3;
   const basePower = ((species?.baseAttack ?? 90) + (species?.baseHp ?? 90)) * 0.16;
 
   return (

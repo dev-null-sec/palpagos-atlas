@@ -279,7 +279,12 @@ function handleScarceJump(item: ScarceBottleneckGuide) {
             {{ isZh ? '值得常驻牧场的 8 只核心产宠（点击看详情）' : '8 Worth-Slotting Ranch Producers' }}
           </div>
           <div style="display: flex; flex-direction: column; gap: 6px; margin-top: 8px;">
-            <div v-for="r in TIER2_RANCH_ESSENTIALS" :key="r.speciesId" class="wb-res-ranch-row">
+            <div
+              v-for="r in TIER2_RANCH_ESSENTIALS"
+              :key="r.speciesId"
+              class="wb-res-ranch-row"
+              style="display: flex; align-items: center; justify-content: space-between; gap: 8px;"
+            >
               <button
                 type="button"
                 class="wb-drop-pal-main"
@@ -288,15 +293,18 @@ function handleScarceJump(item: ScarceBottleneckGuide) {
               >
                 <PalAvatar :species="speciesMap.get(r.speciesId)" :species-id="r.speciesId" :size="30" :lang="lang" />
                 <div style="min-width: 0; text-align: left;">
-                  <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-                    <strong style="font-size: 12.5px; color: #f8fafc;">{{ formatSpeciesDisplayName(r.speciesId, speciesMap, lang) }}</strong>
-                    <span class="wb-res-link-chip" @click.stop="emit('open-codex-item', r.itemId)">
-                      {{ isZh ? r.outputZh : r.outputEn }}
-                      <span v-if="stockBadge(r.itemId)" class="wb-inline-stock tabular-nums">{{ stockBadge(r.itemId) }}</span>
-                    </span>
-                  </div>
+                  <strong style="font-size: 12.5px; color: #f8fafc;">{{ formatSpeciesDisplayName(r.speciesId, speciesMap, lang) }}</strong>
                   <div class="wb-muted" style="font-size: 11px; margin-top: 2px;">{{ isZh ? r.noteZh : r.noteEn }}</div>
                 </div>
+              </button>
+              <button
+                type="button"
+                class="wb-res-link-chip"
+                style="flex-shrink: 0;"
+                @click="emit('open-codex-item', r.itemId)"
+              >
+                {{ isZh ? r.outputZh : r.outputEn }}
+                <span v-if="stockBadge(r.itemId)" class="wb-inline-stock tabular-nums">{{ stockBadge(r.itemId) }}</span>
               </button>
             </div>
           </div>

@@ -205,13 +205,15 @@ async function copyPoster() {
           }}
         </span>
 
-        <label
-          style="display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; color: #cbd5e1; cursor: pointer; user-select: none;"
+        <span
+          class="wb-switch-row"
+          style="gap: 7px; font-size: 12.5px; color: #cbd5e1;"
+          @click="hidePrivacy = !hidePrivacy"
         >
           <EyeOff :size="13" style="color: var(--wb-muted);" />
           <span>{{ isZh ? '隐藏昵称与世界名' : 'Hide Player & World Name' }}</span>
-          <n-switch v-model:value="hidePrivacy" size="small" />
-        </label>
+          <n-switch :value="hidePrivacy" size="small" @update:value="(v) => (hidePrivacy = v)" @click.stop />
+        </span>
       </div>
 
       <!-- 预览容器 -->

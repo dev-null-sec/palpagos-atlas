@@ -148,6 +148,14 @@ const activeSkillMap = computed(() => {
   return map;
 });
 
+const activeSkillZhToEn = computed(() => {
+  const m = new Map<string, string>();
+  for (const s of props.gameData.activeSkills ?? []) {
+    if (s.nameZh && s.nameEn) m.set(s.nameZh, s.nameEn);
+  }
+  return m;
+});
+
 function formatActiveSkillName(rawId: string): string {
   const clean = rawId.replace(/^EPalWazaID::/i, '').trim();
   const hit = activeSkillMap.value.get(clean) ?? activeSkillMap.value.get(clean.toLowerCase());
@@ -496,6 +504,7 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
         role="tab"
         class="wb-subtab"
         :class="{ 'is-active': activeSubTab === 'teams' }"
+        :aria-selected="activeSubTab === 'teams'"
         @click="activeSubTab = 'teams'"
       >
         <span>{{ isZh ? '毕业配队与刷材' : 'Meta Teams & Drops' }}</span>
@@ -506,6 +515,7 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
         role="tab"
         class="wb-subtab"
         :class="{ 'is-active': activeSubTab === 'supreme' }"
+        :aria-selected="activeSubTab === 'supreme'"
         @click="activeSubTab = 'supreme'"
       >
         <span>{{ isZh ? '高难塔主 / 石板 /【霸】备战' : 'Towers / Raids / Supreme' }}</span>
@@ -838,6 +848,7 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
                 :title="isZh ? '点击原地查看图鉴、掉落与栖息地' : 'Click to preview stats, drops & habitat in place'"
                 @click="emit('open-codex', slot.activeSpeciesId)"
                 @keydown.enter.prevent="emit('open-codex', slot.activeSpeciesId)"
+                @keydown.space.prevent="emit('open-codex', slot.activeSpeciesId)"
               >
                 <PalAvatar :species="slot.species" :species-id="slot.activeSpeciesId" :size="44" :lang="lang" />
                 <div style="flex: 1; min-width: 0;">
@@ -1242,7 +1253,7 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
 
           <!-- Top 15 团本/终端军团成员明细 -->
           <div class="wb-card-grid-3">
-            <div v-for="(cand, cIdx) in activeArmyTrack.roster" :key="cand.pal.instanceId" class="wb-card wb-card-interactive">
+            <div v-for="(cand, cIdx) in activeArmyTrack.roster" :key="cand.pal.instanceId" class="wb-card">
               <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 9px; gap: 8px;">
                 <div style="display: flex; align-items: center; gap: 9px; min-width: 0;">
                   <PalAvatar :species="speciesMap.get(cand.pal.speciesId)" :species-id="cand.pal.speciesId" :size="40" :lang="lang" />
@@ -1280,8 +1291,8 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
               />
 
               <n-space size="small" style="margin-bottom: 8px;">
-                <n-tag v-for="ok in cand.passedChecks" :key="ok" size="tiny" type="success" :bordered="false">✓ {{ isZh ? ok : localizeCheckTagEn(ok) }}</n-tag>
-                <n-tag v-for="gap in cand.gaps" :key="gap" size="tiny" type="error" :bordered="false">! {{ isZh ? gap : localizeCheckTagEn(gap) }}</n-tag>
+                <n-tag v-for="ok in cand.passedChecks" :key="ok" size="tiny" type="success" :bordered="false">✓ {{ isZh ? ok : localizeCheckTagEn(ok, activeSkillZhToEn) }}</n-tag>
+                <n-tag v-for="gap in cand.gaps" :key="gap" size="tiny" type="error" :bordered="false">! {{ isZh ? gap : localizeCheckTagEn(gap, activeSkillZhToEn) }}</n-tag>
               </n-space>
 
               <div style="padding-top: 7px; border-top: 1px solid var(--wb-border); display: flex; flex-wrap: wrap; gap: 5px; align-items: center;">
@@ -1400,8 +1411,8 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
 
               <!-- 通过项与缺口 -->
               <div style="display: flex; flex-wrap: wrap; gap: 4px;">
-                <n-tag v-for="ok in s.passedChecks" :key="ok" size="tiny" type="success" :bordered="false">✓ {{ isZh ? ok : localizeCheckTagEn(ok) }}</n-tag>
-                <n-tag v-for="gap in s.gaps" :key="gap" size="tiny" type="error" :bordered="false">! {{ isZh ? gap : localizeCheckTagEn(gap) }}</n-tag>
+                <n-tag v-for="ok in s.passedChecks" :key="ok" size="tiny" type="success" :bordered="false">✓ {{ isZh ? ok : localizeCheckTagEn(ok, activeSkillZhToEn) }}</n-tag>
+                <n-tag v-for="gap in s.gaps" :key="gap" size="tiny" type="error" :bordered="false">! {{ isZh ? gap : localizeCheckTagEn(gap, activeSkillZhToEn) }}</n-tag>
               </div>
 
               <!-- 实宠词条或推荐词条 -->

@@ -105,7 +105,9 @@ export function scopeSaveForPlayer(
     save.players.length > 1 ||
     save.guilds.length > 1 ||
     save.pals.some(
-      (p) => Boolean(p.ownerPlayerUid && p.ownerPlayerUid.toLowerCase() !== activeUidLower)
+      (p) =>
+        p.location.kind !== 'global_storage' &&
+        Boolean(p.ownerPlayerUid && p.ownerPlayerUid.toLowerCase() !== activeUidLower)
     ) ||
     (Boolean(activeGuildIdLower) &&
       save.baseCamps.some(

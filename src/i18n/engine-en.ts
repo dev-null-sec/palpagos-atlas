@@ -114,6 +114,7 @@ export const FRIENDLY_FACILITY_EN: Record<string, string> = {
   HatchingPalEgg: 'Egg Incubator',
   ElectricHatchingPalEgg: 'Electric Egg Incubator',
   MultiElectricHatching: 'Large Electric Incubator',
+  MultiElectricHatchingPalEgg: 'Large Electric Incubator',
   Lab: 'Pal Labor Research Lab',
   Clinic: 'Pal Clinic',
   Ancient_Clinic: 'Ancient Civilization Clinic',
@@ -195,14 +196,14 @@ const BUFF_FACILITY_EN: Record<string, { label: string; effect: string; note?: s
 
 const AURA_PAL_EN: Record<string, { label: string; effect: string; stackRule: string }> = {
   aura_work_emitflame: { label: 'Katress Ignis · Base Kindling +1', effect: 'Other base Pals gain +1 Kindling', stackRule: 'Does not stack' },
-  aura_work_watering: { label: 'Lio & Line · Base Watering +1', effect: 'Other base Pals gain +1 Watering', stackRule: 'Does not stack' },
+  aura_work_watering: { label: 'Amione · Base Watering +1', effect: 'Other base Pals gain +1 Watering', stackRule: 'Does not stack' },
   aura_work_seeding: { label: 'Petallia · Base Planting +1', effect: 'Other base Pals gain +1 Planting', stackRule: 'Does not stack' },
-  aura_work_generateelectricity: { label: 'Sparkpup · Base Electricity +1', effect: 'Other base Pals gain +1 Electricity', stackRule: 'Does not stack' },
+  aura_work_generateelectricity: { label: 'Puffolt · Base Electricity +1', effect: 'Other base Pals gain +1 Electricity', stackRule: 'Does not stack' },
   aura_work_handcraft: { label: 'Ribbuny · Base Handiwork +1', effect: 'Other base Pals gain +1 Handiwork', stackRule: 'Does not stack' },
-  aura_work_collection: { label: 'Clovey · Base Gathering +1', effect: 'Other base Pals gain +1 Gathering', stackRule: 'Does not stack' },
+  aura_work_collection: { label: 'Clovee · Base Gathering +1', effect: 'Other base Pals gain +1 Gathering', stackRule: 'Does not stack' },
   aura_work_deforest: { label: 'Eikthyrdeer Terra · Base Lumber +1', effect: 'Other base Pals gain +1 Lumbering', stackRule: 'Does not stack' },
-  aura_work_mining: { label: 'Cubettle · Base Mining +1', effect: 'Other base Pals gain +1 Mining', stackRule: 'Does not stack' },
-  aura_work_productmedicine: { label: 'Shroomina · Base Medicine +1', effect: 'Other base Pals gain +1 Medicine', stackRule: 'Does not stack' },
+  aura_work_mining: { label: 'Tetroise · Base Mining +1', effect: 'Other base Pals gain +1 Mining', stackRule: 'Does not stack' },
+  aura_work_productmedicine: { label: 'Mycora · Base Medicine +1', effect: 'Other base Pals gain +1 Medicine', stackRule: 'Does not stack' },
   aura_work_cool: { label: 'Smokie Cryst · Base Cooling +1', effect: 'Other base Pals gain +1 Cooling', stackRule: 'Does not stack' },
   aura_work_transport: { label: 'Wumpo · Base Transport +1', effect: 'Other base Pals gain +1 Transport', stackRule: 'Does not stack' },
   aura_work_monsterfarm: { label: 'Cinnamoth · Base Ranching +1', effect: 'Other base Pals gain +1 Ranching', stackRule: 'Does not stack' },
@@ -242,14 +243,25 @@ function translateWorkListZh(raw: string): string {
     .replace(/、/g, ', ');
 }
 
-function translateInlineFacilities(raw: string): string {
+function translateInlineFacilities(
+  raw: string,
+  extraFacilityZhToEn?: Map<string, string>
+): string {
   let out = raw;
-  out = out.replace(/农田种植园/g, 'Plantation');
   out = out.replace(/矿场\/农田\/牧场掉落物入箱/g, 'Mine / Farm / Ranch floor pickups');
-  for (const [zh, en] of Object.entries(FACILITY_ZH_TO_EN_MAP)) {
+  // 合并动态设施表与静态映射，按中文名长度倒序（最长优先），避免短词（如「农田种植园」）抢先截断长词（如「进阶农田种植园」）
+  const combined = new Map<string, string>(Object.entries(FACILITY_ZH_TO_EN_MAP));
+  combined.set('农田种植园', 'Plantation');
+  if (extraFacilityZhToEn && extraFacilityZhToEn.size > 0) {
+    for (const [zh, en] of extraFacilityZhToEn.entries()) {
+      if (zh && en) combined.set(zh, en);
+    }
+  }
+  const entries = Array.from(combined.entries()).sort((a, b) => b[0].length - a[0].length);
+  for (const [zh, en] of entries) {
     if (out.includes(zh)) out = out.split(zh).join(en);
   }
-  return out.replace(/、/g, ', ').replace(/等$/g, ' etc.');
+  return out.replace(/、/g, ', ').replace(/等(?=[）)\s,.;:]|$)/g, ' etc.');
 }
 
 const FACILITY_ZH_TO_EN_MAP: Record<string, string> = {
@@ -324,6 +336,38 @@ const FACILITY_ZH_TO_EN_MAP: Record<string, string> = {
   圣火台: 'Olympic Cauldron',
   魔女之釜: 'Witch Cauldron',
   帕鲁工作研究所: 'Pal Labor Research Lab',
+  冷冻粉碎机: 'Cryogenic Crusher',
+  粉碎机: 'Crusher',
+  制图桌: 'Drafting Table',
+  帕鲁远征所: 'Pal Expedition Station',
+  大型电能帕鲁蛋孵化器: 'Large-Scale Electric Egg Incubator',
+  电能帕鲁蛋孵化器: 'Electric Egg Incubator',
+  大型帕鲁蛋孵化器: 'Large Incubator',
+  帕鲁蛋孵化器: 'Egg Incubator',
+  古代文明配种器: 'Ancient Hatchery',
+  古代文明炉: 'Ancient Furnace',
+  古代熔炉: 'Ancient Furnace',
+  古代文明厨房: 'Ancient Kitchen',
+  古代文明发电机: 'Ancient Power Generator',
+  古代文明栽培器: 'Ancient Farm',
+  古代文明物质生成器: 'Ancient Material Synthesizer',
+  古代文明工作台: 'Ancient Workbench',
+  大型垂钓池: 'Large Fishing Pond',
+  垂钓池: 'Fishing Pond',
+  药品柜: 'Medicine Rack',
+  蓄电器: 'Accumulator',
+  召唤的祭坛: 'Summoning Altar',
+  进阶农田种植园: 'Plantation II',
+  进阶农田: 'Advanced Plantation',
+  原始工作台: 'Primitive Workbench',
+  优质工作台: 'High Quality Workbench',
+  技能果实果园: 'Skill Fruit Orchard',
+  研磨机: 'Mill',
+  帕鲁手术台: 'Pal Operating Table',
+  帕鲁解体传送带: 'Pal Disassembly Conveyor',
+  巨型饲料箱: 'Large Feed Box',
+  饲料箱: 'Feed Box',
+  温泉: 'Hot Spring',
 };
 
 export function localizeBuffFacilityEn(b: BaseBuffFacility): BaseBuffFacility {
@@ -419,8 +463,8 @@ export function localizeProdEstimateEn(e: BaseProductionEstimate): BaseProductio
     .replace(/浇水 /g, 'Water ')
     .replace(/采集 /g, 'Gather ')
     .replace(/，上限 (\d+) 份\/时/, ' (cap $1/hr)')
-    .replace(/(\d+) 只素材放牧宠 × 基准 (\d+) 个\/时 × 建筑增益 ([\d.]+)× × 档位 ([\d.]+)×/, '$1 mat Pals × base $2/hr × buffs $3× × mode $4×')
-    .replace(/(\d+) 只食材放牧宠 × 基准 (\d+) 份\/时 × 建筑增益 ([\d.]+)× × 档位 ([\d.]+)×/, '$1 food Pals × base $2/hr × buffs $3× × mode $4×')
+    .replace(/(\d+) 只素材放牧宠(?:（均牧场 Lv\.([\d.]+)）)? × 基准 (\d+) 个\/时 × 建筑增益 ([\d.]+)× × 档位 ([\d.]+)×/, (_, n, lv, b, s, g) => `${n} mat Pals${lv ? ` (avg Lv.${lv})` : ''} × base ${b}/hr × buffs ${s}× × mode ${g}×`)
+    .replace(/(\d+) 只食材放牧宠(?:（均牧场 Lv\.([\d.]+)）)? × 基准 (\d+) 份\/时 × 建筑增益 ([\d.]+)× × 档位 ([\d.]+)×/, (_, n, lv, b, s, g) => `${n} food Pals${lv ? ` (avg Lv.${lv})` : ''} × base ${b}/hr × buffs ${s}× × mode ${g}×`)
     .replace(/当前无产蛋\/奶\/蜜的放牧帕鲁/, 'No edible-output Ranch Pals stationed')
     .replace(/(\d+) 只手工宠累计等级权重 (\d+) ×/, '$1 Handiwork Pals total weight $2 ×')
     .replace(/(\d+) 只生火宠累计等级权重 (\d+) ×/, '$1 Kindling Pals total weight $2 ×');
@@ -436,7 +480,8 @@ export function localizeProdEstimateEn(e: BaseProductionEstimate): BaseProductio
 
 export function localizeScoreDeductionEn(
   d: BaseScoreDeduction,
-  speciesZhToEn?: Map<string, string>
+  speciesZhToEn?: Map<string, string>,
+  facilityZhToEn?: Map<string, string>
 ): BaseScoreDeduction {
   const label = d.labelZh
     .replace(/床位不足（缺 (\d+) 张）/, 'Insufficient beds (-$1)')
@@ -477,7 +522,7 @@ export function localizeScoreDeductionEn(
       /(\d+) 只在岗在当前档位下建议 ≥(\d+) 座温泉(?:（当前折算 ([\d.]+) 座）)?/,
       (_, w, rec, eq) => `${w} workers recommend ≥${rec} Hot Springs at this mode${eq ? ` (equiv ${eq})` : ''}`
     )
-    .replace(/检测到 (\d+) 座耗电建筑（(.+)），发电覆盖为 0%/, (_, n, list) => `${n} powered structure(s) (${translateInlineFacilities(list)}), 0% power coverage`)
+    .replace(/检测到 (\d+) 座耗电建筑（(.+)），发电覆盖为 0%/, (_, n, list) => `${n} powered structure(s) (${translateInlineFacilities(list, facilityZhToEn)}), 0% power coverage`)
     .replace(/供电覆盖 (\d+)% · 夜行发电覆盖 (\d+)%/, 'Power coverage $1% · Night Electric $2%')
     .replace(/搬运总权 (\d+) < 建议值 (\d+)（产出总权 (\d+)）/, 'Transport score $1 < target $2 (harvest score $3)')
     .replace(/空缺工种：(.+)（每项 -8 分，上限 -24）/, (_, ws) => `Uncovered: ${translateWorkListZh(ws)} (-8 ea, cap -24)`)
@@ -485,12 +530,15 @@ export function localizeScoreDeductionEn(
     .replace(/夜班覆盖 <50%：(.+)（当前检查口径：(.+)）/, (_, ws, mode) => `Night <50%: ${translateWorkListZh(ws)} (${mode.includes('严格') ? 'Strict 24h' : 'Critical night'})`)
     .replace(/涉及：(.+)（每只 -2 分，上限 -8）/, (_, list) => `Pals: ${translateSpeciesList(list)} (-2 ea, cap -8)`);
 
-  reason = translateInlineFacilities(translateWorkListZh(reason)).replace(/等(?=[\s,.)）])/g, '');
+  reason = translateInlineFacilities(translateWorkListZh(reason), facilityZhToEn).replace(/等(?=[\s,.)）])/g, '');
 
   return { ...d, labelZh: label, reasonZh: reason };
 }
 
-export function localizeSustainabilityEn(s: BaseSustainabilityCheck): BaseSustainabilityCheck {
+export function localizeSustainabilityEn(
+  s: BaseSustainabilityCheck,
+  facilityZhToEn?: Map<string, string>
+): BaseSustainabilityCheck {
   const verdict = s.verdictZh
     .replace(/存在硬伤 · 挂机易出问题/, 'Critical Gaps · Idle Risk')
     .replace(/可运行 · 建议微调黄灯项/, 'Running · Review Yellow Checks')
@@ -567,7 +615,8 @@ export function localizeSustainabilityEn(s: BaseSustainabilityCheck): BaseSustai
           .replace(/搬运权 (\d+) 远高于需求 (\d+)（约 (\d+)×），可匀出多余工位补其他缺口。/, 'Transport score $1 far exceeds target $2 (~$3×) — reassign surplus Pals to gaps.')
           .replace(/在岗 (\d+) 只搬运帕鲁（权重 (\d+) ≥ 需求 (\d+)），掉落物可及时入箱。/, '$1 Transport Pals (score $2 ≥ target $3) keep drops cleared.')
           .replace(/矿场\/农田\/牧场持续产出（权重 (\d+)），但搬运帕鲁为 0，挂机易堆积卡顿。/, 'Active output (score $1) with 0 Transport Pals will pile up on the ground.')
-          .replace(/产出总权 (\d+) 需搬运权 ≥(\d+)（当前 (\d+)），建议增配高阶搬运工。/, 'Output score $1 needs Transport ≥$2 (currently $3).')
+          .replace(/产出总权 (\d+) 需搬运权 ≥(\d+)（当前 (\d+)），建议增配高阶搬运工。/, 'Output score $1 needs Transport ≥$2 (currently $3).'),
+        facilityZhToEn
       ),
       evidenceTags: (p.evidenceTags ?? []).map((t) =>
         translateInlineFacilities(
@@ -599,28 +648,100 @@ export function localizeSustainabilityEn(s: BaseSustainabilityCheck): BaseSustai
             .replace(/等共 (\d+) 座耗电/, ' ($1 powered total)')
             .replace(/搬运帕鲁 (\d+) 只（最高 Lv\.(\d+)）/, 'Transport Pals $1 (max Lv.$2)')
             .replace(/搬运权 (\d+) \/ 目标 ≥(\d+)/, 'Transport $1 / goal ≥$2')
-            .replace(/产出总权 /, 'Output score ')
+            .replace(/产出总权 /, 'Output score '),
+          facilityZhToEn
         )
       ),
     })),
   };
 }
 
+function localizeBaseAlertEn(
+  a: BaseAuditResult['alerts'][number],
+  facilityZhToEn?: Map<string, string>
+): BaseAuditResult['alerts'][number] {
+  const title = a.title
+    .replace(/床位不足/, 'Insufficient Pal Beds')
+    .replace(/缺少饲料箱/, 'Missing Feed Box')
+    .replace(/缺少温泉设施/, 'Missing Hot Spring')
+    .replace(/搬运严重失衡（满地掉矿风险）/, 'Severe Transport Imbalance (Drop Pile-up Risk)')
+    .replace(/(\d+) 项工种红灯空缺/, '$1 Uncovered Work Type(s)')
+    .replace(/(\d+) 项工种入夜停工风险/, '$1 Work Type(s) Halt at Night')
+    .replace(/(\d+) 只在岗帕鲁带有负面词条/, '$1 Worker(s) with Negative Passives');
+
+  const detail = translateInlineFacilities(
+    translateWorkListZh(
+      a.detail
+        .replace(/当前在岗 (\d+) 只，但仅有 (\d+) 张床，易触发 SAN 下跌。/, '$1 active workers but only $2 bed(s) — SAN will drop quickly.')
+        .replace(/该据点有 (\d+) 只在岗帕鲁，但未检测到饲料箱，易触发饥饿与生病。/, '$1 active worker(s) with no Feed Box detected — starvation and illness risk.')
+        .replace(/当前在岗 (\d+) 只帕鲁但无温泉，高强度作业下 SAN 值难以恢复。/, '$1 active workers with 0 Hot Springs — SAN recovery will stall under load.')
+        .replace(/采矿\/伐木\/农田总产出权重 ([\d.]+)（(\d+) 设施槽位），但搬运权重仅 ([\d.]+)（最高 Lv\.(\d+)，(\d+) 只），易造成地面掉落物堆积卡顿。/, 'Harvest output weight $1 ($2 slots) outpaces Transport weight $3 (max Lv.$4, $5 Pals) — drops will pile up.')
+        .replace(/设施需求无人覆盖：(.+)。/, 'Uncovered facility work: $1.')
+        .replace(/夜班覆盖低于 50%：(.+)。/, 'Night shift coverage below 50%: $1.')
+        .replace(/建议替换为纯净词条打工帕鲁以减少生病与掉 SAN。/, 'Consider swapping for clean work-passive Pals to avoid illness and SAN drops.')
+    ),
+    facilityZhToEn
+  );
+
+  return { ...a, title, detail };
+}
+
+function localizeSaveHealthTextEn(raw: string): string {
+  return raw
+    .replace(/动态物品实例偏高（读档膨胀提示）/, 'High Dynamic Item Count (Save Bloat Notice)')
+    .replace(
+      /检测到 (\d+) 条动态物品实例（含背包\/储物箱装备、蛋及未拾取掉落物），长期堆积可能拖慢读档速度。/,
+      'Detected $1 dynamic item instances (bag/chest gear, eggs, and uncollected drops); long-term buildup may slow save loading.'
+    )
+    .replace(/存在较多未挂载容器的幽灵帕鲁实体/, 'Elevated Unattached Orphan Pal Entities')
+    .replace(
+      /发现 (\d+) 条未出现在任何帕鲁箱\/队伍\/据点容器中的实体记录。/,
+      'Found $1 character record(s) not attached to any Palbox, party, or base container.'
+    )
+    .replace(/检测到 Mod 存档标记/, 'Modded Save Flag Detected')
+    .replace(
+      /该存档含 bSavedUsingMod=true 标记，未知自定义字段已由游标扫描器安全跳过。/,
+      'Save has bSavedUsingMod=true; unknown custom fields were safely skipped by the parser.'
+    )
+    .replace(/存档健康良好/, 'Save Health OK')
+    .replace(
+      /动态物品实例 (\d+) 条，未挂载幽灵实体 (\d+) 条，结构校验正常。/,
+      '$1 dynamic item instance(s), $2 orphan Pal record(s); structural checks passed.'
+    )
+    .replace(
+      /地面散落未拾取物 (\d+) 件，暂无失效幽灵帕鲁实体膨胀风险。/,
+      '$1 uncollected floor drop(s); no orphan Pal bloat detected.'
+    )
+    .replace(/地面掉落物过多（(\d+) 个，阈值 (\d+)），建议及时清理或增配搬运帕鲁以防服务器卡顿。/, 'Excessive floor drops ($1 items; threshold $2) — clear items or add Transport Pals to prevent lag.')
+    .replace(/检测到 (\d+) 只孤立无归属帕鲁数据，建议适时清理或检查存档完整性。/, 'Detected $1 orphan Pal record(s) — review save integrity.')
+    .replace(/据点与世界实体总数较高（(\d+)），注意控制空置建筑规模。/, 'High total world object count ($1) — consider pruning unused structures.')
+    .replace(/地面掉落物偏多（(\d+) 个），建议加派搬运工。/, 'Elevated floor drops ($1 items) — consider adding Transport Pals.');
+}
+
+export function localizeSaveHealthAlertEn(alert: { title: string; detail: string }): { title: string; detail: string } {
+  return {
+    title: localizeSaveHealthTextEn(alert.title),
+    detail: localizeSaveHealthTextEn(alert.detail),
+  };
+}
+
 export function localizeBaseAuditEn(
   r: BaseAuditResult,
-  speciesZhToEn?: Map<string, string>
+  speciesZhToEn?: Map<string, string>,
+  facilityZhToEn?: Map<string, string>
 ): BaseAuditResult {
   return {
     ...r,
-    scoreBreakdown: r.scoreBreakdown?.map((d) => localizeScoreDeductionEn(d, speciesZhToEn)),
+    alerts: r.alerts.map((a) => localizeBaseAlertEn(a, facilityZhToEn)),
+    scoreBreakdown: r.scoreBreakdown?.map((d) => localizeScoreDeductionEn(d, speciesZhToEn, facilityZhToEn)),
     activeBuffs: r.activeBuffs?.map(localizeBuffFacilityEn),
     buffFacilityChecklist: r.buffFacilityChecklist?.map(localizeBuffFacilityEn),
     baseAuraChecklist: r.baseAuraChecklist?.map(localizeAuraEn),
     productionEstimates: r.productionEstimates?.map(localizeProdEstimateEn),
-    sustainability: r.sustainability ? localizeSustainabilityEn(r.sustainability) : r.sustainability,
+    sustainability: r.sustainability ? localizeSustainabilityEn(r.sustainability, facilityZhToEn) : r.sustainability,
     workBreakdown: r.workBreakdown.map((w) => ({
       ...w,
-      demandFacilityNames: w.demandFacilityNames?.map(translateInlineFacilities),
+      demandFacilityNames: w.demandFacilityNames?.map((n) => translateInlineFacilities(n, facilityZhToEn)),
       topIdleCandidates: w.topIdleCandidates.map((c) => ({
         ...c,
         reason: c.reason
@@ -632,20 +753,42 @@ export function localizeBaseAuditEn(
   };
 }
 
-export function localizeBreedingNoteEn(raw: string): string {
+export function localizeBreedingNoteEn(
+  raw: string,
+  speciesZhToEn?: Map<string, string>
+): string {
+  const trSpecies = (name: string) => speciesZhToEn?.get(name.trim()) ?? name;
   return raw
     .replace(/未在静态图鉴中找到该目标帕鲁。/, 'Target Pal species not found in static database.')
-    .replace(/仓库暂缺全部必带词条（「([^」]+)」），以下仅按目标物种规划合成路径。/, 'Box lacks all required passives ($1)—planning species synthesis only.')
-    .replace(/仓库暂缺「([^」]+)」词条，以下按当前最高可凑齐词条规划。/, 'Box currently lacks $1—planning best achievable passive overlap.')
+    .replace(
+      /仓库暂缺全部必带词条（「([^」]+)」），以下仅按目标物种规划合成路径。/,
+      (_, list) => `Box lacks all required passives (${list.replace(/、/g, ', ')}) — planning species synthesis only. `
+    )
+    .replace(
+      /仓库暂缺「([^」]+)」词条，以下按当前最高可凑齐词条规划。/,
+      (_, list) => `Box currently lacks ${list.replace(/、/g, ', ')} — planning best achievable passive overlap. `
+    )
     .replace(/已在 1~(\d+) 代内找到 (\d+) 条真实配种方案（最优 (\d+) 代 · 预估 (\d+) 蛋糕/, 'Found $2 breeding route(s) within 1–$1 gen (best $3 gen · ~$4 cakes')
     .replace(/，最高命中 (\d+)\/(\d+) 个必带词条/, ', up to $1/$2 passives')
     .replace(/（需补抓 (\d+) 种野生亲代）/, ' (catch $1 wild parent)')
     .replace(/（已自动跳过 (\d+) 只 Mod 物种）/, ' (skipped $1 Mod Pal(s))')
     .replace(/，扩展 \d+ 节点/g, '')
+    .replace(
+      /「([^」]+)」仅支持同种自交或固定配方，当前库存缺少对应亲代组合/,
+      (_, sp) => `${trSpecies(sp)} only breeds via same-species or fixed recipes; missing required pair in box`
+    )
+    .replace(
+      /仅使用当前仓库库存时，在 (\d+) 代内未找到可合成「([^」]+)」的合法配种链（可尝试放宽代数上限或关闭「仅用已有库存」）/,
+      (_, g, sp) => `No inventory-only route to ${trSpecies(sp)} within ${g} gen (try higher depth or turn off Inventory Only)`
+    )
+    .replace(
+      /在 (\d+) 代与预算内暂未找到合成「([^」]+)」的可行路线/,
+      (_, g, sp) => `No route found to ${trSpecies(sp)} within ${g} gen and search budget`
+    )
     .replace(/）。$/, ').')
-    .replace(/「([^」]+)」仅支持同种自交或固定配方，当前库存缺少对应亲代组合/, '$1 only breeds via same-species or fixed recipes; missing required pair in box')
-    .replace(/仅使用当前仓库库存时，在 (\d+) 代内未找到可合成「([^」]+)」的合法配种链（可尝试放宽代数上限或关闭「仅用已有库存」）/, 'No inventory-only route to $2 within $1 gen (try higher depth or turn off Inventory Only)')
-    .replace(/在 (\d+) 代与预算内暂未找到合成「([^」]+)」的可行路线/, 'No route found to $2 within $1 gen and search budget');
+    .replace(/。$/, '.')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 const EL_ZH_TO_EN: Record<string, string> = {
@@ -664,7 +807,34 @@ function translateElementsZh(raw: string): string {
   return raw.replace(/无|火|水|雷|草|冰|龙|地|暗/g, (m) => EL_ZH_TO_EN[m] ?? m);
 }
 
-export function localizeCheckTagEn(tag: string): string {
+const TRAP_SKILL_ZH_TO_EN: Record<string, string> = {
+  超自爆: 'Megaton Implode',
+  帕鲁光束: 'Pal Blast',
+  太阳光束: 'Solar Blast',
+  暗黑雷射: 'Dark Laser',
+  高压水炮: 'Hydro Laser',
+  闪电伏特: 'Lightning Bolt',
+  地狱火: 'Ignis Rage',
+};
+
+function translateSkillListZh(
+  raw: string,
+  activeSkillZhToEn?: Map<string, string>
+): string {
+  return raw
+    .split(/[、,，]/)
+    .map((s) => {
+      const k = s.trim();
+      return activeSkillZhToEn?.get(k) ?? TRAP_SKILL_ZH_TO_EN[k] ?? k;
+    })
+    .filter(Boolean)
+    .join(', ');
+}
+
+export function localizeCheckTagEn(
+  tag: string,
+  activeSkillZhToEn?: Map<string, string>
+): string {
   return tag
     .replace(/替补位顶替/, 'Alt substitute')
     .replace(/无属性弱点 · 泛用直伤/, 'No elemental weakness · Raw DPS')
@@ -720,10 +890,10 @@ export function localizeCheckTagEn(tag: string): string {
     .replace(/保命词条偏少（(\d+)\/(\d+)，建议守护圣盾\/金刚\/特殊体质）/, 'Survival passives $1/$2 (Aegis/Diamond/Mutant)')
     .replace(/打工配装（含 (\d+) 条工速词条，需换战斗词条）/, 'Worker build ($1 work passives—swap to combat)')
     .replace(/打工配装（含 (\d+) 条工速词条，非战斗主力）/, 'Worker build ($1 work passives—not a fighter)')
-    .replace(/含陷阱技（(.+?)，建议换果实）/, (_, skills) => `Trap skill (${skills.replace(/、/g, ', ')} — swap fruit)`)
-    .replace(/含陷阱技（(.+)）/, (_, skills) => `Trap skill (${skills.replace(/、/g, ', ')})`)
+    .replace(/含陷阱技（(.+?)，建议换果实）/, (_, skills) => `Trap skill (${translateSkillListZh(skills, activeSkillZhToEn)} — swap fruit)`)
+    .replace(/含陷阱技（(.+)）/, (_, skills) => `Trap skill (${translateSkillListZh(skills, activeSkillZhToEn)})`)
     .replace(/非克制属性（推荐 (.+)）/, (_, els) => `Off-element (rec ${translateElementsZh(els)})`)
-    .replace(/缺(?:少)?克制输出（推荐 (.+) 或吃(?:T0 |克制)果实）/, (_, els) => `No counter (rec ${translateElementsZh(els)} or counter fruit)`);
+    .replace(/缺(?:少)?克制输出（推荐 (.+?) 或吃\s*(?:T0\s+|克制)果实）/, (_, els) => `No counter (rec ${translateElementsZh(els)} or counter fruit)`);
 }
 
 export function localizePhaseMatchEn(raw: string): string {
@@ -849,6 +1019,73 @@ export function localizeEndgameVerdictEn(
 }
 
 export function getEnglishVersionManifest(appVersion: string, base: VersionManifest): VersionManifest {
+  if (base.version === '1.0.8') {
+    return {
+      ...base,
+      title: 'Full-Stack Bug Sweep, Engine Accuracy Fixes & Desktop/Mobile UX Polish',
+      highlights: [
+        'Core Engine & Save Parser Fixes: Fixed 3–4 gen breeding solver pruning away 2-gen gender-flip 4/4 routes, same-species single-copy ownership over-scoring, missing Farm Watering/Gathering checks, high-tier Mining output cap, maxed alt-species losing to weak primaries, unawakened/0-IV carries marked ready, and solo saves with cross-world Global Palbox entries falsely triggering co-op isolation; hardened GVAS/WASM parsing, local bridge hot-restart, and tray stability.',
+        'UI, Interaction & Bilingual Sweep: Fixed all 11 broken switch text labels, stuck HD map tile loading toasts, Atlas-to-Base camp jump targeting, pause/resume live-sync reload, empty/Mod quick-preview dead clicks, missing Shield schematic filter, and HD poster layout bugs; eliminated remaining CJK leaks across English facilities, health alerts, trap skills, and boss names.',
+        'Responsive & Mobile Polish: Fixed 390px Breeding page horizontal overflow, overflowing Codex detail modals, 681–960px topbar clipping, wide-screen EN level pill clipping, leftover More Tools dropdown backdrops, and cramped mobile tap targets, plus full keyboard focus & ARIA accessibility.',
+      ],
+      history: [
+        {
+          version: '1.0.8',
+          date: base.releasedAt || '2026-12-25',
+          title: 'Full-Stack Bug Sweep, Engine Accuracy Fixes & Desktop/Mobile UX Polish',
+          summary: 'Fixed 3–4 gen gender-flip breeding pruning, same-species count scoring, farm watering/gathering audits, high-tier mining scaling, endgame alt-species & awakening checks, solo Global Palbox isolation, and Rust/WASM GVAS parsing + updater/tray hardening; resolved 11 broken switch labels, stuck HD tile toast, Atlas-to-Base jump targeting, EN CJK leaks, 390px horizontal overflow, and overflowing Codex modals.',
+        },
+        {
+          version: '1.0.7',
+          date: '2026-12-24',
+          title: 'In-App Save Folder Config (Solo / PalServer Live Sync) & Modern Windows Picker',
+          summary: 'Added an in-app Local Save Folder & Live Sync dialog (manual path input with instant diagnostics, native Win32 Explorer folder picker with address bar, and one-click Solo/PalServer candidate switching); opens straight into the web setup guide instead of blocking console dialogs when 0 worlds are found; auto-syncs browser tabs on tray folder switches and masks usernames/SteamIDs.',
+        },
+        {
+          version: '1.0.6',
+          date: '2026-12-24',
+          title: 'Windows System Tray, Embedded Updater & Smoother Re-Launch',
+          summary: 'Added a zero-dependency Win32 system tray icon (left-click opens workbench; right-click switches save folder live, opens app folder, or exits cleanly; auto-hides standalone console windows); embedded update-workbench.ps1 inside the executable and fixed misleading missing-script notices; moved port-in-use detection ahead of folder picking and polished duplicate --dir launches.',
+        },
+        {
+          version: '1.0.5',
+          date: '2026-12-24',
+          title: 'Dedicated Server (PalServer) Auto-Detect, Folder Picker & Forgiving --dir CLI',
+          summary: 'Added Steam PalServer auto-discovery via libraryfolders.vdf and adjacent folders (preferring roots with Level.sav, depth 5 scan), topmost Windows folder picker + console drag-in remembered in save-root.txt, forgiving --dir CLI routing (auto-opens browser without serve/--open, full-width dash & Level.sav normalization), and zero-world polling guard.',
+        },
+        {
+          version: '1.0.4',
+          date: '2026-12-23',
+          title: '1.1 Pak-Verified Boss HP/Co-op Scaling, Dual-Track Supreme Audits & Meta Team Overhaul',
+          summary: 'Calibrated all Hard Tower, Raid, and Supreme boss solo HP, DR, ATK, and co-op HP scaling from 1.1 .pak files; upgraded Supreme Panthalus and Astralym audits to 15-Pal Arena Palbox + 5-Pal Survival dual-track checks; expanded to 10 teams (Frostallion multi-hit, Awakened Hartalis, Dual Astralym Steadfast, Supreme Survival) and T0 giant-boss fruits (Apocalypse, Sand Twister, Circle Vine); fixed Stage 6 order and bridge version checks on UI-only hot updates.',
+        },
+        {
+          version: '1.0.3',
+          date: '2026-12-22',
+          title: 'True Incremental One-Click Updates, Job-Safe Hot-Restart & Modal Scroll Fix',
+          summary: 'Fixed Update Now buttons accidentally forcing full-zip downloads instead of incremental patches; hardened Windows updater spawning with Job Object breakaway + explicit bridge version check; pinned Changelog modal header/progress/footer with internal body scrolling so buttons never clip.',
+        },
+        {
+          version: '1.0.2',
+          date: '2026-12-22',
+          title: '1.1 Zoe Quest & Typeless Astralym, World Tree Base Pinning & Deep-Link Fixes',
+          summary: 'Fixed Zoe 1.1 quest completion, typeless Astralym display/auditing, World Tree base camp coordinate mapping & jump-to-map, Fishing Pond/Medicine Rack/Accumulator work types, unfinished blueprint & wooden/pickup filtering, Global Palbox dedup in boss audits, Item Quick Preview buff labels, deep-link reloads, poster base totals, and CNB mirror prune protection.',
+        },
+        {
+          version: '1.0.1',
+          date: '2026-12-22',
+          title: '1.1 Data Calibration, Co-op Isolation & Updater Hardening',
+          summary: 'Calibrated 1.1 skill cooldowns/categories, Blightstar Dragon food amount, and item descriptions; added all 9 Raid Boss Slab Fragments with sprites; fixed co-op player/guild scoping and Oodle/GVAS parser bounds; hardened local bridge session tokens, manual update check refresh, SHA-256 verification, and rollback.',
+        },
+        {
+          version: '1.0.0',
+          date: '2026-12-21',
+          title: 'Launch Release: Full 1.1 Support, Boss Readiness & Bilingual UI',
+          summary: 'Shipped Ranch Overview, box-based Breeding Lab, 6 meta teams & 14 boss checks, Base Production & 24h telemetry, Palpagos/World Tree dual maps (with Predator & Bounty layers), 6-stage & Resource/Butcher guides, Palbox & 280 schematics, 290-species + 1,100+ items/recipes Codex, Landscape/Portrait HD Profile Posters & Single-Pal Build Cards, ZH/EN switching, and CNB mirror updates.',
+        },
+      ],
+    };
+  }
   if (base.version === '1.0.7') {
     return {
       ...base,

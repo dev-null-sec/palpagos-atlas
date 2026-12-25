@@ -153,15 +153,20 @@ const lookupPickerField = ref<LookupPickerField>(null);
 watch(
   () => [props.initialTargetSpeciesId, props.initialPassives, props.initialSubTab, props.initialLookupMode, props.initialLookupSpeciesId, props.navigationTick],
   () => {
-    if (props.initialSubTab) {
-      activeSubTab.value = props.initialSubTab;
-    }
-    if (props.initialTargetSpeciesId && (!props.initialSubTab || props.initialSubTab === 'breeding')) {
-      targetSpeciesId.value = props.initialTargetSpeciesId;
-      if (props.initialPassives && props.initialPassives.length > 0) {
-        requiredPassiveIds.value = Array.from(new Set(props.initialPassives)).slice(0, 4);
+    syncingSubTabProp = true;
+    try {
+      if (props.initialSubTab) {
+        activeSubTab.value = props.initialSubTab;
       }
-      if (!props.initialSubTab) activeSubTab.value = 'breeding';
+      if (props.initialTargetSpeciesId && (!props.initialSubTab || props.initialSubTab === 'breeding')) {
+        targetSpeciesId.value = props.initialTargetSpeciesId;
+        if (props.initialPassives && props.initialPassives.length > 0) {
+          requiredPassiveIds.value = Array.from(new Set(props.initialPassives)).slice(0, 4);
+        }
+        if (!props.initialSubTab) activeSubTab.value = 'breeding';
+      }
+    } finally {
+      syncingSubTabProp = false;
     }
     if (props.initialLookupMode) {
       lookupMode.value = props.initialLookupMode;
@@ -304,6 +309,13 @@ function updateRequiredPassives(nextIds: string[]) {
 }
 
 const speciesMap = computed(() => buildSpeciesLookup(props.gameData.species));
+const speciesZhToEn = computed(() => {
+  const m = new Map<string, string>();
+  for (const s of props.gameData.species) {
+    if (s.nameZh && s.nameEn) m.set(s.nameZh, s.nameEn);
+  }
+  return m;
+});
 const passiveMap = computed(() => new Map(props.gameData.passives.map((p) => [p.id, p])));
 
 const surgeryDirectSelected = computed(() =>
@@ -632,7 +644,8 @@ watch(
     inventoryOnly.value,
     prioritizeHighIv.value,
     maxGenerations.value,
-    props.save.pals.length,
+    props.save.pals,
+    props.gameData.species.length,
     props.lang,
   ],
   () => {
@@ -658,8 +671,10 @@ function nodeParentNames(node: BreedingStepNode, allNodes: BreedingStepNode[]): 
   const pa = allNodes.find((x) => x.stepId === node.parentAStepId);
   const pb = allNodes.find((x) => x.stepId === node.parentBStepId);
   if (!pa || !pb) return null;
-  const na = formatSpeciesDisplayName(pa.speciesId, speciesMap.value, props.lang);
-  const nb = formatSpeciesDisplayName(pb.speciesId, speciesMap.value, props.lang);
+  const ga = node.requiredParentAGender === 'Male' ? '♂ ' : node.requiredParentAGender === 'Female' ? '♀ ' : '';
+  const gb = node.requiredParentBGender === 'Male' ? '♂ ' : node.requiredParentBGender === 'Female' ? '♀ ' : '';
+  const na = `${ga}${formatSpeciesDisplayName(pa.speciesId, speciesMap.value, props.lang)}`;
+  const nb = `${gb}${formatSpeciesDisplayName(pb.speciesId, speciesMap.value, props.lang)}`;
   return `${na} × ${nb}`;
 }
 
@@ -683,7 +698,7 @@ const displayResultNote = computed(() => {
   const raw = result.value?.note ?? '';
   if (!raw) return '';
   const cleaned = raw.replace(/剪枝搜索中/g, '').replace(/，扩展 \d+ 节点/g, '');
-  return isZh.value ? cleaned : localizeBreedingNoteEn(cleaned);
+  return isZh.value ? cleaned : localizeBreedingNoteEn(cleaned, speciesZhToEn.value);
 });
 
 const bestRoutePassiveHits = computed(() => {
@@ -732,6 +747,7 @@ const isPartialPassiveResult = computed(() =>
         role="tab"
         class="wb-subtab"
         :class="{ 'is-active': activeSubTab === 'breeding' }"
+        :aria-selected="activeSubTab === 'breeding'"
         @click="activeSubTab = 'breeding'"
       >
         <span>{{ isZh ? '仓库词条路线' : 'Box Passive Routes' }}</span>
@@ -741,6 +757,7 @@ const isPartialPassiveResult = computed(() =>
         role="tab"
         class="wb-subtab"
         :class="{ 'is-active': activeSubTab === 'lookup' }"
+        :aria-selected="activeSubTab === 'lookup'"
         @click="activeSubTab = 'lookup'"
       >
         <span>{{ isZh ? '配种公式正反查' : 'Formula Lookup' }}</span>
@@ -970,15 +987,15 @@ const isPartialPassiveResult = computed(() =>
                 </n-radio-group>
               </div>
 
-              <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer; user-select: none;">
-                <n-switch v-model:value="inventoryOnly" size="small" />
+              <span class="wb-switch-row" @click="inventoryOnly = !inventoryOnly">
+                <n-switch :value="inventoryOnly" size="small" @update:value="(v) => (inventoryOnly = v)" @click.stop />
                 <span class="wb-muted" style="font-size: 12px;">{{ isZh ? '仅用已有库存' : 'Inventory only' }}</span>
-              </label>
+              </span>
 
-              <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer; user-select: none;">
-                <n-switch v-model:value="prioritizeHighIv" size="small" />
+              <span class="wb-switch-row" @click="prioritizeHighIv = !prioritizeHighIv">
+                <n-switch :value="prioritizeHighIv" size="small" @update:value="(v) => (prioritizeHighIv = v)" @click.stop />
                 <span class="wb-muted" style="font-size: 12px;">{{ isZh ? '优先高个体值（IV）' : 'Prioritize high IV' }}</span>
-              </label>
+              </span>
             </div>
 
             <span class="wb-muted tabular-nums" style="font-size: 12px;">
@@ -1328,10 +1345,10 @@ const isPartialPassiveResult = computed(() =>
                 />
               </div>
 
-              <label style="display: inline-flex; align-items: center; gap: 5px; cursor: pointer; user-select: none;">
-                <n-switch v-model:value="reverseExcludeEndgame" size="small" />
+              <span class="wb-switch-row" style="gap: 5px;" @click="reverseExcludeEndgame = !reverseExcludeEndgame">
+                <n-switch :value="reverseExcludeEndgame" size="small" @update:value="(v) => (reverseExcludeEndgame = v)" @click.stop />
                 <span class="wb-muted" style="font-size: 12px;">{{ isZh ? '排除未持有传说/终局' : 'Hide unowned legends' }}</span>
-              </label>
+              </span>
             </div>
           </div>
 
@@ -1608,14 +1625,14 @@ const isPartialPassiveResult = computed(() =>
                     { label: 'Unique Combos First', value: 'unique' },
                   ]"
                 />
-                <label style="display: inline-flex; align-items: center; gap: 5px; cursor: pointer; user-select: none;">
-                  <n-switch v-model:value="singleParentOwnedOnly" size="small" />
+                <span class="wb-switch-row" style="gap: 5px;" @click="singleParentOwnedOnly = !singleParentOwnedOnly">
+                  <n-switch :value="singleParentOwnedOnly" size="small" @update:value="(v) => (singleParentOwnedOnly = v)" @click.stop />
                   <span class="wb-muted" style="font-size: 12px;">{{ isZh ? '仅已有搭档' : 'Owned partners' }}</span>
-                </label>
-                <label style="display: inline-flex; align-items: center; gap: 5px; cursor: pointer; user-select: none;">
-                  <n-switch v-model:value="singleParentExcludeEndgame" size="small" />
+                </span>
+                <span class="wb-switch-row" style="gap: 5px;" @click="singleParentExcludeEndgame = !singleParentExcludeEndgame">
+                  <n-switch :value="singleParentExcludeEndgame" size="small" @update:value="(v) => (singleParentExcludeEndgame = v)" @click.stop />
                   <span class="wb-muted" style="font-size: 12px;">{{ isZh ? '排除未持有传说' : 'Hide unowned legends' }}</span>
-                </label>
+                </span>
               </div>
             </div>
 
@@ -1630,8 +1647,8 @@ const isPartialPassiveResult = computed(() =>
 
             <div class="wb-card-grid-3">
               <button
-                v-for="row in pagedSingleParentOffspring"
-                :key="row.partner.id"
+                v-for="(row, rIdx) in pagedSingleParentOffspring"
+                :key="`${row.partner.id}-${row.child.id}-${row.parentBGender ?? rIdx}`"
                 type="button"
                 class="wb-card wb-card-interactive"
                 :class="{ 'is-highlighted': comboParentB === row.partner.id }"
@@ -1643,7 +1660,7 @@ const isPartialPassiveResult = computed(() =>
                   <span class="wb-pal-name-row" style="min-width: 0;">
                     <PalElementIcons :elements="row.partner.elements" :size="11" :gap="1" :lang="lang" />
                     <span style="font-size: 12.5px; color: #e2edea; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
-                      {{ isZh ? row.partner.nameZh : row.partner.nameEn }}
+                      {{ row.parentBGender === 'Male' ? '♂ ' : row.parentBGender === 'Female' ? '♀ ' : '' }}{{ isZh ? row.partner.nameZh : row.partner.nameEn }}
                     </span>
                   </span>
                   <span v-if="row.partnerOwnedCount > 0" class="wb-owned-dot" :title="isZh ? `仓库已有 ${row.partnerOwnedCount} 只` : `${row.partnerOwnedCount} owned`" />
@@ -1737,14 +1754,14 @@ const isPartialPassiveResult = computed(() =>
                     <n-radio-button :value="4">{{ isZh ? '4 步' : '4' }}</n-radio-button>
                   </n-radio-group>
                 </div>
-                <label style="display: inline-flex; align-items: center; gap: 5px; cursor: pointer; user-select: none;">
-                  <n-switch v-model:value="chainPreferOwned" size="small" />
+                <span class="wb-switch-row" style="gap: 5px;" @click="chainPreferOwned = !chainPreferOwned">
+                  <n-switch :value="chainPreferOwned" size="small" @update:value="(v) => (chainPreferOwned = v)" @click.stop />
                   <span class="wb-muted" style="font-size: 12px;">{{ isZh ? '优先选我仓库已有的搭档' : 'Prefer owned partners' }}</span>
-                </label>
-                <label style="display: inline-flex; align-items: center; gap: 5px; cursor: pointer; user-select: none;">
-                  <n-switch v-model:value="chainExcludeEndgame" size="small" />
+                </span>
+                <span class="wb-switch-row" style="gap: 5px;" @click="chainExcludeEndgame = !chainExcludeEndgame">
+                  <n-switch :value="chainExcludeEndgame" size="small" @update:value="(v) => (chainExcludeEndgame = v)" @click.stop />
                   <span class="wb-muted" style="font-size: 12px;">{{ isZh ? '排除未持有传说搭档' : 'Hide unowned legends' }}</span>
-                </label>
+                </span>
               </div>
               <n-button
                 size="small"

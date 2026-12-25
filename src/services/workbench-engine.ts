@@ -50,7 +50,14 @@ export async function collectSaveBundleFromDataTransfer(
         entries.push(...batch);
       }
       for (const child of entries) {
-        if (child.name === 'backup' || child.name === 'Palworld-Pal-Editor-Backup') continue;
+        const lowerName = child.name.toLowerCase();
+        if (
+          lowerName === 'backup' ||
+          lowerName === 'backups' ||
+          lowerName === 'palworld-pal-editor-backup'
+        ) {
+          continue;
+        }
         await walkEntry(child, `${prefix}${entry.name}/`);
       }
     }
@@ -71,26 +78,57 @@ export async function collectSaveBundleFromDataTransfer(
     }
   }
 
+  // 若拖入的是含多个世界子目录的父目录（如 SaveGames），优先锁定最近修改的世界目录，避免混拼多个世界的 Players/*.sav
+  const dirOf = (relPath: string): string => {
+    const idx = relPath.lastIndexOf('/');
+    return idx >= 0 ? relPath.slice(0, idx + 1) : '';
+  };
+  const levelCandidates = allFiles.filter(
+    ({ file }) => file.name.toLowerCase() === 'level.sav'
+  );
+  let targetWorldPrefix: string | null = null;
+  if (levelCandidates.length > 1) {
+    levelCandidates.sort((a, b) => {
+      const depthA = a.relPath.split('/').length;
+      const depthB = b.relPath.split('/').length;
+      return (b.file.lastModified ?? 0) - (a.file.lastModified ?? 0) || depthA - depthB;
+    });
+    targetWorldPrefix = dirOf(levelCandidates[0].relPath).toLowerCase();
+  }
+
   for (const { relPath, file } of allFiles) {
     const lower = file.name.toLowerCase();
     const pathLower = relPath.toLowerCase();
     if (!lower.endsWith('.sav')) continue;
     // 跳过专属服务器 1.0/1.1 维度帕鲁终端伴生档（*_dps.sav），避免被当成玩家个人存档报错
     if (lower.endsWith('_dps.sav')) continue;
-    detectedNames.push(relPath);
+
+    if (lower === 'globalpalstorage.sav') {
+      bundle.globalPalStorageSav = file;
+      detectedNames.push(relPath);
+      continue;
+    }
+
+    if (targetWorldPrefix && !pathLower.startsWith(targetWorldPrefix)) {
+      continue;
+    }
 
     if (lower === 'level.sav') {
       bundle.levelSav = file;
+      detectedNames.push(relPath);
     } else if (lower === 'levelmeta.sav') {
       bundle.levelMetaSav = file;
+      detectedNames.push(relPath);
     } else if (lower === 'worldoption.sav') {
       bundle.worldOptionSav = file;
-    } else if (lower === 'globalpalstorage.sav') {
-      bundle.globalPalStorageSav = file;
+      detectedNames.push(relPath);
     } else if (pathLower.includes('players/') || /^[0-9a-f]{32}\.sav$/i.test(file.name)) {
-      const idx = bundle.playerSavs.findIndex((p) => p.fileName === file.name);
+      const idx = bundle.playerSavs.findIndex(
+        (p) => p.fileName.toLowerCase() === lower
+      );
       if (idx >= 0) bundle.playerSavs[idx] = { fileName: file.name, bytes: file };
       else bundle.playerSavs.push({ fileName: file.name, bytes: file });
+      detectedNames.push(relPath);
     }
   }
 
@@ -120,6 +158,7 @@ export async function auditBaseCamp(req: BaseAuditRequest): Promise<BaseAuditRes
 export function groupMarkersByFastTravel(req: FastTravelGroupRequest): FastTravelGroupResult {
   const targets = req.uncollectedMarkers.filter((m) => req.includeTypes.includes(m.type));
   const anchors = req.fastTravelMarkers.length > 0 ? req.fastTravelMarkers : [];
+  const unlockedSet = new Set(req.unlockedFastTravelGuids.map((g) => g.toLowerCase()));
   const groupMap = new Map<string, { anchor: MapMarker | null; unlocked: boolean; stops: Array<{ marker: MapMarker; distanceFromAnchorPx: number }> }>();
 
   for (const m of targets) {
@@ -133,7 +172,7 @@ export function groupMarkersByFastTravel(req: FastTravelGroupRequest): FastTrave
       }
     }
     const key = bestAnchor?.guid ?? bestAnchor?.nameZh ?? 'no_anchor';
-    const unlocked = Boolean(bestAnchor?.guid && req.unlockedFastTravelGuids.includes(bestAnchor.guid));
+    const unlocked = Boolean(bestAnchor?.guid && unlockedSet.has(bestAnchor.guid.toLowerCase()));
     const existing = groupMap.get(key) ?? { anchor: bestAnchor, unlocked, stops: [] };
     existing.stops.push({ marker: m, distanceFromAnchorPx: Math.round(bestDist) });
     groupMap.set(key, existing);

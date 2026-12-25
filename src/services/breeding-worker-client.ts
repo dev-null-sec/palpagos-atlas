@@ -53,6 +53,13 @@ function stripReactivity(req: BreedingSolveRequest): BreedingSolveRequest {
   };
 }
 
+class WorkerUnavailableError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'WorkerUnavailableError';
+  }
+}
+
 const BREEDING_WORKER_TIMEOUT_MS = 15_000;
 
 let sharedWorker: Worker | null = null;
@@ -109,7 +116,7 @@ function getBreedingWorker(): Worker | null {
       } catch {
         // ignore
       }
-      rejectAllBreedingPending(new Error('Worker 加载受限'));
+      rejectAllBreedingPending(new WorkerUnavailableError('Worker 加载受限'));
     };
     sharedWorker = worker;
     return worker;
@@ -145,7 +152,7 @@ export async function solveBreedingInWorker(
   try {
     return await new Promise<BreedingSolveResult>((resolve, reject) => {
       const timer = setTimeout(() => {
-        if (!pendingResolvers.delete(requestId)) return;
+        if (!pendingResolvers.has(requestId)) return;
         if (sharedWorker === worker) {
           sharedWorker = null;
         }
@@ -154,7 +161,7 @@ export async function solveBreedingInWorker(
         } catch {
           // ignore
         }
-        reject(new Error('Breeding Worker 求解超时'));
+        rejectAllBreedingPending(new Error('Breeding Worker 求解超时'));
       }, BREEDING_WORKER_TIMEOUT_MS);
 
       pendingResolvers.set(requestId, { resolve, reject, timer });
@@ -168,11 +175,18 @@ export async function solveBreedingInWorker(
       } catch (postErr) {
         clearTimeout(timer);
         pendingResolvers.delete(requestId);
-        reject(postErr instanceof Error ? postErr : new Error(String(postErr)));
+        reject(
+          new WorkerUnavailableError(
+            postErr instanceof Error ? postErr.message : String(postErr)
+          )
+        );
       }
     });
-  } catch {
-    return solveBreedingCore(plainReq, plainOptions);
+  } catch (err) {
+    if (err instanceof WorkerUnavailableError) {
+      return solveBreedingCore(plainReq, plainOptions);
+    }
+    throw err;
   }
 }
 

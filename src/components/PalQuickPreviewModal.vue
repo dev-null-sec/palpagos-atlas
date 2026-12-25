@@ -14,7 +14,7 @@ function loadHabitatsCached(): Promise<HabitatDataset | null> {
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { NButton, NModal, NTag } from 'naive-ui';
+import { NButton, NEmpty, NModal, NTag } from 'naive-ui';
 import {
   ArrowLeft,
   BookOpen,
@@ -88,7 +88,10 @@ const species = computed<PalSpecies | null>(() => {
 
 const extraItemMap = computed(() => {
   const m = new Map<string, ItemCodexEntry>();
-  for (const it of extraData.value?.items ?? []) m.set(it.id, it);
+  for (const it of extraData.value?.items ?? []) {
+    m.set(it.id, it);
+    m.set(it.id.toLowerCase(), it);
+  }
   return m;
 });
 
@@ -110,7 +113,10 @@ const habitatRecord = computed<SpeciesHabitatRecord | null>(() => {
   const sp = species.value;
   const ds = habitatDataset.value;
   if (!sp || !ds) return null;
-  return ds.species[sp.id] ?? ds.species[sp.id.toLowerCase()] ?? null;
+  if (ds.species[sp.id]) return ds.species[sp.id];
+  const low = sp.id.toLowerCase();
+  const hitKey = Object.keys(ds.species).find((k) => k.toLowerCase() === low);
+  return hitKey ? ds.species[hitKey] : null;
 });
 
 const hasFieldBoss = computed(() => {
@@ -140,7 +146,7 @@ const ownedInstances = computed(() => {
     .sort(
       (a, b) =>
         b.condensationStar - a.condensationStar ||
-        b.ivs.hp + b.ivs.shot + b.ivs.defense - (a.ivs.hp + a.ivs.shot + a.ivs.defense) ||
+        b.ivs.hp + Math.max(b.ivs.shot, b.ivs.melee) + b.ivs.defense - (a.ivs.hp + Math.max(a.ivs.shot, a.ivs.melee) + a.ivs.defense) ||
         b.level - a.level
     );
 });
@@ -182,16 +188,16 @@ function formatLoc(pal: ParsedPalInstance): string {
 
 <template>
   <n-modal
-    v-if="show && Boolean(species)"
-    :show="show && Boolean(species)"
+    v-if="show"
+    :show="show"
     preset="card"
     transform-origin="center"
     :bordered="false"
     style="width: min(760px, 95vw); background: #0d1518; border: 1px solid rgba(148,179,174,0.25);"
     @update:show="(v) => { if (!v) emit('close'); }"
   >
-    <template v-if="species" #header>
-      <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+    <template #header>
+      <div v-if="species" style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
         <n-button
           v-if="canStepBack"
           size="tiny"
@@ -221,11 +227,18 @@ function formatLoc(pal: ParsedPalInstance): string {
             </n-tag>
           </div>
           <div class="wb-muted" style="font-size: 11.5px;">
-            {{ isZh ? species.nameEn : species.nameZh }} ·
+            <template v-if="isZh">{{ species.nameEn }} · </template>
             {{ isZh ? `配种值 ${species.combiRank}` : `Breeding Power ${species.combiRank}` }} ·
             {{ isZh ? `食量 ${species.foodAmount}` : `Food ${species.foodAmount}` }}
           </div>
         </div>
+      </div>
+      <div v-else style="display: flex; align-items: center; gap: 8px;">
+        <n-button v-if="canStepBack" size="tiny" secondary @click="emit('step-back')">
+          <template #icon><ArrowLeft :size="12" /></template>
+          {{ backLabel || (isZh ? '返回上一项' : 'Back') }}
+        </n-button>
+        <strong style="font-size: 15px; color: #f8fafc;">{{ isZh ? '帕鲁快速预览' : 'Pal Quick Preview' }}</strong>
       </div>
     </template>
 
@@ -426,7 +439,7 @@ function formatLoc(pal: ParsedPalInstance): string {
                 {{ '★'.repeat(pal.condensationStar) }}{{ '☆'.repeat(4 - pal.condensationStar) }}
               </span>
               <span class="wb-muted tabular-nums" style="font-size: 11px;">
-                IV {{ pal.ivs.hp }}/{{ pal.ivs.shot }}/{{ pal.ivs.defense }}
+                IV {{ pal.ivs.hp }}/{{ Math.max(pal.ivs.shot, pal.ivs.melee) }}/{{ pal.ivs.defense }}
               </span>
               <span class="wb-muted" style="font-size: 11px;">{{ formatLoc(pal) }}</span>
               <div style="display: flex; gap: 4px; flex-wrap: wrap;">
@@ -477,6 +490,21 @@ function formatLoc(pal: ParsedPalInstance): string {
           {{ isZh ? '在完整图鉴打开' : 'Open in Codex' }}
         </n-button>
       </div>
+    </div>
+    <div v-else style="padding: 24px 12px;">
+      <n-empty
+        :description="
+          isZh
+            ? `未在 1.1 原版图鉴中找到物种「${speciesId ?? cachedSpeciesId ?? '?'}」（可能为 Mod 自定义物种或数据正在加载）。`
+            : `Species '${speciesId ?? cachedSpeciesId ?? '?'}' not found in vanilla 1.1 Paldeck (may be a custom Mod Pal or still loading).`
+        "
+      >
+        <template #extra>
+          <n-button size="small" secondary @click="emit('close')">
+            {{ isZh ? '关闭预览' : 'Close' }}
+          </n-button>
+        </template>
+      </n-empty>
     </div>
   </n-modal>
 </template>

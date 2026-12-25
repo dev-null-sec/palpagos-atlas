@@ -31,7 +31,7 @@ const props = withDefaults(
     defaultSort?: PalPickerSortKey;
   }>(),
   {
-    title: '选择帕鲁',
+    title: '',
     allowClear: false,
     defaultSort: 'dex_asc',
   }
@@ -81,6 +81,7 @@ const workEntries = (
 ).filter(([k]) => k !== 'OilExtraction');
 
 const isZh = computed(() => props.lang === 'zh');
+const resolvedTitle = computed(() => props.title || (isZh.value ? '选择帕鲁' : 'Select Pal'));
 
 const sortOptions = computed(() => [
   { label: isZh.value ? '图鉴编号（升序）' : 'Paldeck # (Asc)', value: 'dex_asc' },
@@ -228,6 +229,7 @@ watch(
   () => props.show,
   (open) => {
     if (open) {
+      sortBy.value = props.defaultSort;
       page.value = 1;
     }
   }
@@ -268,7 +270,7 @@ function topWorks(sp: PalSpecies): Array<{ type: WorkSuitabilityType; level: num
     preset="card"
     :bordered="false"
     style="width: min(1060px, 95vw); background: #0e1619; border: 1px solid rgba(148, 179, 174, 0.22);"
-    :title="title"
+    :title="resolvedTitle"
     @update:show="(v) => emit('update:show', v)"
   >
     <div style="display: flex; flex-direction: column; gap: 11px;">
@@ -294,15 +296,15 @@ function topWorks(sp: PalSpecies): Array<{ type: WorkSuitabilityType; level: num
           />
         </div>
 
-        <label style="display: inline-flex; align-items: center; gap: 5px; cursor: pointer; user-select: none;">
-          <n-switch v-model:value="ownedOnly" size="small" />
+        <span class="wb-switch-row" style="gap: 5px;" @click="ownedOnly = !ownedOnly">
+          <n-switch :value="ownedOnly" size="small" @update:value="(v) => (ownedOnly = v)" @click.stop />
           <span class="wb-muted">{{ isZh ? '仅仓库已有' : 'Owned Only' }}</span>
-        </label>
+        </span>
 
-        <label style="display: inline-flex; align-items: center; gap: 5px; cursor: pointer; user-select: none;">
-          <n-switch v-model:value="regularOnly" size="small" />
+        <span class="wb-switch-row" style="gap: 5px;" @click="regularOnly = !regularOnly">
+          <n-switch :value="regularOnly" size="small" @update:value="(v) => (regularOnly = v)" @click.stop />
           <span class="wb-muted">{{ isZh ? '仅常规可出' : 'Regular Only' }}</span>
-        </label>
+        </span>
 
         <n-button v-if="hasActiveFilters" size="tiny" quaternary type="info" @click="resetFilters">
           <template #icon><RotateCcw :size="12" /></template>

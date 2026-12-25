@@ -1,3 +1,8 @@
+<script lang="ts">
+// 模块级底图缓存：切页再返回时直接复用已解码的 Blob URL，避免重复下载与内存泄漏
+const DECODED_MAP_CACHE = new Map<string, string>();
+</script>
+
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { NButton, NInput, NProgress, NRadioButton, NRadioGroup, NSwitch, NTag, NTooltip } from 'naive-ui';
@@ -229,13 +234,11 @@ function onFullscreenKeydown(e: KeyboardEvent) {
   }
 }
 
-// 地图底图流式加载缓存（避免重复下载，并确保完整解码后再展示给用户）
-const DECODED_MAP_CACHE = new Map<string, string>();
 const mapLoadState = ref<'loading' | 'ready' | 'error'>('loading');
 const mapLoadPercent = ref(0);
 const mapLoadDetail = ref(props.lang === 'zh' ? '正在准备地图资源…' : 'Preparing map assets…');
 const resolvedMapHref = ref('');
-const hdTilesPending = ref(0);
+const settledHdTileKeys = ref<Set<string>>(new Set());
 let mapLoadSeq = 0;
 
 function formatByteSize(bytes: number): string {
@@ -324,7 +327,14 @@ async function loadMapLayerWithProgress(layer: 'world' | 'tree', rawSrc: string)
       ...LAYER_CONFIG.map((cfg) => decodeImageUrl(cfg.icon)),
     ]);
 
-    if (seq !== mapLoadSeq) return;
+    if (seq !== mapLoadSeq) {
+      URL.revokeObjectURL(blobUrl);
+      return;
+    }
+    const prevCached = DECODED_MAP_CACHE.get(rawSrc);
+    if (prevCached && prevCached.startsWith('blob:') && prevCached !== blobUrl) {
+      URL.revokeObjectURL(prevCached);
+    }
     DECODED_MAP_CACHE.set(rawSrc, blobUrl);
     resolvedMapHref.value = blobUrl;
     mapLoadPercent.value = 100;
@@ -469,7 +479,7 @@ function setZoom(nextZ: number, anchorClientX?: number, anchorClientY?: number) 
 }
 
 function resetViewport() {
-  activeRegionLabel.value = '全岛';
+  activeRegionLabel.value = mapLayer.value === 'tree' ? '全树' : '全岛';
   zoom.value = 1;
   viewCenterX.value = mapSize.value / 2;
   viewCenterY.value = mapSize.value / 2;
@@ -838,8 +848,8 @@ watch(
 );
 
 watch(
-  () => props.focusMarkerGuid,
-  (guid) => {
+  () => [props.focusMarkerGuid, props.navigationTick] as const,
+  ([guid]) => {
     if (!guid) return;
     if (guid.startsWith('camp:')) {
       const cid = guid.slice(5);
@@ -871,6 +881,9 @@ watch(
     }
     if (!selectedTypes.value.includes(target.type)) {
       selectedTypes.value = [...selectedTypes.value, target.type];
+    }
+    if (uncollectedOnly.value && isCollected(target)) {
+      uncollectedOnly.value = false;
     }
     focusMarker(target);
   },
@@ -1195,16 +1208,15 @@ watch(
   { immediate: true }
 );
 
-watch(
-  visibleHdTiles,
-  (tiles) => {
-    hdTilesPending.value = tiles.length;
-  },
-  { immediate: true }
+const hdTilesPending = computed(() =>
+  visibleHdTiles.value.filter((t) => !settledHdTileKeys.value.has(t.key)).length
 );
 
-function onHdTileSettled() {
-  if (hdTilesPending.value > 0) hdTilesPending.value--;
+function onHdTileSettled(key: string) {
+  if (settledHdTileKeys.value.has(key)) return;
+  const next = new Set(settledHdTileKeys.value);
+  next.add(key);
+  settledHdTileKeys.value = next;
 }
 
 const nearestFastTravelForSelected = computed(() => {
@@ -1524,8 +1536,8 @@ const nearestFastTravelForSelected = computed(() => {
               :y="tile.y"
               :width="tile.size"
               :height="tile.size"
-              @load="onHdTileSettled"
-              @error="onHdTileSettled"
+              @load="onHdTileSettled(tile.key)"
+              @error="onHdTileSettled(tile.key)"
             />
 
             <!-- 据点圈（严格按帕洛斯主岛/世界树图层隔离，不再把主岛据点误绘到世界树） -->
@@ -1744,8 +1756,8 @@ const nearestFastTravelForSelected = computed(() => {
                   <strong style="font-size: 13.5px; color: #f8fafc;">{{ markerName(selectedMarker) }}</strong>
                   <button
                     type="button"
+                    class="wb-icon-close-btn"
                     :aria-label="isZh ? '关闭标点详情' : 'Close pin details'"
-                    style="background: transparent; border: none; color: var(--wb-muted); cursor: pointer; padding: 2px;"
                     @click.stop="selectedMarker = null"
                   >
                     <X :size="14" />

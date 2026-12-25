@@ -22,7 +22,7 @@ const SENTINEL_COMBI_RANK_THRESHOLD = 9000;
 const PAL_PASSIVE_NAME_ZH_FALLBACK: Readonly<Record<string, string>> = {
   AutoHPRegeneRate_Passive: '疗愈教练',
   CoolTimeReduction_Up_1: '沉着冷静',
-  CoolTimeReduction_Up_3: '疾风怒涛',
+  CoolTimeReduction_Up_2: '急性子',
   CraftSpeed_up1: '认真',
   CraftSpeed_up2: '工匠精神',
   CraftSpeed_up3: '卓绝技艺',
@@ -139,6 +139,7 @@ const PAL_PASSIVE_NAME_ZH_FALLBACK: Readonly<Record<string, string>> = {
   WorldTree_FullStomach: '神树苗床',
   WorldTree_MoveSpeed: '次元跳跃',
   WorldTree_Sanity: '仙人',
+  WorldTreeDragon: '恒稳态',
 };
 
 export interface BreedingSolveBudgetOptions {
@@ -526,6 +527,8 @@ interface SearchState {
   wildSpeciesIds: string[];
   parentA?: SearchState;
   parentB?: SearchState;
+  requiredParentAGender?: 'Male' | 'Female';
+  requiredParentBGender?: 'Male' | 'Female';
   uniqueComboId?: string;
 }
 
@@ -708,6 +711,8 @@ function materializeRoutePlan(
       sourcePal: st.sourcePal,
       parentAStepId,
       parentBStepId,
+      requiredParentAGender: st.requiredParentAGender,
+      requiredParentBGender: st.requiredParentBGender,
       usedUniqueComboId: st.uniqueComboId,
       expectedPassives,
       estimatedStepProbability: st.stepProb,
@@ -911,7 +916,9 @@ export function solveBreedingCore(
     childIdx: number,
     gen: number,
     uniqueComboId: string | undefined,
-    isFinalStep: boolean
+    isFinalStep: boolean,
+    requiredParentAGender?: 'Male' | 'Female',
+    requiredParentBGender?: 'Male' | 'Female'
   ): SearchState | null {
     if (!gendersCompatible(a.gender, b.gender)) return null;
     // 禁止单只 G0 实体或单只孵化中间子代（generation > 0）自己和自己配种
@@ -931,9 +938,13 @@ export function solveBreedingCore(
         : Array.from(new Set([...a.wildSpeciesIds, ...b.wildSpeciesIds]));
     if (wildMerged.length > 2) return null;
 
-    // 父母不重复杂词条近似估量：每只亲代独立杂词条最多 4 个
+    // 父母词条并集近似估量（含杂词条与非必带优选词条，真实反映双亲词条总数上限 8 的稀释效应）
+    const approxOtherPassives = Math.min(
+      Math.max(0, 8 - desiredCount),
+      a.junkCount + b.junkCount + a.preferredCount + b.preferredCount
+    );
+    const unionSize = Math.min(8, desiredCount + approxOtherPassives);
     const approxJunk = Math.min(4, a.junkCount + b.junkCount);
-    const unionSize = Math.min(8, desiredCount + approxJunk);
     const { probability, cakes } = estimateStepInheritance(
       desiredCount,
       unionSize,
@@ -957,6 +968,8 @@ export function solveBreedingCore(
       wildSpeciesIds: wildMerged,
       parentA: a,
       parentB: b,
+      requiredParentAGender,
+      requiredParentBGender,
       uniqueComboId,
     };
   }
@@ -995,7 +1008,16 @@ export function solveBreedingCore(
           nodesExpanded++;
           if (checkBudget()) break;
 
-          const child = makeChildState(stA, stB, targetIdx, gen, edge.uniqueComboId, true);
+          const child = makeChildState(
+            stA,
+            stB,
+            targetIdx,
+            gen,
+            edge.uniqueComboId,
+            true,
+            edge.requiredParentAGender,
+            edge.requiredParentBGender
+          );
           if (!child) continue;
 
           // 按 (mask, wildCount, parentSpeciesPair) 保留最优方案
@@ -1112,7 +1134,16 @@ export function solveBreedingCore(
 
               nodesExpanded++;
               if (checkBudget()) break;
-              const child = makeChildState(stA, stB, childSp, gen, edge.uniqueComboId, false);
+              const child = makeChildState(
+                stA,
+                stB,
+                childSp,
+                gen,
+                edge.uniqueComboId,
+                false,
+                edge.requiredParentAGender,
+                edge.requiredParentBGender
+              );
               if (!child) continue;
 
               const key = `${childSp}:${child.mask}:${child.wildSpeciesIds.length > 0 ? 1 : 0}`;
@@ -1130,15 +1161,24 @@ export function solveBreedingCore(
       // 仅对活跃物种中“有词条贡献或可缩近距离”的精简代表两两扩展，并用 distToTarget <= remainingGens 剪枝
       const activeReps: SearchState[] = [];
       for (const spIdx of activeSpeciesList) {
-        // 每个物种最多取前 4 个最具代表性的词条掩码状态参与跨代组合
-        const bucket = statesBySpecies[spIdx]
+        // 每个物种取前 4 个最具代表性的词条掩码状态；若清一色单一性别，额外保留 1 只异性最优代表防性别转桥饿死
+        const sortedBucket = statesBySpecies[spIdx]
           .slice()
           .sort((a, b) => {
             const pm = popcount4(b.mask) - popcount4(a.mask);
             if (pm !== 0) return pm;
             return isBetterState(a, b, req.prioritizeHighIv) ? -1 : 1;
-          })
-          .slice(0, 4);
+          });
+        const bucket = sortedBucket.slice(0, 4);
+        const hasMale = bucket.some((x) => x.gender === 'Male' || x.gender === 'Any');
+        const hasFemale = bucket.some((x) => x.gender === 'Female' || x.gender === 'Any');
+        if (!hasMale) {
+          const extraM = sortedBucket.slice(4).find((x) => x.gender === 'Male');
+          if (extraM) bucket.push(extraM);
+        } else if (!hasFemale) {
+          const extraF = sortedBucket.slice(4).find((x) => x.gender === 'Female');
+          if (extraF) bucket.push(extraF);
+        }
         for (const s of bucket) activeReps.push(s);
       }
 
@@ -1166,7 +1206,12 @@ export function solveBreedingCore(
           if (Math.max(stA.generation, stB.generation) !== gen - 1) continue;
           const pKey = pairKey(stA.speciesIdx, stB.speciesIdx);
           const genderCombos = graph.genderSpecificCombos.get(pKey);
-          const outcomes: Array<{ childSp: number; comboId?: string }> = [];
+          const outcomes: Array<{
+            childSp: number;
+            comboId?: string;
+            reqAGender?: 'Male' | 'Female';
+            reqBGender?: 'Male' | 'Female';
+          }> = [];
           if (genderCombos && genderCombos.length > 0) {
             for (const gc of genderCombos) {
               const directMatch =
@@ -1179,8 +1224,20 @@ export function solveBreedingCore(
                 stB.speciesIdx === gc.parentAIdx &&
                 (!gc.parentBGender || stA.gender === 'Any' || stA.gender === gc.parentBGender) &&
                 (!gc.parentAGender || stB.gender === 'Any' || stB.gender === gc.parentAGender);
-              if (directMatch || swappedMatch) {
-                outcomes.push({ childSp: gc.childIdx, comboId: gc.comboId });
+              if (directMatch) {
+                outcomes.push({
+                  childSp: gc.childIdx,
+                  comboId: gc.comboId,
+                  reqAGender: gc.parentAGender,
+                  reqBGender: gc.parentBGender,
+                });
+              } else if (swappedMatch) {
+                outcomes.push({
+                  childSp: gc.childIdx,
+                  comboId: gc.comboId,
+                  reqAGender: gc.parentBGender,
+                  reqBGender: gc.parentAGender,
+                });
               }
             }
           } else {
@@ -1199,14 +1256,36 @@ export function solveBreedingCore(
             const improvesPassives = combinedMask > stA.mask && combinedMask > stB.mask;
             const closerToTarget =
               distToTarget[childSp] < Math.min(distToTarget[stA.speciesIdx], distToTarget[stB.speciesIdx]);
-            if (!improvesPassives && !closerToTarget && childSp === stA.speciesIdx && childSp === stB.speciesIdx) {
+            const sameMaskOwned = statesBySpecies[childSp].filter(
+              (x) => x.mask === combinedMask && x.wildSpeciesIds.length === 0
+            );
+            const alreadyHasAnyGender =
+              sameMaskOwned.some((x) => x.gender === 'Any') ||
+              (sameMaskOwned.some((x) => x.gender === 'Male') &&
+                sameMaskOwned.some((x) => x.gender === 'Female'));
+            if (
+              !improvesPassives &&
+              !closerToTarget &&
+              childSp === stA.speciesIdx &&
+              childSp === stB.speciesIdx &&
+              alreadyHasAnyGender
+            ) {
               continue;
             }
 
             nodesExpanded++;
             if (checkBudget()) break;
 
-            const child = makeChildState(stA, stB, childSp, gen, out.comboId, false);
+            const child = makeChildState(
+              stA,
+              stB,
+              childSp,
+              gen,
+              out.comboId,
+              false,
+              out.reqAGender,
+              out.reqBGender
+            );
             if (!child) continue;
 
             const key = `${childSp}:${child.mask}:${child.wildSpeciesIds.length > 0 ? 1 : 0}`;

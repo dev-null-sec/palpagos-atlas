@@ -324,6 +324,7 @@ const COMBAT_ARCHETYPES = [
             type="button"
             class="wb-era-pill"
             :class="{ 'is-active': activeStage.id === st.id, 'is-current': currentPlayerStageId === st.id }"
+            :title="isZh ? st.titleZh : (stageEn(st.id)?.title ?? st.titleZh)"
             @click="selectStage(st.id)"
           >
             <span class="wb-era-pill-lv tabular-nums">{{ isZh ? st.levelRange : (stageEn(st.id)?.levelRange ?? st.levelRange) }}</span>
@@ -345,6 +346,7 @@ const COMBAT_ARCHETYPES = [
             type="button"
             class="wb-era-pill is-post"
             :class="{ 'is-active': activeStage.id === st.id, 'is-current': currentPlayerStageId === st.id }"
+            :title="isZh ? st.titleZh : (stageEn(st.id)?.title ?? st.titleZh)"
             @click="selectStage(st.id)"
           >
             <span class="wb-era-pill-lv tabular-nums">{{ isZh ? st.levelRange : (stageEn(st.id)?.levelRange ?? st.levelRange) }}</span>
@@ -370,7 +372,7 @@ const COMBAT_ARCHETYPES = [
           <div class="wb-action-list">
             <div v-for="(act, actIdx) in activeStage.actions" :key="act.stepNo" class="wb-action-row">
               <div class="wb-action-icon-wrap">
-                <img :src="act.iconPath" alt="" style="width: 24px; height: 24px; object-fit: contain;" />
+                <img v-if="act.iconPath" :src="act.iconPath" alt="" style="width: 24px; height: 24px; object-fit: contain;" />
                 <span class="wb-action-no tabular-nums">{{ act.stepNo }}</span>
               </div>
               <div style="flex: 1; min-width: 0;">
@@ -509,7 +511,7 @@ const COMBAT_ARCHETYPES = [
               <span class="wb-boss-band-label">{{ isZh ? '推荐装备' : 'Gear' }}</span>
               <div class="wb-boss-chip-row">
                 <span v-for="(g, gIdx) in boss.gearItems" :key="g.labelZh" class="wb-gear-chip">
-                  <img :src="g.iconPath" alt="" style="width: 20px; height: 20px; object-fit: contain;" />
+                  <img v-if="g.iconPath" :src="g.iconPath" alt="" style="width: 20px; height: 20px; object-fit: contain;" />
                   <span>{{ isZh ? g.labelZh : (bossEn(activeStage.id, boss.id)?.gear[gIdx] ?? g.labelZh) }}</span>
                 </span>
               </div>
@@ -602,7 +604,7 @@ const COMBAT_ARCHETYPES = [
               <img :src="'./icons/base/breed_farm.webp'" alt="" style="width: 18px; height: 18px;" />
               <strong>{{ isZh ? '放配种基地（洗育婴师+吸血鬼）' : 'Base Auras (Babysitter + Vampiric)' }}</strong>
             </div>
-            <div class="wb-pipe-item" @click="jumpPreset('breed_plesiosaur_egg_speed', 'Plesiosaur')">
+            <div role="button" tabindex="0" class="wb-pipe-item" @click="jumpPreset('breed_plesiosaur_egg_speed', 'Plesiosaur')" @keydown.enter.prevent="jumpPreset('breed_plesiosaur_egg_speed', 'Plesiosaur')" @keydown.space.prevent="jumpPreset('breed_plesiosaur_egg_speed', 'Plesiosaur')">
               <PalAvatar :species="speciesMap.get('Plesiosaur')" species-id="Plesiosaur" :size="38" :lang="lang" />
               <div style="flex: 1; min-width: 0;">
                 <div style="display: flex; align-items: center; gap: 6px;">
@@ -613,7 +615,7 @@ const COMBAT_ARCHETYPES = [
               </div>
               <span class="wb-action-jump">{{ isZh ? '配种 ↗' : 'Breed ↗' }}</span>
             </div>
-            <div class="wb-pipe-item" @click="jumpPreset('breed_thunder_fluffy_hatch', 'ThunderFluffyBird')">
+            <div role="button" tabindex="0" class="wb-pipe-item" @click="jumpPreset('breed_thunder_fluffy_hatch', 'ThunderFluffyBird')" @keydown.enter.prevent="jumpPreset('breed_thunder_fluffy_hatch', 'ThunderFluffyBird')" @keydown.space.prevent="jumpPreset('breed_thunder_fluffy_hatch', 'ThunderFluffyBird')">
               <PalAvatar :species="speciesMap.get('ThunderFluffyBird')" species-id="ThunderFluffyBird" :size="38" :lang="lang" />
               <div style="flex: 1; min-width: 0;">
                 <div style="display: flex; align-items: center; gap: 6px;">
@@ -633,7 +635,7 @@ const COMBAT_ARCHETYPES = [
               <img :src="'./icons/base/mat_egg.webp'" alt="" style="width: 18px; height: 18px;" />
               <strong>{{ isZh ? '带身上捡蛋（满 4★ 免洗 4 词条）' : 'Party Pickup (4★ only)' }}</strong>
             </div>
-            <div class="wb-pipe-item" @click="emit('open-codex', 'NaughtyCat')">
+            <div role="button" tabindex="0" class="wb-pipe-item" @click="emit('open-codex', 'NaughtyCat')" @keydown.enter.prevent="emit('open-codex', 'NaughtyCat')" @keydown.space.prevent="emit('open-codex', 'NaughtyCat')">
               <PalAvatar :species="speciesMap.get('NaughtyCat')" species-id="NaughtyCat" :size="38" :lang="lang" />
               <div style="flex: 1; min-width: 0;">
                 <div style="display: flex; align-items: center; gap: 6px;">
@@ -644,7 +646,7 @@ const COMBAT_ARCHETYPES = [
               </div>
               <span class="wb-action-jump">{{ isZh ? '栖息 ↗' : 'Habitat ↗' }}</span>
             </div>
-            <div class="wb-pipe-item" @click="emit('open-codex', 'SakuraSaurus_Water')">
+            <div role="button" tabindex="0" class="wb-pipe-item" @click="emit('open-codex', 'SakuraSaurus_Water')" @keydown.enter.prevent="emit('open-codex', 'SakuraSaurus_Water')" @keydown.space.prevent="emit('open-codex', 'SakuraSaurus_Water')">
               <PalAvatar :species="speciesMap.get('SakuraSaurus_Water')" species-id="SakuraSaurus_Water" :size="38" :lang="lang" />
               <div style="flex: 1; min-width: 0;">
                 <div style="display: flex; align-items: center; gap: 6px;">
@@ -664,17 +666,17 @@ const COMBAT_ARCHETYPES = [
               <img :src="'./icons/base/monster_farm.webp'" alt="" style="width: 18px; height: 18px;" />
               <strong>{{ isZh ? '牧场产粮（牧场之主+恶魔手+卓绝+吸血鬼）' : 'Cake Ranch Trio' }}</strong>
             </div>
-            <div class="wb-pipe-item" @click="jumpPreset('breed_cowpal_ranch', 'Cowpal')">
+            <div role="button" tabindex="0" class="wb-pipe-item" @click="jumpPreset('breed_cowpal_ranch', 'Cowpal')" @keydown.enter.prevent="jumpPreset('breed_cowpal_ranch', 'Cowpal')" @keydown.space.prevent="jumpPreset('breed_cowpal_ranch', 'Cowpal')">
               <PalAvatar :species="speciesMap.get('Cowpal')" species-id="Cowpal" :size="32" :lang="lang" />
               <strong style="color: #f8fafc; font-size: 12.5px; flex: 1;">{{ isZh ? '波霸牛 · 产奶' : `${formatSpeciesDisplayName('Cowpal', speciesMap, lang)} · Milk` }}</strong>
               <span class="wb-action-jump">{{ isZh ? '配种 ↗' : 'Breed ↗' }}</span>
             </div>
-            <div class="wb-pipe-item" @click="jumpPreset('breed_chicken_ranch', 'ChickenPal')">
+            <div role="button" tabindex="0" class="wb-pipe-item" @click="jumpPreset('breed_chicken_ranch', 'ChickenPal')" @keydown.enter.prevent="jumpPreset('breed_chicken_ranch', 'ChickenPal')" @keydown.space.prevent="jumpPreset('breed_chicken_ranch', 'ChickenPal')">
               <PalAvatar :species="speciesMap.get('ChickenPal')" species-id="ChickenPal" :size="32" :lang="lang" />
               <strong style="color: #f8fafc; font-size: 12.5px; flex: 1;">{{ isZh ? '皮皮鸡 · 产蛋' : `${formatSpeciesDisplayName('ChickenPal', speciesMap, lang)} · Eggs` }}</strong>
               <span class="wb-action-jump">{{ isZh ? '配种 ↗' : 'Breed ↗' }}</span>
             </div>
-            <div class="wb-pipe-item" @click="jumpPreset('breed_soldier_bee_ranch', 'SoldierBee')">
+            <div role="button" tabindex="0" class="wb-pipe-item" @click="jumpPreset('breed_soldier_bee_ranch', 'SoldierBee')" @keydown.enter.prevent="jumpPreset('breed_soldier_bee_ranch', 'SoldierBee')" @keydown.space.prevent="jumpPreset('breed_soldier_bee_ranch', 'SoldierBee')">
               <PalAvatar :species="speciesMap.get('SoldierBee')" species-id="SoldierBee" :size="32" :lang="lang" />
               <strong style="color: #f8fafc; font-size: 12.5px; flex: 1;">{{ isZh ? '骑士蜂 · 蜂蜜' : `${formatSpeciesDisplayName('SoldierBee', speciesMap, lang)} · Honey` }}</strong>
               <span class="wb-action-jump">{{ isZh ? '配种 ↗' : 'Breed ↗' }}</span>
@@ -844,8 +846,12 @@ const COMBAT_ARCHETYPES = [
           <div
             v-for="preset in nocturnalWorkPresets"
             :key="preset.id"
+            role="button"
+            tabindex="0"
             class="wb-pipe-item"
             @click="emit('breed-with-passives', { speciesId: preset.speciesId, passiveIds: preset.passiveIds })"
+            @keydown.enter.prevent="emit('breed-with-passives', { speciesId: preset.speciesId, passiveIds: preset.passiveIds })"
+            @keydown.space.prevent="emit('breed-with-passives', { speciesId: preset.speciesId, passiveIds: preset.passiveIds })"
           >
             <PalAvatar :species="speciesMap.get(preset.speciesId)" :species-id="preset.speciesId" :size="36" :lang="lang" />
             <div style="flex: 1; min-width: 0;">

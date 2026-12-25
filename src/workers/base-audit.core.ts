@@ -107,6 +107,7 @@ const FRIENDLY_FACILITY_ZH: Record<string, string> = {
   CoolerBox: '保冷箱',
   ElectricHatchingPalEgg: '电气孵蛋器',
   MultiElectricHatching: '大型电气孵蛋器',
+  MultiElectricHatchingPalEgg: '大型电气孵蛋器',
   CopperPit: '金属矿场',
   CopperPit_2: '金属矿场 II',
   CoalPit: '石炭矿场',
@@ -419,13 +420,14 @@ export function dedupeBaseWorkers(
   workerPalIds: string[],
   candidatePals: ParsedPalInstance[]
 ): ParsedPalInstance[] {
-  const workerIdSet = new Set(workerPalIds);
+  const workerIdSet = new Set(workerPalIds.map((id) => id.toLowerCase()));
   const picked = new Map<string, ParsedPalInstance>();
   for (const pal of candidatePals) {
-    if (!workerIdSet.has(pal.instanceId)) continue;
-    const prev = picked.get(pal.instanceId);
+    const key = pal.instanceId.toLowerCase();
+    if (!workerIdSet.has(key)) continue;
+    const prev = picked.get(key);
     if (!prev || (prev.location.kind !== 'base' && pal.location.kind === 'base')) {
-      picked.set(pal.instanceId, pal);
+      picked.set(key, pal);
     }
   }
   return Array.from(picked.values());
@@ -528,7 +530,8 @@ function pickTopIdleCandidates(
   // 对闲置候选池也按 instanceId 去重，避免全局箱与帕鲁箱重复出现同一只帕鲁
   const uniqueIdle = new Map<string, ParsedPalInstance>();
   for (const p of idleCandidates) {
-    if (!uniqueIdle.has(p.instanceId)) uniqueIdle.set(p.instanceId, p);
+    const key = p.instanceId.toLowerCase();
+    if (!uniqueIdle.has(key)) uniqueIdle.set(key, p);
   }
   const scored = Array.from(uniqueIdle.values())
     .map((pal) => {
@@ -618,12 +621,14 @@ export function auditBaseCampCore(req: BaseAuditRequest): BaseAuditResult {
   const facilityMap = new Map(gameData.facilities.map((f) => [f.id, f]));
   const facilityLowerMap = new Map(gameData.facilities.map((f) => [f.id.toLowerCase(), f]));
 
-  const workerIdSet = new Set(baseCamp.workerPalIds);
-  const lockedOtherSet = new Set(req.lockedOtherBasePalIds);
+  const workerIdSet = new Set(baseCamp.workerPalIds.map((id) => id.toLowerCase()));
+  const lockedOtherSet = new Set(req.lockedOtherBasePalIds.map((id) => id.toLowerCase()));
 
   const currentWorkers = dedupeBaseWorkers(baseCamp.workerPalIds, candidatePals);
   const idleCandidates = candidatePals.filter(
-    (p) => !workerIdSet.has(p.instanceId) && !lockedOtherSet.has(p.instanceId)
+    (p) =>
+      !workerIdSet.has(p.instanceId.toLowerCase()) &&
+      !lockedOtherSet.has(p.instanceId.toLowerCase())
   );
 
   // 汇总实建设施频次与增益设施（排除未完工的蓝图建筑架）
@@ -683,7 +688,21 @@ export function auditBaseCampCore(req: BaseAuditRequest): BaseAuditResult {
 
   // 农田/配种/孵化/牧场/矿场/油田数量前置统计（用于精准判断哪些增益建筑和光环宠与当前据点相关）
   const foodFarmCount = countMatching((id) => /^FarmBlock|^AncientFarmBlock/i.test(id));
-  const ranchCount = facilityCounts.get('MonsterFarm') ?? 0;
+  if (foodFarmCount > 0) {
+    // 农田需要播种、浇水、采集三环闭环：把浇水与采集也纳入工种需求清单，避免缺浇水/采集时 0 扣分且无闲置替补推荐
+    for (const farmWork of ['Watering', 'Collection'] as const) {
+      const prev = demandMap.get(farmWork) ?? {
+        minLv: 1,
+        slots: 0,
+        facNames: new Map<string, number>(),
+      };
+      prev.minLv = Math.max(prev.minLv, 1);
+      prev.slots += foodFarmCount;
+      prev.facNames.set('农田种植园', (prev.facNames.get('农田种植园') ?? 0) + foodFarmCount);
+      demandMap.set(farmWork, prev);
+    }
+  }
+  const ranchCount = countMatching((id) => /^MonsterFarm$/i.test(id));
   const breedCount = countMatching((id) => /^(BreedFarm|MultiElectricHatchingPalEggWithBreed)$/i.test(id));
   const hatcherCount = countMatching((id) => /HatchingPalEgg/i.test(id));
   const oilPreCount = countMatching((id) => /^OilPump/i.test(id));
@@ -1270,8 +1289,8 @@ export function auditBaseCampCore(req: BaseAuditRequest): BaseAuditResult {
   const flameStats = measureWorkType('EmitFlame');
   const ranchStats = measureWorkType('MonsterFarm');
 
-  const oilStdCount = facilityCounts.get('OilPump') ?? 0;
-  const oilHighCount = facilityCounts.get('OilPump02') ?? 0;
+  const oilStdCount = countMatching((id) => /^OilPump$/i.test(id));
+  const oilHighCount = countMatching((id) => /^OilPump02$/i.test(id));
   const oilTotalCount = oilStdCount + oilHighCount;
 
   const generatorCount = countMatching((id) =>
@@ -1384,13 +1403,16 @@ export function auditBaseCampCore(req: BaseAuditRequest): BaseAuditResult {
   const miningWorkersSummary = summarizeWorkersBySpecies(miningStats.matchedWorkers);
 
   for (const grp of activeMiningGroups) {
-    // 单矿按并发折算有效工位数（最多 3 槽）× 单矿工基础实效倍率 × 监控台档位倍率估算，确保换挡 1.0×/1.25×/1.5× 严格生效
-    const effRatio = Math.min(1.6, minerSingleBasePower / 18);
+    // 单矿按并发折算有效工位数（最多 3 槽）× 单矿工基础实效倍率（平滑递减曲线，真实反映 1.1 Lv.6-10 / 词条 / 矿车 / 研究所提升）× 监控台档位倍率
+    const effRatio =
+      minerSingleBasePower <= 18
+        ? minerSingleBasePower / 18
+        : 1 + Math.log1p((minerSingleBasePower - 18) / 22) * 1.15;
     const rawEst = Math.round(grp.count * activeSlotsPerPit * grp.basePerSlotPerHr * effRatio * gearOutputMult);
     const est =
       miningStats.dayWorkers === 0
         ? 0
-        : Math.min(Math.round(grp.count * grp.capPerPit * gearOutputMult), Math.max(12, rawEst));
+        : Math.min(Math.round(grp.count * grp.capPerPit * 3.5 * gearOutputMult), Math.max(12, rawEst));
     const slotNote =
       totalMiningPits > 1
         ? `共 ${miningStats.dayWorkers} 只矿工（兼职折算等效 ${effectiveMinerCount.toFixed(1)} 人 · ${effectiveMinerSharePct}%）分摊 ${totalMiningPits} 座矿场，均分 ${activeSlotsPerPit.toFixed(1)} 槽/矿`
@@ -1427,12 +1449,16 @@ export function auditBaseCampCore(req: BaseAuditRequest): BaseAuditResult {
       deforestStats.dayWorkers > 0
         ? deforestStats.effectiveHourlyPower / deforestStats.dayWorkers / gearOutputMult
         : 0;
+    const woodEffRatio =
+      singleWoodBaseRate <= 16
+        ? singleWoodBaseRate / 16
+        : 1 + Math.log1p((singleWoodBaseRate - 16) / 20) * 1.15;
     const estWood =
       deforestStats.dayWorkers === 0
         ? 0
         : Math.min(
-            Math.round(lumberCount * 420 * gearOutputMult),
-            Math.max(18, Math.round(lumberSlots * 110 * Math.min(1.8, singleWoodBaseRate / 16) * gearOutputMult))
+            Math.round(lumberCount * 1400 * gearOutputMult),
+            Math.max(18, Math.round(lumberSlots * 110 * woodEffRatio * gearOutputMult))
           );
     productionEstimates.push({
       key: 'wood',
@@ -1519,14 +1545,26 @@ export function auditBaseCampCore(req: BaseAuditRequest): BaseAuditResult {
   let ranchFoodOutputPerHour = 0;
   if (ranchCount > 0) {
     const maxRanchSlots = ranchCount * 4;
-    const activeRanchMatched = ranchStats.matchedWorkers.slice(0, maxRanchSlots);
+    const sortedRanchWorkers = ranchStats.matchedWorkers
+      .slice()
+      .sort((a, b) => b.effectiveLv - a.effectiveLv || b.speedMult - a.speedMult);
+    const activeRanchMatched = sortedRanchWorkers.slice(0, maxRanchSlots);
     const edibleRanchMatched = activeRanchMatched.filter((w) => EDIBLE_RANCH_SPECIES.has(w.sp.id.toLowerCase()));
     const materialRanchMatched = activeRanchMatched.filter((w) => !EDIBLE_RANCH_SPECIES.has(w.sp.id.toLowerCase()));
     edibleRanchWorkersCount = edibleRanchMatched.length;
     materialRanchWorkersCount = materialRanchMatched.length;
 
+    const ranchWorkerOutputFactor = (w: (typeof activeRanchMatched)[number]): number => {
+      const lvFactor = 1 + Math.max(0, w.effectiveLv - 1) * 0.35;
+      const spdFactor = 0.7 + 0.3 * Math.min(2.5, w.speedMult);
+      const uptimeFactor = w.nocturnal ? 1.0 : 0.78;
+      return lvFactor * spdFactor * uptimeFactor;
+    };
+
     if (materialRanchMatched.length > 0) {
-      const estMat = Math.round(materialRanchMatched.length * 22 * globalSpeedMult * gearOutputMult);
+      const matFactorSum = materialRanchMatched.reduce((sum, w) => sum + ranchWorkerOutputFactor(w), 0);
+      const avgMatLv = materialRanchMatched.reduce((sum, w) => sum + w.effectiveLv, 0) / materialRanchMatched.length;
+      const estMat = Math.round(matFactorSum * 22 * globalSpeedMult * gearOutputMult);
       productionEstimates.push({
         key: 'ranch_material',
         labelZh: '牧场素材（体液/羊毛/油/器官）',
@@ -1538,13 +1576,18 @@ export function auditBaseCampCore(req: BaseAuditRequest): BaseAuditResult {
         unitZh: '个/小时',
         status: 'optimal',
         noteZh: `${materialRanchMatched.length} 只素材型放牧帕鲁在岗（不计入口粮产出）`,
-        formulaZh: `${materialRanchMatched.length} 只素材放牧宠 × 基准 22 个/时 × 建筑增益 ${globalSpeedMult.toFixed(2)}× × 档位 ${gearOutputMult}×`,
+        formulaZh: `${materialRanchMatched.length} 只素材放牧宠（均牧场 Lv.${avgMatLv.toFixed(1)}） × 基准 22 个/时 × 建筑增益 ${globalSpeedMult.toFixed(2)}× × 档位 ${gearOutputMult}×`,
         workerBreakdown: summarizeWorkersBySpecies(materialRanchMatched),
       });
     }
 
     if (edibleRanchMatched.length > 0 || activeRanchMatched.length === 0) {
-      ranchFoodOutputPerHour = Math.round(edibleRanchMatched.length * 24 * globalSpeedMult * gearOutputMult);
+      const foodFactorSum = edibleRanchMatched.reduce((sum, w) => sum + ranchWorkerOutputFactor(w), 0);
+      const avgFoodLv =
+        edibleRanchMatched.length > 0
+          ? edibleRanchMatched.reduce((sum, w) => sum + w.effectiveLv, 0) / edibleRanchMatched.length
+          : 0;
+      ranchFoodOutputPerHour = Math.round(foodFactorSum * 24 * globalSpeedMult * gearOutputMult);
       estimatedFoodOutputPerHour += ranchFoodOutputPerHour;
       productionEstimates.push({
         key: 'ranch_food',
@@ -1563,7 +1606,7 @@ export function auditBaseCampCore(req: BaseAuditRequest): BaseAuditResult {
         formulaZh:
           edibleRanchMatched.length === 0
             ? '当前无产蛋/奶/蜜的放牧帕鲁'
-            : `${edibleRanchMatched.length} 只食材放牧宠 × 基准 24 份/时 × 建筑增益 ${globalSpeedMult.toFixed(2)}× × 档位 ${gearOutputMult}×`,
+            : `${edibleRanchMatched.length} 只食材放牧宠（均牧场 Lv.${avgFoodLv.toFixed(1)}） × 基准 24 份/时 × 建筑增益 ${globalSpeedMult.toFixed(2)}× × 档位 ${gearOutputMult}×`,
         workerBreakdown: summarizeWorkersBySpecies(edibleRanchMatched),
       });
     }
@@ -1676,7 +1719,7 @@ export function auditBaseCampCore(req: BaseAuditRequest): BaseAuditResult {
       : Math.min(100, Math.round((estimatedFoodOutputPerHour / totalFoodDemandPerHour) * 100));
 
   // SAN 与心理（兼容旧/新解析器，统一按实建全部温泉总数 + Spa3/Ancient_Spa 品质加成计算）
-  const spaStdCount = facilityCounts.get('Spa') ?? 0;
+  const spaStdCount = countMatching((id) => /^Spa$/i.test(id));
   const spa2Count = countMatching((id) => /^Spa2/i.test(id));
   const spa3Count = countMatching((id) => /^Spa3/i.test(id));
   const ancientSpaCount = countMatching((id) => /^(Ancient_Spa|AncientSpa)/i.test(id));

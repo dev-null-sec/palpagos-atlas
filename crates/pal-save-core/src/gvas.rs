@@ -331,10 +331,15 @@ pub fn next_property<'a>(r: &mut CursorReader<'a>) -> Result<Option<RawProperty<
         return Ok(None);
     }
     let prop_type = r.read_fstring()?;
-    let size_u64 = r.read_u64()?;
-    let size = usize::try_from(size_u64).map_err(|_| {
-        ParseError::GvasScanFailed(format!("属性 {name} size 溢出: {size_u64}"))
-    })?;
+    // UE FPropertyTag: Size (i32) + ArrayIndex (i32)，不可合并为 u64，否则静态数组 ArrayIndex>0 会触发 4GiB 溢出
+    let size_i32 = r.read_i32()?;
+    let _array_index = r.read_i32()?;
+    if size_i32 < 0 {
+        return Err(ParseError::GvasScanFailed(format!(
+            "属性 {name} size 为负数: {size_i32}"
+        )));
+    }
+    let size = size_i32 as usize;
 
     let meta = match prop_type.as_str() {
         "StructProperty" => {
@@ -379,6 +384,11 @@ pub fn next_property<'a>(r: &mut CursorReader<'a>) -> Result<Option<RawProperty<
                 key_type,
                 value_type,
             }
+        }
+        "OptionalProperty" => {
+            let _inner_type = r.read_fstring()?;
+            skip_optional_property_guid(r)?;
+            PropertyMeta::Plain
         }
         _ => {
             skip_optional_property_guid(r)?;
@@ -530,7 +540,8 @@ pub fn enter_struct_array<'a>(
     }
     let _inner_name = c.read_fstring()?;
     let _inner_prop_type = c.read_fstring()?;
-    let _inner_total_size = c.read_u64()?;
+    let _inner_total_size = c.read_i32()?;
+    let _inner_array_index = c.read_i32()?;
     let struct_type = c.read_fstring()?;
     let _struct_id = c.read_guid_raw()?;
     skip_optional_property_guid(&mut c)?;
@@ -632,4 +643,55 @@ pub fn ue_to_game_coords(world_x: f64, world_y: f64) -> (f32, f32) {
     let gx = ((world_y - 157_664.0) / 459.0).round();
     let gy = ((world_x + 123_888.0) / 459.0).round();
     (gx as f32, gy as f32)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn push_fstr(buf: &mut Vec<u8>, s: &str) {
+        buf.extend_from_slice(&((s.len() + 1) as i32).to_le_bytes());
+        buf.extend_from_slice(s.as_bytes());
+        buf.push(0);
+    }
+
+    #[test]
+    fn test_fproperty_tag_array_index_and_optional_property() {
+        let mut buf = Vec::new();
+        // 1. IntProperty with Size = 4 AND ArrayIndex = 2 (previously misread as u64 size = 0x0000000200000004!)
+        push_fstr(&mut buf, "StaticElem");
+        push_fstr(&mut buf, "IntProperty");
+        buf.extend_from_slice(&4i32.to_le_bytes()); // size
+        buf.extend_from_slice(&2i32.to_le_bytes()); // array_index = 2
+        buf.push(0); // has_guid = false
+        buf.extend_from_slice(&42i32.to_le_bytes()); // value
+
+        // 2. UE 5.1 OptionalProperty (is_set=1 + 4 bytes payload)
+        push_fstr(&mut buf, "OptField");
+        push_fstr(&mut buf, "OptionalProperty");
+        buf.extend_from_slice(&5i32.to_le_bytes()); // size
+        buf.extend_from_slice(&0i32.to_le_bytes()); // array_index
+        push_fstr(&mut buf, "IntProperty"); // inner_type
+        buf.push(0); // has_guid = false
+        buf.push(1); // is_set = true
+        buf.extend_from_slice(&99i32.to_le_bytes());
+
+        // 3. Terminator
+        push_fstr(&mut buf, "None");
+
+        let mut reader = CursorReader::new(&buf);
+        let p1 = next_property(&mut reader).expect("parse p1").expect("some p1");
+        assert_eq!(p1.name, "StaticElem");
+        assert_eq!(p1.size, 4);
+        assert_eq!(p1.payload.len(), 4);
+        assert_eq!(i32::from_le_bytes(p1.payload.try_into().unwrap()), 42);
+
+        let p2 = next_property(&mut reader).expect("parse p2").expect("some p2");
+        assert_eq!(p2.name, "OptField");
+        assert_eq!(p2.size, 5);
+        assert_eq!(p2.payload.len(), 5);
+        assert_eq!(p2.payload[0], 1);
+
+        assert!(next_property(&mut reader).expect("parse end").is_none());
+    }
 }

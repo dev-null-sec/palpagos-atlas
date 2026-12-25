@@ -77,21 +77,30 @@ jobs:
           CNB_REPO: ${{ vars.CNB_REPO || 'dev-null-sec/palpagos-atlas' }}
           EVENT_TAG: ${{ github.event.release.tag_name }}
           INPUT_TAG: ${{ inputs.tag }}
+          WORKFLOW_RUN_EVENT: ${{ github.event.workflow_run.event }}
+          WORKFLOW_RUN_BRANCH: ${{ github.event.workflow_run.head_branch }}
         shell: bash
         run: |
           set -euo pipefail
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_run" ] && [ "${WORKFLOW_RUN_EVENT}" = "workflow_dispatch" ]; then
+            echo "Skipping CNB release sync for manual workflow_dispatch build."
+            exit 0
+          fi
           TAG="${EVENT_TAG:-$INPUT_TAG}"
-          if [ -z "$TAG" ]; then
-            TAG="$(gh release list --repo "${{ github.repository }}" --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName')"
+          if [ -z "$TAG" ] && [ "${GITHUB_EVENT_NAME}" = "workflow_run" ] && [[ "${WORKFLOW_RUN_BRANCH}" == v* ]]; then
+            TAG="${WORKFLOW_RUN_BRANCH}"
           fi
           if [ -z "$TAG" ]; then
+            TAG="$(gh release list --repo "${{ github.repository }}" --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName // ""' || true)"
+          fi
+          if [ -z "$TAG" ] || [ "$TAG" = "null" ]; then
             echo "::warning::No published GitHub release found to sync yet."
             exit 0
           fi
 
           ASSET_LIST=""
           for i in $(seq 1 18); do
-            ASSET_LIST="$(gh release view "$TAG" --repo "${{ github.repository }}" --json assets --jq '[.assets[] | select((.name | endswith("windows-x64.zip")) and (.state // "uploaded") == "uploaded") | .name] | join("\n")')"
+            ASSET_LIST="$(gh release view "$TAG" --repo "${{ github.repository }}" --json assets --jq '[.assets[] | select((.name | endswith("windows-x64.zip")) and (.state // "uploaded") == "uploaded") | .name] | join("\n")' 2>/dev/null || true)"
             if echo "$ASSET_LIST" | grep -q 'windows-x64\.zip$'; then
               break
             fi
@@ -153,9 +162,11 @@ jobs:
           encoded_tag = urllib.parse.quote(tag, safe="")
           st, res = api_req("GET", f"/{repo}/-/releases/tags/{encoded_tag}")
           latest_tag = subprocess.check_output(
-              ["gh", "release", "list", "--repo", os.environ["GITHUB_REPOSITORY"], "--exclude-drafts", "--exclude-pre-releases", "--limit", "1", "--json", "tagName", "--jq", ".[0].tagName"],
+              ["gh", "release", "list", "--repo", os.environ["GITHUB_REPOSITORY"], "--exclude-drafts", "--exclude-pre-releases", "--limit", "1", "--json", "tagName", "--jq", '.[0].tagName // ""'],
               text=True,
           ).strip()
+          if latest_tag == "null":
+              latest_tag = ""
           make_latest_val = "true" if (not is_pre and (not latest_tag or latest_tag == tag)) else "false"
           release_payload = {
               "name": rel_name,

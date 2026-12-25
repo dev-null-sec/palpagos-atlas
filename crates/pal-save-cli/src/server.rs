@@ -1,4 +1,4 @@
-use crate::folder_picker::{pick_folder_modern, FolderPickOutcome};
+use crate::folder_picker::{pick_folder_modern, try_acquire_picker_lock, FolderPickOutcome};
 use pal_save_core::{parse_save_bundle, LoadedSaveParts, PlayerSavInput, SaveBundleInput};
 use serde_json::{json, Value};
 use std::collections::hash_map::RandomState;
@@ -8,9 +8,11 @@ use std::fs;
 use std::hash::{BuildHasher, Hasher};
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+#[cfg(test)]
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::thread;
 #[cfg(test)]
@@ -199,14 +201,18 @@ fn resolve_windows_system_exe(rel_under_system32: &str, fallback_name: &str) -> 
     }
 }
 
+static ATOMIC_WRITE_SEQ: AtomicU64 = AtomicU64::new(0);
+
 fn write_file_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let seq = ATOMIC_WRITE_SEQ.fetch_add(1, Ordering::Relaxed);
     let tmp_name = format!(
-        "{}.tmp.{}.{}",
+        "{}.tmp.{}.{}.{}",
         path.file_name()
             .and_then(|n| n.to_str())
             .unwrap_or("status"),
         std::process::id(),
-        now_unix_ms()
+        now_unix_ms(),
+        seq
     );
     let tmp_path = path.with_file_name(tmp_name);
     fs::write(&tmp_path, bytes)?;
@@ -218,6 +224,38 @@ fn write_file_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(target_os = "windows")]
+fn is_pid_alive(pid: u32) -> bool {
+    if pid == 0 {
+        return false;
+    }
+    const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+    const STILL_ACTIVE: u32 = 259;
+    extern "system" {
+        fn OpenProcess(desired_access: u32, inherit_handle: i32, process_id: u32) -> isize;
+        fn GetExitCodeProcess(handle: isize, exit_code: *mut u32) -> i32;
+        fn CloseHandle(handle: isize) -> i32;
+    }
+    unsafe {
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if h == 0 {
+            return false;
+        }
+        let mut code: u32 = 0;
+        let ok = GetExitCodeProcess(h, &mut code) != 0;
+        let _ = CloseHandle(h);
+        ok && code == STILL_ACTIVE
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn is_pid_alive(pid: u32) -> bool {
+    if pid == 0 {
+        return false;
+    }
+    Path::new(&format!("/proc/{pid}")).exists()
 }
 
 struct ConnectionSlotGuard {
@@ -299,16 +337,40 @@ fn update_status_file_path(port: u16) -> PathBuf {
 struct BridgeRuntime {
     config: ServerConfig,
     save_root: RwLock<(PathBuf, SaveRootSource)>,
+    save_root_generation: AtomicU64,
+    cached_world_count: AtomicUsize,
     listen_port: u16,
     update_token: String,
     cache: Mutex<BridgeCache>,
+    parse_singleflight: Mutex<HashMap<String, Arc<Mutex<()>>>>,
+    last_update_status: Mutex<Option<(Instant, Value)>>,
+    active_updater_pid: AtomicU32,
+    last_force_manifest_ms: AtomicU64,
     update_lock: Mutex<()>,
     manifest_fetch_lock: Mutex<()>,
-    picker_busy: AtomicBool,
     active_connections: Arc<AtomicUsize>,
 }
 
 impl BridgeRuntime {
+    fn new(config: ServerConfig, listen_port: u16) -> Self {
+        Self {
+            save_root: RwLock::new((config.save_root.clone(), config.save_root_source)),
+            save_root_generation: AtomicU64::new(0),
+            cached_world_count: AtomicUsize::new(0),
+            config,
+            listen_port,
+            update_token: generate_session_token(),
+            cache: Mutex::new(BridgeCache::default()),
+            parse_singleflight: Mutex::new(HashMap::new()),
+            last_update_status: Mutex::new(None),
+            active_updater_pid: AtomicU32::new(0),
+            last_force_manifest_ms: AtomicU64::new(0),
+            update_lock: Mutex::new(()),
+            manifest_fetch_lock: Mutex::new(()),
+            active_connections: Arc::new(AtomicUsize::new(0)),
+        }
+    }
+
     fn current_save_root(&self) -> PathBuf {
         self.save_root
             .read()
@@ -324,7 +386,16 @@ impl BridgeRuntime {
             .clone()
     }
 
+    fn discover_worlds_and_update_count(&self, root: &Path, expected_gen: u64) -> Vec<DiscoveredWorld> {
+        let worlds = discover_worlds(root);
+        if self.save_root_generation.load(Ordering::SeqCst) == expected_gen {
+            self.cached_world_count.store(worlds.len(), Ordering::SeqCst);
+        }
+        worlds
+    }
+
     fn set_save_root_with_source(&self, new_root: PathBuf, source: SaveRootSource) -> Vec<DiscoveredWorld> {
+        self.save_root_generation.fetch_add(1, Ordering::SeqCst);
         {
             let mut guard = self.save_root.write().unwrap_or_else(|e| e.into_inner());
             *guard = (new_root.clone(), source);
@@ -334,7 +405,24 @@ impl BridgeRuntime {
             cache.parsed_by_world.clear();
             cache.meta_by_stamp.clear();
         }
-        discover_worlds(&new_root)
+        let worlds = discover_worlds(&new_root);
+        self.cached_world_count.store(worlds.len(), Ordering::SeqCst);
+        crate::tray::notify_tray_tooltip_refresh();
+        worlds
+    }
+
+    fn acquire_parse_singleflight(&self, key: &str) -> Arc<Mutex<()>> {
+        let mut map = self
+            .parse_singleflight
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if map.len() > 32 {
+            map.retain(|_, v| Arc::strong_count(v) > 1);
+        }
+        Arc::clone(
+            map.entry(key.to_string())
+                .or_insert_with(|| Arc::new(Mutex::new(()))),
+        )
     }
 }
 
@@ -354,8 +442,14 @@ impl RunningBridgeHandle {
         self.runtime.current_save_root()
     }
 
+    pub fn cached_world_count(&self) -> usize {
+        self.runtime.cached_world_count.load(Ordering::SeqCst)
+    }
+
     pub fn world_count(&self) -> usize {
-        discover_worlds(&self.runtime.current_save_root()).len()
+        let gen = self.runtime.save_root_generation.load(Ordering::SeqCst);
+        let root = self.runtime.current_save_root();
+        self.runtime.discover_worlds_and_update_count(&root, gen).len()
     }
 
     pub fn set_save_root(&self, new_root: PathBuf) -> usize {
@@ -556,29 +650,70 @@ pub fn mask_path_for_display(path: &Path) -> String {
     }
 }
 
-/// 安全校验用户输入的存档根目录：阻止空路径、盘符根目录与系统关键目录，避免误扫描整个磁盘。
-pub fn validate_save_root_path(path: &Path) -> Result<(), (&'static str, String)> {
-    let raw = path.to_string_lossy();
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return Err(("EMPTY_PATH", "请先输入或选择存档目录路径。".to_string()));
+fn normalize_lexical_win_or_posix(raw: &str) -> String {
+    let mut s = raw.trim().replace('/', "\\");
+    if let Some(stripped) = s.strip_prefix(r"\\?\UNC\") {
+        s = format!(r"\\{stripped}");
+    } else if let Some(stripped) = s.strip_prefix(r"\\?\") {
+        s = stripped.to_string();
+    } else if let Some(stripped) = s.strip_prefix(r"\\.\") {
+        s = stripped.to_string();
     }
+    let bytes = s.as_bytes();
+    let (prefix, rest) = if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        (format!("{}:", (bytes[0] as char).to_ascii_lowercase()), &s[2..])
+    } else if s.starts_with(r"\\") {
+        (r"\\".to_string(), &s[2..])
+    } else if s.starts_with('\\') {
+        ("\\".to_string(), &s[1..])
+    } else {
+        (String::new(), s.as_str())
+    };
+    let mut parts: Vec<String> = Vec::new();
+    for seg in rest.split('\\') {
+        if seg.is_empty() || seg == "." {
+            continue;
+        }
+        if seg == ".." {
+            parts.pop();
+            continue;
+        }
+        parts.push(seg.to_ascii_lowercase());
+    }
+    if prefix.ends_with(':') {
+        if parts.is_empty() {
+            format!("{prefix}\\")
+        } else {
+            format!("{prefix}\\{}", parts.join("\\"))
+        }
+    } else if prefix == "\\" {
+        if parts.is_empty() {
+            "\\".to_string()
+        } else {
+            format!("\\{}", parts.join("\\"))
+        }
+    } else if prefix == r"\\" {
+        format!(r"\\{}", parts.join("\\"))
+    } else {
+        parts.join("\\")
+    }
+}
 
-    // 禁止裸盘符根目录（如 C:\ / D:\）与 POSIX 根目录 /
-    let norm_lower = trimmed.replace('/', "\\").to_ascii_lowercase();
-    let is_win_drive_root = (norm_lower.len() == 2 && norm_lower.as_bytes()[1] == b':')
-        || (norm_lower.len() == 3
-            && norm_lower.as_bytes()[0].is_ascii_alphabetic()
-            && norm_lower.as_bytes()[1] == b':'
-            && norm_lower.as_bytes()[2] == b'\\');
-    if is_win_drive_root || norm_lower == "\\" || trimmed == "/" {
+fn check_unsafe_root_str(raw: &str) -> Result<(), (&'static str, String)> {
+    let norm = normalize_lexical_win_or_posix(raw);
+    let is_win_drive_root = (norm.len() == 2 && norm.as_bytes()[1] == b':')
+        || (norm.len() == 3
+            && norm.as_bytes()[0].is_ascii_alphabetic()
+            && norm.as_bytes()[1] == b':'
+            && norm.as_bytes()[2] == b'\\');
+    if is_win_drive_root || norm == "\\" {
         return Err((
             "UNSAFE_ROOT_PATH",
             "请不要直接填写整个盘符根目录（例如 C:\\ 或 D:\\），请具体到 PalServer、SaveGames\\0 或含 Level.sav 的世界文件夹。".to_string(),
         ));
     }
 
-    let trimmed_no_slash = norm_lower.trim_end_matches('\\');
+    let trimmed_no_slash = norm.trim_end_matches('\\');
     let forbidden_sys_roots = [
         "\\windows",
         "\\program files",
@@ -597,6 +732,18 @@ pub fn validate_save_root_path(path: &Path) -> Result<(), (&'static str, String)
             "该目录范围过大，请进一步选到 PalServer、SaveGames\\0 或包含 Level.sav 的具体世界目录。".to_string(),
         ));
     }
+    Ok(())
+}
+
+/// 安全校验用户输入的存档根目录：阻止空路径、盘符根目录与系统关键目录（含 `.`/`..`/规范化绕过），避免误扫描整个磁盘。
+pub fn validate_save_root_path(path: &Path) -> Result<(), (&'static str, String)> {
+    let raw = path.to_string_lossy();
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(("EMPTY_PATH", "请先输入或选择存档目录路径。".to_string()));
+    }
+
+    check_unsafe_root_str(trimmed)?;
 
     if !path.exists() {
         return Err((
@@ -609,6 +756,9 @@ pub fn validate_save_root_path(path: &Path) -> Result<(), (&'static str, String)
             "NOT_A_DIRECTORY",
             "所填路径是普通文件而非文件夹，请选择包含 Level.sav 的世界文件夹或 SaveGames\\0 目录。".to_string(),
         ));
+    }
+    if let Ok(canon) = fs::canonicalize(path) {
+        check_unsafe_root_str(&canon.to_string_lossy())?;
     }
     Ok(())
 }
@@ -824,6 +974,7 @@ pub fn discover_candidate_save_roots() -> Vec<SaveRootCandidate> {
     }
 
     let mut seen = Vec::<String>::new();
+    let mut seen_world_sets = Vec::<String>::new();
     let mut out = Vec::new();
     for (p, src) in raw_list {
         if !p.is_dir() {
@@ -833,16 +984,26 @@ pub fn discover_candidate_save_roots() -> Vec<SaveRootCandidate> {
         if seen.contains(&key) {
             continue;
         }
-        let wc = discover_worlds(&p).len();
-        if wc == 0 {
+        let worlds = discover_worlds(&p);
+        if worlds.is_empty() {
+            continue;
+        }
+        let mut world_keys: Vec<String> = worlds
+            .iter()
+            .map(|w| canonical_dedup_key(&w.world_dir))
+            .collect();
+        world_keys.sort();
+        let world_set_sig = world_keys.join("|");
+        if seen_world_sets.contains(&world_set_sig) {
             continue;
         }
         seen.push(key.clone());
+        seen_world_sets.push(world_set_sig);
         out.push(SaveRootCandidate {
             id: format!("cand_{:016x}", fnv1a_64(key.as_bytes())),
             path: p,
             source: src,
-            world_count: wc,
+            world_count: worlds.len(),
         });
     }
     out
@@ -939,17 +1100,11 @@ pub fn start_bridge_server(config: ServerConfig) -> std::io::Result<RunningBridg
     let actual_addr = listener.local_addr()?;
     let shutdown = Arc::new(AtomicBool::new(false));
     let shutdown_loop = Arc::clone(&shutdown);
-    let runtime = Arc::new(BridgeRuntime {
-        save_root: RwLock::new((config.save_root.clone(), config.save_root_source)),
-        config,
-        listen_port: actual_addr.port(),
-        update_token: generate_session_token(),
-        cache: Mutex::new(BridgeCache::default()),
-        update_lock: Mutex::new(()),
-        manifest_fetch_lock: Mutex::new(()),
-        picker_busy: AtomicBool::new(false),
-        active_connections: Arc::new(AtomicUsize::new(0)),
-    });
+    let runtime = Arc::new(BridgeRuntime::new(config, actual_addr.port()));
+    let init_worlds = discover_worlds(&runtime.current_save_root());
+    runtime
+        .cached_world_count
+        .store(init_worlds.len(), Ordering::SeqCst);
 
     let handle = thread::spawn(move || {
         for incoming in listener.incoming() {
@@ -1052,19 +1207,12 @@ pub fn start_bridge_server_background(config: ServerConfig) -> std::io::Result<R
     let bind_addr = SocketAddr::from(([127, 0, 0, 1], config.port));
     let listener = TcpListener::bind(bind_addr)?;
     let actual_addr = listener.local_addr()?;
-    let runtime = Arc::new(BridgeRuntime {
-        save_root: RwLock::new((config.save_root.clone(), config.save_root_source)),
-        config,
-        listen_port: actual_addr.port(),
-        update_token: generate_session_token(),
-        cache: Mutex::new(BridgeCache::default()),
-        update_lock: Mutex::new(()),
-        manifest_fetch_lock: Mutex::new(()),
-        picker_busy: AtomicBool::new(false),
-        active_connections: Arc::new(AtomicUsize::new(0)),
-    });
+    let runtime = Arc::new(BridgeRuntime::new(config, actual_addr.port()));
 
     let world_count = discover_worlds(&runtime.current_save_root()).len();
+    runtime
+        .cached_world_count
+        .store(world_count, Ordering::SeqCst);
     print_server_banner(actual_addr, world_count);
 
     let rt_loop = Arc::clone(&runtime);
@@ -1084,19 +1232,12 @@ where
     let bind_addr = SocketAddr::from(([127, 0, 0, 1], config.port));
     let listener = TcpListener::bind(bind_addr)?;
     let actual_addr = listener.local_addr()?;
-    let runtime = Arc::new(BridgeRuntime {
-        save_root: RwLock::new((config.save_root.clone(), config.save_root_source)),
-        config: config.clone(),
-        listen_port: actual_addr.port(),
-        update_token: generate_session_token(),
-        cache: Mutex::new(BridgeCache::default()),
-        update_lock: Mutex::new(()),
-        manifest_fetch_lock: Mutex::new(()),
-        picker_busy: AtomicBool::new(false),
-        active_connections: Arc::new(AtomicUsize::new(0)),
-    });
+    let runtime = Arc::new(BridgeRuntime::new(config, actual_addr.port()));
 
     let worlds = discover_worlds(&runtime.current_save_root());
+    runtime
+        .cached_world_count
+        .store(worlds.len(), Ordering::SeqCst);
     print_server_banner(actual_addr, worlds.len());
 
     on_ready(actual_addr);
@@ -1175,14 +1316,33 @@ fn read_http_request(stream: &mut TcpStream) -> Result<HttpRequest, (u16, &'stat
     let (path, query) = split_path_and_query(raw_target);
 
     let mut headers = HashMap::new();
+    let mut saw_header_end = false;
     while let Some(line) = read_bounded_line(&mut reader, &mut total_bytes, MAX_REQUEST_HEADER_BYTES)? {
         let trimmed = line.trim_end_matches(['\r', '\n']);
         if trimmed.is_empty() {
+            saw_header_end = true;
             break;
         }
         if let Some((k, v)) = trimmed.split_once(':') {
-            headers.insert(k.trim().to_ascii_lowercase(), v.trim().to_string());
+            let key = k.trim().to_ascii_lowercase();
+            let val = v.trim().to_string();
+            if matches!(
+                key.as_str(),
+                "host" | "origin" | "content-length" | "transfer-encoding"
+            ) && headers.contains_key(&key)
+            {
+                return Err((400, "Bad Request"));
+            }
+            headers.insert(key, val);
+        } else {
+            return Err((400, "Bad Request"));
         }
+    }
+    if !saw_header_end {
+        return Err((400, "Bad Request"));
+    }
+    if headers.contains_key("transfer-encoding") {
+        return Err((501, "Not Implemented"));
     }
 
     let mut body = Vec::new();
@@ -1372,10 +1532,13 @@ fn write_http_response(
     if let Some(ct) = content_type {
         head.push_str(&format!("Content-Type: {ct}\r\n"));
     }
-    head.push_str(&format!("Content-Length: {}\r\n\r\n", body.len()));
+    if opts.status != 204 && opts.status != 304 {
+        head.push_str(&format!("Content-Length: {}\r\n", body.len()));
+    }
+    head.push_str("\r\n");
 
     let _ = stream.write_all(head.as_bytes());
-    if !body.is_empty() {
+    if !body.is_empty() && opts.status != 204 && opts.status != 304 {
         let _ = stream.write_all(body);
     }
     let _ = stream.flush();
@@ -1576,15 +1739,78 @@ fn guess_content_type(path: &Path) -> &'static str {
     }
 }
 
+fn percent_decode_path(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let (Some(hi), Some(lo)) = (hex_val(bytes[i + 1]), hex_val(bytes[i + 2])) {
+                out.push((hi << 4) | lo);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn sanitize_static_rel_path(req_path: &str) -> Result<String, ()> {
+    let decoded = percent_decode_path(req_path);
+    let trimmed = decoded.trim_start_matches('/');
+    if trimmed.is_empty() {
+        return Ok("index.html".to_string());
+    }
+    if trimmed.contains('\\')
+        || trimmed.contains('\0')
+        || trimmed.contains(':')
+        || trimmed.chars().any(|c| c.is_control())
+    {
+        return Err(());
+    }
+    let mut parts = Vec::new();
+    for comp in Path::new(trimmed).components() {
+        match comp {
+            Component::Normal(seg) => {
+                let s = seg.to_str().ok_or(())?;
+                if s.is_empty() || s == "." || s == ".." {
+                    return Err(());
+                }
+                parts.push(s);
+            }
+            _ => return Err(()),
+        }
+    }
+    if parts.is_empty() {
+        Ok("index.html".to_string())
+    } else {
+        Ok(parts.join("/"))
+    }
+}
+
+fn static_cache_control_for(rel: &str, ext_source: &Path) -> &'static str {
+    match ext_source
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "html" | "json" => "no-cache",
+        "js" | "mjs" | "css" if rel.starts_with("assets/") => "public, max-age=31536000, immutable",
+        _ => "public, max-age=3600",
+    }
+}
+
 fn handle_static_file(
     stream: &mut TcpStream,
     web_root: &Path,
     req_path: &str,
     allowed_origin: Option<&str>,
 ) {
-    let rel = req_path.trim_start_matches('/');
-    let rel = if rel.is_empty() { "index.html" } else { rel };
-    if rel.contains("..") || rel.contains('\\') || rel.contains('\0') {
+    let Ok(rel) = sanitize_static_rel_path(req_path) else {
         write_http_response(
             stream,
             &ResponseOptions {
@@ -1598,7 +1824,7 @@ fn handle_static_file(
             b"Forbidden",
         );
         return;
-    }
+    };
 
     let Ok(canon_root) = fs::canonicalize(web_root) else {
         write_http_response(
@@ -1616,7 +1842,7 @@ fn handle_static_file(
         return;
     };
 
-    let candidate = web_root.join(rel);
+    let candidate = web_root.join(&rel);
     let target = if candidate.is_file() {
         candidate
     } else if !rel.contains('.') {
@@ -1660,11 +1886,7 @@ fn handle_static_file(
     match fs::read(&canon_target) {
         Ok(bytes) => {
             // 增量更新可能会在不重启进程的情况下替换 web/ 文件；对入口 HTML/JSON 禁强缓存，确保刷新立即生效
-            let cache_val = match canon_target.extension().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase().as_str() {
-                "html" | "json" => "no-cache",
-                "js" | "mjs" | "css" if rel.starts_with("assets/") => "public, max-age=31536000, immutable",
-                _ => "public, max-age=3600",
-            };
+            let cache_val = static_cache_control_for(&rel, &canon_target);
             let cache_hdr = [("Cache-Control", cache_val.to_string())];
             write_http_response(
                 stream,
@@ -1701,9 +1923,7 @@ fn handle_embedded_static_file(
     req_path: &str,
     allowed_origin: Option<&str>,
 ) {
-    let rel = req_path.trim_start_matches('/');
-    let rel = if rel.is_empty() { "index.html" } else { rel };
-    if rel.contains("..") || rel.contains('\\') || rel.contains('\0') {
+    let Ok(rel) = sanitize_static_rel_path(req_path) else {
         write_http_response(
             stream,
             &ResponseOptions {
@@ -1717,10 +1937,10 @@ fn handle_embedded_static_file(
             b"Forbidden",
         );
         return;
-    }
+    };
 
-    let (served_rel, bytes) = if let Some(b) = lookup_embedded_asset(rel) {
-        (rel, b)
+    let (served_rel, bytes) = if let Some(b) = lookup_embedded_asset(&rel) {
+        (rel.as_str(), b)
     } else if !rel.contains('.') {
         if let Some(b) = lookup_embedded_asset("index.html") {
             ("index.html", b)
@@ -1755,6 +1975,9 @@ fn handle_embedded_static_file(
         return;
     };
 
+    let served_path = Path::new(served_rel);
+    let cache_val = static_cache_control_for(served_rel, served_path);
+    let cache_hdr = [("Cache-Control", cache_val.to_string())];
     write_http_response(
         stream,
         &ResponseOptions {
@@ -1762,14 +1985,15 @@ fn handle_embedded_static_file(
             reason: "OK",
             allowed_origin,
             include_pna: false,
-            extra_headers: &[],
+            extra_headers: &cache_hdr,
         },
-        Some(guess_content_type(Path::new(served_rel))),
+        Some(guess_content_type(served_path)),
         bytes,
     );
 }
 
 fn handle_health(stream: &mut TcpStream, rt: &BridgeRuntime, allowed_origin: Option<&str>) {
+    let gen = rt.save_root_generation.load(Ordering::SeqCst);
     let (cur_root, cur_source) = rt.current_save_root_with_source();
     let mounted = !is_empty_save_root_placeholder(&cur_root) && cur_root.exists();
     let display_path = if mounted {
@@ -1777,7 +2001,7 @@ fn handle_health(stream: &mut TcpStream, rt: &BridgeRuntime, allowed_origin: Opt
     } else {
         None
     };
-    let worlds = discover_worlds(&cur_root);
+    let worlds = rt.discover_worlds_and_update_count(&cur_root, gen);
     let default_world_id = worlds.first().map(|w| w.world_id.as_str());
     write_json(
         stream,
@@ -1900,9 +2124,10 @@ fn build_world_summaries(rt: &BridgeRuntime, worlds: &[DiscoveredWorld]) -> Vec<
 }
 
 fn handle_save_root_get(stream: &mut TcpStream, rt: &BridgeRuntime, allowed_origin: Option<&str>) {
+    let gen = rt.save_root_generation.load(Ordering::SeqCst);
     let (cur_root, cur_source) = rt.current_save_root_with_source();
     let mounted = !is_empty_save_root_placeholder(&cur_root) && cur_root.exists();
-    let worlds = discover_worlds(&cur_root);
+    let worlds = rt.discover_worlds_and_update_count(&cur_root, gen);
     let cur_key = if mounted {
         Some(canonical_dedup_key(&cur_root))
     } else {
@@ -2116,11 +2341,7 @@ fn handle_save_root_pick(
         return;
     }
 
-    if rt
-        .picker_busy
-        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-        .is_err()
-    {
+    let Some(_busy_guard) = try_acquire_picker_lock() else {
         write_json(
             stream,
             &ResponseOptions {
@@ -2136,15 +2357,7 @@ fn handle_save_root_pick(
             }),
         );
         return;
-    }
-
-    struct PickerBusyGuard<'a>(&'a AtomicBool);
-    impl Drop for PickerBusyGuard<'_> {
-        fn drop(&mut self) {
-            self.0.store(false, Ordering::SeqCst);
-        }
-    }
-    let _busy_guard = PickerBusyGuard(&rt.picker_busy);
+    };
 
     let cur_root = rt.current_save_root();
     let initial = if !is_empty_save_root_placeholder(&cur_root) && cur_root.is_dir() {
@@ -2274,8 +2487,8 @@ fn now_unix_ms() -> u64 {
         .unwrap_or(0)
 }
 
-fn read_live_update_status(port: u16) -> Value {
-    let path = update_status_file_path(port);
+fn read_live_update_status(rt: &BridgeRuntime) -> Value {
+    let path = update_status_file_path(rt.listen_port);
     let idle = json!({
         "stage": "idle",
         "percent": 0,
@@ -2287,13 +2500,58 @@ fn read_live_update_status(port: u16) -> Value {
         "totalBytes": 0,
         "error": null
     });
-    let Ok(raw) = fs::read_to_string(&path) else {
+
+    let mut parsed: Option<Value> = None;
+    for attempt in 0..3 {
+        match fs::read_to_string(&path) {
+            Ok(raw) => {
+                let trimmed = raw.trim_start_matches('\u{feff}').trim();
+                if let Ok(val) = serde_json::from_str::<Value>(trimmed) {
+                    parsed = Some(val);
+                    break;
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                break;
+            }
+            Err(_) => {}
+        }
+        if attempt < 2 {
+            thread::sleep(Duration::from_millis(25));
+        }
+    }
+
+    let Some(mut val) = parsed else {
+        // 若更新器文件瞬时被锁或处于替换间隙，优先回退到最近 10 秒内缓存的运行态或活跃更新器 PID，避免误报 idle
+        let cached = rt
+            .last_update_status
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        if let Some((ts, v)) = cached {
+            if ts.elapsed() < Duration::from_secs(10)
+                && v.get("running").and_then(Value::as_bool).unwrap_or(false)
+            {
+                return v;
+            }
+        }
+        let active_pid = rt.active_updater_pid.load(Ordering::SeqCst);
+        if active_pid != 0 && is_pid_alive(active_pid) {
+            return json!({
+                "stage": "applying",
+                "percent": 50,
+                "running": true,
+                "message": "更新程序正在后台运行…",
+                "source": null,
+                "targetVersion": null,
+                "loadedBytes": 0,
+                "totalBytes": 0,
+                "error": null
+            });
+        }
         return idle;
     };
-    let trimmed = raw.trim_start_matches('\u{feff}').trim();
-    let Ok(mut val) = serde_json::from_str::<Value>(trimmed) else {
-        return idle;
-    };
+
     // 超过 10 分钟未刷新的遗留状态视为已过期，纯只读返回 idle（绝不在 GET 路径删文件）
     if let Some(ts) = val.get("updatedAtMs").and_then(Value::as_u64) {
         let now = now_unix_ms();
@@ -2310,6 +2568,19 @@ fn read_live_update_status(port: u16) -> Value {
         if let Some(obj) = val.as_object_mut() {
             obj.insert("running".to_string(), json!(is_running));
         }
+    }
+    if !val.get("running").and_then(Value::as_bool).unwrap_or(false) {
+        let active_pid = rt.active_updater_pid.load(Ordering::SeqCst);
+        if active_pid != 0 && !is_pid_alive(active_pid) {
+            rt.active_updater_pid.store(0, Ordering::SeqCst);
+        }
+    }
+    {
+        let mut cache = rt
+            .last_update_status
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        *cache = Some((Instant::now(), val.clone()));
     }
     val
 }
@@ -2339,7 +2610,16 @@ fn fetch_json_via_curl(url: &str) -> Option<Value> {
     #[cfg(not(target_os = "windows"))]
     let mut cmd = Command::new("curl");
     let output = cmd
-        .args(["-fsSL", "--connect-timeout", "3", "--max-time", "4", url])
+        .args([
+            "-fsSL",
+            "--connect-timeout",
+            "3",
+            "--max-time",
+            "4",
+            "--max-filesize",
+            "262144",
+            url,
+        ])
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .output()
@@ -2347,7 +2627,11 @@ fn fetch_json_via_curl(url: &str) -> Option<Value> {
     if !output.status.success() || output.stdout.len() > 256 * 1024 {
         return None;
     }
-    let val: Value = serde_json::from_slice(&output.stdout).ok()?;
+    let body = output
+        .stdout
+        .strip_prefix(&[0xEF, 0xBB, 0xBF])
+        .unwrap_or(&output.stdout);
+    let val: Value = serde_json::from_slice(body).ok()?;
     let ver = val.get("version").and_then(Value::as_str)?;
     if ver.trim().is_empty() {
         return None;
@@ -2361,10 +2645,16 @@ fn handle_update_manifest(
     req: &HttpRequest,
     allowed_origin: Option<&str>,
 ) {
-    let force = req
+    let force_requested = req
         .query
         .get("force")
         .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"));
+    let now_ms = now_unix_ms();
+    let force_cooled_down = force_requested && {
+        let prev = rt.last_force_manifest_ms.load(Ordering::SeqCst);
+        now_ms.saturating_sub(prev) < 3000
+    };
+    let force = force_requested && !force_cooled_down;
     if !force {
         let cached_hit = {
             let guard = rt.cache.lock().unwrap_or_else(|e| e.into_inner());
@@ -2401,6 +2691,9 @@ fn handle_update_manifest(
         .manifest_fetch_lock
         .lock()
         .unwrap_or_else(|e| e.into_inner());
+    if force {
+        rt.last_force_manifest_ms.store(now_unix_ms(), Ordering::SeqCst);
+    }
     if !force {
         let rechecked = {
             let guard = rt.cache.lock().unwrap_or_else(|e| e.into_inner());
@@ -2478,7 +2771,7 @@ fn handle_update_manifest(
 }
 
 fn handle_update_status(stream: &mut TcpStream, rt: &BridgeRuntime, allowed_origin: Option<&str>) {
-    let status = read_live_update_status(rt.listen_port);
+    let status = read_live_update_status(rt);
     write_json(
         stream,
         &ResponseOptions {
@@ -2582,8 +2875,13 @@ fn handle_update_apply(
     };
 
     let _guard = rt.update_lock.lock().unwrap_or_else(|e| e.into_inner());
-    let current = read_live_update_status(rt.listen_port);
-    if current.get("running").and_then(Value::as_bool).unwrap_or(false) {
+    let current = read_live_update_status(rt);
+    let active_pid = rt.active_updater_pid.load(Ordering::SeqCst);
+    let updater_pid_alive = active_pid != 0 && is_pid_alive(active_pid);
+    if !updater_pid_alive && active_pid != 0 {
+        rt.active_updater_pid.store(0, Ordering::SeqCst);
+    }
+    if current.get("running").and_then(Value::as_bool).unwrap_or(false) || updater_pid_alive {
         write_json(
             stream,
             &ResponseOptions {
@@ -2724,7 +3022,15 @@ fn handle_update_apply(
     let spawn_result = build_updater_cmd().spawn();
 
     match spawn_result {
-        Ok(_) => {
+        Ok(child) => {
+            rt.active_updater_pid.store(child.id(), Ordering::SeqCst);
+            {
+                let mut cache = rt
+                    .last_update_status
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner());
+                *cache = Some((Instant::now(), initial_status.clone()));
+            }
             write_json(
                 stream,
                 &ResponseOptions {
@@ -2774,7 +3080,9 @@ fn handle_update_apply(
 }
 
 fn handle_worlds(stream: &mut TcpStream, rt: &BridgeRuntime, allowed_origin: Option<&str>) {
-    let worlds = discover_worlds(&rt.current_save_root());
+    let gen = rt.save_root_generation.load(Ordering::SeqCst);
+    let root = rt.current_save_root();
+    let worlds = rt.discover_worlds_and_update_count(&root, gen);
     let default_world_id = worlds.first().map(|w| w.world_id.as_str());
     let items = build_world_summaries(rt, &worlds);
 
@@ -2826,7 +3134,9 @@ fn handle_status(
     req: &HttpRequest,
     allowed_origin: Option<&str>,
 ) {
-    let worlds = discover_worlds(&rt.current_save_root());
+    let gen = rt.save_root_generation.load(Ordering::SeqCst);
+    let root = rt.current_save_root();
+    let worlds = rt.discover_worlds_and_update_count(&root, gen);
     let requested = req.query.get("world").map(String::as_str);
     let world = match select_world(&worlds, requested) {
         Ok(w) => w,
@@ -2888,7 +3198,9 @@ fn handle_save(
     req: &HttpRequest,
     allowed_origin: Option<&str>,
 ) {
-    let worlds = discover_worlds(&rt.current_save_root());
+    let gen = rt.save_root_generation.load(Ordering::SeqCst);
+    let root = rt.current_save_root();
+    let worlds = rt.discover_worlds_and_update_count(&root, gen);
     let requested = req.query.get("world").map(String::as_str);
     let world = match select_world(&worlds, requested) {
         Ok(w) => w,
@@ -2948,33 +3260,65 @@ fn handle_save(
 
     let (final_fp, json_arc) = match cached_hit {
         Some(pair) => pair,
-        None => match parse_world_with_retry(world) {
-            Ok(parsed) => {
-                let fp = parsed.fingerprint.clone();
-                let json_arc = Arc::clone(&parsed.json);
+        None => {
+            // 同世界同指纹单飞锁：合并并发首次请求，避免重复解析大档；并在写入缓存前核对代际防旧目录污染
+            let sf_key = format!("{gen}:{}:{}", world.world_id, world.fingerprint);
+            let sf_lock = rt.acquire_parse_singleflight(&sf_key);
+            let _sf_guard = sf_lock.lock().unwrap_or_else(|e| e.into_inner());
+
+            let recheck_hit = {
                 let mut guard = rt.cache.lock().unwrap_or_else(|e| e.into_inner());
-                guard.parsed_by_world.insert(world.world_id.clone(), parsed);
-                evict_stale_cache_entries(&mut guard);
-                (fp, json_arc)
+                if rt.save_root_generation.load(Ordering::SeqCst) == gen {
+                    if let Some(entry) = guard.parsed_by_world.get_mut(&world.world_id) {
+                        if entry.fingerprint == world.fingerprint {
+                            entry.last_used = Instant::now();
+                            Some((entry.fingerprint.clone(), Arc::clone(&entry.json)))
+                        } else {
+                            None
+                        }
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                }
+            };
+
+            match recheck_hit {
+                Some(pair) => pair,
+                None => match parse_world_with_retry(world) {
+                    Ok(parsed) => {
+                        let fp = parsed.fingerprint.clone();
+                        let json_arc = Arc::clone(&parsed.json);
+                        if rt.save_root_generation.load(Ordering::SeqCst) == gen {
+                            let mut guard = rt.cache.lock().unwrap_or_else(|e| e.into_inner());
+                            if rt.save_root_generation.load(Ordering::SeqCst) == gen {
+                                guard.parsed_by_world.insert(world.world_id.clone(), parsed);
+                                evict_stale_cache_entries(&mut guard);
+                            }
+                        }
+                        (fp, json_arc)
+                    }
+                    Err(err_msg) => {
+                        write_json(
+                            stream,
+                            &ResponseOptions {
+                                status: 503,
+                                reason: "Service Unavailable",
+                                allowed_origin,
+                                include_pna: false,
+                                extra_headers: &[],
+                            },
+                            &json!({
+                                "error": "SAVE_BUSY_OR_INVALID",
+                                "message": err_msg,
+                            }),
+                        );
+                        return;
+                    }
+                },
             }
-            Err(err_msg) => {
-                write_json(
-                    stream,
-                    &ResponseOptions {
-                        status: 503,
-                        reason: "Service Unavailable",
-                        allowed_origin,
-                        include_pna: false,
-                        extra_headers: &[],
-                    },
-                    &json!({
-                        "error": "SAVE_BUSY_OR_INVALID",
-                        "message": err_msg,
-                    }),
-                );
-                return;
-            }
-        },
+        }
     };
 
     let hdrs = [
@@ -3298,6 +3642,7 @@ fn compute_world_fingerprint(
 }
 
 fn resolve_world_preview(rt: &BridgeRuntime, world: &DiscoveredWorld, fallback_idx: usize) -> MetaPreview {
+    let gen = rt.save_root_generation.load(Ordering::SeqCst);
     {
         let guard = rt.cache.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(parsed) = guard.parsed_by_world.get(&world.world_id) {
@@ -3331,13 +3676,17 @@ fn resolve_world_preview(rt: &BridgeRuntime, world: &DiscoveredWorld, fallback_i
                     in_game_day: contract.world_meta.in_game_day,
                     host_player_level: contract.world_meta.host_player_level,
                 };
-                let mut guard = rt.cache.lock().unwrap_or_else(|e| e.into_inner());
-                if guard.meta_by_stamp.len() >= MAX_CACHED_META
-                    && !guard.meta_by_stamp.contains_key(stamp)
-                {
-                    guard.meta_by_stamp.clear();
+                if rt.save_root_generation.load(Ordering::SeqCst) == gen {
+                    let mut guard = rt.cache.lock().unwrap_or_else(|e| e.into_inner());
+                    if rt.save_root_generation.load(Ordering::SeqCst) == gen {
+                        if guard.meta_by_stamp.len() >= MAX_CACHED_META
+                            && !guard.meta_by_stamp.contains_key(stamp)
+                        {
+                            guard.meta_by_stamp.clear();
+                        }
+                        guard.meta_by_stamp.insert(stamp.to_string(), preview.clone());
+                    }
                 }
-                guard.meta_by_stamp.insert(stamp.to_string(), preview.clone());
                 return preview;
             }
         }
@@ -3898,6 +4247,22 @@ mod tests {
         );
         assert!(validate_save_root_path(Path::new(r"C:\")).is_err());
         assert!(validate_save_root_path(Path::new(r"C:\Windows")).is_err());
+        assert_eq!(
+            validate_save_root_path(Path::new(r"C:\.")).unwrap_err().0,
+            "UNSAFE_ROOT_PATH"
+        );
+        assert_eq!(
+            validate_save_root_path(Path::new(r"C:\Windows\.")).unwrap_err().0,
+            "UNSAFE_ROOT_PATH"
+        );
+        assert_eq!(
+            validate_save_root_path(Path::new(r"\\?\C:\")).unwrap_err().0,
+            "UNSAFE_ROOT_PATH"
+        );
+        assert_eq!(
+            validate_save_root_path(Path::new(r"C:\Users\..\Windows")).unwrap_err().0,
+            "UNSAFE_ROOT_PATH"
+        );
 
         // 2. 启动带两个独立世界目录的集成测试服务
         let tmp = env::temp_dir().join(format!(
@@ -4048,6 +4413,75 @@ mod tests {
         if let Some(cfg) = saved_root_config_path() {
             let _ = fs::remove_file(cfg);
         }
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_http_hardening_static_path_and_no_content_length_on_204_304() {
+        assert!(sanitize_static_rel_path("/C:/Windows/win.ini").is_err());
+        assert!(sanitize_static_rel_path("/%2e%2e/secret.txt").is_err());
+        assert!(sanitize_static_rel_path("/assets/a+b.js").is_ok());
+        assert_eq!(
+            static_cache_control_for("index.html", Path::new("index.html")),
+            "no-cache"
+        );
+        assert_eq!(
+            static_cache_control_for("assets/app-123.js", Path::new("assets/app-123.js")),
+            "public, max-age=31536000, immutable"
+        );
+
+        let tmp = env::temp_dir().join(format!(
+            "pal_http_hardening_test_{}_{}",
+            std::process::id(),
+            now_unix_ms()
+        ));
+        let web_dir = tmp.join("web");
+        fs::create_dir_all(&web_dir).unwrap();
+        fs::write(web_dir.join("index.html"), b"<!doctype html>ok").unwrap();
+
+        let srv = start_bridge_server(ServerConfig {
+            save_root: tmp.clone(),
+            save_root_source: SaveRootSource::Custom,
+            port: 0,
+            extra_allowed_origins: Vec::new(),
+            static_web_dir: Some(web_dir),
+        })
+        .expect("start bridge server");
+        let addr = srv.local_addr();
+
+        // /C:/Windows/win.ini 必须直接 403，不触发本地文件探测
+        let (st_drive, _, _) = send_raw_http(
+            addr,
+            "GET /C:/Windows/win.ini HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
+        );
+        assert_eq!(st_drive, 403);
+
+        // 重复 Host 头必须 400
+        let (st_dup_host, _, _) = send_raw_http(
+            addr,
+            "GET /api/health HTTP/1.1\r\nHost: 127.0.0.1\r\nHost: evil.test\r\n\r\n",
+        );
+        assert_eq!(st_dup_host, 400);
+
+        // 204 OPTIONS 不得返回 Content-Length
+        let (st_opt, hdrs_opt, _) = send_raw_http(
+            addr,
+            "OPTIONS /api/health HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: http://localhost:5173\r\n\r\n",
+        );
+        assert_eq!(st_opt, 204);
+        assert!(!hdrs_opt.contains_key("content-length"));
+
+        // 提前断连（未发 \r\n\r\n）必须返回 400
+        let mut s = TcpStream::connect(addr).expect("connect");
+        s.write_all(b"GET /api/health HTTP/1.1\r\nHost: 127.0.0.1\r\n")
+            .unwrap();
+        let _ = s.shutdown(std::net::Shutdown::Write);
+        let mut buf = Vec::new();
+        let _ = s.read_to_end(&mut buf);
+        let raw = String::from_utf8_lossy(&buf);
+        assert!(raw.starts_with("HTTP/1.1 400"), "unexpected resp: {raw}");
+
+        srv.shutdown();
         let _ = fs::remove_dir_all(&tmp);
     }
 }

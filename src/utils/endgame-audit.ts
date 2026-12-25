@@ -321,6 +321,7 @@ function gradePalForRole(
       score = Math.max(0, score - 32);
     }
 
+    const minReadyIv = Math.max(40, tier.minDpsIv - 20);
     const ready =
       !isWorkerBuild &&
       score >= 82 &&
@@ -328,6 +329,8 @@ function gradePalForRole(
       pal.condensationStar >= reqStar &&
       combatCount >= tier.minCombatPassives &&
       rainbowCombatCount >= tier.minRainbowCombatPassives &&
+      (tier.minAwakeningTier <= 0 || pal.awakeningTier >= tier.minAwakeningTier) &&
+      iv >= minReadyIv &&
       trapSkillIds.length === 0;
     return { score: Math.min(100, score), ready, passedChecks, gaps, trapSkillIds };
   }
@@ -441,22 +444,37 @@ export function auditEndgameBoss(
       const usedInstanceIds = new Set<string>();
       const slots: AuditedCompSlot[] = comp.slots.map((slot) => {
         const primaryPool = (byCanonical.get(slot.speciesId) ?? []).filter((p) => !usedInstanceIds.has(p.instanceId));
-        let matchedViaAlt = false;
-        let pool = primaryPool;
-        if (pool.length === 0 && slot.altSpeciesIds && slot.altSpeciesIds.length > 0) {
-          const altPool: ParsedPalInstance[] = [];
+        const altPool: ParsedPalInstance[] = [];
+        if (slot.altSpeciesIds && slot.altSpeciesIds.length > 0) {
           for (const altId of slot.altSpeciesIds) {
             for (const p of byCanonical.get(altId) ?? []) {
               if (!usedInstanceIds.has(p.instanceId)) altPool.push(p);
             }
           }
-          if (altPool.length > 0) {
-            pool = altPool;
-            matchedViaAlt = true;
-          }
         }
 
-        if (pool.length === 0) {
+        const evalBest = (candidates: ParsedPalInstance[]) => {
+          if (candidates.length === 0) return null;
+          let bestPal = candidates[0];
+          let bestEval = gradePalForRole(bestPal, slot.role, slot.minStar, tier, passiveMap, activeSkillMap);
+          for (let i = 1; i < candidates.length; i++) {
+            const ev = gradePalForRole(candidates[i], slot.role, slot.minStar, tier, passiveMap, activeSkillMap);
+            const better =
+              (ev.ready && !bestEval.ready) ||
+              (ev.ready === bestEval.ready &&
+                (ev.score > bestEval.score || (ev.score === bestEval.score && candidates[i].level > bestPal.level)));
+            if (better) {
+              bestPal = candidates[i];
+              bestEval = ev;
+            }
+          }
+          return { pal: bestPal, eval: bestEval };
+        };
+
+        const bestPrimary = evalBest(primaryPool);
+        const bestAlt = evalBest(altPool);
+
+        if (!bestPrimary && !bestAlt) {
           return {
             slot,
             matchedPal: null,
@@ -469,16 +487,24 @@ export function auditEndgameBoss(
           };
         }
 
-        // 挑该槽位评分最高的一只实宠，且同一实例不重复分配给两槽
-        let bestPal = pool[0];
-        let bestEval = gradePalForRole(bestPal, slot.role, slot.minStar, tier, passiveMap, activeSkillMap);
-        for (let i = 1; i < pool.length; i++) {
-          const ev = gradePalForRole(pool[i], slot.role, slot.minStar, tier, passiveMap, activeSkillMap);
-          if (ev.score > bestEval.score || (ev.score === bestEval.score && pool[i].level > bestPal.level)) {
-            bestPal = pool[i];
-            bestEval = ev;
+        // 若官方替补宠（altSpeciesIds）实际练度更高或已达标，允许顶替低练度原配，避免 0★ 低级原配遮蔽满配替补
+        let chosen = bestPrimary;
+        let matchedViaAlt = false;
+        if (!bestPrimary && bestAlt) {
+          chosen = bestAlt;
+          matchedViaAlt = true;
+        } else if (bestPrimary && bestAlt) {
+          const altBeatsPrimary =
+            (bestAlt.eval.ready && !bestPrimary.eval.ready) ||
+            (bestAlt.eval.ready === bestPrimary.eval.ready && bestAlt.eval.score > bestPrimary.eval.score);
+          if (altBeatsPrimary) {
+            chosen = bestAlt;
+            matchedViaAlt = true;
           }
         }
+
+        const bestPal = chosen!.pal;
+        const bestEval = chosen!.eval;
         usedInstanceIds.add(bestPal.instanceId);
 
         return {
@@ -708,6 +734,7 @@ export function auditEndgameBoss(
       }
 
       const capped = Math.min(100, score);
+      const minArmyReadyIv = Math.max(40, tier.minDpsIv - 20);
       const isReady =
         !isWorkerBuild &&
         capped >= 78 &&
@@ -715,6 +742,7 @@ export function auditEndgameBoss(
         pal.condensationStar >= tier.minDpsStar &&
         combatCount >= tier.minCombatPassives &&
         rainbowCombatCount >= tier.minRainbowCombatPassives &&
+        iv >= minArmyReadyIv &&
         trapSkillIds.length === 0;
       const bucket: AuditedRaidFighter['bucket'] = isReady ? 'ready' : capped >= 55 ? 'partial' : 'weak';
 

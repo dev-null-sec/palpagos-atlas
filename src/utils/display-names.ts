@@ -1,30 +1,40 @@
 import type { PalSpecies } from '@/contracts/game-data';
 import type { SpeciesLookup } from '@/workers/base-audit.core';
 
-const SPECIAL_SPECIES_LABELS: Array<{ test: RegExp; zh: string; en: string; badge: string }> = [
+const SPECIAL_SPECIES_LABELS: Array<{
+  test: RegExp;
+  zh: string;
+  en: string;
+  badge: string;
+  badgeEn: string;
+}> = [
   {
     test: /^(Female|Male)_People|^People_|Merchant|Syndicate|Police|PalDealer|Visitor/i,
     zh: '被捕获人类 NPC',
     en: 'Captured Human NPC',
     badge: '人',
+    badgeEn: 'NPC',
   },
   {
     test: /^YakushimaBoss001$/i,
     zh: '月之领主（泰拉瑞亚联动）',
     en: 'Moon Lord (Terraria Collab)',
     badge: '月',
+    badgeEn: 'ML',
   },
   {
     test: /^YakushimaBoss002$/i,
     zh: '克苏鲁之眼（泰拉瑞亚联动）',
     en: 'Eye of Cthulhu (Terraria Collab)',
     badge: '眼',
+    badgeEn: 'EoC',
   },
   {
     test: /^Yakushima/i,
     zh: '泰拉瑞亚联动特殊体',
     en: 'Terraria Collab Entity',
     badge: '联',
+    badgeEn: 'TR',
   },
 ];
 
@@ -57,16 +67,42 @@ export function formatSpeciesDisplayName(
   return speciesId;
 }
 
-export function formatSpeciesAvatarFallback(species: PalSpecies | undefined, speciesId: string): string {
-  if (species?.nameZh) {
-    return species.nameZh.slice(0, 2);
+export function formatSpeciesAvatarFallback(
+  species: PalSpecies | undefined,
+  speciesId: string,
+  lang: 'zh' | 'en' = 'zh'
+): string {
+  if (species) {
+    if (lang === 'en' && species.nameEn) {
+      return species.nameEn.slice(0, 2).toUpperCase();
+    }
+    if (species.nameZh) {
+      return species.nameZh.slice(0, 2);
+    }
   }
   for (const rule of SPECIAL_SPECIES_LABELS) {
     if (rule.test.test(speciesId)) {
-      return rule.badge;
+      return lang === 'en' ? rule.badgeEn : rule.badge;
     }
   }
-  return speciesId.slice(0, 2);
+  return lang === 'en' ? speciesId.slice(0, 2).toUpperCase() : speciesId.slice(0, 2);
+}
+
+export function formatPlayerNickname(
+  nickname: string | undefined,
+  lang: 'zh' | 'en' = 'zh'
+): string {
+  const trimmed = (nickname ?? '').trim();
+  if (
+    !trimmed ||
+    trimmed === '__NO_PLAYER_DATA__' ||
+    trimmed === '未载入个人档（仅预览已导入组件）'
+  ) {
+    return lang === 'zh'
+      ? '未载入个人档（仅预览已导入组件）'
+      : 'No Player Data (Previewing World Files)';
+  }
+  return trimmed;
 }
 
 /**

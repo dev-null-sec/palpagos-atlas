@@ -177,6 +177,8 @@ function openExternal(url: string) {
     preset="card"
     transform-origin="center"
     :mask-closable="!updateApplying"
+    :close-on-esc="!updateApplying"
+    :closable="!updateApplying"
     style="width: min(680px, 94vw); background: #0e1619; border: 1px solid rgba(148,179,174,0.24);"
     :bordered="false"
     @update:show="emit('update:show', $event)"
@@ -268,7 +270,7 @@ function openExternal(url: string) {
                 style="color: #34d399; flex-shrink: 0;"
               />
               <Loader2 v-else :size="14" class="wb-spin" style="color: var(--wb-accent); flex-shrink: 0;" />
-              <span style="overflow: hidden; text-overflow: ellipsis;">{{ progressHeadline }}</span>
+              <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{{ progressHeadline }}</span>
             </span>
             <span class="wb-muted tabular-nums" style="font-size: 11.5px; flex-shrink: 0;">
               {{ progressRightMeta }}
@@ -342,7 +344,7 @@ function openExternal(url: string) {
             :disabled="checking"
             @click="emit('check-update')"
           >
-            <RefreshCw :size="13" style="color: var(--wb-accent);" />
+            <RefreshCw :size="13" :class="{ 'wb-spin': checking }" style="color: var(--wb-accent);" />
             <span>{{ checking ? (isZh ? '检查中…' : 'Checking…') : (isZh ? '检查更新' : 'Check Updates') }}</span>
           </button>
         </div>
@@ -435,6 +437,7 @@ function openExternal(url: string) {
           type="button"
           class="wb-tool-btn is-gold"
           style="padding: 0 18px;"
+          :disabled="updateApplying"
           @click="emit('update:show', false)"
         >
           {{ isZh ? '知道了' : 'Close' }}

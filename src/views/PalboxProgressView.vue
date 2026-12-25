@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, h, ref, watch } from 'vue';
-import { NButton, NCollapse, NCollapseItem, NInput, NPagination, NRadioButton, NRadioGroup, NSelect, NTag, NSpace } from 'naive-ui';
+import { computed, h, nextTick, ref, watch } from 'vue';
+import { NButton, NCollapse, NCollapseItem, NEmpty, NInput, NPagination, NRadioButton, NRadioGroup, NSelect, NTag, NSpace } from 'naive-ui';
 import { ArrowUpDown, BookOpen, Compass, GitFork, Image as ImageIcon, RotateCcw, Search, Sparkles } from 'lucide-vue-next';
 import type { GameDataBundle, PalElementType, SchematicDef, WorkSuitabilityType } from '@/contracts/game-data';
 import type { GuildSummary, ParsedPalInstance, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
@@ -74,7 +74,7 @@ const palSortBy = ref<'iv' | 'slot' | 'level' | 'awakening' | 'star' | 'dex'>('i
 const schematicKeyword = ref('');
 const schematicFilter = ref<'all' | 'missing' | 'owned'>('all');
 const schematicRarity = ref<'all' | 'legendary' | 'epic'>('all');
-const schematicSlot = ref<'all' | 'weapon' | 'armor' | 'helm' | 'accessory'>('all');
+const schematicSlot = ref<'all' | 'weapon' | 'armor' | 'helm' | 'shield' | 'accessory' | 'other'>('all');
 const schematicSourceGroup = ref<'all' | 'oilrig' | 'worldtree' | 'boss' | 'chest'>('all');
 const schematicSortBy = ref<'missing_first' | 'rarity_desc' | 'stat_desc' | 'tech_desc' | 'name_asc'>('missing_first');
 
@@ -246,10 +246,24 @@ watch(
   () => props.highlightedPalId,
   (hid) => {
     if (!hid) return;
-    activeSubTab.value = 'palbox';
-    const idx = filteredPals.value.findIndex((p) => p.instanceId === hid);
+    if (activeSubTab.value !== 'palbox') {
+      syncingSubTabProp = true;
+      activeSubTab.value = 'palbox';
+      syncingSubTabProp = false;
+    }
+    let idx = filteredPals.value.findIndex((p) => p.instanceId === hid);
+    if (idx < 0 && props.save.pals.some((p) => p.instanceId === hid)) {
+      resetPalFilters();
+      idx = filteredPals.value.findIndex((p) => p.instanceId === hid);
+    }
     if (idx >= 0) {
       palPage.value = Math.floor(idx / palPageSize) + 1;
+      void nextTick(() => {
+        document.getElementById(`wb-pal-card-${hid}`)?.scrollIntoView({
+          behavior: 'smooth',
+          block: 'center',
+        });
+      });
     }
   },
   { immediate: true }
@@ -258,7 +272,7 @@ watch(
 const ownedSchematicSet = computed(() => {
   const set = new Set<string>(props.player.ownedSchematicItemIds);
   const camps = props.guild
-    ? props.save.baseCamps.filter((b) => b.guildId === props.guild?.guildId)
+    ? props.save.baseCamps.filter((b) => b.guildId.toLowerCase() === props.guild!.guildId.toLowerCase())
     : props.save.baseCamps;
   for (const camp of camps) {
     for (const sid of camp.storedSchematicItemIds) set.add(sid);
@@ -368,6 +382,18 @@ function formatLoc(p: ParsedPalInstance): string {
   return isZh.value ? '其他' : 'Other';
 }
 
+function formatMutationTag(tag?: string): string {
+  if (!tag) return '';
+  if (isZh.value) return `·${tag}`;
+  const cleaned = tag
+    .replace(/变异|突变/g, 'Variant')
+    .replace(/头目|首领/g, 'Alpha')
+    .replace(/闪光/g, 'Lucky')
+    .replace(/世界树/g, 'World Tree')
+    .trim();
+  return /[\u4e00-\u9fff]/.test(cleaned) ? '' : `·${cleaned}`;
+}
+
 function ivColor(v: number): string {
   if (v >= 95) return '#f5b942';
   if (v >= 80) return '#34d399';
@@ -433,6 +459,7 @@ const condensationSummary = computed(() => {
         role="tab"
         class="wb-subtab"
         :class="{ 'is-active': activeSubTab === 'palbox' }"
+        :aria-selected="activeSubTab === 'palbox'"
         @click="activeSubTab = 'palbox'"
       >
         <span>{{ isZh ? '帕鲁箱与全局箱' : 'Palbox & Global' }}</span>
@@ -443,6 +470,7 @@ const condensationSummary = computed(() => {
         role="tab"
         class="wb-subtab"
         :class="{ 'is-active': activeSubTab === 'schematics' }"
+        :aria-selected="activeSubTab === 'schematics'"
         @click="activeSubTab = 'schematics'"
       >
         <span>{{ isZh ? '传奇与史诗设计图' : 'Schematics' }}</span>
@@ -463,13 +491,15 @@ const condensationSummary = computed(() => {
             >
               <template #prefix><Search :size="13" /></template>
             </n-input>
-            <n-radio-group v-model:value="locationFilter" size="small">
-              <n-radio-button value="all">{{ isZh ? '全部' : 'All' }}</n-radio-button>
-              <n-radio-button value="palbox">{{ isZh ? '帕鲁箱' : 'Palbox' }}</n-radio-button>
-              <n-radio-button value="global_storage">{{ isZh ? '全局箱' : 'Global' }}</n-radio-button>
-              <n-radio-button value="base">{{ isZh ? '据点' : 'Base' }}</n-radio-button>
-              <n-radio-button value="party">{{ isZh ? '队伍' : 'Party' }}</n-radio-button>
-            </n-radio-group>
+            <div class="wb-hscroll" style="max-width: 100%;">
+              <n-radio-group v-model:value="locationFilter" size="small" style="white-space: nowrap;">
+                <n-radio-button value="all">{{ isZh ? '全部' : 'All' }}</n-radio-button>
+                <n-radio-button value="palbox">{{ isZh ? '帕鲁箱' : 'Palbox' }}</n-radio-button>
+                <n-radio-button value="global_storage">{{ isZh ? '全局箱' : 'Global' }}</n-radio-button>
+                <n-radio-button value="base">{{ isZh ? '据点' : 'Base' }}</n-radio-button>
+                <n-radio-button value="party">{{ isZh ? '队伍' : 'Party' }}</n-radio-button>
+              </n-radio-group>
+            </div>
           </div>
 
           <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
@@ -572,11 +602,23 @@ const condensationSummary = computed(() => {
         />
       </div>
 
-      <div class="wb-card-grid-4">
+      <div v-if="displayedPals.length === 0" class="wb-card" style="padding: 30px 16px;">
+        <n-empty :description="isZh ? '当前筛选条件下未找到匹配的帕鲁。' : 'No Pals match the active filters.'">
+          <template v-if="hasPalFilters" #extra>
+            <n-button size="small" secondary type="info" @click="resetPalFilters">
+              <template #icon><RotateCcw :size="13" /></template>
+              {{ isZh ? '重置筛选' : 'Reset Filters' }}
+            </n-button>
+          </template>
+        </n-empty>
+      </div>
+
+      <div v-else class="wb-card-grid-4">
         <div
           v-for="pal in displayedPals"
+          :id="`wb-pal-card-${pal.instanceId}`"
           :key="pal.instanceId"
-          class="wb-card wb-card-interactive"
+          class="wb-card"
           :class="{ 'is-highlighted': highlightedPalId === pal.instanceId }"
           style="padding: 13px 14px;"
         >
@@ -611,7 +653,7 @@ const condensationSummary = computed(() => {
 
           <div v-if="pal.awakeningTier > 0 || pal.isMutated || pal.isLucky" style="display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px;">
             <n-tag v-if="pal.awakeningTier > 0" size="tiny" type="warning" :bordered="false">{{ isZh ? `觉醒 +${pal.awakeningTier}` : `Awaken +${pal.awakeningTier}` }}</n-tag>
-            <n-tag v-if="pal.isMutated" size="tiny" type="success" :bordered="false">{{ isZh ? '突变' : 'Mutated' }}{{ pal.mutationTag ? `·${pal.mutationTag}` : '' }}</n-tag>
+            <n-tag v-if="pal.isMutated" size="tiny" type="success" :bordered="false">{{ isZh ? '突变' : 'Mutated' }}{{ formatMutationTag(pal.mutationTag) }}</n-tag>
             <n-tag v-if="pal.isLucky" size="tiny" type="warning" :bordered="false">{{ isZh ? '✨闪光' : '✨ Lucky' }}</n-tag>
           </div>
 
@@ -627,9 +669,9 @@ const condensationSummary = computed(() => {
             <div class="wb-iv-cell">
               <div style="display: flex; justify-content: space-between; font-size: 11px;">
                 <span class="wb-muted">{{ isZh ? '攻击' : 'ATK' }}</span>
-                <b class="tabular-nums">{{ pal.ivs.shot }}</b>
+                <b class="tabular-nums">{{ Math.max(pal.ivs.shot, pal.ivs.melee) }}</b>
               </div>
-              <div class="wb-iv-track"><div class="wb-iv-fill" :style="{ width: `${pal.ivs.shot}%`, background: ivColor(pal.ivs.shot) }" /></div>
+              <div class="wb-iv-track"><div class="wb-iv-fill" :style="{ width: `${Math.max(pal.ivs.shot, pal.ivs.melee)}%`, background: ivColor(Math.max(pal.ivs.shot, pal.ivs.melee)) }" /></div>
             </div>
             <div class="wb-iv-cell">
               <div style="display: flex; justify-content: space-between; font-size: 11px;">
@@ -742,6 +784,7 @@ const condensationSummary = computed(() => {
               { label: '武器', value: 'weapon' },
               { label: '防具', value: 'armor' },
               { label: '头盔', value: 'helm' },
+              { label: '护盾', value: 'shield' },
               { label: '饰品', value: 'accessory' },
               { label: '杂项', value: 'other' },
             ] : [
@@ -749,6 +792,7 @@ const condensationSummary = computed(() => {
               { label: 'Weapon', value: 'weapon' },
               { label: 'Armor', value: 'armor' },
               { label: 'Headgear', value: 'helm' },
+              { label: 'Shield', value: 'shield' },
               { label: 'Accessory', value: 'accessory' },
               { label: 'Misc', value: 'other' },
             ]"
@@ -790,11 +834,15 @@ const condensationSummary = computed(() => {
         />
       </div>
 
-      <div class="wb-card-grid-4">
+      <div v-if="displayedSchematics.length === 0" class="wb-card" style="padding: 30px 16px;">
+        <n-empty :description="isZh ? '当前筛选条件下未找到匹配的设计图。' : 'No schematics match the active filters.'" />
+      </div>
+
+      <div v-else class="wb-card-grid-4">
         <div
           v-for="sc in displayedSchematics"
           :key="sc.itemId"
-          class="wb-card wb-card-interactive"
+          class="wb-card"
           :class="{ 'is-owned': ownedSchematicSet.has(sc.itemId) }"
           style="display: flex; gap: 11px; align-items: flex-start; padding: 12px 13px;"
         >

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue';
-import { NButton, NProgress, NRadioButton, NRadioGroup, NSelect, NTag } from 'naive-ui';
+import { NButton, NEmpty, NProgress, NRadioButton, NRadioGroup, NSelect, NTag } from 'naive-ui';
 import {
   ArrowDownRight,
   ChevronDown,
@@ -29,8 +29,8 @@ const props = defineProps<{
   save: ParsedSaveContract;
   guild?: GuildSummary;
   gameData: GameDataBundle;
-  techFilterEnabled?: boolean;
-  playerLevel?: number;
+  initialBaseCampId?: string;
+  navigationTick?: number;
   lang: 'zh' | 'en';
 }>();
 
@@ -41,11 +41,11 @@ const emit = defineEmits<{
 
 const isZh = computed(() => props.lang === 'zh');
 
-const guildCamps = computed(() =>
-  props.guild
-    ? props.save.baseCamps.filter((b) => b.guildId === props.guild?.guildId)
-    : props.save.baseCamps
-);
+const guildCamps = computed(() => {
+  if (!props.guild) return props.save.baseCamps;
+  const gLower = props.guild.guildId.toLowerCase();
+  return props.save.baseCamps.filter((b) => b.guildId.toLowerCase() === gLower);
+});
 
 const selectedBaseId = ref(guildCamps.value[0]?.baseCampId ?? '');
 const activeSubTab = ref<'overview' | 'buffs' | 'roster'>('overview');
@@ -89,10 +89,21 @@ const speciesZhToEn = computed(() => {
   }
   return m;
 });
+const facilityZhToEn = computed(() => {
+  const m = new Map<string, string>();
+  for (const f of props.gameData.facilities) {
+    if (f.nameZh && f.nameEn) m.set(f.nameZh, f.nameEn);
+  }
+  return m;
+});
 
 const result = ref<BaseAuditResult | null>(null);
 const displayResult = computed<BaseAuditResult | null>(() =>
-  result.value ? (isZh.value ? result.value : localizeBaseAuditEn(result.value, speciesZhToEn.value)) : null
+  result.value
+    ? isZh.value
+      ? result.value
+      : localizeBaseAuditEn(result.value, speciesZhToEn.value, facilityZhToEn.value)
+    : null
 );
 
 const speciesMap = computed(() => buildSpeciesLookup(props.gameData.species));
@@ -182,6 +193,7 @@ const FRIENDLY_NAMES: Record<string, string> = {
   HatchingPalEgg: '孵蛋器',
   ElectricHatchingPalEgg: '电气孵蛋器',
   MultiElectricHatching: '大型电气孵蛋器',
+  MultiElectricHatchingPalEgg: '大型电气孵蛋器',
   CharacterRankUp: '帕鲁浓缩机',
   Lab: '帕鲁工作研究所',
   Clinic: '诊疗所',
@@ -598,18 +610,42 @@ const labTopBonusChips = computed(() => {
 });
 
 watch(
-  () => [selectedBaseId.value, focus.value, workGear.value, guildCamps.value, props.guild, props.gameData.facilities],
+  () => [props.initialBaseCampId, props.navigationTick, guildCamps.value] as const,
+  ([initId]) => {
+    if (initId && guildCamps.value.some((b) => b.baseCampId === initId)) {
+      selectedBaseId.value = initId;
+      return;
+    }
+    if (!guildCamps.value.some((b) => b.baseCampId === selectedBaseId.value)) {
+      selectedBaseId.value = guildCamps.value[0]?.baseCampId ?? '';
+    }
+  },
+  { immediate: true }
+);
+
+let auditSeq = 0;
+
+watch(
+  () => [
+    selectedBaseId.value,
+    focus.value,
+    workGear.value,
+    props.save,
+    props.guild,
+    props.gameData.species.length,
+    props.gameData.facilities.length,
+  ],
   async () => {
+    const seq = ++auditSeq;
     const camp = guildCamps.value.find((b) => b.baseCampId === selectedBaseId.value) ?? guildCamps.value[0];
     if (!camp) {
       result.value = null;
       return;
     }
-    selectedBaseId.value = camp.baseCampId;
     const lockedIds = props.save.baseCamps
       .filter((b) => b.baseCampId !== camp.baseCampId)
       .flatMap((b) => b.workerPalIds);
-    result.value = await auditBaseCamp({
+    const nextRes = await auditBaseCamp({
       baseCamp: camp,
       guild: props.guild,
       focus: focus.value,
@@ -622,6 +658,9 @@ watch(
         facilities: props.gameData.facilities,
       },
     });
+    if (seq === auditSeq) {
+      result.value = nextRes;
+    }
   },
   { immediate: true }
 );
@@ -646,14 +685,25 @@ watch(
     </div>
 
     <!-- 无外框清爽据点切换条 + 口径与监控台换挡 -->
-    <div style="display: flex; flex-direction: column; gap: 10px;">
-      <div class="wb-base-switcher">
+    <div v-if="baseOptions.length === 0" class="wb-card" style="padding: 28px 16px;">
+      <n-empty
+        :description="
+          isZh
+            ? '当前视角下暂无已建造的据点（联机存档可在顶栏切换「本公会 / 全服」或切换玩家）。'
+            : 'No bases found in the current view (in co-op saves, switch Guild / Server or player in the top bar).'
+        "
+      />
+    </div>
+    <div v-else style="display: flex; flex-direction: column; gap: 10px;">
+      <div class="wb-base-switcher" role="tablist" :aria-label="isZh ? '据点切换' : 'Base switcher'">
         <button
           v-for="opt in baseOptions"
           :key="opt.camp.baseCampId"
           type="button"
+          role="tab"
           class="wb-base-tab"
           :class="{ 'is-active': selectedCamp?.baseCampId === opt.camp.baseCampId }"
+          :aria-selected="selectedCamp?.baseCampId === opt.camp.baseCampId"
           @click="selectedBaseId = opt.camp.baseCampId"
         >
           <div class="wb-base-tab-icon">
@@ -687,9 +737,13 @@ watch(
       <!-- 4 张安静高对比 KPI 卡 -->
       <div class="wb-kpi-grid">
         <div
+          role="button"
+          tabindex="0"
           class="wb-stat-card is-clickable"
           :class="displayResult.healthScore >= 80 ? '' : displayResult.healthScore >= 55 ? 'is-gold' : 'is-danger'"
           @click="toggleScoreLedger"
+          @keydown.enter.prevent="toggleScoreLedger"
+          @keydown.space.prevent="toggleScoreLedger"
         >
           <div class="wb-stat-head">
             <span class="wb-stat-label">{{ isZh ? '据点运营评分' : 'Base Score' }}</span>
@@ -723,7 +777,14 @@ watch(
           </div>
         </div>
 
-        <div class="wb-stat-card is-clickable" @click="activeSubTab = 'buffs'">
+        <div
+          role="button"
+          tabindex="0"
+          class="wb-stat-card is-clickable"
+          @click="activeSubTab = 'buffs'"
+          @keydown.enter.prevent="activeSubTab = 'buffs'"
+          @keydown.space.prevent="activeSubTab = 'buffs'"
+        >
           <div class="wb-stat-head">
             <span class="wb-stat-label">{{ isZh ? '在岗帕鲁 / 上限' : 'Workers / Cap' }}</span>
             <span class="wb-stat-pct">
@@ -799,9 +860,13 @@ watch(
         </div>
 
         <div
+          role="button"
+          tabindex="0"
           class="wb-stat-card is-clickable"
           :class="issueCount === 0 ? '' : 'is-danger'"
           @click="jumpToWorkAudit"
+          @keydown.enter.prevent="jumpToWorkAudit"
+          @keydown.space.prevent="jumpToWorkAudit"
         >
           <div class="wb-stat-head">
             <span class="wb-stat-label">{{ isZh ? '工种与告警' : 'Work & Alerts' }}</span>
@@ -835,7 +900,15 @@ watch(
 
       <!-- 极简可折叠 100 分核算条（纯文字单行摘要，零多余彩色药丸） -->
       <div class="wb-score-ledger" :style="showScoreLedger ? 'border-color: rgba(45, 212, 191, 0.3);' : ''">
-        <div class="wb-score-ledger-head" @click="toggleScoreLedger">
+        <div
+          role="button"
+          tabindex="0"
+          class="wb-score-ledger-head"
+          :aria-expanded="showScoreLedger"
+          @click="toggleScoreLedger"
+          @keydown.enter.prevent="toggleScoreLedger"
+          @keydown.space.prevent="toggleScoreLedger"
+        >
           <div style="display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1;">
             <span class="wb-score-equation">
               <span class="wb-muted">100</span>
@@ -875,11 +948,13 @@ watch(
 
       <!-- 全站统一极简下划线二级 Tab + 右侧换挡与口径微控条 -->
       <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; border-bottom: 1px solid var(--wb-border);">
-        <div class="wb-subtabs" style="border-bottom: none;">
+        <div class="wb-subtabs" role="tablist" style="border-bottom: none;">
           <button
             type="button"
+            role="tab"
             class="wb-subtab"
             :class="{ 'is-active': activeSubTab === 'overview' }"
+            :aria-selected="activeSubTab === 'overview'"
             @click="activeSubTab = 'overview'"
           >
             <span>{{ isZh ? '体检与产能' : 'Health & Output' }}</span>
@@ -887,8 +962,10 @@ watch(
           </button>
           <button
             type="button"
+            role="tab"
             class="wb-subtab"
             :class="{ 'is-active': activeSubTab === 'buffs' }"
+            :aria-selected="activeSubTab === 'buffs'"
             @click="activeSubTab = 'buffs'"
           >
             <span>{{ isZh ? '增益、研究所与光环' : 'Buffs, Lab & Auras' }}</span>
@@ -898,8 +975,10 @@ watch(
           </button>
           <button
             type="button"
+            role="tab"
             class="wb-subtab"
             :class="{ 'is-active': activeSubTab === 'roster' }"
+            :aria-selected="activeSubTab === 'roster'"
             @click="activeSubTab = 'roster'"
           >
             <span>{{ isZh ? '在岗与替补' : 'Roster & Swaps' }}</span>
@@ -1492,9 +1571,13 @@ watch(
                   <div
                     v-for="cand in gap.topIdleCandidates"
                     :key="cand.pal.instanceId"
+                    role="button"
+                    tabindex="0"
                     class="wb-card wb-card-interactive"
                     style="padding: 8px 11px; border-radius: 8px; display: flex; flex-direction: column; gap: 4px; min-width: 195px;"
                     @click="emit('locate-pal', cand.pal)"
+                    @keydown.enter.prevent="emit('locate-pal', cand.pal)"
+                    @keydown.space.prevent="emit('locate-pal', cand.pal)"
                   >
                     <div style="display: flex; align-items: center; gap: 8px;">
                       <PalAvatar :species="speciesMap.get(cand.pal.speciesId)" :species-id="cand.pal.speciesId" :size="28" :lang="lang" />
@@ -1581,10 +1664,14 @@ watch(
               <div
                 v-for="w in displayedCampWorkers"
                 :key="w.pal.instanceId"
+                role="button"
+                tabindex="0"
                 class="wb-card wb-card-interactive"
                 :class="{ 'is-negative': w.hasNegativePassive }"
                 style="padding: 10px 11px; border-radius: 9px; display: flex; flex-direction: column; gap: 6px;"
                 @click="emit('locate-pal', w.pal)"
+                @keydown.enter.prevent="emit('locate-pal', w.pal)"
+                @keydown.space.prevent="emit('locate-pal', w.pal)"
               >
                 <div style="display: flex; align-items: center; gap: 9px;">
                   <PalAvatar :species="w.sp" :species-id="w.pal.speciesId" :size="34" :show-element="false" :lang="lang" />
@@ -1607,7 +1694,7 @@ watch(
                         :key="wk.work"
                         style="display: inline-flex; align-items: center; gap: 2px; font-size: 11px; color: #cbd5e1;"
                       >
-                        <img :src="getWorkIcon(wk.work)" :title="getWorkLabel(wk.work, lang)" style="width: 12px; height: 12px;" />
+                        <img :src="getWorkIcon(wk.work)" alt="" :title="getWorkLabel(wk.work, lang)" style="width: 12px; height: 12px;" />
                         {{ wk.level }}
                       </span>
                     </div>

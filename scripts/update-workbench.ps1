@@ -239,6 +239,10 @@ function Get-LocalVersion {
             if ($json.version) { return [string]$json.version }
         } catch {}
     }
+    # 单文件便携 exe（旁边无 web/ 目录）时使用运行中主程序版本，避免误判 0.0.0 反复拉整包
+    if (-not (Test-Path -LiteralPath $webDir) -and -not [string]::IsNullOrWhiteSpace($CurrentBridgeVersion)) {
+        return $CurrentBridgeVersion.Trim()
+    }
     return '0.0.0'
 }
 
@@ -255,13 +259,23 @@ function Set-RequestProxy {
     } else {
         ''
     }
+    $usedCustom = $false
     if (-not [string]::IsNullOrWhiteSpace($proxyUrl)) {
-        $Request.Proxy = New-Object System.Net.WebProxy($proxyUrl)
-    } else {
-        $Request.Proxy = [System.Net.WebRequest]::DefaultWebProxy
+        try {
+            $pUri = [System.Uri]$proxyUrl.Trim()
+            if ($pUri.Scheme -in @('http', 'https')) {
+                $Request.Proxy = New-Object System.Net.WebProxy($pUri)
+                $usedCustom = $true
+            }
+        } catch {
+            # 忽略 socks5:// 等不受 System.Net.WebProxy 支持的环境变量格式，回退系统默认代理
+        }
     }
-    if ($Request.Proxy) {
-        $Request.Proxy.Credentials = [System.Net.CredentialCache]::DefaultNetworkCredentials
+    if (-not $usedCustom) {
+        $Request.Proxy = [System.Net.WebRequest]::DefaultWebProxy
+        if ($Request.Proxy) {
+            $Request.Proxy.Credentials = [System.Net.CredentialCache]::DefaultNetworkCredentials
+        }
     }
 }
 
@@ -507,7 +521,7 @@ function Start-BridgeExecutable {
         [int]$ListenPort,
         [string]$TargetSaveDir
     )
-    if (-not (Test-Path -LiteralPath $ExeFullPath)) { return }
+    if (-not (Test-Path -LiteralPath $ExeFullPath)) { return 0 }
     if ($SilentHotRestart) {
         $argLine = "serve --port $ListenPort --no-browser"
         if (-not [string]::IsNullOrWhiteSpace($TargetSaveDir) -and (Test-Path -LiteralPath $TargetSaveDir)) {
@@ -523,10 +537,55 @@ function Start-BridgeExecutable {
             }
             $argLine = "$argLine --dir `"$escapedSaveDir`""
         }
-        Start-Process -FilePath $ExeFullPath -ArgumentList $argLine -WorkingDirectory $WorkDir -WindowStyle Hidden
+        $proc = Start-Process -FilePath $ExeFullPath -ArgumentList $argLine -WorkingDirectory $WorkDir -WindowStyle Hidden -PassThru
+        if ($proc) { return [int]$proc.Id }
+        return 0
     } else {
-        Start-Process -FilePath $ExeFullPath -WorkingDirectory $WorkDir
+        $proc = Start-Process -FilePath $ExeFullPath -WorkingDirectory $WorkDir -PassThru
+        if ($proc) { return [int]$proc.Id }
+        return 0
     }
+}
+
+function Request-GracefulTrayClose {
+    param([int[]]$TargetPids)
+    if (-not $TargetPids -or $TargetPids.Count -eq 0) { return }
+    try {
+        if (-not ('PalpagosTrayCloser' -as [type])) {
+            Add-Type -TypeDefinition @"
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class PalpagosTrayCloser {
+    public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+    [DllImport("user32.dll")] public static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassNameW(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
+    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+    [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
+    public static void CloseForPids(int[] pids) {
+        var set = new HashSet<uint>();
+        foreach (var p in pids) if (p > 0) set.Add((uint)p);
+        EnumWindows((h, lp) => {
+            var sb = new StringBuilder(128);
+            GetClassNameW(h, sb, 128);
+            if (sb.ToString() == "PalpagosAtlasTrayWindow") {
+                uint wpid = 0;
+                GetWindowThreadProcessId(h, out wpid);
+                if (set.Contains(wpid)) {
+                    PostMessageW(h, 0x0010, IntPtr.Zero, IntPtr.Zero);
+                }
+            }
+            return true;
+        }, IntPtr.Zero);
+    }
+}
+"@ -ErrorAction SilentlyContinue
+        }
+        if ('PalpagosTrayCloser' -as [type]) {
+            [PalpagosTrayCloser]::CloseForPids($TargetPids)
+        }
+    } catch {}
 }
 
 function Stop-RunningBridgeProcesses {
@@ -564,9 +623,24 @@ function Stop-RunningBridgeProcesses {
         }
     }
 
+    # 先发 WM_CLOSE 通知托盘窗口干净卸载图标，避免热重启后残留幽灵托盘图标
+    if ($pidsToStop.Count -gt 0) {
+        Request-GracefulTrayClose -TargetPids ([int[]]$pidsToStop)
+        for ($g = 0; $g -lt 10; $g++) {
+            $anyAlive = $false
+            foreach ($targetPid in $pidsToStop) {
+                if (Get-Process -Id $targetPid -ErrorAction SilentlyContinue) { $anyAlive = $true; break }
+            }
+            if (-not $anyAlive) { break }
+            Start-Sleep -Milliseconds 120
+        }
+    }
+
     foreach ($targetPid in $pidsToStop) {
         try {
-            Stop-Process -Id $targetPid -Force -ErrorAction SilentlyContinue
+            if (Get-Process -Id $targetPid -ErrorAction SilentlyContinue) {
+                Stop-Process -Id $targetPid -Force -ErrorAction SilentlyContinue
+            }
         } catch {}
     }
 
@@ -699,7 +773,7 @@ try {
                     $umRaw = Invoke-HttpGetText -Url $u.Url -TimeoutMs 10000
                     $umObj = $umRaw | ConvertFrom-Json
                     if ($umObj -and $umObj.schemaVersion -eq 1 -and $umObj.packs -and $umObj.files -and $umObj.engineSourceHash) {
-                        if ([string]$umObj.version -eq $remoteVer -or $Force) {
+                        if ([string]$umObj.version -eq $remoteVer) {
                             $remotePatchManifest = $umObj
                             break
                         }
@@ -849,10 +923,10 @@ try {
                 $createdPaths = New-Object System.Collections.Generic.List[string]
                 $createdDirs = New-Object System.Collections.Generic.List[string]
 
-                # 收集待删除的陈旧文件（仅限本次更新的分包内，旧清单有而新清单已移除）
+                # 收集待删除的陈旧文件（对全量新清单比对，防止文件跨分包迁移时被误删）
                 $newPackPathsSet = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
                 foreach ($fe in $remotePatchManifest.files) {
-                    if ($neededPacks -contains [string]$fe.pack) { [void]$newPackPathsSet.Add([string]$fe.path) }
+                    [void]$newPackPathsSet.Add([string]$fe.path)
                 }
                 $staleRelPaths = New-Object System.Collections.Generic.List[string]
                 foreach ($oldFe in $localPatchManifest.files) {
@@ -863,6 +937,7 @@ try {
                     }
                 }
 
+                $spawnedNewPid = 0
                 try {
                     if ($willRestartExe) {
                         Stop-RunningBridgeProcesses -PrimaryPid $WaitPid -TargetExePath $exePath
@@ -927,10 +1002,10 @@ try {
                     Save-LocalUpdateManifest -RemoteManifestObj $remotePatchManifest
 
                     if ($willRestartExe -and $HotRestart) {
-                        Start-BridgeExecutable -ExeFullPath $exePath -WorkDir $rootDir -SilentHotRestart $true -ListenPort $Port -TargetSaveDir $SaveDir
+                        $spawnedNewPid = Start-BridgeExecutable -ExeFullPath $exePath -WorkDir $rootDir -SilentHotRestart $true -ListenPort $Port -TargetSaveDir $SaveDir
                         $ready = Wait-ForBridgeHealth -ListenPort $Port -MaxWaitSec 10
                         if (-not $ready) {
-                            Stop-RunningBridgeProcesses -PrimaryPid 0 -TargetExePath $exePath
+                            Stop-RunningBridgeProcesses -PrimaryPid $spawnedNewPid -TargetExePath $exePath
                             throw '新版主程序启动后 10 秒内未通过健康检测，已自动回滚至原版。'
                         }
                     }
@@ -938,7 +1013,7 @@ try {
                     $txErrMsg = Sanitize-ErrorText $_.Exception.Message
                     Write-UiLog '应用增量补丁或热重启失败，正在自动回滚至原文件...' 'Red'
                     if ($willRestartExe) {
-                        Stop-RunningBridgeProcesses -PrimaryPid 0 -TargetExePath $exePath
+                        Stop-RunningBridgeProcesses -PrimaryPid $spawnedNewPid -TargetExePath $exePath
                     }
                     $restoreOk = $true
                     foreach ($cp in $createdPaths) {
@@ -1039,52 +1114,7 @@ try {
 
         New-Item -ItemType Directory -Force -Path $extractDir | Out-Null
 
-        $downloadedFrom = ''
-        $downloadedUrl = ''
-        $downloadedLocalPath = ''
-        [int64]$downloadedFullBytes = 0
-        $lastDownloadErr = ''
-        foreach ($cand in $zipCandidates) {
-            Write-UiLog ''
-            Write-UiLog "正在从 [$($cand.Name)] 下载完整整合包..." 'Cyan'
-            if ($cand.Url) { Write-UiLog "  $($cand.Url)" 'DarkGray' }
-            try {
-                if (-not [string]::IsNullOrWhiteSpace($cand.LocalPath)) {
-                    if (-not (Test-Path -LiteralPath $cand.LocalPath)) { throw "找不到本地完整包：$($cand.LocalPath)" }
-                    Copy-Item -LiteralPath $cand.LocalPath -Destination $zipPath -Force
-                    $downloadedFullBytes = [int64](Get-Item -LiteralPath $zipPath).Length
-                    if ($downloadedFullBytes -gt 0) {
-                        $downloadedFrom = $cand.Name
-                        $downloadedLocalPath = $cand.LocalPath
-                        break
-                    }
-                } else {
-                    $downloadedFullBytes = [int64](Invoke-DownloadFileStream -Url $cand.Url -DestPath $zipPath -SourceName $cand.Name -TargetVersion $remoteVer -Label '完整便携包' -TimeoutMs 240000)
-                    if ((Test-Path -LiteralPath $zipPath) -and ((Get-Item -LiteralPath $zipPath).Length -gt 102400)) {
-                        $downloadedFrom = $cand.Name
-                        $downloadedUrl = $cand.Url
-                        break
-                    }
-                }
-                $lastDownloadErr = '下载的安装包体积异常'
-            } catch {
-                $lastDownloadErr = $_.Exception.Message
-                Write-UiLog "  - $($cand.Name) 下载失败：$lastDownloadErr" 'Yellow'
-                if (Test-Path -LiteralPath $zipPath) { Remove-Item -LiteralPath $zipPath -Force -ErrorAction SilentlyContinue }
-            }
-        }
-
-        if (-not $downloadedFrom) {
-            throw "所有下载线路均失败（$lastDownloadErr），未改动本地任何文件。"
-        }
-
-        # 默认 Fail-Closed 强制核验完整包 SHA-256（优先 update-manifest.json，其次伴生 .sha256；缺失仅在 -AllowUnverified 时放行）
-        Write-UpdateProgress -Stage 'verifying' -Percent 78 -Running $true `
-            -Message '正在校验安装包 SHA-256 完整性…' `
-            -Source $downloadedFrom -TargetVersion $remoteVer
-
-        $actualHash = Get-Sha256HexFile $zipPath
-        Write-UiLog "下载完成（来源：$downloadedFrom），本地 SHA-256：$($actualHash.Substring(0, 16))..." 'Green'
+        # 先解析远端期望 SHA-256，以便在下载循环内部即刻验签并在损坏/截断时自动切换备用镜像
         $expectedFullHash = ''
         if ($remotePatchManifest -and $remotePatchManifest.fullZip -and $remotePatchManifest.fullZip.sha256) {
             $candManifestHash = ([string]$remotePatchManifest.fullZip.sha256).Trim().ToLowerInvariant()
@@ -1105,14 +1135,6 @@ try {
                     }
                 } catch {}
             }
-            if (-not $expectedFullHash -and $downloadedLocalPath) {
-                $localShaPath = "$downloadedLocalPath.sha256"
-                if (Test-Path -LiteralPath $localShaPath) {
-                    $shaRaw = (Get-Content -LiteralPath $localShaPath -Raw -Encoding UTF8).Trim()
-                    $candHash = (($shaRaw -split '\s+')[0]).ToLowerInvariant()
-                    if ($candHash -match '^[0-9a-f]{64}$') { $expectedFullHash = $candHash }
-                }
-            }
         }
         if (-not $expectedFullHash -and [string]::IsNullOrWhiteSpace($LocalFeedDir)) {
             $remoteTag = if ($manifest -and $manifest.PSObject.Properties['tag'] -and -not [string]::IsNullOrWhiteSpace([string]$manifest.tag)) {
@@ -1126,7 +1148,6 @@ try {
             $ghFeedDir = Get-UrlDirectory $ghFeedManifestUrl
             if ($cnbFeedDir) { $shaCandidates += "$cnbFeedDir/$shaFileName" }
             if ($ghFeedDir) { $shaCandidates += "$ghFeedDir/$shaFileName" }
-            if ($downloadedUrl) { $shaCandidates += "$downloadedUrl.sha256" }
             foreach ($shaUrl in $shaCandidates) {
                 try {
                     $shaText = Invoke-HttpGetText -Url $shaUrl -TimeoutMs 8000
@@ -1135,21 +1156,75 @@ try {
                         $expectedFullHash = $candHash
                         break
                     }
-                } catch {
-                    # 线路未提供 .sha256 时继续尝试下一线路，最终由下方 Fail-Closed 策略统一决策
-                }
+                } catch {}
             }
         }
 
-        if ($expectedFullHash -match '^[0-9a-f]{64}$') {
-            if ($expectedFullHash -ne $actualHash) {
-                throw "SHA-256 校验失败！期望 $expectedFullHash，实际 $actualHash。已中止覆盖以保护文件安全。"
+        $downloadedFrom = ''
+        $downloadedUrl = ''
+        $downloadedLocalPath = ''
+        [int64]$downloadedFullBytes = 0
+        $lastDownloadErr = ''
+        foreach ($cand in $zipCandidates) {
+            Write-UiLog ''
+            Write-UiLog "正在从 [$($cand.Name)] 下载完整整合包..." 'Cyan'
+            if ($cand.Url) { Write-UiLog "  $($cand.Url)" 'DarkGray' }
+            try {
+                if (-not [string]::IsNullOrWhiteSpace($cand.LocalPath)) {
+                    if (-not (Test-Path -LiteralPath $cand.LocalPath)) { throw "找不到本地完整包：$($cand.LocalPath)" }
+                    Copy-Item -LiteralPath $cand.LocalPath -Destination $zipPath -Force
+                    $downloadedFullBytes = [int64](Get-Item -LiteralPath $zipPath).Length
+                    if ($downloadedFullBytes -le 0) { throw '本地完整包体积为 0' }
+                    if (-not $expectedFullHash) {
+                        $localShaPath = "$($cand.LocalPath).sha256"
+                        if (Test-Path -LiteralPath $localShaPath) {
+                            $shaRaw = (Get-Content -LiteralPath $localShaPath -Raw -Encoding UTF8).Trim()
+                            $candHash = (($shaRaw -split '\s+')[0]).ToLowerInvariant()
+                            if ($candHash -match '^[0-9a-f]{64}$') { $expectedFullHash = $candHash }
+                        }
+                    }
+                } else {
+                    $downloadedFullBytes = [int64](Invoke-DownloadFileStream -Url $cand.Url -DestPath $zipPath -SourceName $cand.Name -TargetVersion $remoteVer -Label '完整便携包' -TimeoutMs 240000)
+                    if (-not ((Test-Path -LiteralPath $zipPath) -and ((Get-Item -LiteralPath $zipPath).Length -gt 102400))) {
+                        throw '下载的安装包体积异常'
+                    }
+                    if (-not $expectedFullHash) {
+                        try {
+                            $shaText = Invoke-HttpGetText -Url "$($cand.Url).sha256" -TimeoutMs 8000
+                            $candHash = (($shaText.Trim() -split '\s+')[0]).ToLowerInvariant()
+                            if ($candHash -match '^[0-9a-f]{64}$') { $expectedFullHash = $candHash }
+                        } catch {}
+                    }
+                }
+
+                Write-UpdateProgress -Stage 'verifying' -Percent 78 -Running $true `
+                    -Message '正在校验安装包 SHA-256 完整性…' `
+                    -Source $cand.Name -TargetVersion $remoteVer
+                $actualHash = Get-Sha256HexFile $zipPath
+                if ($expectedFullHash -match '^[0-9a-f]{64}$') {
+                    if ($expectedFullHash -ne $actualHash) {
+                        throw "SHA-256 校验失败（期望 $($expectedFullHash.Substring(0, 12))...，实际 $($actualHash.Substring(0, 12))...）"
+                    }
+                    Write-UiLog "下载并校验通过（来源：$($cand.Name)，SHA-256：$($actualHash.Substring(0, 16))...）" 'Green'
+                } elseif ($AllowUnverified) {
+                    Write-UiLog '警告：未获取到远端 SHA-256 校验值，已按显式 -AllowUnverified 参数继续安装。' 'Yellow'
+                } else {
+                    throw '未获取到完整安装包的 SHA-256 校验值，已中止更新以防文件被篡改或截断（如确需从无校验旧版包升级，请手动附带 -AllowUnverified 参数运行）。'
+                }
+
+                $downloadedFrom = $cand.Name
+                $downloadedUrl = $cand.Url
+                $downloadedLocalPath = $cand.LocalPath
+                break
+            } catch {
+                $lastDownloadErr = $_.Exception.Message
+                Write-UiLog "  - $($cand.Name) 下载或校验失败：$lastDownloadErr" 'Yellow'
+                if (Test-Path -LiteralPath $zipPath) { Remove-Item -LiteralPath $zipPath -Force -ErrorAction SilentlyContinue }
             }
-            Write-UiLog 'SHA-256 完整性核验通过！' 'Green'
-        } elseif ($AllowUnverified) {
-            Write-UiLog '警告：未获取到远端 SHA-256 校验值，已按显式 -AllowUnverified 参数继续安装。' 'Yellow'
-        } else {
-            throw '未获取到完整安装包的 SHA-256 校验值，已中止更新以防文件被篡改或截断（如确需从无校验旧版包升级，请手动附带 -AllowUnverified 参数运行）。'
+        }
+
+        if (-not $downloadedFrom) {
+            throw "所有下载线路均失败（$lastDownloadErr），未改动本地任何文件。"
         }
 
         Write-UpdateProgress -Stage 'extracting' -Percent 85 -Running $true `
@@ -1206,6 +1281,9 @@ try {
                 Copy-Item -LiteralPath $origSelfScriptPath -Destination $selfScriptBackup -Force
             }
 
+            $isStandaloneExeInstall = (-not (Test-Path -LiteralPath $webDir)) -and (-not (Test-Path -LiteralPath (Join-Path $rootDir 'scripts')))
+            $spawnedFullPid = 0
+
             $copiedExe = $false
             $lastCopyErr = $null
             for ($retry = 0; $retry -lt 6; $retry++) {
@@ -1220,31 +1298,33 @@ try {
             }
             if (-not $copiedExe) { throw $lastCopyErr }
 
-            Copy-Item -LiteralPath $newWeb -Destination $webDir -Recurse -Force
+            if (-not $isStandaloneExeInstall) {
+                Copy-Item -LiteralPath $newWeb -Destination $webDir -Recurse -Force
 
-            $newBat = Join-Path $extractDir '一键更新工作台.bat'
-            if (Test-Path -LiteralPath $newBat) {
-                Copy-Item -LiteralPath $newBat -Destination (Join-Path $rootDir '一键更新工作台.bat') -Force
-            }
-            $newReadme = Join-Path $extractDir 'README.md'
-            if (Test-Path -LiteralPath $newReadme) {
-                Copy-Item -LiteralPath $newReadme -Destination (Join-Path $rootDir 'README.md') -Force
-            }
-            $newLicense = Join-Path $extractDir 'LICENSE'
-            if (Test-Path -LiteralPath $newLicense) {
-                Copy-Item -LiteralPath $newLicense -Destination (Join-Path $rootDir 'LICENSE') -Force
-            }
-            $newSelfScript = Join-Path $extractDir 'scripts\update-workbench.ps1'
-            if (Test-Path -LiteralPath $newSelfScript) {
-                New-Item -ItemType Directory -Force -Path (Join-Path $rootDir 'scripts') | Out-Null
-                Copy-Item -LiteralPath $newSelfScript -Destination (Join-Path $rootDir 'scripts\update-workbench.ps1') -Force
+                $newBat = Join-Path $extractDir '一键更新工作台.bat'
+                if (Test-Path -LiteralPath $newBat) {
+                    Copy-Item -LiteralPath $newBat -Destination (Join-Path $rootDir '一键更新工作台.bat') -Force
+                }
+                $newReadme = Join-Path $extractDir 'README.md'
+                if (Test-Path -LiteralPath $newReadme) {
+                    Copy-Item -LiteralPath $newReadme -Destination (Join-Path $rootDir 'README.md') -Force
+                }
+                $newLicense = Join-Path $extractDir 'LICENSE'
+                if (Test-Path -LiteralPath $newLicense) {
+                    Copy-Item -LiteralPath $newLicense -Destination (Join-Path $rootDir 'LICENSE') -Force
+                }
+                $newSelfScript = Join-Path $extractDir 'scripts\update-workbench.ps1'
+                if (Test-Path -LiteralPath $newSelfScript) {
+                    New-Item -ItemType Directory -Force -Path (Join-Path $rootDir 'scripts') | Out-Null
+                    Copy-Item -LiteralPath $newSelfScript -Destination (Join-Path $rootDir 'scripts\update-workbench.ps1') -Force
+                }
             }
 
             if ($HotRestart) {
-                Start-BridgeExecutable -ExeFullPath $exePath -WorkDir $rootDir -SilentHotRestart $true -ListenPort $Port -TargetSaveDir $SaveDir
+                $spawnedFullPid = Start-BridgeExecutable -ExeFullPath $exePath -WorkDir $rootDir -SilentHotRestart $true -ListenPort $Port -TargetSaveDir $SaveDir
                 $ready = Wait-ForBridgeHealth -ListenPort $Port -MaxWaitSec 10
                 if (-not $ready) {
-                    Stop-RunningBridgeProcesses -PrimaryPid 0 -TargetExePath $exePath
+                    Stop-RunningBridgeProcesses -PrimaryPid $spawnedFullPid -TargetExePath $exePath
                     throw '新版程序热重启后 10 秒内未通过健康检测，已自动回滚至原版。'
                 }
             }
@@ -1255,7 +1335,7 @@ try {
         } catch {
             $txErrMsg = Sanitize-ErrorText $_.Exception.Message
             Write-UiLog '覆盖替换或热重启过程中出现异常，正在回滚至原版程序...' 'Red'
-            Stop-RunningBridgeProcesses -PrimaryPid 0 -TargetExePath $exePath
+            Stop-RunningBridgeProcesses -PrimaryPid $spawnedFullPid -TargetExePath $exePath
             $restoreOk = $true
             if (Test-Path -LiteralPath $exeBackup) {
                 $restoredExe = $false

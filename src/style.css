@@ -9,6 +9,7 @@
   --wb-border-strong: rgba(255, 255, 255, 0.14);
   --wb-highlight: rgba(255, 255, 255, 0.035);
   --wb-text: #edf1f3;
+  --wb-text-soft: #cbd5e1;
   --wb-muted: #8b9aa3;
   --wb-dim: #5d6c75;
   --wb-accent: #2dd4bf;
@@ -31,6 +32,26 @@ label {
   touch-action: manipulation;
 }
 
+:focus-visible {
+  outline: 2px solid var(--wb-accent);
+  outline-offset: 2px;
+}
+
+.wb-modal-scroll-body {
+  max-height: calc(100dvh - 156px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 2px;
+}
+
+.wb-switch-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  user-select: none;
+}
+
 .wb-hscroll {
   overflow-x: auto;
   scrollbar-width: none;
@@ -48,7 +69,18 @@ label {
 .wb-nav-inner {
   display: inline-flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.wb-nav-inner svg {
+  flex-shrink: 0;
+}
+
+.wb-nav-label-full {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .wb-nav-label-short {
@@ -245,26 +277,26 @@ body,
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
-  padding: 0 18px;
+  gap: 10px;
+  padding: 0 14px;
 }
 
 .wb-topbar-center {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   flex: 1;
   min-width: 0;
   overflow-x: auto;
   scrollbar-width: none;
-  padding-left: 10px;
+  padding-left: 6px;
 }
 .wb-topbar-center::-webkit-scrollbar {
   display: none;
 }
 
 .wb-world-select-desktop {
-  width: clamp(224px, 19.5vw, 286px);
+  width: clamp(192px, 16.5vw, 248px);
   flex-shrink: 0;
 }
 
@@ -283,6 +315,10 @@ body,
   color: var(--wb-muted);
   white-space: nowrap;
   padding: 0 6px;
+  max-width: 176px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex-shrink: 0;
 }
 
 .wb-topbar-parts {
@@ -377,8 +413,8 @@ body,
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 20px;
-  padding: 0 7px;
+  min-height: 24px;
+  padding: 0 8px;
   border-radius: 999px;
   border: 1px solid var(--wb-border);
   background: rgba(255, 255, 255, 0.04);
@@ -924,6 +960,7 @@ body,
   font-size: 11px;
   color: var(--wb-dim);
   font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
 }
 
 .wb-nav-btn.is-active .wb-nav-badge {
@@ -1201,6 +1238,8 @@ body,
 .wb-preset-cats {
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
+  max-width: 100%;
   gap: 2px;
   padding: 2px;
   border-radius: 7px;
@@ -1845,7 +1884,7 @@ body,
   width: min(340px, 86vw);
   max-height: 310px;
   overflow-y: auto;
-  z-index: 40;
+  z-index: 60;
   padding: 5px;
   border-radius: 11px;
   background: #0d1619;
@@ -2134,6 +2173,16 @@ body,
     top: auto;
     bottom: 8px;
     right: 8px;
+    padding: 4px 6px;
+    gap: 4px;
+  }
+  .wb-hab-zbtn {
+    width: 28px;
+    height: 28px;
+  }
+  .wb-hab-boss-tip {
+    bottom: 46px;
+    max-width: calc(100% - 16px);
   }
   .wb-hab-legend {
     gap: 6px;
@@ -2309,7 +2358,7 @@ body,
 
 @media (max-width: 1360px) {
   .wb-rail {
-    width: 224px;
+    width: 192px;
   }
   .wb-atlas-layout {
     grid-template-columns: minmax(0, 1fr) 288px;
@@ -2512,8 +2561,10 @@ body,
   background: transparent;
   color: var(--wb-muted);
   cursor: pointer;
-  padding: 3px;
-  border-radius: 5px;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 4px;
+  border-radius: 6px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2643,6 +2694,7 @@ body,
 .wb-status-dot.is-warn { background: var(--wb-gold); }
 .wb-status-dot.is-error { background: var(--wb-danger); }
 .wb-status-dot.is-muted { background: var(--wb-dim); }
+.wb-status-dot.is-idle { background: #64748b; }
 
 /* 配种正反查三模式公式卡与亲代微按钮 */
 .wb-mode-switcher {
@@ -3096,9 +3148,26 @@ body,
   }
 }
 
+@media (max-width: 960px) {
+  .wb-desktop-only {
+    display: none !important;
+  }
+  .wb-mobile-only {
+    display: inline-flex !important;
+  }
+  .wb-cmdbar.wb-mobile-only-bar {
+    display: flex;
+  }
+  .wb-atlas-mode-row {
+    width: 100%;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+}
+
 @media (max-width: 900px) {
   .wb-toast-host {
-    top: 56px;
+    top: 96px;
   }
   .wb-topbar {
     height: 48px;
@@ -3215,14 +3284,21 @@ body,
 }
 
 @media (max-width: 680px) {
-  .wb-desktop-only {
-    display: none !important;
+  .wb-toast-host {
+    top: 100px;
   }
-  .wb-mobile-only {
-    display: inline-flex !important;
+  .wb-ver-pill {
+    min-height: 26px;
   }
-  .wb-cmdbar.wb-mobile-only-bar {
-    display: flex;
+  .wb-icon-close-btn {
+    min-width: 32px;
+    min-height: 32px;
+  }
+  .wb-subtabs,
+  .wb-hscroll {
+    padding-right: 14px;
+    mask-image: linear-gradient(90deg, #000 92%, transparent 100%);
+    -webkit-mask-image: linear-gradient(90deg, #000 92%, transparent 100%);
   }
   .wb-more-label {
     display: none;
@@ -3303,6 +3379,15 @@ body,
   .wb-stat-foot {
     margin-top: 9px;
     padding-top: 7px;
+    align-items: flex-end;
+    gap: 5px;
+  }
+  .wb-stat-meta {
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    line-height: 1.3;
   }
   .wb-region-bar {
     top: 8px;
@@ -5471,7 +5556,7 @@ body,
   background: rgba(16, 40, 35, 0.6);
 }
 
-.wb-drop-pal-chip {
+.wb-item-drop-pal-chip {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -5483,7 +5568,7 @@ body,
   transition: border-color 0.14s ease, background-color 0.14s ease;
 }
 
-.wb-drop-pal-chip:hover {
+.wb-item-drop-pal-chip:hover {
   border-color: rgba(45, 212, 191, 0.52);
   background: rgba(45, 212, 191, 0.1);
 }

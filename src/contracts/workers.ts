@@ -47,6 +47,8 @@ export interface BreedingStepNode {
   sourcePal?: ParsedPalInstance;
   parentAStepId?: string;
   parentBStepId?: string;
+  requiredParentAGender?: 'Male' | 'Female';
+  requiredParentBGender?: 'Male' | 'Female';
   usedUniqueComboId?: string;
   expectedPassives: string[];
   estimatedStepProbability: number;

@@ -80,6 +80,7 @@ import SaveRootModal from '@/components/SaveRootModal.vue';
 import ToastHost from '@/components/ToastHost.vue';
 import { TEAM_PRESETS } from '@/data/team-presets';
 import { useToast } from '@/utils/toast';
+import { formatPlayerNickname } from '@/utils/display-names';
 import {
   buildNavHash,
   createInitialNavSnapshot,
@@ -91,7 +92,7 @@ import {
   type NavTabId,
 } from '@/utils/navigation-history';
 
-const APP_VERSION = '1.0.7';
+const APP_VERSION = '1.0.8';
 const REMOTE_VERSION_ENDPOINTS: Array<{ label: string; url: string }> = [
   { label: '本地清单', url: './version.json' },
   { label: 'GitHub Pages', url: 'https://dev-null-sec.github.io/palpagos-atlas/version.json' },
@@ -180,7 +181,9 @@ const palboxSubTab = ref<'palbox' | 'schematics' | undefined>(undefined);
 const codexInitialSpeciesId = ref<string | undefined>(undefined);
 const codexInitialItemId = ref<string | undefined>(undefined);
 const codexSubTab = ref<'paldex' | 'items' | 'passive' | 'active' | undefined>(undefined);
+const baseInitialCampId = ref<string | undefined>(undefined);
 const crossNavTick = ref(0);
+const showMoreTools = ref(false);
 const atlasFocusMarkerGuid = ref<string | undefined>(undefined);
 const atlasFocusLayer = ref<MapMarkerType | undefined>(undefined);
 const showPosterModal = ref(false);
@@ -354,6 +357,7 @@ function applySnapshotToVue(snap: AppNavSnapshot, opts: { restoreScroll: boolean
   breedingLookupSpeciesId.value = snap.breedingLookupSpeciesId;
   codexInitialSpeciesId.value = snap.codexInitialSpeciesId;
   codexInitialItemId.value = snap.codexInitialItemId;
+  baseInitialCampId.value = snap.baseCampId;
 
   if (
     snap.highlightedPalId ||
@@ -363,7 +367,8 @@ function applySnapshotToVue(snap: AppNavSnapshot, opts: { restoreScroll: boolean
     snap.breedingPresetSpeciesId ||
     snap.breedingLookupSpeciesId ||
     snap.codexInitialSpeciesId ||
-    snap.codexInitialItemId
+    snap.codexInitialItemId ||
+    snap.baseCampId
   ) {
     crossNavTick.value++;
   }
@@ -468,6 +473,7 @@ function commitNav(
     breedingLookupSpeciesId: nextPartial.breedingLookupSpeciesId,
     codexInitialSpeciesId: nextPartial.codexInitialSpeciesId,
     codexInitialItemId: nextPartial.codexInitialItemId,
+    baseCampId: nextPartial.baseCampId,
   };
 
   if (!replace && isSameNavTarget(currentNavSnap, candidate)) {
@@ -612,6 +618,7 @@ function applyLangDocumentMeta(next: 'zh' | 'en') {
 
 function onSelectLang(next: string) {
   if (next !== 'zh' && next !== 'en') return;
+  const changed = lang.value !== next;
   lang.value = next;
   try {
     localStorage.setItem(LANG_STORAGE_KEY, next);
@@ -619,6 +626,9 @@ function onSelectLang(next: string) {
     // ignore storage errors
   }
   applyLangDocumentMeta(next);
+  if (changed && uploadHint.value && (uploadHintType.value === 'info' || uploadHintType.value === 'success')) {
+    uploadHint.value = null;
+  }
 }
 
 watch(lang, (next) => applyLangDocumentMeta(next), { immediate: true });
@@ -637,8 +647,9 @@ const selectedPlayerUid = ref(DEMO_SAVE_SNAPSHOT.defaultPlayerUid);
 const fileInputRef = ref<HTMLInputElement | null>(null);
 const folderInputRef = ref<HTMLInputElement | null>(null);
 const draggingOver = ref(false);
+let dragDepth = 0;
 const pendingBundle = ref<SaveInputFileBundle>({ playerSavs: [] });
-const loadedSnapshots = ref<Array<{ id: string; label: string; contract: ParsedSaveContract }>>([]);
+const loadedSnapshots = ref<Array<{ id: string; worldName: string; inGameDay: number; palCount: number; contract: ParsedSaveContract }>>([]);
 const uploadHint = ref<string | null>(null);
 const uploadHintType = ref<'info' | 'success' | 'warning' | 'error'>('info');
 let parseSeq = 0;
@@ -661,6 +672,7 @@ const selectedBridgeWorldId = ref('');
 const bridgeLastSyncLabel = ref('');
 let bridgeWatcher: LocalBridgeWatcher | null = null;
 let bridgeWorldSwitchSeq = 0;
+let bridgeInitSeq = 0;
 let lastAppliedBridgeWorldId = '';
 
 // 本机在线一键热更新状态
@@ -693,11 +705,17 @@ function applyParsedSaveContract(
   // 记录本次会话载入过的存档快照（最多保留 6 份，便于在浏览器里一键换档对比）
   if (source === 'wasm') {
     const snapId = `${parsed.worldMeta.worldName}::${parsed.worldMeta.inGameDay}::${parsed.pals.length}`;
-    const snapLabel = isZh.value
-      ? `${parsed.worldMeta.worldName}（第${parsed.worldMeta.inGameDay}天 · ${parsed.pals.length}只帕鲁）`
-      : `${parsed.worldMeta.worldName} (Day ${parsed.worldMeta.inGameDay} · ${parsed.pals.length} Pals)`;
     const rest = loadedSnapshots.value.filter((s) => s.id !== snapId);
-    loadedSnapshots.value = [{ id: snapId, label: snapLabel, contract: parsed }, ...rest].slice(0, 6);
+    loadedSnapshots.value = [
+      {
+        id: snapId,
+        worldName: parsed.worldMeta.worldName,
+        inGameDay: parsed.worldMeta.inGameDay,
+        palCount: parsed.pals.length,
+        contract: parsed,
+      },
+      ...rest,
+    ].slice(0, 6);
     selectedSnapshotId.value = snapId;
   }
   if (!preserveContext) {
@@ -715,11 +733,17 @@ function applyParsedSaveContract(
   }
 
   const parts = parsed.worldMeta.loadedParts;
+  const firstWarn = parsed.warnings[0];
+  const firstWarnEn = firstWarn
+    ? /[\u4e00-\u9fff]/.test(firstWarn.message)
+      ? firstWarn.code
+      : firstWarn.message
+    : '';
   const warnSuffix =
     parsed.warnings.length > 0
       ? isZh.value
-        ? `；另有 ${parsed.warnings.length} 条可恢复提示（${parsed.warnings[0].message}）`
-        : `; ${parsed.warnings.length} recoverable warning(s) (${parsed.warnings[0].message})`
+        ? `；另有 ${parsed.warnings.length} 条可恢复提示（${firstWarn.message}）`
+        : `; ${parsed.warnings.length} recoverable warning(s) (${firstWarnEn})`
       : '';
   const sourceLabel = source === 'bridge'
     ? (isZh.value ? '本机自动跟进' : 'Local live sync')
@@ -769,9 +793,11 @@ function applyParsedSaveContract(
 }
 
 async function initOrRefreshBridge(manualProbe = false) {
+  const initSeq = ++bridgeInitSeq;
   bridgeProbing.value = true;
   try {
     const health = await probeLocalBridge();
+    if (initSeq !== bridgeInitSeq) return;
     if (!health) {
       bridgeConnected.value = false;
       bridgeVersion.value = null;
@@ -809,7 +835,7 @@ async function initOrRefreshBridge(manualProbe = false) {
     if (health.supportsSaveRootConfig) {
       fetchBridgeSaveRoot()
         .then((sr) => {
-          bridgeSaveRootInfo.value = sr;
+          if (initSeq === bridgeInitSeq) bridgeSaveRootInfo.value = sr;
         })
         .catch(() => {
           // ignore
@@ -818,6 +844,7 @@ async function initOrRefreshBridge(manualProbe = false) {
       bridgeSaveRootInfo.value = null;
     }
     const list = await listBridgeWorlds();
+    if (initSeq !== bridgeInitSeq) return;
     bridgeWorlds.value = list.worlds;
     if (list.worlds.length === 0) {
       selectedBridgeWorldId.value = '';
@@ -870,6 +897,7 @@ async function initOrRefreshBridge(manualProbe = false) {
       await refreshBridgeNow();
     }
   } catch (err) {
+    if (initSeq !== bridgeInitSeq) return;
     if (manualProbe) {
       uploadHintType.value = 'warning';
       uploadHint.value = isZh.value
@@ -877,7 +905,9 @@ async function initOrRefreshBridge(manualProbe = false) {
         : `Failed to connect local bridge: ${err instanceof Error ? err.message : String(err)}`;
     }
   } finally {
-    bridgeProbing.value = false;
+    if (initSeq === bridgeInitSeq) {
+      bridgeProbing.value = false;
+    }
   }
 }
 
@@ -913,6 +943,7 @@ async function refreshBridgeNow() {
     if (seq !== bridgeWorldSwitchSeq) return;
     if (res.status === 'modified') {
       bridgeLastSyncLabel.value = formatSyncTime();
+      bridgeWatcher?.syncFingerprint(res.worldId || wid, res.fingerprint);
       applyParsedSaveContract(res.contract, 'bridge', res.worldId || wid);
       toast.success(isZh.value ? `已刷新本机存档（${bridgeLastSyncLabel.value}）` : `Refreshed local save (${bridgeLastSyncLabel.value})`);
     } else {
@@ -947,6 +978,7 @@ async function onBridgeWorldChange(worldId: string) {
     });
     if (seq === bridgeWorldSwitchSeq && res.status === 'modified') {
       bridgeLastSyncLabel.value = formatSyncTime();
+      bridgeWatcher?.syncFingerprint(res.worldId || worldId, res.fingerprint);
       applyParsedSaveContract(res.contract, 'bridge', res.worldId || worldId);
     }
   } catch (err) {
@@ -1033,6 +1065,7 @@ async function onSaveRootApplied(payload: {
       });
       if (seq === bridgeWorldSwitchSeq && res.status === 'modified') {
         bridgeLastSyncLabel.value = formatSyncTime();
+        bridgeWatcher?.syncFingerprint(res.worldId || targetWorldId, res.fingerprint);
         applyParsedSaveContract(res.contract, 'bridge', res.worldId || targetWorldId);
       }
     } catch {
@@ -1044,6 +1077,7 @@ async function onSaveRootApplied(payload: {
     }
   }
 
+  if (seq !== bridgeWorldSwitchSeq) return;
   bridgeWatcher.start();
   toast.success(
     isZh.value
@@ -1167,12 +1201,13 @@ function sleepMs(ms: number): Promise<void> {
 }
 
 async function waitBridgeHotRestartAndReload(runSeq: number, prevPid: number | null, initialSawDisconnect: boolean) {
-  let sawDisconnect = initialSawDisconnect;
   updateStatus.value = {
     stage: 'restarting',
-    percent: Math.max(94, updateStatus.value?.percent ?? 94),
+    percent: Math.max(initialSawDisconnect ? 96 : 94, updateStatus.value?.percent ?? 94),
     running: true,
-    message: isZh.value ? '正在替换文件并热重启本机服务，等待重新连接…' : 'Replacing files and restarting local bridge…',
+    message: initialSawDisconnect
+      ? (isZh.value ? '本机服务重启中，等待新版程序重新上线…' : 'Restarting local bridge, waiting for new build…')
+      : (isZh.value ? '正在替换文件并热重启本机服务，等待重新连接…' : 'Replacing files and restarting local bridge…'),
     source: updateStatus.value?.source ?? null,
     targetVersion: updateStatus.value?.targetVersion ?? remoteManifest.value?.version ?? null,
     loadedBytes: updateStatus.value?.loadedBytes ?? 0,
@@ -1187,7 +1222,6 @@ async function waitBridgeHotRestartAndReload(runSeq: number, prevPid: number | n
 
     const health = await probeLocalBridge(undefined, 1200);
     if (!health) {
-      sawDisconnect = true;
       updateStatus.value = {
         ...(updateStatus.value as LocalBridgeUpdateStatus),
         percent: 96,
@@ -1196,10 +1230,12 @@ async function waitBridgeHotRestartAndReload(runSeq: number, prevPid: number | n
       continue;
     }
 
-    // 若旧进程尚未退出（PID 未变化且尚未经历断连），先读一次状态以防早期失败，继续等待真正切换
-    if (prevPid !== null && health.pid === prevPid && !sawDisconnect) {
+    // 若旧进程 PID 仍未变化，绝不能仅凭单次网络波动就提前重载网页；
+    // 必须检查状态，只有确认 stage === 'done'（纯前端增量热更新无需换 PID）才重载
+    if (prevPid !== null && health.pid === prevPid) {
+      let uiOnlyDone = false;
       try {
-        const cur = await fetchBridgeUpdateStatus(undefined, 1200);
+        const cur = await fetchBridgeUpdateStatus(undefined, 1500);
         if (cur.stage === 'error') {
           updateError.value = cur.error || cur.message || (isZh.value ? '在线更新失败' : 'Online update failed');
           updateStatus.value = cur;
@@ -1213,10 +1249,17 @@ async function waitBridgeHotRestartAndReload(runSeq: number, prevPid: number | n
           if (bridgeAutoFollow.value) bridgeWatcher?.start();
           return;
         }
+        if (cur.stage === 'done') {
+          uiOnlyDone = true;
+        } else {
+          updateStatus.value = cur;
+        }
       } catch {
-        sawDisconnect = true;
+        // 服务可能正在切换进程，等待下一次探活
       }
-      continue;
+      if (!uiOnlyDone) {
+        continue;
+      }
     }
 
     // 新进程已响应：核查最终状态（防止替换失败回滚重启旧进程时误刷新）
@@ -1256,6 +1299,7 @@ async function waitBridgeHotRestartAndReload(runSeq: number, prevPid: number | n
       ? '热重启等待超时，请手动双击目录内 palpagos-atlas.exe 启动后刷新页面。'
       : 'Restart timed out. Relaunch palpagos-atlas.exe manually and refresh.';
     updateApplying.value = false;
+    if (bridgeAutoFollow.value) bridgeWatcher?.start();
   }
 }
 
@@ -1304,12 +1348,14 @@ async function startBridgeOnlineUpdate(force = false) {
 
   // 持续轮询下载与校验进度，直到完成、失败或进入热重启重连阶段
   const deadline = Date.now() + 5 * 60 * 1000;
+  let consecutivePollErrors = 0;
   while (runSeq === updateRunSeq && Date.now() < deadline) {
     await sleepMs(400);
     if (runSeq !== updateRunSeq) return;
     try {
       const st = await fetchBridgeUpdateStatus(undefined, 2000);
       if (runSeq !== updateRunSeq) return;
+      consecutivePollErrors = 0;
       updateStatus.value = st;
 
       if (st.stage === 'up_to_date') {
@@ -1333,8 +1379,13 @@ async function startBridgeOnlineUpdate(force = false) {
         return;
       }
     } catch {
-      // 网络断开通常意味着旧版 palpagos-atlas.exe 已关闭并正在替换重启
-      await waitBridgeHotRestartAndReload(runSeq, prevPid, true);
+      consecutivePollErrors++;
+      // 单次状态轮询超时不能误判旧进程已退出：先探测 /api/health，仅在进程真失联或连续 3 次失败后转入热重启等待
+      const alive = consecutivePollErrors < 3 ? await probeLocalBridge(undefined, 1200) : null;
+      if (alive && consecutivePollErrors < 3) {
+        continue;
+      }
+      await waitBridgeHotRestartAndReload(runSeq, prevPid, !alive);
       return;
     }
   }
@@ -1391,6 +1442,7 @@ onMounted(async () => {
     window.addEventListener('scroll', onWindowScrollRecord, { passive: true });
     window.addEventListener('wheel', cancelScrollRestoreOnUserInput, { passive: true });
     window.addEventListener('touchstart', cancelScrollRestoreOnUserInput, { passive: true });
+    window.addEventListener('dragend', onWindowDragEnd);
   }
   sanitizeIdleNaiveSuffixA11y();
   if (typeof MutationObserver !== 'undefined') {
@@ -1456,6 +1508,10 @@ const activeGuild = computed(() => {
   return currentSave.value.guilds[0];
 });
 
+const effectiveGuild = computed(() =>
+  scopeToActivePlayer.value ? activeGuild.value : undefined
+);
+
 const isMultiplayerSave = computed(
   () => currentSave.value.players.length > 1 || currentSave.value.guilds.length > 1
 );
@@ -1481,7 +1537,7 @@ const scopedSave = computed(() =>
 
 const playerOptions = computed(() =>
   currentSave.value.players.map((p) => ({
-    label: `Lv.${p.level} · ${p.nickname.replace(/（Lv\.\d+）/g, '').trim()}`,
+    label: `Lv.${p.level} · ${formatPlayerNickname(p.nickname, lang.value).replace(/（Lv\.\d+）/g, '').trim()}`,
     value: p.playerUid,
   }))
 );
@@ -1545,7 +1601,7 @@ const atlasNavItems = computed(() => [
     id: 'palbox' as WorkbenchTab,
     labelZh: '帕鲁箱与图纸',
     shortZh: '帕鲁箱',
-    labelEn: 'Palbox & Schematics',
+    labelEn: 'Palbox & Plans',
     shortEn: 'Box',
     icon: Database,
     badge: `${gameData.value.schematics.length}`,
@@ -1857,7 +1913,9 @@ const selectedSnapshotId = ref('');
 
 const snapshotWorldOptions = computed(() =>
   loadedSnapshots.value.map((s) => ({
-    label: s.label,
+    label: isZh.value
+      ? `${s.worldName}（第${s.inGameDay}天 · ${s.palCount}只帕鲁）`
+      : `${s.worldName} (Day ${s.inGameDay} · ${s.palCount} Pals)`,
     value: s.id,
   }))
 );
@@ -1878,6 +1936,9 @@ function onSnapshotWorldChange(sid: string) {
   highlightedPalId.value = undefined;
   navIsCrossJump.value = false;
   uploadHint.value = null;
+  if (activeOverlay.value?.kind === 'poster' && activeOverlay.value.palInstanceId) {
+    syncOverlayRefs(activeOverlay.value);
+  }
 }
 
 const hasMobileCmdbarControls = computed(
@@ -1929,6 +1990,7 @@ const moreToolsOptions = computed<DropdownOption[]>(() => {
 });
 
 function onMoreToolsSelect(key: string) {
+  showMoreTools.value = false;
   if (key === 'lang-en') {
     onSelectLang('en');
     return;
@@ -1950,15 +2012,15 @@ function onMoreToolsSelect(key: string) {
     return;
   }
   if (key === 'config-save-root') {
-    openSaveRootModal();
+    void nextTick(() => openSaveRootModal());
     return;
   }
   if (key === 'poster') {
-    openRanchPoster();
+    void nextTick(() => openRanchPoster());
     return;
   }
   if (key === 'changelog') {
-    openChangelogModal();
+    void nextTick(() => openChangelogModal());
     return;
   }
   if (key === 'diagnostic') {
@@ -2040,7 +2102,9 @@ async function parsePendingBundle(bundle: SaveInputFileBundle) {
     bundle.playerSavs.length > 0;
   if (!hasAny) return;
 
-  // 手动拖入文件时自动暂停本机跟进，避免后台轮询覆盖玩家手选的存档
+  // 手动拖入文件时自动暂停本机跟进，并作废所有在途桥接请求，避免覆盖玩家手选的存档
+  bridgeWorldSwitchSeq++;
+  bridgeProbing.value = false;
   bridgeAutoFollow.value = false;
   bridgeWatcher?.stop();
 
@@ -2081,7 +2145,10 @@ async function parsePendingBundle(bundle: SaveInputFileBundle) {
 
 function resetToDemoSave() {
   parseSeq++;
+  bridgeWorldSwitchSeq++;
+  bridgeProbing.value = false;
   lastAppliedBridgeWorldId = '';
+  selectedSnapshotId.value = '';
   bridgeAutoFollow.value = false;
   bridgeWatcher?.stop();
   pendingBundle.value = { playerSavs: [] };
@@ -2094,6 +2161,9 @@ function resetToDemoSave() {
   navIsCrossJump.value = false;
   isRealSaveLoaded.value = false;
   parsingSave.value = false;
+  if (activeOverlay.value?.kind === 'poster' && activeOverlay.value.palInstanceId) {
+    syncOverlayRefs(activeOverlay.value);
+  }
   uploadHintType.value = 'info';
   uploadHint.value = isZh.value
     ? '已切回 1.1 真实示范存档，可直接拖入新的世界存档文件夹（或开启本机自动跟进）重新分析。'
@@ -2172,7 +2242,27 @@ function onFilePicked(e: Event) {
   input.value = '';
 }
 
+function onShellDragEnter(e: DragEvent) {
+  if (e.dataTransfer?.types && Array.from(e.dataTransfer.types).includes('Files')) {
+    dragDepth++;
+    draggingOver.value = true;
+  }
+}
+
+function onShellDragLeave() {
+  dragDepth = Math.max(0, dragDepth - 1);
+  if (dragDepth === 0) {
+    draggingOver.value = false;
+  }
+}
+
+function onWindowDragEnd() {
+  dragDepth = 0;
+  draggingOver.value = false;
+}
+
 async function onGlobalDrop(e: DragEvent) {
+  dragDepth = 0;
   draggingOver.value = false;
   if (!e.dataTransfer) return;
   const { bundle: incoming, detectedNames } = await collectSaveBundleFromDataTransfer(e.dataTransfer);
@@ -2193,6 +2283,7 @@ onBeforeUnmount(() => {
     window.removeEventListener('scroll', onWindowScrollRecord);
     window.removeEventListener('wheel', cancelScrollRestoreOnUserInput);
     window.removeEventListener('touchstart', cancelScrollRestoreOnUserInput);
+    window.removeEventListener('dragend', onWindowDragEnd);
   }
   a11ySuffixObserver?.disconnect();
   a11ySuffixObserver = null;
@@ -2212,8 +2303,9 @@ onBeforeUnmount(() => {
   >
     <div
       class="wb-shell"
-      @dragover.prevent="draggingOver = true"
-      @dragleave.self="draggingOver = false"
+      @dragenter.prevent="onShellDragEnter"
+      @dragover.prevent
+      @dragleave.prevent="onShellDragLeave"
       @drop.prevent="onGlobalDrop"
     >
       <input
@@ -2325,12 +2417,12 @@ onBeforeUnmount(() => {
                   v-if="bridgeSupportsSaveRootConfig"
                   type="button"
                   class="wb-tool-btn is-ghost"
+                  style="padding: 0 8px;"
                   :title="isZh ? '设置或切换本机存档目录（单机 / PalServer 开服）' : 'Configure or switch local save folder'"
                   :aria-label="isZh ? '设置本机存档目录' : 'Configure local save folder'"
                   @click="openSaveRootModal"
                 >
                   <FolderCog :size="14" />
-                  <span>{{ isZh ? '目录' : 'Folder' }}</span>
                 </button>
               </template>
               <template v-else>
@@ -2377,6 +2469,7 @@ onBeforeUnmount(() => {
             <span
               v-else-if="playerOptions.length === 1"
               class="wb-topbar-meta wb-player-pill"
+              :title="playerOptions[0].label"
             >
               {{ playerOptions[0].label }}
             </span>
@@ -2471,7 +2564,9 @@ onBeforeUnmount(() => {
             <n-dropdown
               trigger="click"
               placement="bottom-end"
+              :show="showMoreTools"
               :options="moreToolsOptions"
+              @update:show="(v) => { showMoreTools = v; }"
               @select="onMoreToolsSelect"
             >
               <button type="button" class="wb-tool-btn is-ghost" :aria-label="isZh ? '更多工具' : 'More tools'">
@@ -2541,6 +2636,7 @@ onBeforeUnmount(() => {
                   type="button"
                   class="wb-nav-btn"
                   :class="{ 'is-active': activeTab === item.id }"
+                  :aria-current="activeTab === item.id ? 'page' : undefined"
                   @click="switchTab(item.id)"
                 >
                   <span class="wb-nav-inner">
@@ -2562,6 +2658,7 @@ onBeforeUnmount(() => {
                   type="button"
                   class="wb-nav-btn"
                   :class="{ 'is-active': activeTab === item.id, 'is-hide-mobile': item.hideMobile }"
+                  :aria-current="activeTab === item.id ? 'page' : undefined"
                   @click="switchTab(item.id)"
                 >
                   <span class="wb-nav-inner">
@@ -2687,7 +2784,7 @@ onBeforeUnmount(() => {
             v-if="activeTab === 'overview'"
             :save="scopedSave"
             :player="activePlayer"
-            :guild="activeGuild"
+            :guild="effectiveGuild"
             :game-data="gameData"
             :tech-filter-enabled="techFilterEnabled"
             :lang="lang"
@@ -2699,7 +2796,7 @@ onBeforeUnmount(() => {
             v-else-if="activeTab === 'breeding'"
             :save="scopedSave"
             :player="activePlayer"
-            :guild="activeGuild"
+            :guild="effectiveGuild"
             :game-data="gameData"
             :tech-filter-enabled="techFilterEnabled"
             :initial-target-species-id="breedingPresetSpeciesId"
@@ -2731,10 +2828,10 @@ onBeforeUnmount(() => {
           <BaseOpsView
             v-else-if="activeTab === 'base'"
             :save="scopedSave"
-            :guild="activeGuild"
+            :guild="effectiveGuild"
             :game-data="gameData"
-            :tech-filter-enabled="techFilterEnabled"
-            :player-level="activePlayer.level"
+            :initial-base-camp-id="baseInitialCampId"
+            :navigation-tick="crossNavTick"
             :lang="lang"
             @locate-camp="(camp) => commitNav({ tab: 'atlas', atlasFocusMarkerGuid: `camp:${camp.baseCampId}`, overlay: null }, { isCrossJump: true, resetScroll: true })"
             @locate-pal="handleLocatePal"
@@ -2749,13 +2846,13 @@ onBeforeUnmount(() => {
             :focus-layer="atlasFocusLayer"
             :navigation-tick="crossNavTick"
             :lang="lang"
-            @navigate-base="() => switchTab('base', true)"
+            @navigate-base="(campId) => commitNav({ tab: 'base', baseCampId: campId || undefined, overlay: null }, { isCrossJump: true, resetScroll: true })"
           />
           <StrategyGuideView
             v-else-if="activeTab === 'guide'"
             :save="scopedSave"
             :player="activePlayer"
-            :guild="activeGuild"
+            :guild="effectiveGuild"
             :game-data="gameData"
             :initial-sub-tab="guideSubTab"
             :lang="lang"
@@ -2772,7 +2869,7 @@ onBeforeUnmount(() => {
             v-else-if="activeTab === 'palbox'"
             :save="scopedSave"
             :player="activePlayer"
-            :guild="activeGuild"
+            :guild="effectiveGuild"
             :game-data="gameData"
             :highlighted-pal-id="highlightedPalId"
             :initial-sub-tab="palboxSubTab"
@@ -2789,7 +2886,7 @@ onBeforeUnmount(() => {
             v-else-if="activeTab === 'codex'"
             :save="scopedSave"
             :player="activePlayer"
-            :guild="activeGuild"
+            :guild="effectiveGuild"
             :game-data="gameData"
             :initial-species-id="codexInitialSpeciesId"
             :initial-item-id="codexInitialItemId"
@@ -2838,7 +2935,7 @@ onBeforeUnmount(() => {
         :item-id="activeOverlay?.kind === 'item' ? activeOverlay.itemId : null"
         :save="scopedSave"
         :player="activePlayer"
-        :guild="activeGuild"
+        :guild="effectiveGuild"
         :game-data="gameData"
         :lang="lang"
         :can-step-back="navOverlayDepth > 1 && navHistoryIdx > 0"
@@ -2855,7 +2952,7 @@ onBeforeUnmount(() => {
         :show="showPosterModal"
         :save="scopedSave"
         :player="activePlayer"
-        :guild="activeGuild"
+        :guild="effectiveGuild"
         :game-data="gameData"
         :lang="lang"
         :pal="posterTargetPal"

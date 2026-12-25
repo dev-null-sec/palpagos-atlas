@@ -4,6 +4,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 fn collect_files(root: &Path, dir: &Path, out: &mut Vec<(String, PathBuf)>) {
+    println!("cargo:rerun-if-changed={}", dir.display());
     let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
@@ -19,6 +20,7 @@ fn collect_files(root: &Path, dir: &Path, out: &mut Vec<(String, PathBuf)>) {
             if rel_str.ends_with(".map") || rel_str.ends_with(".DS_Store") {
                 continue;
             }
+            println!("cargo:rerun-if-changed={}", path.display());
             out.push((rel_str, path));
         }
     }

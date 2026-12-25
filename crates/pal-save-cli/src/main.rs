@@ -9,8 +9,8 @@ use pal_save_core::{
 use server::{
     detect_bundled_web_dir, detect_default_save_root_detailed, discover_world_count,
     empty_save_root_placeholder, has_embedded_web, normalize_user_save_path,
-    persist_saved_save_root, run_bridge_server_blocking, SaveRootSource, ServerConfig,
-    DEFAULT_BRIDGE_PORT, SAVE_ROOT_CONFIG_FILE,
+    persist_saved_save_root, run_bridge_server_blocking, validate_save_root_path, SaveRootSource,
+    ServerConfig, DEFAULT_BRIDGE_PORT, SAVE_ROOT_CONFIG_FILE,
 };
 #[cfg(target_os = "windows")]
 use server::{is_empty_save_root_placeholder, start_bridge_server_background};
@@ -111,7 +111,10 @@ fn normalize_leading_dashes(token: &str) -> String {
     .any(|kw| {
         lower_rest == *kw
             || lower_rest.starts_with(&format!("{kw}="))
-            || (*kw == "dir" && rest.len() > 3 && looks_like_glued_path(&rest[3..]))
+            || (*kw == "dir"
+                && lower_rest.starts_with("dir")
+                && rest.len() > 3
+                && looks_like_glued_path(&rest[3..]))
     });
     if dash_count >= 2 || is_long_flag {
         format!("--{rest}")
@@ -275,7 +278,28 @@ fn is_port_already_listening(port: u16) -> bool {
         return false;
     }
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
-    TcpStream::connect_timeout(&addr, Duration::from_millis(120)).is_ok()
+    let Ok(mut stream) = TcpStream::connect_timeout(&addr, Duration::from_millis(150)) else {
+        return false;
+    };
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(250)));
+    let _ = stream.set_write_timeout(Some(Duration::from_millis(250)));
+    let req = format!(
+        "GET /api/health HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"
+    );
+    if stream.write_all(req.as_bytes()).is_err() {
+        return false;
+    }
+    let mut buf = [0u8; 2048];
+    let mut total = 0usize;
+    while total < buf.len() {
+        match stream.read(&mut buf[total..]) {
+            Ok(0) => break,
+            Ok(n) => total += n,
+            Err(_) => break,
+        }
+    }
+    let text = String::from_utf8_lossy(&buf[..total]);
+    text.contains("\"pal-save-cli\"")
 }
 
 fn handle_already_running(
@@ -289,7 +313,10 @@ fn handle_already_running(
     if has_explicit_dir {
         eprintln!("提示: 本机伴侣服务已在端口 {port} 运行中，未重复启动。");
         eprintln!("  · 如需切换到新指定的存档目录，请先右击任务栏托盘图标选「重新选择存档目录…」或「退出《帕洛斯图志》」后再启动；");
-        eprintln!("  · 如需同时查看两个不同存档目录，请在命令末尾加上 --port {} 并行运行。", if port == 17865 { 17866 } else { port + 1 });
+        eprintln!(
+            "  · 如需同时查看两个不同存档目录，请在命令末尾加上 --port {} 并行运行。",
+            if port == 17865 || port == u16::MAX { 17866 } else { port + 1 }
+        );
         if open_browser {
             eprintln!("正在为您打开已在运行的工作台网页: {url}");
             open_browser_url(&url);
@@ -388,10 +415,10 @@ fn run_serve_command(args: &[String], double_clicked: bool) -> ! {
         }
     }
 
-    // 体验修复：若用户未写 serve 直接执行 `palpagos-atlas.exe --dir "路径"`，视作启动工作台并自动弹浏览器
+    // 体验修复：若用户未写 serve 直接执行 `palpagos-atlas.exe --dir "路径"` 或 `--pick-dir`，视作启动工作台并自动弹浏览器
     let open_browser = if explicit_no_browser {
         false
-    } else if explicit_open || double_clicked || (!has_serve_keyword && dir.is_some()) {
+    } else if explicit_open || double_clicked || force_pick_dir || (!has_serve_keyword && dir.is_some()) {
         true
     } else {
         false
@@ -414,8 +441,8 @@ fn run_serve_command(args: &[String], double_clicked: bool) -> ! {
             None => (empty_save_root_placeholder(), SaveRootSource::Unmounted),
         }
     } else if let Some(explicit_dir) = dir {
-        if !explicit_dir.exists() {
-            eprintln!("指定的存档目录不存在: {}", explicit_dir.display());
+        if let Err((_code, msg)) = validate_save_root_path(&explicit_dir) {
+            eprintln!("指定的存档目录无效: {msg} ({})", explicit_dir.display());
             if explicit_dir.to_string_lossy().contains('"') {
                 eprintln!("提示: 检测到路径中包含多余引号，请确认英文双引号结尾前没有反斜杠 \\（例如写成 \"...\\0\" 而不是 \"...\\0\\\"）。");
             }
@@ -486,7 +513,7 @@ fn run_serve_command(args: &[String], double_clicked: bool) -> ! {
                             version: env!("CARGO_PKG_VERSION").to_string(),
                             port: bound_port,
                             app_dir,
-                            get_world_count: Arc::new(move || handle_wc.world_count()),
+                            get_world_count: Arc::new(move || handle_wc.cached_world_count()),
                             open_web: Arc::new(move || open_browser_url(&url_open)),
                             pick_save_dir: Arc::new(move || {
                                 let title = "请选择《幻兽帕鲁》存档目录（含 Level.sav 的世界文件夹或 SaveGames\\0）";
@@ -499,6 +526,9 @@ fn run_serve_command(args: &[String], double_clicked: bool) -> ! {
                                 match pick_folder_modern(title, initial.as_deref()) {
                                     FolderPickOutcome::Selected(raw) => {
                                         let picked = normalize_user_save_path(&raw.to_string_lossy());
+                                        if let Err((_, msg)) = validate_save_root_path(&picked) {
+                                            return Some(Err(msg));
+                                        }
                                         let count = discover_world_count(&picked);
                                         if count > 0 {
                                             let _ = handle_pick.set_save_root(picked.clone());
@@ -523,6 +553,7 @@ fn run_serve_command(args: &[String], double_clicked: bool) -> ! {
                 Err(e) => {
                     if (double_clicked || (open_browser && !has_serve_keyword))
                         && e.kind() == io::ErrorKind::AddrInUse
+                        && is_port_already_listening(port)
                     {
                         handle_already_running(port, has_offline_web, has_explicit_dir, open_browser, interactive_console);
                     }
@@ -546,6 +577,7 @@ fn run_serve_command(args: &[String], double_clicked: bool) -> ! {
     }) {
         if (double_clicked || (open_browser && !has_serve_keyword))
             && e.kind() == io::ErrorKind::AddrInUse
+            && is_port_already_listening(port)
         {
             handle_already_running(port, has_offline_web, has_explicit_dir, open_browser, interactive_console);
         }
@@ -805,5 +837,9 @@ mod tests {
         assert!(!should_route_to_serve(&r4));
         let r5 = expand_friendly_args(&["D:\\Saves\\Level.sav".to_string()]);
         assert!(!should_route_to_serve(&r5));
+
+        // 含非 ASCII 字符的短全角破折号参数不得触发 UTF-8 字符边界 panic
+        let r6 = expand_friendly_args(&["—a中".to_string(), "－－中文参数".to_string()]);
+        assert_eq!(r6, vec!["-a中", "--中文参数"]);
     }
 }

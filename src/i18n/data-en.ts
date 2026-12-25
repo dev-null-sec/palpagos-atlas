@@ -697,7 +697,7 @@ export const TEAM_PRESET_EN: Record<string, TeamPresetEnEntry> = {
     archetypeTag: '4 Core + 1 Flex',
     mathTag: 'Giant Ice Multi-Hit · Ice +30%/+40% + Freeze',
     mathSummary: 'Frostallion (140/140/120) hits giant boss hitboxes repeatedly with Absolute Frost (P700), Crystal Wing (P700, dash-cancelable), and Double Blizzard Spike (P700). 1.1 Icy Steed also adds mounted Ice +40% and 2–6 Freeze buildup per hit—stacked with Foxcicle (+30%), Moldron Cryst (+40% Ice counter), and Orserk (+150%).',
-    summary: 'Top-tier 1.1 Ice multi-hit & freeze-interrupt team shredding Dragon bosses (Jetragon, Xenolord, Axel, Cangli) and giant hitboxes.',
+    summary: 'Top-tier 1.1 Ice multi-hit & freeze-interrupt team shredding Dragon bosses (Jetragon, Xenolord, Axel, Auri) and giant hitboxes.',
     rotation: 'Mount Frostallion and fire multi-pellet/Terraprisma hits to simultaneously build Orserk 30 stacks and Freeze procs → punish frozen interrupt windows with Absolute Frost + Crystal Wing + Double Blizzard Spike / Apocalypse.',
     caveat: 'Only Frostallion × Frostallion inherits Frostallion passives; against non-Dragon giant bosses, swap Double Blizzard Spike to Apocalypse or Holy Blast for even denser multi-hit coverage.',
     members: [
@@ -1315,10 +1315,10 @@ export const ENDGAME_BOSS_EN: Record<string, EndgameBossEnEntry> = {
     },
   },
   tower_hard_auri: {
-    shortName: 'Cangli · Shaolong',
-    fullName: 'Hard · Cangli & Shaolong (Covenant)',
+    shortName: 'Auri · Shaolong',
+    fullName: 'Hard · Auri & Shaolong (Covenant)',
     location: 'Covenant Tower · Normal / Hard',
-    rewardSummary: 'Hard Cangli Hat · 1.0/1.1 endgame schematics',
+    rewardSummary: 'Hard Auri Hat · 1.0/1.1 endgame schematics',
     tiers: {
       normal: {
         label: 'Normal Mode',
@@ -1757,7 +1757,7 @@ export const GUIDE_STAGE_EN: Record<string, GuideStageEnEntry> = {
         reward: 'Eternal Flame & Invader eggs · Ancient Civilization Cores',
       },
       boss_whale_unlock: {
-        name: 'Cangli · Shaolong & Normal Panthalus',
+        name: 'Auri · Shaolong & Normal Panthalus',
         levelLabel: 'Lv.68 / Lv.70 · 353K HP',
         location: 'Covenant Tower & Offshore Forgotten Island',
         gear: ['Echo Flute (Summon)', 'Plasma Cannon', 'Plasma Rifle', 'Hexolite Armor'],
@@ -1791,12 +1791,12 @@ export const GUIDE_STAGE_EN: Record<string, GuideStageEnEntry> = {
         reward: 'Clears 1.1 main story · Unlocks Astralym hatching & endgame tiers',
       },
       boss_hard_towers_ladder: {
-        name: '8 Hard Tower Bosses (Zoe Lv.72 → Cangli Lv.80)',
+        name: '8 Hard Tower Bosses (Zoe Lv.72 → Auri Lv.80)',
         levelLabel: 'Lv.72–80 · 464K–570K HP',
         location: 'All 8 Towers · Hard Mode (5-Pal · 10 Min)',
         gear: ['Plasma Rifle', 'Sky Assault Rifle', 'Ancient Armor'],
         palTags: { MonochromeQueen: 'Element-swap +80%', WingGolem_Fire: 'Vs Grass/Ice', BlueSkyDragon: 'Vs Dark', NightLady_Dark: 'Universal Poison' },
-        tactics: ['Climb steadily from Zoe (Lv.72) & Lily (Lv.74) up to Victor, Saya, Bjorn, and Cangli (Lv.80).', 'Audit each Hard Tower individually in Teams & Prep → Endgame Readiness.'],
+        tactics: ['Climb steadily from Zoe (Lv.72) & Lily (Lv.74) up to Victor, Saya, Bjorn, and Auri (Lv.80).', 'Audit each Hard Tower individually in Teams & Prep → Endgame Readiness.'],
         reward: '8 Hard Tower hats · Legendary weapon/armor schematics',
       },
     },

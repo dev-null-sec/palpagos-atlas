@@ -3,7 +3,25 @@ mod imp {
     use std::ffi::c_void;
     use std::path::{Path, PathBuf};
     use std::ptr::{null, null_mut};
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::thread;
+
+    static GLOBAL_PICKER_BUSY: AtomicBool = AtomicBool::new(false);
+
+    pub struct PickerLockGuard;
+
+    impl Drop for PickerLockGuard {
+        fn drop(&mut self) {
+            GLOBAL_PICKER_BUSY.store(false, Ordering::SeqCst);
+        }
+    }
+
+    pub fn try_acquire_picker_lock() -> Option<PickerLockGuard> {
+        GLOBAL_PICKER_BUSY
+            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+            .ok()
+            .map(|_| PickerLockGuard)
+    }
 
     #[allow(dead_code)]
     #[derive(Debug, Clone, PartialEq, Eq)]
@@ -225,7 +243,9 @@ mod imp {
         let _ = ((*(*dialog).vtbl).set_ok_button_label)(dialog, ok_w.as_ptr());
 
         if let Some(dir) = initial_dir.filter(|p| p.is_dir()) {
-            let dir_w = to_wide_null(&dir.to_string_lossy());
+            // SHCreateItemFromParsingName 要求使用 Windows 反斜杠分隔符
+            let win_dir = dir.to_string_lossy().replace('/', "\\");
+            let dir_w = to_wide_null(&win_dir);
             let mut item_ptr: *mut c_void = null_mut();
             let hr_item = SHCreateItemFromParsingName(
                 dir_w.as_ptr(),
@@ -387,6 +407,24 @@ mod imp {
 #[cfg(not(target_os = "windows"))]
 mod imp {
     use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    static GLOBAL_PICKER_BUSY: AtomicBool = AtomicBool::new(false);
+
+    pub struct PickerLockGuard;
+
+    impl Drop for PickerLockGuard {
+        fn drop(&mut self) {
+            GLOBAL_PICKER_BUSY.store(false, Ordering::SeqCst);
+        }
+    }
+
+    pub fn try_acquire_picker_lock() -> Option<PickerLockGuard> {
+        GLOBAL_PICKER_BUSY
+            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+            .ok()
+            .map(|_| PickerLockGuard)
+    }
 
     #[allow(dead_code)]
     #[derive(Debug, Clone, PartialEq, Eq)]
@@ -401,4 +439,4 @@ mod imp {
     }
 }
 
-pub use imp::{pick_folder_modern, FolderPickOutcome};
+pub use imp::{pick_folder_modern, try_acquire_picker_lock, FolderPickOutcome};

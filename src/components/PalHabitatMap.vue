@@ -48,6 +48,7 @@ const zoom = ref(1);
 const panX = ref(0);
 const panY = ref(0);
 const isDragging = ref(false);
+let dragPointerId: number | null = null;
 let dragStartX = 0;
 let dragStartY = 0;
 let dragOriginX = 0;
@@ -195,10 +196,16 @@ function onPointerDown(e: PointerEvent) {
   if (zoom.value <= 1.02) return;
   if ((e.target as HTMLElement | null)?.closest('[data-hab-ui]')) return;
   isDragging.value = true;
+  dragPointerId = e.pointerId;
   dragStartX = e.clientX;
   dragStartY = e.clientY;
   dragOriginX = panX.value;
   dragOriginY = panY.value;
+  try {
+    (e.currentTarget as HTMLElement | null)?.setPointerCapture?.(e.pointerId);
+  } catch {
+    // ignore pointer capture errors
+  }
 }
 
 function onPointerMove(e: PointerEvent) {
@@ -214,7 +221,15 @@ function onPointerMove(e: PointerEvent) {
   panY.value = p.y;
 }
 
-function onPointerUp() {
+function onPointerUp(e?: PointerEvent) {
+  if (dragPointerId !== null && e?.currentTarget) {
+    try {
+      (e.currentTarget as HTMLElement).releasePointerCapture?.(dragPointerId);
+    } catch {
+      // ignore
+    }
+  }
+  dragPointerId = null;
   isDragging.value = false;
 }
 
@@ -427,6 +442,7 @@ onMounted(() => {
         :class="{ 'is-night-tint': timeMode === 'night', 'is-dragging': isDragging }"
         :style="{ cursor: isDragging ? 'grabbing' : zoom > 1.02 ? 'grab' : 'default' }"
         @wheel.prevent="onWheel"
+        @click="hoveredBoss = null"
         @pointerdown="onPointerDown"
         @pointermove="onPointerMove"
         @pointerup="onPointerUp"
@@ -479,7 +495,11 @@ onMounted(() => {
         </div>
 
         <!-- 左上角图例浮层 -->
-        <div class="wb-hab-legend" data-hab-ui>
+        <div
+          v-if="(dayPoints.length > 0 && timeMode !== 'night') || (nightPoints.length > 0 && timeMode !== 'day') || bossPoints.length > 0"
+          class="wb-hab-legend"
+          data-hab-ui
+        >
           <span v-if="dayPoints.length > 0 && timeMode !== 'night'" class="wb-hab-leg-item">
             <i class="wb-hab-dot is-day" />{{ isZh ? '白天栖息' : 'Day' }}
           </span>
@@ -506,8 +526,8 @@ onMounted(() => {
             v-if="zoom > 1.05"
             type="button"
             class="wb-hab-zbtn"
-            :title="isZh ? '重框栖息区' : 'Reset View'"
-            :aria-label="isZh ? '重置视图' : 'Reset View'"
+            :title="isZh ? '重置为全图视角 (100%)' : 'Reset to Full Map (100%)'"
+            :aria-label="isZh ? '重置为全图视角' : 'Reset to Full Map'"
             @click.stop="resetView(false)"
           >
             <RotateCcw :size="11" />

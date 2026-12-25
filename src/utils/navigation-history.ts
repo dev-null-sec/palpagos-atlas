@@ -38,6 +38,7 @@ export interface AppNavSnapshot {
   highlightedPalId?: string;
   atlasFocusMarkerGuid?: string;
   atlasFocusLayer?: MapMarkerType;
+  baseCampId?: string;
   teamsInitialBossId?: string;
   teamsInitialTierKey?: EndgameDifficultyKey;
   breedingPresetSpeciesId?: string;
@@ -172,13 +173,54 @@ export function parseNavHash(rawHash: string | null | undefined): {
 }
 
 export function isSameNavTarget(
-  a: Pick<AppNavSnapshot, 'tab' | 'subTab' | 'overlay' | 'highlightedPalId' | 'atlasFocusMarkerGuid'>,
-  b: Pick<AppNavSnapshot, 'tab' | 'subTab' | 'overlay' | 'highlightedPalId' | 'atlasFocusMarkerGuid'>
+  a: Pick<
+    AppNavSnapshot,
+    | 'tab'
+    | 'subTab'
+    | 'overlay'
+    | 'highlightedPalId'
+    | 'atlasFocusMarkerGuid'
+    | 'atlasFocusLayer'
+    | 'baseCampId'
+    | 'teamsInitialBossId'
+    | 'teamsInitialTierKey'
+    | 'breedingPresetSpeciesId'
+    | 'breedingLookupMode'
+    | 'breedingLookupSpeciesId'
+    | 'codexInitialSpeciesId'
+    | 'codexInitialItemId'
+  >,
+  b: Pick<
+    AppNavSnapshot,
+    | 'tab'
+    | 'subTab'
+    | 'overlay'
+    | 'highlightedPalId'
+    | 'atlasFocusMarkerGuid'
+    | 'atlasFocusLayer'
+    | 'baseCampId'
+    | 'teamsInitialBossId'
+    | 'teamsInitialTierKey'
+    | 'breedingPresetSpeciesId'
+    | 'breedingLookupMode'
+    | 'breedingLookupSpeciesId'
+    | 'codexInitialSpeciesId'
+    | 'codexInitialItemId'
+  >
 ): boolean {
   if (a.tab !== b.tab) return false;
   if ((a.subTab ?? '') !== (b.subTab ?? '')) return false;
   if ((a.highlightedPalId ?? '') !== (b.highlightedPalId ?? '')) return false;
   if ((a.atlasFocusMarkerGuid ?? '') !== (b.atlasFocusMarkerGuid ?? '')) return false;
+  if ((a.atlasFocusLayer ?? '') !== (b.atlasFocusLayer ?? '')) return false;
+  if ((a.baseCampId ?? '') !== (b.baseCampId ?? '')) return false;
+  if ((a.teamsInitialBossId ?? '') !== (b.teamsInitialBossId ?? '')) return false;
+  if ((a.teamsInitialTierKey ?? '') !== (b.teamsInitialTierKey ?? '')) return false;
+  if ((a.breedingPresetSpeciesId ?? '') !== (b.breedingPresetSpeciesId ?? '')) return false;
+  if ((a.breedingLookupMode ?? '') !== (b.breedingLookupMode ?? '')) return false;
+  if ((a.breedingLookupSpeciesId ?? '') !== (b.breedingLookupSpeciesId ?? '')) return false;
+  if ((a.codexInitialSpeciesId ?? '') !== (b.codexInitialSpeciesId ?? '')) return false;
+  if ((a.codexInitialItemId ?? '') !== (b.codexInitialItemId ?? '')) return false;
   const oa = a.overlay ?? null;
   const ob = b.overlay ?? null;
   if (oa === null && ob === null) return true;

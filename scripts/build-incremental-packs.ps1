@@ -76,9 +76,9 @@ function New-ZipFromEntries([string]$ZipPath, [array]$Entries) {
     }
 }
 
-# 1. 计算 Rust 引擎源码指纹（仅当 crates/**、Cargo.toml 或 Cargo.lock 变动时变化，与纯前端/数据改动解耦）
+# 1. 计算 Rust 引擎源码指纹（包含 crates/**、Cargo.toml、Cargo.lock 以及编译期内嵌的更新脚本与托盘图标）
 $engineInputs = New-Object System.Collections.Generic.List[string]
-foreach ($topFile in @('Cargo.toml', 'Cargo.lock')) {
+foreach ($topFile in @('Cargo.toml', 'Cargo.lock', 'scripts\update-workbench.ps1', 'public\brand\favicon.png')) {
     $p = Join-Path $repoFull $topFile
     if (Test-Path -LiteralPath $p) { $engineInputs.Add($p) }
 }

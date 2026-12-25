@@ -1,21 +1,27 @@
 {
-  "version": "1.0.7",
-  "tag": "v1.0.7",
-  "releasedAt": "2026-12-24",
-  "minCliVersion": "1.0.7",
-  "title": "网页内可视化设置存档目录（开服 / 自定义路径直填即自动跟进）与现代文件夹选择器",
+  "version": "1.0.8",
+  "tag": "v1.0.8",
+  "releasedAt": "2026-12-25",
+  "minCliVersion": "1.0.8",
+  "title": "全站稳定性扫除、配种/据点/备战引擎精度修复与桌面/移动端体验全面打磨",
   "highlights": [
-    "网页内直接配置与热切换本机存档目录（告别命令行 --dir）：本机伴侣在线时，可在工作台内直接粘贴单机或开服（PalServer / SteamCMD / 面板）存档路径并立即生效、持久记住与自动跟进；未自动找到存档时不再被黑框/旧弹窗拦截，直接进入网页并弹出配置面板与顶部引导条，实时诊断路径不存在、空目录或远程云服边界。",
-    "原生现代 Windows 文件夹选择器 + 单机/开服多目录一键切换：以零依赖 Win32 现代资源管理器文件夹窗（自带顶部地址栏可粘贴、秒开不依赖 PowerShell）替换旧版树状窗；自动列出本机同时探测到的单机与开服候选目录，双修玩家点一下即可免重启切换且不会互相遮蔽；托盘切换目录也会自动同步到已打开的浏览器。",
-    "路径安全与隐私加固：网页修改目录采用与一键更新同级的本机回环 + 白名单 Origin + 防跨站头 + 一次性会话令牌保护，拦截盘符/系统根目录并限制扫描上限；支持 %LOCALAPPDATA% 环境变量与 Players/Level.sav 自动回退，界面展示自动脱敏用户名与 SteamID。"
+    "核心算法与存档解析深度修复：修复多代配种在 3~4 代下同性别翻盘 4/4 最优解丢失、同种自交单只误标双亲齐全、农田缺浇水/采集不扣分、高阶采矿被旧上限截断、满配替补物种输给低练主推及未觉醒/0-IV 主 C 误判达标；修复单人存档混入跨世界全局箱帕鲁时的误隔离问题；加固 GVAS 解析器、WorldOption/全局箱解码与本机服务热更新/托盘稳定性。",
+    "全站交互与视觉体验扫除：修复全站 11 处点击开关文字无反应、地图高清瓦片提示常驻不消、点击据点地图跳转未精准定位到目标据点、暂停/恢复实时跟进与全服视角公会串台、未知/Mod 帕鲁与物品快查点击无反应、护盾图纸筛选缺失与一图流导出海报错位；消除英文模式全部设施/健康提醒/陷阱技/人名中文残留。",
+    "响应式布局与移动端打磨：修复 390px 移动端配种页横向溢出、图鉴详情弹窗撑破屏幕、顶栏按钮在 681~960px 区间裁切与英文宽屏顶栏玩家等级截断、更多工具菜单遮挡弹窗及小屏触控区偏小等问题，并补全键盘聚焦与无障碍支持。"
   ],
-  "githubReleaseUrl": "https://github.com/dev-null-sec/palpagos-atlas/releases/tag/v1.0.7",
-  "cnbReleaseUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/releases/tag/v1.0.7",
-  "githubZipUrl": "https://github.com/dev-null-sec/palpagos-atlas/releases/download/v1.0.7/palpagos-atlas-v1.0.7-windows-x64.zip",
-  "cnbZipUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/releases/download/v1.0.7/palpagos-atlas-v1.0.7-windows-x64.zip",
+  "githubReleaseUrl": "https://github.com/dev-null-sec/palpagos-atlas/releases/tag/v1.0.8",
+  "cnbReleaseUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/releases/tag/v1.0.8",
+  "githubZipUrl": "https://github.com/dev-null-sec/palpagos-atlas/releases/download/v1.0.8/palpagos-atlas-v1.0.8-windows-x64.zip",
+  "cnbZipUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/releases/download/v1.0.8/palpagos-atlas-v1.0.8-windows-x64.zip",
   "cnbUpdateManifestUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/git/raw/update-feed/latest/update-manifest.json",
   "githubUpdateManifestUrl": "https://raw.githubusercontent.com/dev-null-sec/palpagos-atlas/update-feed/latest/update-manifest.json",
   "history": [
+    {
+      "version": "1.0.8",
+      "date": "2026-12-25",
+      "title": "全站稳定性扫除、配种/据点/备战引擎精度修复与桌面/移动端体验全面打磨",
+      "summary": "修复多代配种 3~4 代同性别翻盘解丢失、同种自交库存误判、农田水采漏审、高阶采矿产能封顶、满配替补未胜出及单人全局箱误隔离；加固 Rust/WASM 存档解析、本机托盘/窗口与增量热更新；扫除全站 11 处开关文字失效、地图高清瓦片卡住、据点跳图不落位、EN 漏翻、移动端配种横向溢出与图鉴弹窗越界等全量交互与视觉缺陷。"
+    },
     {
       "version": "1.0.7",
       "date": "2026-12-24",

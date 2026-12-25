@@ -268,6 +268,8 @@ async function switchToCandidate(cand: LocalBridgeSaveRootCandidate) {
     preset="card"
     transform-origin="center"
     :mask-closable="!busy"
+    :close-on-esc="!busy"
+    :closable="!busy"
     style="width: min(630px, 94vw); background: #0e1619; border: 1px solid rgba(148,179,174,0.24);"
     :bordered="false"
     @update:show="emit('update:show', $event)"
@@ -419,7 +421,7 @@ async function switchToCandidate(cand: LocalBridgeSaveRootCandidate) {
       <!-- 3. 本机已探测到的候选目录一键切换 -->
       <div v-if="bridgeSupportsSaveRootConfig && (info?.candidates.length ?? 0) > 0" class="wb-sr-card">
         <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px;">
-          <span style="font-size: 13px; font-weight: 600; color: #e6f2ef;">
+          <span style="font-size: 13px; font-weight: 600; color: #e6f2ef; text-wrap: balance;">
             {{ isZh ? '本机已自动发现的存档目录（点击一键切换）' : 'Detected Save Folders on This PC (One-Click Switch)' }}
           </span>
           <span class="wb-muted tabular-nums" style="font-size: 11.5px;">
@@ -447,7 +449,7 @@ async function switchToCandidate(cand: LocalBridgeSaveRootCandidate) {
                     {{ isZh ? `${cand.worldCount} 个世界` : `${cand.worldCount} world(s)` }}
                   </span>
                 </div>
-                <div class="wb-sr-cand-path">{{ cand.displayPath }}</div>
+                <div class="wb-sr-cand-path" :title="cand.displayPath">{{ cand.displayPath }}</div>
               </div>
             </div>
             <span class="wb-sr-cand-badge" :class="{ 'is-active': cand.isCurrent }">
@@ -491,6 +493,10 @@ async function switchToCandidate(cand: LocalBridgeSaveRootCandidate) {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  max-height: calc(100dvh - 150px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 2px;
 }
 
 .wb-sr-card {

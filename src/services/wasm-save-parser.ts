@@ -8,6 +8,8 @@ import type {
   SaveParserWorkerResponse,
 } from '../workers/save-parser.worker';
 
+export const NO_PLAYER_PLACEHOLDER_NICKNAME = '__NO_PLAYER_DATA__';
+
 export class WasmSaveParseError extends Error {
   readonly code: 'WASM_NOT_BUILT' | 'WASM_SCHEMA_OUTDATED' | 'PARSE_FAILED';
 
@@ -104,7 +106,7 @@ export function normalizeParsedContract(
     const fallbackUid = contract.defaultPlayerUid || '00000000000000000000000000000000';
     const placeholder: PlayerProgressSummary = {
       playerUid: fallbackUid,
-      nickname: '未载入个人档（仅预览已导入组件）',
+      nickname: NO_PLAYER_PLACEHOLDER_NICKNAME,
       level: contract.worldMeta.hostPlayerLevel || 1,
       technologyPoints: 0,
       ancientTechnologyPoints: 0,
@@ -290,7 +292,7 @@ export class WasmSaveParserClient implements ISaveParserClient {
 
     const rawContract = await new Promise<ParsedSaveContract>((resolve, reject) => {
       const timer = setTimeout(() => {
-        if (!this.pending.delete(requestId)) return;
+        if (!this.pending.has(requestId)) return;
         if (this.worker === worker) {
           this.worker = null;
         }
@@ -299,7 +301,9 @@ export class WasmSaveParserClient implements ISaveParserClient {
         } catch {
           // ignore
         }
-        reject(new WasmSaveParseError('PARSE_FAILED', '存档解析超时，请检查文件是否损坏或重试。'));
+        this.rejectAllPending(
+          new WasmSaveParseError('PARSE_FAILED', '存档解析超时，请检查文件是否损坏或重试。')
+        );
       }, PARSE_WORKER_TIMEOUT_MS);
 
       this.pending.set(requestId, { resolve, reject, timer });

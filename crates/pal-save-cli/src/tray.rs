@@ -4,9 +4,10 @@ mod imp {
     use std::mem::{size_of, zeroed};
     use std::path::PathBuf;
     use std::ptr::{null, null_mut};
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::{AtomicIsize, AtomicU64, Ordering};
     use std::sync::{Arc, OnceLock};
     use std::thread;
+    use std::time::{SystemTime, UNIX_EPOCH};
 
     const BRAND_ICON_PNG: &[u8] = include_bytes!("../../../public/brand/favicon.png");
 
@@ -15,10 +16,10 @@ mod imp {
     const WM_CLOSE: u32 = 0x0010;
     const WM_ENDSESSION: u32 = 0x0016;
     const WM_LBUTTONUP: u32 = 0x0202;
-    const WM_LBUTTONDBLCLK: u32 = 0x0203;
     const WM_RBUTTONUP: u32 = 0x0205;
     const WM_USER: u32 = 0x0400;
     const WM_TRAYICON: u32 = WM_USER + 1;
+    const WM_TRAY_REFRESH: u32 = WM_USER + 2;
 
     const NIM_ADD: u32 = 0x00000000;
     const NIM_MODIFY: u32 = 0x00000001;
@@ -194,11 +195,29 @@ mod imp {
     struct TrayContext {
         callbacks: TrayCallbacks,
         icon: isize,
+        owns_icon: bool,
         taskbar_created_msg: u32,
-        picking_dir: AtomicBool,
+        last_open_ms: AtomicU64,
     }
 
     static TRAY_CTX: OnceLock<Arc<TrayContext>> = OnceLock::new();
+    static TRAY_HWND: AtomicIsize = AtomicIsize::new(0);
+
+    pub fn notify_tray_tooltip_refresh() {
+        let hwnd = TRAY_HWND.load(Ordering::SeqCst);
+        if hwnd != 0 {
+            unsafe {
+                let _ = PostMessageW(hwnd, WM_TRAY_REFRESH, 0, 0);
+            }
+        }
+    }
+
+    fn now_ms() -> u64 {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0)
+    }
 
     fn to_wide_null(s: &str) -> Vec<u16> {
         s.encode_utf16().chain(std::iter::once(0)).collect()
@@ -251,6 +270,18 @@ mod imp {
         let _ = Shell_NotifyIconW(NIM_ADD, &mut nid);
     }
 
+    unsafe fn update_tray_tooltip_only(hwnd: isize, ctx: &TrayContext) {
+        let mut nid = init_notify_data(hwnd, ctx.icon);
+        nid.u_flags = NIF_TIP;
+        let tip = build_tooltip(
+            &ctx.callbacks.version,
+            ctx.callbacks.port,
+            (ctx.callbacks.get_world_count)(),
+        );
+        copy_wide_fixed(&mut nid.sz_tip, &tip);
+        let _ = Shell_NotifyIconW(NIM_MODIFY, &mut nid);
+    }
+
     unsafe fn update_tray_balloon(hwnd: isize, ctx: &TrayContext, title: &str, body: &str) {
         let mut nid = init_notify_data(hwnd, ctx.icon);
         nid.u_flags = NIF_TIP | NIF_INFO;
@@ -274,9 +305,10 @@ mod imp {
         let _ = Shell_NotifyIconW(NIM_DELETE, &mut nid);
     }
 
-    unsafe fn create_brand_icon() -> isize {
-        let cx = GetSystemMetrics(SM_CXSMICON).max(16);
-        let cy = GetSystemMetrics(SM_CYSMICON).max(16);
+    unsafe fn create_brand_icon() -> (isize, bool) {
+        // 使用 32x32 清晰图标（避免 DPI-unaware 下 16x16 在 150%/200% 任务栏被拉糊）
+        let cx = GetSystemMetrics(SM_CXSMICON).max(32);
+        let cy = GetSystemMetrics(SM_CYSMICON).max(32);
         let icon = CreateIconFromResourceEx(
             BRAND_ICON_PNG.as_ptr(),
             BRAND_ICON_PNG.len() as u32,
@@ -287,9 +319,9 @@ mod imp {
             0,
         );
         if icon != 0 {
-            return icon;
+            return (icon, true);
         }
-        LoadIconW(0, IDI_APPLICATION as *const u16)
+        (LoadIconW(0, IDI_APPLICATION as *const u16), false)
     }
 
     unsafe fn show_context_menu(hwnd: isize, ctx: &Arc<TrayContext>) {
@@ -337,23 +369,25 @@ mod imp {
         match cmd as usize {
             MENU_OPEN_WEB => (ctx.callbacks.open_web)(),
             MENU_PICK_DIR => {
-                if ctx
-                    .picking_dir
-                    .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-                    .is_ok()
-                {
+                if let Some(pick_guard) = crate::folder_picker::try_acquire_picker_lock() {
                     let ctx_bg = Arc::clone(ctx);
                     thread::spawn(move || {
+                        let _guard = pick_guard;
                         let res = (ctx_bg.callbacks.pick_save_dir)();
-                        ctx_bg.picking_dir.store(false, Ordering::SeqCst);
                         match res {
                             Some(Ok(count)) => {
-                                let msg = if count > 0 {
-                                    format!("发现 {count} 个世界，已记住目录并同步到工作台网页。")
+                                let (title, msg) = if count > 0 {
+                                    (
+                                        "存档目录已更新",
+                                        format!("发现 {count} 个世界，已记住目录并同步到工作台网页。"),
+                                    )
                                 } else {
-                                    "所选目录未找到 Level.sav，已保留原存档目录（请选到 SaveGames\\0 或含 Level.sav 的文件夹）。".to_string()
+                                    (
+                                        "未切换存档目录",
+                                        "所选目录未找到 Level.sav，已保留原存档目录（请选到 SaveGames\\0 或含 Level.sav 的文件夹）。".to_string(),
+                                    )
                                 };
-                                update_tray_balloon(hwnd, &ctx_bg, "存档目录已更新", &msg);
+                                update_tray_balloon(hwnd, &ctx_bg, title, &msg);
                             }
                             Some(Err(err)) => {
                                 update_tray_balloon(hwnd, &ctx_bg, "切换存档目录失败", &err);
@@ -377,11 +411,21 @@ mod imp {
                 add_tray_icon(hwnd, ctx, false);
                 return 0;
             }
+            if msg == WM_TRAY_REFRESH {
+                update_tray_tooltip_only(hwnd, ctx);
+                return 0;
+            }
             if msg == WM_TRAYICON {
                 let event = (l_param as u32) & 0xFFFF;
                 match event {
-                    WM_LBUTTONUP | WM_LBUTTONDBLCLK => {
-                        (ctx.callbacks.open_web)();
+                    WM_LBUTTONUP => {
+                        // 防抖 500ms：避免玩家习惯性双击托盘图标时连开 2~3 个浏览器标签页
+                        let now = now_ms();
+                        let prev = ctx.last_open_ms.load(Ordering::SeqCst);
+                        if now.saturating_sub(prev) >= 500 {
+                            ctx.last_open_ms.store(now, Ordering::SeqCst);
+                            (ctx.callbacks.open_web)();
+                        }
                         return 0;
                     }
                     WM_RBUTTONUP => {
@@ -396,12 +440,16 @@ mod imp {
                 return 0;
             }
             if msg == WM_ENDSESSION {
-                delete_tray_icon(hwnd);
+                // 仅在系统真正确认关机/注销（wParam != 0）时卸载托盘图标，避免用户取消关机后图标永久消失
+                if w_param != 0 {
+                    delete_tray_icon(hwnd);
+                }
                 return 0;
             }
             if msg == WM_DESTROY {
+                TRAY_HWND.store(0, Ordering::SeqCst);
                 delete_tray_icon(hwnd);
-                if ctx.icon != 0 {
+                if ctx.owns_icon && ctx.icon != 0 {
                     let _ = DestroyIcon(ctx.icon);
                 }
                 PostQuitMessage(0);
@@ -442,14 +490,15 @@ mod imp {
             let class_name = to_wide_null("PalpagosAtlasTrayWindow");
             let window_name = to_wide_null("帕洛斯图志");
             let h_instance = GetModuleHandleW(null());
-            let icon = create_brand_icon();
+            let (icon, owns_icon) = create_brand_icon();
             let taskbar_created_msg = RegisterWindowMessageW(to_wide_null("TaskbarCreated").as_ptr());
 
             let ctx = Arc::new(TrayContext {
                 callbacks,
                 icon,
+                owns_icon,
                 taskbar_created_msg,
-                picking_dir: AtomicBool::new(false),
+                last_open_ms: AtomicU64::new(0),
             });
             let _ = TRAY_CTX.set(Arc::clone(&ctx));
 
@@ -488,6 +537,7 @@ mod imp {
                 }
             }
 
+            TRAY_HWND.store(hwnd, Ordering::SeqCst);
             add_tray_icon(hwnd, &ctx, show_startup_balloon);
 
             let mut msg: Msg = zeroed();
@@ -510,8 +560,9 @@ mod imp {
             }
             assert!(BRAND_ICON_PNG.starts_with(b"\x89PNG\r\n\x1a\n"));
             unsafe {
-                let icon = create_brand_icon();
+                let (icon, owns) = create_brand_icon();
                 assert_ne!(icon, 0, "应成功从内置 PNG 生成系统托盘 HICON");
+                assert!(owns);
                 let _ = DestroyIcon(icon);
             }
         }
@@ -519,7 +570,10 @@ mod imp {
 }
 
 #[cfg(target_os = "windows")]
-pub use imp::{hide_console_if_owned, is_console_hidden, run_tray_loop, TrayCallbacks};
+pub use imp::{
+    hide_console_if_owned, is_console_hidden, notify_tray_tooltip_refresh, run_tray_loop,
+    TrayCallbacks,
+};
 
 #[cfg(not(target_os = "windows"))]
 #[allow(dead_code)]
@@ -532,3 +586,7 @@ pub fn is_console_hidden() -> bool {
 pub fn hide_console_if_owned() -> bool {
     false
 }
+
+#[cfg(not(target_os = "windows"))]
+#[allow(dead_code)]
+pub fn notify_tray_tooltip_refresh() {}

@@ -9,6 +9,8 @@ import {
 import type { GameDataBundle } from '@/contracts/game-data';
 import type { GuildSummary, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
 import { inspectSaveModStats } from '@/services/save-scoping';
+import { formatPlayerNickname } from '@/utils/display-names';
+import { localizeSaveHealthAlertEn } from '@/i18n/engine-en';
 import PalAvatar from '@/components/PalAvatar.vue';
 import PalElementIcons from '@/components/PalElementIcons.vue';
 
@@ -152,7 +154,7 @@ function shortTowerTitle(qc: { id: string; titleZh: string; titleEn: string }): 
       Sub_TowerBossAwaken_SnowBoss: 'Victor · Shadowbeak',
       Sub_TowerBossAwaken_SakurajimaBoss: 'Saya · Selyne',
       Sub_TowerBossAwaken_VikingBoss: 'Bjorn · Bastigor',
-      Sub_TowerBossAwaken_SorajimaBoss: 'Cangli · Shaolong',
+      Sub_TowerBossAwaken_SorajimaBoss: 'Auri · Shaolong',
     };
     return mapEn[qc.id] ?? qc.titleEn;
   }
@@ -193,8 +195,11 @@ const displayGuildName = computed(() => {
   return raw;
 });
 const healthAlerts = computed(() =>
-  props.save.health.alerts.filter((a) => a.severity === 'error' || a.severity === 'warn')
+  props.save.health.alerts
+    .filter((a) => a.severity === 'error' || a.severity === 'warn')
+    .map((a) => (isZh.value ? a : { ...a, ...localizeSaveHealthAlertEn(a) }))
 );
+const displayPlayerNickname = computed(() => formatPlayerNickname(props.player.nickname, props.lang));
 const hasHealthIssue = computed(
   () => healthAlerts.value.length > 0 || props.save.warnings.length > 0
 );
@@ -237,7 +242,7 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
       :type="ha.severity === 'error' ? 'error' : 'warning'"
       :bordered="false"
     >
-      <strong>{{ ha.title }}：</strong>{{ ha.detail }}
+      <strong>{{ ha.title }}{{ isZh ? '：' : ': ' }}</strong>{{ ha.detail }}
     </n-alert>
 
     <!-- 世界档案 Hero 条（右锚定定比世界树景窗 + 左侧自然羽化融合，超宽屏不拉伸裁切） -->
@@ -299,8 +304,8 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
           <div class="wb-muted" style="margin-top: 3px; font-size: 12.5px;">
             {{
               isZh
-                ? `${player.nickname} · ${displayGuildName} · 已破塔 ${towerDefeatedCount}/${towerRecruitTotal} · 1.1 招募全通 ${completedQuestCount}/${gameData.questChains.length}`
-                : `${player.nickname} · ${displayGuildName} · ${towerDefeatedCount}/${towerRecruitTotal} towers · ${completedQuestCount}/${gameData.questChains.length} quests`
+                ? `${displayPlayerNickname} · ${displayGuildName} · 已破塔 ${towerDefeatedCount}/${towerRecruitTotal} · 1.1 招募全通 ${completedQuestCount}/${gameData.questChains.length}`
+                : `${displayPlayerNickname} · ${displayGuildName} · ${towerDefeatedCount}/${towerRecruitTotal} towers · ${completedQuestCount}/${gameData.questChains.length} quests`
             }}
           </div>
         </div>
@@ -314,7 +319,8 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
         tabindex="0"
         class="wb-stat-card is-clickable"
         @click="emit('navigate', 'atlas')"
-        @keydown.enter="emit('navigate', 'atlas')"
+        @keydown.enter.prevent="emit('navigate', 'atlas')"
+        @keydown.space.prevent="emit('navigate', 'atlas')"
       >
         <div class="wb-stat-head">
           <span class="wb-stat-label">{{ isZh ? '翠叶鼠雕像进度' : 'Lifmunk Effigies' }}</span>
@@ -350,7 +356,8 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
         tabindex="0"
         class="wb-stat-card is-gold is-clickable"
         @click="emit('navigate', 'palbox')"
-        @keydown.enter="emit('navigate', 'palbox')"
+        @keydown.enter.prevent="emit('navigate', 'palbox')"
+        @keydown.space.prevent="emit('navigate', 'palbox')"
       >
         <div class="wb-stat-head">
           <span class="wb-stat-label">{{ isZh ? '传奇 / 史诗设计图' : 'High-Tier Schematics' }}</span>
@@ -381,7 +388,8 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
         tabindex="0"
         class="wb-stat-card is-clickable"
         @click="emit('navigate', 'breeding')"
-        @keydown.enter="emit('navigate', 'breeding')"
+        @keydown.enter.prevent="emit('navigate', 'breeding')"
+        @keydown.space.prevent="emit('navigate', 'breeding')"
       >
         <div class="wb-stat-head">
           <span class="wb-stat-label">{{ isZh ? '帕鲁箱与备战' : 'Palbox & Prep' }}</span>
@@ -418,7 +426,8 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
         tabindex="0"
         class="wb-stat-card is-gold is-clickable"
         @click="emit('navigate', 'base')"
-        @keydown.enter="emit('navigate', 'base')"
+        @keydown.enter.prevent="emit('navigate', 'base')"
+        @keydown.space.prevent="emit('navigate', 'base')"
       >
         <div class="wb-stat-head">
           <span class="wb-stat-label">{{ isZh ? '公会据点检查' : 'Guild Bases' }}</span>
@@ -631,6 +640,7 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
           style="padding: 10px 12px; border-radius: 10px; display: flex; align-items: center; gap: 10px;"
           @click="emit('open-codex', item.species.id)"
           @keydown.enter.prevent="emit('open-codex', item.species.id)"
+          @keydown.space.prevent="emit('open-codex', item.species.id)"
         >
           <PalAvatar :species="item.species" :species-id="item.species.id" :size="40" :lang="lang" />
           <div style="flex: 1; min-width: 0;">

@@ -58,24 +58,37 @@ try {
         -FeedBranch 'update-feed' `
         -FeedPath 'latest' | Out-Null
 
-    # 2. 安全停掉运行在 TargetDir 下的旧 palpagos-atlas.exe（避免句柄占用，不误伤其他实例）
+    # 2. 安全停掉运行在 TargetDir 下的旧 palpagos-atlas.exe（轮询等待彻底释放句柄，不误伤其他实例）
     $targetExeFull = [System.IO.Path]::GetFullPath((Join-Path $TargetDir 'palpagos-atlas.exe'))
+    $stoppedPids = @()
     Get-CimInstance Win32_Process -Filter "Name='palpagos-atlas.exe'" -ErrorAction SilentlyContinue |
         Where-Object {
             $_.ExecutablePath -and
             ([System.IO.Path]::GetFullPath($_.ExecutablePath).Equals($targetExeFull, [System.StringComparison]::OrdinalIgnoreCase))
         } |
-        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-    Start-Sleep -Milliseconds 400
+        ForEach-Object {
+            $stoppedPids += [int]$_.ProcessId
+            Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
+        }
+    if ($stoppedPids.Count -gt 0) {
+        for ($w = 0; $w -lt 25; $w++) {
+            $alive = $false
+            foreach ($spid in $stoppedPids) {
+                if (Get-Process -Id $spid -ErrorAction SilentlyContinue) { $alive = $true; break }
+            }
+            if (-not $alive) { break }
+            Start-Sleep -Milliseconds 150
+        }
+    }
 
     # 3. 同步至 target\release（保留玩家已记住的 save-root.txt 等个人配置文件）
     New-Item -ItemType Directory -Force -Path $TargetDir | Out-Null
     $targetWeb = Join-Path $TargetDir 'web'
-    if (Test-Path -LiteralPath $targetWeb) { Remove-Item -Recurse -Force $targetWeb }
-    Copy-Item (Join-Path $stageDir 'web') $targetWeb -Recurse -Force
+    if (Test-Path -LiteralPath $targetWeb) { Remove-Item -LiteralPath $targetWeb -Recurse -Force }
+    Copy-Item -LiteralPath (Join-Path $stageDir 'web') -Destination $targetWeb -Recurse -Force
     $targetScripts = Join-Path $TargetDir 'scripts'
-    if (Test-Path -LiteralPath $targetScripts) { Remove-Item -Recurse -Force $targetScripts }
-    Copy-Item (Join-Path $stageDir 'scripts') $targetScripts -Recurse -Force
+    if (Test-Path -LiteralPath $targetScripts) { Remove-Item -LiteralPath $targetScripts -Recurse -Force }
+    Copy-Item -LiteralPath (Join-Path $stageDir 'scripts') -Destination $targetScripts -Recurse -Force
     Copy-Item -LiteralPath (Join-Path $stageDir 'palpagos-atlas.exe') -Destination $targetExeFull -Force
     Copy-Item -LiteralPath (Join-Path $stageDir '一键更新工作台.bat') -Destination (Join-Path $TargetDir '一键更新工作台.bat') -Force
     if (Test-Path -LiteralPath (Join-Path $stageDir 'README.md')) {
@@ -89,6 +102,6 @@ try {
     Get-ChildItem -LiteralPath $TargetDir | Select-Object Name,Length,LastWriteTime | Format-Table -AutoSize
 } finally {
     if (Test-Path -LiteralPath $tempBase) {
-        Remove-Item -Recurse -Force $tempBase -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $tempBase -Recurse -Force -ErrorAction SilentlyContinue
     }
 }

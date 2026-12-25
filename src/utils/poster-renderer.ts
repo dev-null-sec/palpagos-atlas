@@ -13,7 +13,11 @@ import type {
 } from '../contracts/save-schema';
 import { auditBaseCampCore, buildSpeciesLookup, dedupeBaseWorkers, type SpeciesLookup } from '../workers/base-audit.core';
 import { evaluateGuildLabResearch } from '../data/lab-research';
-import { formatBaseCampName, formatSpeciesDisplayName } from './display-names';
+import {
+  formatBaseCampName,
+  formatPlayerNickname,
+  formatSpeciesDisplayName,
+} from './display-names';
 import {
   CORE_STOCK_METRICS,
   buildInventoryCountsMap,
@@ -23,6 +27,7 @@ import { ELEMENT_META, getElementIcon, getElementLabel, getWorkIcon, getWorkLabe
 import {
   detectPalRole,
   getEffectiveWorkLevels,
+  getPalAtkIv,
   getPalAverageIv,
   getPalIvGrade,
   selectHallOfFamePals,
@@ -68,8 +73,38 @@ const TOWER_BADGE_ORDER: Array<{
   { questId: 'Sub_TowerBossAwaken_SnowBoss', palId: 'BlackGriffon', shortZh: '维克多', shortEn: 'Victor' },
   { questId: 'Sub_TowerBossAwaken_SakurajimaBoss', palId: 'MoonQueen', shortZh: '纱夜', shortEn: 'Saya' },
   { questId: 'Sub_TowerBossAwaken_VikingBoss', palId: 'SnowTigerBeastMan', shortZh: '比约恩', shortEn: 'Bjorn' },
-  { questId: 'Sub_TowerBossAwaken_SorajimaBoss', palId: 'BlueSkyDragon', shortZh: '苍璃', shortEn: 'Cangli' },
+  { questId: 'Sub_TowerBossAwaken_SorajimaBoss', palId: 'BlueSkyDragon', shortZh: '苍璃', shortEn: 'Auri' },
 ];
+
+function buildActiveSkillLookup(skills: ActiveSkillDef[] | undefined): Map<string, ActiveSkillDef> {
+  const map = new Map<string, ActiveSkillDef>();
+  for (const s of skills ?? []) {
+    map.set(s.id, s);
+    map.set(s.id.toLowerCase(), s);
+  }
+  return map;
+}
+
+function lookupActiveSkill(
+  map: Map<string, ActiveSkillDef>,
+  rawId: string
+): ActiveSkillDef | undefined {
+  const clean = rawId.replace(/^EPalWazaID::/i, '');
+  return map.get(clean) ?? map.get(clean.toLowerCase());
+}
+
+function dedupeSavePalsByInstance(pals: ParsedPalInstance[]): ParsedPalInstance[] {
+  const byId = new Map<string, ParsedPalInstance>();
+  for (let i = 0; i < pals.length; i++) {
+    const pal = pals[i];
+    const key = pal.instanceId ? pal.instanceId.toLowerCase() : `${pal.speciesId}:${i}`;
+    const existing = byId.get(key);
+    if (!existing || (existing.location.kind === 'global_storage' && pal.location.kind !== 'global_storage')) {
+      byId.set(key, pal);
+    }
+  }
+  return Array.from(byId.values());
+}
 
 const STOCK_ICON_FALLBACK: Record<string, string> = {
   money: './icons/items/T_itemicon_Material_Money.webp',
@@ -325,14 +360,15 @@ function drawProgressRow(
     ctx.drawImage(icon, x, y - 2, 18, 18);
   }
   const textX = icon ? x + 24 : x;
-  ctx.fillStyle = '#cbd5e1';
-  ctx.font = `600 13px ${FONT_STACK}`;
-  ctx.fillText(label, textX, y + 11);
-
   ctx.fillStyle = '#f8fafc';
   ctx.font = `600 12.5px ${FONT_STACK}`;
   const valW = ctx.measureText(valueText).width;
   ctx.fillText(valueText, x + w - valW, y + 11);
+
+  ctx.fillStyle = '#cbd5e1';
+  ctx.font = `600 13px ${FONT_STACK}`;
+  const maxLabelW = Math.max(40, x + w - textX - valW - 10);
+  drawEllipsisText(ctx, label, textX, y + 11, maxLabelW);
 
   const barY = y + 18;
   const barH = 6;
@@ -434,10 +470,10 @@ function buildRanchContext(opts: RanchPosterOptions): ComputedRanchContext {
   const isZh = lang === 'zh';
   const speciesMap = buildSpeciesLookup(gameData.species);
   const passiveMap = new Map(gameData.passives.map((p) => [p.id, p]));
-  const activeSkillMap = new Map((gameData.activeSkills ?? []).map((s) => [s.id, s]));
+  const activeSkillMap = buildActiveSkillLookup(gameData.activeSkills);
 
   const rawWorld = save.worldMeta.worldName.replace(/（Skeleton Demo）|\(Skeleton Demo\)/g, '').trim();
-  const rawPlayer = player.nickname.replace(/（Lv\.\d+）/g, '').trim();
+  const rawPlayer = formatPlayerNickname(player.nickname, lang).replace(/（Lv\.\d+）/g, '').trim();
   const worldTitle = hidePrivacy ? (isZh ? '隐秘帕洛斯世界' : 'Private Palpagos World') : rawWorld;
   const playerTitle = hidePrivacy ? (isZh ? '匿名旅人' : 'Anonymous Tamer') : rawPlayer;
   const rawGuild = guild?.guildName?.trim() ?? '';
@@ -482,7 +518,7 @@ function buildRanchContext(opts: RanchPosterOptions): ComputedRanchContext {
   const fastTravelDone = ftMarkers.filter((m) => m.guid && ftSet.has(m.guid.toUpperCase())).length;
 
   const guildCamps = guild
-    ? save.baseCamps.filter((b) => b.guildId === guild.guildId)
+    ? save.baseCamps.filter((b) => b.guildId.toLowerCase() === guild.guildId.toLowerCase())
     : save.baseCamps;
 
   const ownedBp = new Set<string>(player.ownedSchematicItemIds);
@@ -495,18 +531,19 @@ function buildRanchContext(opts: RanchPosterOptions): ComputedRanchContext {
 
   const labSummary = evaluateGuildLabResearch(guild);
 
-  // Pal asset counters
-  const totalPals = save.pals.length;
-  const fourStarCount = save.pals.filter((p) => p.condensationStar >= 4).length;
-  const perfectIvCount = save.pals.filter(
-    (p) => p.ivs.hp >= 100 && p.ivs.shot >= 100 && p.ivs.defense >= 100
+  // Pal asset counters (去重跨世界全局箱重复 instanceId，避免持宠/4★/满300被重复翻倍统计)
+  const uniquePals = dedupeSavePalsByInstance(save.pals);
+  const totalPals = uniquePals.length;
+  const fourStarCount = uniquePals.filter((p) => p.condensationStar >= 4).length;
+  const perfectIvCount = uniquePals.filter(
+    (p) => p.ivs.hp >= 100 && getPalAtkIv(p) >= 100 && p.ivs.defense >= 100
   ).length;
-  const alphaLuckyCount = save.pals.filter((p) => p.isBoss || p.isLucky).length;
+  const alphaLuckyCount = uniquePals.filter((p) => p.isBoss || p.isLucky).length;
   const globalBoxCount = save.pals.filter((p) => p.location.kind === 'global_storage').length;
 
   // Party & Hall of Fame
-  const partySelection = selectPartyOrFallback(save.pals, passiveMap, speciesMap);
-  const hallOfFame = selectHallOfFamePals(save.pals, passiveMap, speciesMap);
+  const partySelection = selectPartyOrFallback(uniquePals, passiveMap, speciesMap);
+  const hallOfFame = selectHallOfFamePals(uniquePals, passiveMap, speciesMap);
 
   // Base camp audits
   const workerMax = save.worldMeta.baseCampWorkerMaxNum ?? 15;
@@ -767,7 +804,7 @@ function drawMiniIvStrip(
 ) {
   const cells = [
     { label: isZh ? '血' : 'HP', val: pal.ivs.hp },
-    { label: isZh ? '攻' : 'ATK', val: pal.ivs.shot },
+    { label: isZh ? '攻' : 'ATK', val: getPalAtkIv(pal) },
     { label: isZh ? '防' : 'DEF', val: pal.ivs.defense },
   ];
   const gap = 8;
@@ -804,7 +841,7 @@ function drawSkillNameLine(
   activeSkillMap: Map<string, ActiveSkillDef>,
   isZh: boolean
 ) {
-  const sk = activeSkillMap.get(skillId);
+  const sk = lookupActiveSkill(activeSkillMap, skillId);
   const el = sk?.element && sk.element !== 'None' ? sk.element : 'Normal';
   const dotColor = ELEMENT_META[el as PalElementType]?.color ?? '#94a3b8';
 
@@ -1730,11 +1767,13 @@ function drawPortraitPoster(
 
     const gSym = pal.gender === 'Male' ? '♂' : pal.gender === 'Female' ? '♀' : '';
     const stars = formatCondensationStars(pal.condensationStar);
+    const lvTxt = `${gSym ? `${gSym} ` : ''}Lv.${pal.level}`;
     ctx.fillStyle = '#cbd5e1';
     ctx.font = `600 12.5px ${FONT_STACK}`;
-    ctx.fillText(`${gSym ? `${gSym} ` : ''}Lv.${pal.level}`, 122, ry + 54);
+    ctx.fillText(lvTxt, 122, ry + 54);
+    const lvW = ctx.measureText(lvTxt).width;
     ctx.fillStyle = '#fcd34d';
-    ctx.fillText(stars, 182, ry + 54);
+    ctx.fillText(stars, 122 + lvW + 8, ry + 54);
 
     // IV strip in center-left (x=312..498)
     drawMiniIvStrip(ctx, 310, ry + 26, 186, pal, isZh);
@@ -1834,10 +1873,12 @@ function drawPortraitPoster(
     } else {
       ctx.fillStyle = '#7dd3fc';
       ctx.font = `600 13px ${FONT_STACK}`;
-      ctx.fillText(
-        `IV ${pal.ivs.hp}/${pal.ivs.shot}/${pal.ivs.defense}  ·  ${formatPalLocationShort(pal, isZh)}`,
+      drawEllipsisText(
+        ctx,
+        `IV ${pal.ivs.hp}/${getPalAtkIv(pal)}/${pal.ivs.defense}  ·  ${formatPalLocationShort(pal, isZh)}`,
         ax + 16,
-        ay + 131
+        ay + 131,
+        aceW - 32
       );
     }
 
@@ -2001,7 +2042,7 @@ export async function renderSinglePalCard(opts: SinglePalCardOptions): Promise<{
   const isZh = lang === 'zh';
   const speciesMap = buildSpeciesLookup(gameData.species);
   const passiveMap = new Map(gameData.passives.map((p) => [p.id, p]));
-  const activeSkillMap = new Map((gameData.activeSkills ?? []).map((s) => [s.id, s]));
+  const activeSkillMap = buildActiveSkillLookup(gameData.activeSkills);
 
   const sp = speciesMap.get(pal.speciesId);
   const elColor = getPrimaryElementColor(sp);
@@ -2025,7 +2066,7 @@ export async function renderSinglePalCard(opts: SinglePalCardOptions): Promise<{
   for (const el of sp?.elements ?? []) preloadPaths.add(getElementIcon(el));
   for (const w of works) preloadPaths.add(getWorkIcon(w.work));
   for (const skId of pal.equippedActiveSkills.slice(0, 3)) {
-    const sk = activeSkillMap.get(skId);
+    const sk = lookupActiveSkill(activeSkillMap, skId);
     if (sk?.element && sk.element !== 'None') preloadPaths.add(getElementIcon(sk.element));
   }
   const imgs = new Map(
@@ -2175,13 +2216,17 @@ export async function renderSinglePalCard(opts: SinglePalCardOptions): Promise<{
   if (sp?.isNocturnal) specialTags.push({ text: isZh ? '🌙 原生夜行' : '🌙 Nocturnal', color: '#a78bfa' });
 
   if (specialTags.length > 0) {
+    const shownTags = specialTags.slice(0, 3);
     ctx.font = `600 11.5px ${FONT_STACK}`;
+    const maxPanelRight = 422;
     const totalW =
-      specialTags.reduce((s, t) => s + ctx.measureText(t.text).width + 16, 0) +
-      (specialTags.length - 1) * 6;
+      shownTags.reduce((s, t) => s + Math.min(130, ctx.measureText(t.text).width + 16), 0) +
+      (shownTags.length - 1) * 6;
     let tx = Math.max(48, 236 - totalW / 2);
-    for (const tag of specialTags.slice(0, 3)) {
-      const tw = ctx.measureText(tag.text).width + 16;
+    for (const tag of shownTags) {
+      const avail = maxPanelRight - tx;
+      if (avail < 36) break;
+      const tw = Math.min(avail, Math.min(130, ctx.measureText(tag.text).width + 16));
       drawRoundedRect(ctx, tx, nextY, tw, 22, 6);
       ctx.fillStyle = `${tag.color}20`;
       ctx.fill();
@@ -2189,7 +2234,7 @@ export async function renderSinglePalCard(opts: SinglePalCardOptions): Promise<{
       ctx.lineWidth = 1;
       ctx.stroke();
       ctx.fillStyle = tag.color;
-      ctx.fillText(tag.text, tx + 8, nextY + 15);
+      drawEllipsisText(ctx, tag.text, tx + 8, nextY + 15, tw - 16);
       tx += tw + 6;
     }
   }
@@ -2212,13 +2257,35 @@ export async function renderSinglePalCard(opts: SinglePalCardOptions): Promise<{
 
   let wx = 52;
   let wy = 550;
-  for (const w of works.slice(0, 6)) {
+  let rowIdx = 0;
+  const maxWorkRight = 422;
+  for (let wi = 0; wi < works.length; wi++) {
+    const w = works[wi];
     const label = `${getWorkLabel(w.work, lang)} ${w.level}`;
     ctx.font = `600 12.5px ${FONT_STACK}`;
     const chipW = 24 + ctx.measureText(label).width + 14;
-    if (wx + chipW > 422) {
-      wx = 52;
-      wy += 32;
+    const remainingAfter = works.length - wi - 1;
+    const reserveOverflow = rowIdx === 1 && remainingAfter > 0 ? 44 : 0;
+    if (wx > 52 && wx + chipW + reserveOverflow > maxWorkRight) {
+      if (rowIdx === 0) {
+        rowIdx = 1;
+        wx = 52;
+        wy += 32;
+      } else {
+        const overflowTxt = `+${works.length - wi}`;
+        const ovW = ctx.measureText(overflowTxt).width + 16;
+        if (wx + ovW <= maxWorkRight) {
+          drawRoundedRect(ctx, wx, wy, ovW, 26, 7);
+          ctx.fillStyle = 'rgba(45, 212, 191, 0.14)';
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(45, 212, 191, 0.36)';
+          ctx.lineWidth = 1;
+          ctx.stroke();
+          ctx.fillStyle = '#99f6e4';
+          ctx.fillText(overflowTxt, wx + 8, wy + 17);
+        }
+        break;
+      }
     }
     drawRoundedRect(ctx, wx, wy, chipW, 26, 7);
     ctx.fillStyle = 'rgba(148, 179, 174, 0.1)';
@@ -2240,7 +2307,8 @@ export async function renderSinglePalCard(opts: SinglePalCardOptions): Promise<{
   ctx.font = `700 16px ${FONT_STACK}`;
   ctx.fillText(isZh ? '个体值与种族面板' : 'Individual Values & Base Stats', 482, 58);
 
-  const ivSum = pal.ivs.hp + pal.ivs.shot + pal.ivs.defense;
+  const atkIv = getPalAtkIv(pal);
+  const ivSum = pal.ivs.hp + atkIv + pal.ivs.defense;
   const ivAvg = getPalAverageIv(pal);
   const { grade, color: gradeColor } = getPalIvGrade(pal);
 
@@ -2272,7 +2340,7 @@ export async function renderSinglePalCard(opts: SinglePalCardOptions): Promise<{
   // 3 wide IV progress bars (x=482..1002)
   const ivRows = [
     { label: isZh ? '生命 HP' : 'HP', val: pal.ivs.hp, base: sp?.baseHp },
-    { label: isZh ? '攻击 ATK' : 'Attack', val: pal.ivs.shot, base: sp?.baseAttack },
+    { label: isZh ? '攻击 ATK' : 'Attack', val: atkIv, base: sp?.baseAttack },
     { label: isZh ? '防御 DEF' : 'Defense', val: pal.ivs.defense, base: sp?.baseDefense },
   ];
   ivRows.forEach((row, idx) => {
@@ -2421,7 +2489,7 @@ export async function renderSinglePalCard(opts: SinglePalCardOptions): Promise<{
       continue;
     }
 
-    const sk = activeSkillMap.get(skId);
+    const sk = lookupActiveSkill(activeSkillMap, skId);
     const el = sk?.element && sk.element !== 'None' ? sk.element : 'Normal';
     const eImg = imgs.get(getElementIcon(el as PalElementType)) ?? null;
     if (eImg) ctx.drawImage(eImg, sx + 12, sy + 14, 18, 18);
@@ -2465,7 +2533,7 @@ export async function renderSinglePalCard(opts: SinglePalCardOptions): Promise<{
 
   ctx.fillStyle = '#fcd34d';
   ctx.font = `700 13.5px ${FONT_STACK}`;
-  ctx.fillText(`${isZh ? '伙伴技能' : 'Partner Skill'} · ${pSkillName}`, 496, 574);
+  drawEllipsisText(ctx, `${isZh ? '伙伴技能' : 'Partner Skill'} · ${pSkillName}`, 496, 574, 636);
 
   ctx.fillStyle = '#94a3b8';
   ctx.font = `500 12px ${FONT_STACK}`;
@@ -2479,19 +2547,18 @@ export async function renderSinglePalCard(opts: SinglePalCardOptions): Promise<{
 
   // ================= FOOTER (y=642..664) =================
   const rawWorld = save.worldMeta.worldName.replace(/（Skeleton Demo）|\(Skeleton Demo\)/g, '').trim();
-  const rawPlayer = player.nickname.replace(/（Lv\.\d+）/g, '').trim();
+  const rawPlayer = formatPlayerNickname(player.nickname, lang).replace(/（Lv\.\d+）/g, '').trim();
   const ownerLine = hidePrivacy
     ? isZh
       ? `隐秘世界 · Lv.${player.level} 匿名旅人`
       : `Private World · Lv.${player.level} Anonymous`
     : `${rawWorld} · Lv.${player.level} ${rawPlayer}`;
-  ctx.fillStyle = '#64748b';
-  ctx.font = `500 13px ${FONT_STACK}`;
-  ctx.fillText(ownerLine, 34, 656);
-
   const ver = opts.appVersion ?? '1.0.0';
   const rightFoot = `${isZh ? '帕洛斯图志 · Palpagos Atlas' : 'Palpagos Atlas'} v${ver} · ${formatDateToday()}`;
+  ctx.fillStyle = '#64748b';
+  ctx.font = `500 13px ${FONT_STACK}`;
   const rfw = ctx.measureText(rightFoot).width;
+  drawEllipsisText(ctx, ownerLine, 34, 656, Math.max(120, W - 84 - rfw));
   ctx.fillText(rightFoot, W - 34 - rfw, 656);
 
   const dataUrl = canvas.toDataURL('image/png');

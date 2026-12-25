@@ -398,6 +398,23 @@ test('local-bridge-client: 离线静默探测、ETag 304 与指纹变化热更�
         true,
         '托盘切换目录导致旧 worldId 返回 404 时应触发 onWorldsChanged 自动同步'
       );
+
+      // v1.0.8 回归：stop() 必须清空 lastFingerprint，重启后即使磁盘指纹未变也要重新同步回本机存档；
+      // syncFingerprint() 同步当前已知指纹后则应跳过冗余 /api/save 拉取
+      watcher.stop();
+      watcher.setWorldId('w_mock1');
+      const updatesBeforeRestart = updates.length;
+      watcher.start();
+      assert.equal(
+        await waitForCondition(() => updates.length > updatesBeforeRestart),
+        true,
+        'stop() 后重新 start() 应清空旧指纹并重新推送本机存档'
+      );
+      const fetchesAfterRestart = saveFetchCount;
+      watcher.syncFingerprint('w_mock1', currentFp);
+      const changedAfterSync = await watcher.pollNow();
+      assert.equal(changedAfterSync, false, 'syncFingerprint 同步当前指纹后不应重复拉取 /api/save');
+      assert.equal(saveFetchCount, fetchesAfterRestart);
     } finally {
       watcher.stop();
     }

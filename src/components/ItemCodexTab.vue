@@ -22,7 +22,7 @@ import type {
   ItemEncyclopediaCategory,
   MerchantSourceType,
 } from '@/contracts/encyclopedia';
-import type { GameDataBundle, PalSpecies } from '@/contracts/game-data';
+import type { PalSpecies } from '@/contracts/game-data';
 import type { GuildSummary, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
 import type { SpeciesLookup } from '@/workers/base-audit.core';
 import { buildInventoryCountsMap, formatCompactStock } from '@/utils/save-inventory';
@@ -36,7 +36,6 @@ const props = defineProps<{
   save?: ParsedSaveContract;
   player?: PlayerProgressSummary;
   guild?: GuildSummary;
-  gameData: GameDataBundle;
   speciesMap: SpeciesLookup;
   initialItemId?: string;
   navigationTick?: number;
@@ -119,10 +118,11 @@ function formatBuffEffect(type: string, value: number): string {
     ExplosionResist: { zh: '抗爆炸伤害', en: 'Explosion Resist', suffix: '%' },
   };
   const m = map[type];
-  if (!m) return `${type} +${value}`;
+  const sign = value > 0 ? '+' : '';
+  if (!m) return `${type} ${sign}${value}`;
   const label = isZh.value ? m.zh : m.en;
   if (type === 'FullStomachKeep' || type === 'LeanBackAndKnockbackInvalid') return label;
-  return `${label} +${value}${m.suffix ?? ''}`;
+  return `${label} ${sign}${value}${m.suffix ?? ''}`;
 }
 
 function formatDuration(sec?: number): string {
@@ -144,9 +144,20 @@ const itemMap = computed(() => {
   const m = new Map<string, ItemCodexEntry>();
   for (const it of props.extra?.items ?? []) {
     m.set(it.id, it);
+    m.set(it.id.toLowerCase(), it);
   }
   return m;
 });
+
+watch(
+  () => inventoryIndex.value.hasAnyInventory,
+  (hasInv) => {
+    if (!hasInv) {
+      if (quickFilter.value === 'in_save') quickFilter.value = 'all';
+      if (sortBy.value === 'stock_desc') sortBy.value = 'default';
+    }
+  }
+);
 
 // 反向索引：每个物品由哪些帕鲁正常/解体掉落、特殊掉落、牧场产出、以及被哪些配方用作原料
 interface PalDropSource {
@@ -261,8 +272,12 @@ const filteredItems = computed(() => {
   });
 });
 
+let focusingItem = false;
+
 watch([search, categoryFilter, quickFilter, sortBy], () => {
-  page.value = 1;
+  if (!focusingItem) {
+    page.value = 1;
+  }
 });
 
 watch(
@@ -281,19 +296,26 @@ watch(
 
 function focusItemById(itemId: string) {
   if (!itemId) return;
-  const hit = itemMap.value.get(itemId);
+  const hit = itemMap.value.get(itemId) ?? itemMap.value.get(itemId.toLowerCase());
   if (!hit) return;
-  // 清空会藏掉目标物品的筛选条件，确保一眼定位
-  if (categoryFilter.value !== 'all' && hit.category !== categoryFilter.value) {
-    categoryFilter.value = 'all';
-  }
-  if (quickFilter.value !== 'all') quickFilter.value = 'all';
-  if (search.value.trim()) search.value = '';
-  focusedItemId.value = hit.id;
-  showSpecialSources.value = false;
-  const idx = filteredItems.value.findIndex((x) => x.id === hit.id);
-  if (idx >= 0) {
-    page.value = Math.floor(idx / PAGE_SIZE) + 1;
+  focusingItem = true;
+  try {
+    // 清空会藏掉目标物品的筛选条件，确保一眼定位
+    if (categoryFilter.value !== 'all' && hit.category !== categoryFilter.value) {
+      categoryFilter.value = 'all';
+    }
+    if (quickFilter.value !== 'all') quickFilter.value = 'all';
+    if (search.value.trim()) search.value = '';
+    focusedItemId.value = hit.id;
+    showSpecialSources.value = false;
+    const idx = filteredItems.value.findIndex((x) => x.id === hit.id);
+    if (idx >= 0) {
+      page.value = Math.floor(idx / PAGE_SIZE) + 1;
+    }
+  } finally {
+    queueMicrotask(() => {
+      focusingItem = false;
+    });
   }
 }
 
@@ -554,8 +576,8 @@ function resetFilters() {
                     }}
                   </span>
                 </div>
-                <div class="wb-muted" style="font-size: 11.5px; margin-top: 2px;">
-                  {{ isZh ? focusedItem.nameEn : focusedItem.nameZh }}
+                <div v-if="isZh && focusedItem.nameEn" class="wb-muted" style="font-size: 11.5px; margin-top: 2px;">
+                  {{ focusedItem.nameEn }}
                 </div>
                 <div class="wb-muted tabular-nums" style="display: flex; gap: 10px; flex-wrap: wrap; font-size: 12px; margin-top: 6px;">
                   <span>{{ isZh ? '售价' : 'Price' }} <b style="color: #fcd34d;">{{ focusedItem.price.toLocaleString() }}</b> G</span>
@@ -687,7 +709,7 @@ function resetFilters() {
                   v-for="sp in focusedRanchPals"
                   :key="sp.id"
                   type="button"
-                  class="wb-drop-pal-chip"
+                  class="wb-item-drop-pal-chip"
                   @click="emit('open-pal', sp.id)"
                 >
                   <PalAvatar :species="sp" :species-id="sp.id" :size="24" :lang="lang" />

@@ -656,6 +656,14 @@ export class LocalBridgeWatcher {
     }
   }
 
+  /** 手动刷新或外部切目录后同步当前已知世界与指纹，避免下次轮询重复拉取同一份存档。 */
+  syncFingerprint(worldId: string | undefined, fingerprint: string): void {
+    if (worldId) {
+      this.worldId = worldId;
+    }
+    this.lastFingerprint = fingerprint;
+  }
+
   async pollNow(): Promise<boolean> {
     if (!this.running || this.inFlight) return false;
     this.inFlight = true;
@@ -726,6 +734,8 @@ export class LocalBridgeWatcher {
   stop(): void {
     this.running = false;
     this.pendingRepoll = false;
+    // 清空上次指纹，确保用户暂停跟进（或切到示范档/拖档）后再恢复实时跟进时必定重新拉取磁盘存档
+    this.lastFingerprint = '';
     this.seq++;
     if (this.timer) {
       clearInterval(this.timer);

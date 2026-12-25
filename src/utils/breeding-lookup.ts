@@ -34,6 +34,8 @@ export interface SingleParentOffspringRow {
   partner: PalSpecies;
   child: PalSpecies;
   isUnique: boolean;
+  parentAGender?: 'Male' | 'Female';
+  parentBGender?: 'Male' | 'Female';
   partnerOwnedCount: number;
   childOwnedCount: number;
   hasEndgamePartner: boolean;
@@ -247,7 +249,15 @@ export function findAllParentPairsForTarget(
     seen.add(key);
     const ownedA = getOwned(first.id);
     const ownedB = getOwned(second.id);
-    const score = ((ownedA > 0 ? 1 : 0) + (ownedB > 0 ? 1 : 0)) as 0 | 1 | 2;
+    const score = (
+      first.id === second.id
+        ? ownedA >= 2
+          ? 2
+          : ownedA >= 1
+            ? 1
+            : 0
+        : (ownedA > 0 ? 1 : 0) + (ownedB > 0 ? 1 : 0)
+    ) as 0 | 1 | 2;
     rows.push({
       a: first,
       b: second,
@@ -303,16 +313,22 @@ export function findAllOffspringForParent(
   for (const partner of index.allBreedableParents) {
     const pred = predictBreedingChild(a.id, partner.id, index);
     if (!pred.child) continue;
-    const children = pred.genderSpecificOutcomes?.length
-      ? pred.genderSpecificOutcomes.map((g) => g.child)
-      : [pred.child];
-    for (const ch of children) {
+    const outcomes: Array<{
+      child: PalSpecies;
+      parentAGender?: 'Male' | 'Female';
+      parentBGender?: 'Male' | 'Female';
+    }> = pred.genderSpecificOutcomes?.length
+      ? pred.genderSpecificOutcomes
+      : [{ child: pred.child }];
+    for (const out of outcomes) {
       rows.push({
         partner,
-        child: ch,
+        child: out.child,
         isUnique: pred.isUnique,
+        parentAGender: out.parentAGender,
+        parentBGender: out.parentBGender,
         partnerOwnedCount: getOwned(partner.id),
-        childOwnedCount: getOwned(ch.id),
+        childOwnedCount: getOwned(out.child.id),
         hasEndgamePartner: isEndgameOrRareSpecies(partner),
       });
     }

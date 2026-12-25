@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { NButton, NModal, NTag } from 'naive-ui';
+import { NButton, NEmpty, NModal, NSpin, NTag } from 'naive-ui';
 import {
   ArrowLeft,
   Coins,
@@ -49,6 +49,7 @@ const emit = defineEmits<{
 
 const isZh = computed(() => props.lang === 'zh');
 const extraData = ref<EncyclopediaExtraBundle | null>(getCachedEncyclopediaExtra());
+const extraLoading = ref(false);
 const showSpecialSources = ref(false);
 
 const speciesMap = computed(() => buildSpeciesLookup(props.gameData.species));
@@ -154,7 +155,12 @@ watch(
     if (!open) return;
     showSpecialSources.value = false;
     if (!extraData.value) {
-      extraData.value = await loadEncyclopediaExtra();
+      extraLoading.value = true;
+      try {
+        extraData.value = await loadEncyclopediaExtra();
+      } finally {
+        extraLoading.value = false;
+      }
     }
   },
   { immediate: true }
@@ -210,16 +216,16 @@ function conditionLabel(cond?: string): string {
 
 <template>
   <n-modal
-    v-if="show && Boolean(item)"
-    :show="show && Boolean(item)"
+    v-if="show"
+    :show="show"
     preset="card"
     transform-origin="center"
     :bordered="false"
     style="width: min(720px, 95vw); background: #0d1518; border: 1px solid rgba(148,179,174,0.25);"
     @update:show="(v) => { if (!v) emit('close'); }"
   >
-    <template v-if="item" #header>
-      <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+    <template #header>
+      <div v-if="item" style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
         <n-button
           v-if="canStepBack"
           size="tiny"
@@ -259,12 +265,19 @@ function conditionLabel(cond?: string): string {
             </span>
           </div>
           <div class="wb-muted tabular-nums" style="font-size: 11.5px; margin-top: 2px;">
-            {{ isZh ? item.nameEn : item.nameZh }} ·
+            <template v-if="isZh">{{ item.nameEn }} · </template>
             {{ isZh ? '售价' : 'Price' }} {{ item.price.toLocaleString() }} G ·
             {{ isZh ? '负重' : 'Wt' }} {{ item.weight }} ·
             {{ isZh ? '堆叠' : 'Stack' }} {{ item.stack }}
           </div>
         </div>
+      </div>
+      <div v-else style="display: flex; align-items: center; gap: 8px;">
+        <n-button v-if="canStepBack" size="tiny" secondary @click="emit('step-back')">
+          <template #icon><ArrowLeft :size="12" /></template>
+          {{ backLabel || (isZh ? '返回上一项' : 'Back') }}
+        </n-button>
+        <strong style="font-size: 15px; color: #f8fafc;">{{ isZh ? '物品快速预览' : 'Item Quick Preview' }}</strong>
       </div>
     </template>
 
@@ -394,7 +407,7 @@ function conditionLabel(cond?: string): string {
             v-for="sp in itemReverse.ranchPals"
             :key="sp.id"
             type="button"
-            class="wb-drop-pal-chip"
+            class="wb-item-drop-pal-chip"
             @click="emit('open-pal', sp.id)"
           >
             <PalAvatar :species="sp" :species-id="sp.id" :size="24" :lang="lang" />
@@ -496,6 +509,25 @@ function conditionLabel(cond?: string): string {
           {{ isZh ? '在物品图鉴完整打开' : 'Open in Item Codex' }}
         </n-button>
       </div>
+    </div>
+    <div v-else-if="extraLoading" style="padding: 36px 12px; display: flex; flex-direction: column; align-items: center; gap: 10px;">
+      <n-spin size="medium" />
+      <span class="wb-muted" style="font-size: 12px;">{{ isZh ? '正在载入 1.1 物品与配方数据…' : 'Loading 1.1 item & recipe data…' }}</span>
+    </div>
+    <div v-else style="padding: 24px 12px;">
+      <n-empty
+        :description="
+          isZh
+            ? `未在 1.1 物品库中找到「${itemId ?? cachedItemId ?? '?'}」（可能为 Mod 物品或隐藏条目）。`
+            : `Item '${itemId ?? cachedItemId ?? '?'}' not found in vanilla 1.1 catalog.`
+        "
+      >
+        <template #extra>
+          <n-button size="small" secondary @click="emit('close')">
+            {{ isZh ? '关闭预览' : 'Close' }}
+          </n-button>
+        </template>
+      </n-empty>
     </div>
   </n-modal>
 </template>

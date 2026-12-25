@@ -1178,8 +1178,10 @@ fn parse_level_sav(
                                             if !object_id.is_empty()
                                                 && !is_structural_or_noise_object(&object_id)
                                             {
-                                                let (px, py) =
-                                                    ue_to_pixel(model.world_x, model.world_y);
+                                                let (px, py) = base_camp_ue_to_pixel(
+                                                    model.world_x,
+                                                    model.world_y,
+                                                );
                                                 agg.facilities.push(BasePlacedObject {
                                                     instance_id: model.instance_id,
                                                     object_id,

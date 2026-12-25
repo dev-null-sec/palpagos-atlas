@@ -31,7 +31,20 @@ const isModSpecies = computed(
   () => !props.species && Boolean(props.speciesId) && !isKnownSpecialEntity(props.speciesId)
 );
 
-const fallbackText = computed(() => formatSpeciesAvatarFallback(props.species, props.speciesId));
+const fallbackText = computed(() =>
+  formatSpeciesAvatarFallback(props.species, props.speciesId, props.lang)
+);
+const fallbackTitle = computed(() => {
+  if (isModSpecies.value) {
+    return props.lang === 'zh'
+      ? `非原版 Mod 物种：${props.speciesId}`
+      : `Custom Mod species: ${props.speciesId}`;
+  }
+  if (props.species) {
+    return props.lang === 'zh' ? props.species.nameZh : props.species.nameEn;
+  }
+  return props.speciesId;
+});
 </script>
 
 <template>
@@ -49,7 +62,7 @@ const fallbackText = computed(() => formatSpeciesAvatarFallback(props.species, p
     />
     <div
       v-else
-      :title="isModSpecies ? (lang === 'zh' ? `非原版 Mod 物种：${speciesId}` : `Custom Mod species: ${speciesId}`) : speciesId"
+      :title="fallbackTitle"
       style="width: 100%; height: 100%; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 700;"
       :style="
         isModSpecies

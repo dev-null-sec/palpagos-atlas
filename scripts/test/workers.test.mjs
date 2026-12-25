@@ -26,10 +26,13 @@ import {
 } from '../../src/utils/poster-scoring.ts';
 import {
   localizeBaseAuditEn,
+  localizeBreedingNoteEn,
   localizeCheckTagEn,
   localizeEndgameVerdictEn,
   localizePhaseMatchEn,
+  localizeSaveHealthAlertEn,
 } from '../../src/i18n/engine-en.ts';
+import { formatPlayerNickname } from '../../src/utils/display-names.ts';
 import { TEAM_PRESETS } from '../../src/data/team-presets.ts';
 import { BREEDING_PRESETS } from '../../src/data/breeding-presets.ts';
 import { ACTIVE_SKILL_META, TRAP_SKILL_LIST } from '../../src/data/skill-meta.ts';
@@ -1670,4 +1673,352 @@ test('1.1 配队与【霸】Boss 双轨备战审计：10 套配队合法性、�
   for (const b of stage6.bosses) {
     assert.ok(GUIDE_STAGE_EN.post_2.bosses[b.id], `GUIDE_STAGE_EN.post_2 缺少 ${b.id}`);
   }
+});
+
+test('v1.0.8 全量捉虫回归：多代配种同性别翻盘、单人+全局箱隔离、农田/采矿/牧场产出、替补择优与全量 EN 零漏翻', () => {
+  const cjkRe = /[\u3400-\u9fff\uf900-\ufaff]/;
+
+  // 1. 配种求解器：2 代性别翻盘 4/4 方案在 maxGenerations=2/3/4 下全部稳定命中最优解，不得在 3/4 代因激进剪枝丢失
+  const genderFlipOwned = [
+    makePal({
+      instanceId: 'ANU_M1',
+      speciesId: 'Anubis',
+      gender: 'Male',
+      passiveIds: ['Legend', 'PAL_ALLAttack_up3'],
+    }),
+    makePal({
+      instanceId: 'ANU_M2',
+      speciesId: 'Anubis',
+      gender: 'Male',
+      passiveIds: ['Deffence_up3', 'CoolTimeReduction_Up_1'],
+    }),
+    makePal({
+      instanceId: 'ANU_F_BLANK',
+      speciesId: 'Anubis',
+      gender: 'Female',
+      passiveIds: [],
+    }),
+  ];
+  const req4 = ['Legend', 'PAL_ALLAttack_up3', 'Deffence_up3', 'CoolTimeReduction_Up_1'];
+  for (const maxGen of [2, 3, 4]) {
+    const res = solveBreedingCore({
+      targetSpeciesId: 'Anubis',
+      requiredPassiveIds: req4,
+      inventoryOnly: true,
+      maxGenerations: maxGen,
+      prioritizeHighIv: false,
+      ownedPals: genderFlipOwned,
+      speciesList: gameData.species,
+      uniqueCombos: gameData.uniqueCombos,
+    });
+    assert.ok(res.routes.length > 0, `maxGen=${maxGen} 应找到 2 代性别翻盘 4/4 路线`);
+    assertRouteLegality(res.routes[0], 'Anubis');
+    const finalNode = res.routes[0].nodes.find((n) => n.generation === res.routes[0].totalGenerations);
+    assert.ok(finalNode);
+    for (const pid of req4) {
+      assert.ok(
+        finalNode.expectedPassives.includes(pid),
+        `maxGen=${maxGen} 应凑齐全部 4 词条（缺 ${pid}），实际=${JSON.stringify(finalNode.expectedPassives)}`
+      );
+    }
+    assert.equal(res.routes[0].totalGenerations, 2, `maxGen=${maxGen} 应优先输出 2 代最短性别翻盘解`);
+  }
+
+  // 2. 单人存档混入跨世界全局箱外源 UID 帕鲁时，不得误判多人 Fail-Closed 而清空本世界据点
+  const soloWithGlobalCrossWorld = {
+    schemaVersion: 2,
+    worldMeta: {
+      worldName: 'SoloWithGlobalBox',
+      inGameDay: 50,
+      hostPlayerLevel: 65,
+      compression: 'PlM1_Oodle',
+      uncompressedBytes: 2048,
+      parseDurationMs: 10,
+      loadedParts: { hasLevelSav: true, hasPlayerSav: true, hasGlobalPalStorage: true, hasWorldOptionSav: true },
+    },
+    guilds: [
+      {
+        guildId: 'SOLO_G1',
+        guildName: 'Solo Guild',
+        adminPlayerUid: 'SOLO_P1',
+        memberPlayerUids: ['SOLO_P1'],
+        baseCampIds: ['SOLO_CAMP_1'],
+      },
+    ],
+    players: [
+      {
+        playerUid: 'SOLO_P1',
+        nickname: 'SoloHost',
+        level: 65,
+        guildId: undefined, // 模拟部分存档 Player.sav 未写回 guildId，仅靠单人分支识别
+        technologyPoints: 0,
+        ancientTechnologyPoints: 0,
+        unlockedRecipes: [],
+        relicPossessNum: 0,
+        obtainedRelicGuids: [],
+        unlockedFastTravelGuids: [],
+        obtainedNoteIds: [],
+        defeatedBossIds: [],
+        questProgress: {},
+        palCaptureCounts: {},
+        ownedSchematicItemIds: [],
+      },
+    ],
+    defaultPlayerUid: 'SOLO_P1',
+    pals: [
+      makePal({ instanceId: 'LOCAL_PAL', speciesId: 'Anubis', ownerPlayerUid: 'SOLO_P1', guildId: 'SOLO_G1', location: { kind: 'base', baseCampId: 'SOLO_CAMP_1' } }),
+      makePal({ instanceId: 'FOREIGN_GLOBAL', speciesId: 'JetDragon', ownerPlayerUid: 'OTHER_WORLD_UID', guildId: 'OTHER_WORLD_GUILD', location: { kind: 'global_storage', boxPage: 1, boxSlot: 1 } }),
+    ],
+    baseCamps: [
+      {
+        baseCampId: 'SOLO_CAMP_1',
+        guildId: 'SOLO_G1',
+        name: 'Solo Main Base',
+        level: 20,
+        pixelX: 500,
+        pixelY: 500,
+        gameX: 0,
+        gameY: 0,
+        workerPalIds: ['LOCAL_PAL'],
+        facilities: [],
+        storedSchematicItemIds: [],
+        palBedCount: 5,
+        hotSpringCount: 1,
+        foodBoxCount: 1,
+      },
+    ],
+    health: { dynamicDroppedItemCount: 0, totalCharacterCount: 2, orphanPalCount: 0, mapObjectCount: 0, alerts: [] },
+    warnings: [],
+  };
+  const scopedSolo = scopeSaveForPlayer(soloWithGlobalCrossWorld, 'SOLO_P1', true);
+  assert.equal(scopedSolo.baseCamps.length, 1, '单人档含跨世界全局箱帕鲁不得误触发多人 Fail-Closed 丢失据点');
+  assert.equal(scopedSolo.pals.length, 2, '单人档应完整保留本世界与全局箱帕鲁');
+
+  // 3. 据点体检：农田缺浇水/采集进入 workBreakdown 与扣分；Lv.8 采矿 > Lv.5 采矿（不再 1.6 封顶）；牧场产出随有效等级缩放
+  const farmOnlySeeding = auditBaseCampCore({
+    baseCamp: {
+      baseCampId: 'B_FARM',
+      name: '农田缺水采测试',
+      guildId: 'G1',
+      level: 20,
+      pixelX: 500,
+      pixelY: 500,
+      gameX: 0,
+      gameY: 0,
+      workerPalIds: ['SEEDER_ONLY'],
+      facilities: [{ instanceId: 'FM1', objectId: 'FarmBlockV2_Berries', isBuilt: true }],
+      storedSchematicItemIds: [],
+      palBedCount: 2,
+      hotSpringCount: 1,
+      foodBoxCount: 1,
+    },
+    focus: 'balanced',
+    candidatePals: [makePal({ instanceId: 'SEEDER_ONLY', speciesId: 'LilyQueen', level: 50, condensationStar: 0 })],
+    lockedOtherBasePalIds: [],
+    gameData,
+  });
+  const farmWaterRow = farmOnlySeeding.workBreakdown.find((w) => w.workType === 'Watering');
+  assert.ok(farmWaterRow && farmWaterRow.status === 'missing', '农田缺少浇水工种必须在 workBreakdown 标记 missing');
+  assert.ok(
+    farmOnlySeeding.scoreBreakdown.some((d) => d.reasonZh.includes('浇水')),
+    '农田缺少浇水必须进入扣分账单'
+  );
+
+  const makeMineAudit = (star, labMiningIds = []) =>
+    auditBaseCampCore({
+      baseCamp: {
+        baseCampId: 'B_MINE_SCALE',
+        name: '采矿缩放测试',
+        guildId: 'G1',
+        level: 20,
+        pixelX: 500,
+        pixelY: 500,
+        gameX: 0,
+        gameY: 0,
+        workerPalIds: ['MINER_1'],
+        facilities: [{ instanceId: 'CP1', objectId: 'CopperPit_2', isBuilt: true }],
+        storedSchematicItemIds: [],
+        palBedCount: 4,
+        hotSpringCount: 1,
+        foodBoxCount: 1,
+      },
+      guild: labMiningIds.length
+        ? { guildId: 'G1', guildName: 'G1', adminPlayerUid: 'P1', memberPlayerUids: ['P1'], baseCampIds: ['B_MINE_SCALE'], labResearchCompletedIds: labMiningIds }
+        : undefined,
+      focus: 'balanced',
+      candidatePals: [
+        makePal({
+          instanceId: 'MINER_1',
+          speciesId: 'BlackMetalDragon',
+          level: 80,
+          condensationStar: star,
+          workSuitabilityRanks: star === 4 ? { Mining: 4 } : undefined,
+        }),
+      ],
+      lockedOtherBasePalIds: [],
+      gameData,
+    });
+  const mineLv5 = makeMineAudit(0).productionEstimates?.find((e) => e.key === 'mine_copper')?.estimatedPerHour ?? 0;
+  const mineLv8Lab = makeMineAudit(4, ['Mining1', 'Mining1_2', 'Mining1_3']).productionEstimates?.find((e) => e.key === 'mine_copper')?.estimatedPerHour ?? 0;
+  assert.ok(mineLv8Lab > mineLv5, `高阶采矿 + 研究所产能 (${mineLv8Lab}) 应严格高于 Lv.5 基础 (${mineLv5})，不得被 1.6 上限截断`);
+
+  const makeRanchAudit = (star) =>
+    auditBaseCampCore({
+      baseCamp: {
+        baseCampId: 'B_RANCH_SCALE',
+        name: '牧场缩放测试',
+        guildId: 'G1',
+        level: 20,
+        pixelX: 500,
+        pixelY: 500,
+        gameX: 0,
+        gameY: 0,
+        workerPalIds: ['CHICK_1'],
+        facilities: [{ instanceId: 'MF1', objectId: 'MonsterFarm', isBuilt: true }],
+        storedSchematicItemIds: [],
+        palBedCount: 2,
+        hotSpringCount: 1,
+        foodBoxCount: 1,
+      },
+      focus: 'balanced',
+      candidatePals: [makePal({ instanceId: 'CHICK_1', speciesId: 'ChickenPal', level: 50, condensationStar: star })],
+      lockedOtherBasePalIds: [],
+      gameData,
+    });
+  const ranch0 = makeRanchAudit(0).productionEstimates?.find((e) => e.key === 'ranch_food')?.estimatedPerHour ?? 0;
+  const ranch4 = makeRanchAudit(4).productionEstimates?.find((e) => e.key === 'ranch_food')?.estimatedPerHour ?? 0;
+  assert.ok(ranch4 > ranch0, `4★ 满浓牧场帕鲁产出 (${ranch4}) 应严格高于 0★ (${ranch0})`);
+
+  // 4. 终局备战审计：满配替补物种 (altSpeciesIds) 击败低练主推物种并标注 matchedViaAlt；未觉醒 / 0-IV 主C 不得误判 ready
+  const zoeBoss = ENDGAME_BOSS_CATALOG.find((b) => b.id === 'tower_hard_zoe');
+  assert.ok(zoeBoss);
+  const weakPrimary = makePal({
+    instanceId: 'WEAK_TURTLE',
+    speciesId: 'TentacleTurtle_Ground',
+    level: 25,
+    condensationStar: 0,
+    passiveIds: [],
+  });
+  const maxedAlt = makePal({
+    instanceId: 'MAXED_SHIELD',
+    speciesId: 'WhiteShieldDragon',
+    level: 65,
+    condensationStar: 4,
+    passiveIds: ['TrainerATK_UP_1', 'TrainerDEF_UP_1', 'ReloadSpeedUp_Passive', 'MutationPal_Mutant'],
+  });
+  const zoeAudit = auditEndgameBoss(zoeBoss, 'normal', [weakPrimary, maxedAlt], gameData);
+  assert.equal(zoeAudit.mode, 'party');
+  const zoeComp = zoeAudit.comps.find((c) => c.comp.id === 'comp_zoe_norm_earth');
+  const altSlot = zoeComp?.slots.find((s) => s.slot.speciesId === 'TentacleTurtle_Ground');
+  assert.ok(altSlot, '应找到带替补的槽位');
+  assert.equal(altSlot.matchedPal?.instanceId, 'MAXED_SHIELD', '满配替补应击败低练主推物种');
+  assert.equal(altSlot.matchedViaAlt, true, '替补胜出时应标记 matchedViaAlt=true');
+
+  const wtdBoss = ENDGAME_BOSS_CATALOG.find((b) => b.id === 'endgame_world_tree_dragon');
+  assert.ok(wtdBoss);
+  const zeroIvUnawakenedCarry = makePal({
+    instanceId: 'ZERO_IV_CARRY',
+    speciesId: 'WorldTreeDragon',
+    level: 80,
+    condensationStar: 4,
+    awakeningTier: 0,
+    ivs: { hp: 0, shot: 0, melee: 0, defense: 0 },
+    passiveIds: ['WorldTreeDragon', 'PAL_ALLAttack_up3', 'Legend', 'Deffence_up3'],
+    equippedActiveSkills: ['Unique_WorldTreeDragon_PaldiumCannon', 'Apocalypse', 'SandTwister'],
+  });
+  const hardCarryAudit = auditEndgameBoss(wtdBoss, 'hard', [zeroIvUnawakenedCarry], gameData);
+  assert.equal(hardCarryAudit.mode, 'party');
+  const carrySlots = hardCarryAudit.comps.flatMap((c) => c.slots).filter((s) => s.matchedPal?.instanceId === 'ZERO_IV_CARRY');
+  assert.ok(carrySlots.length > 0);
+  for (const s of carrySlots) {
+    assert.equal(s.ready, false, '未觉醒且 0-IV 的主 C 面对高难枯星龙绝不得误判 ready');
+  }
+
+  // 5. EN 全量零中文残留回归（含全部 117 设施名、陷阱技、突变标签、配种提示、存档健康提示与无玩家占位名）
+  const activeSkillZhToEn = new Map(gameData.activeSkills.filter((s) => s.nameZh && s.nameEn).map((s) => [s.nameZh, s.nameEn]));
+  const speciesZhToEn = new Map(gameData.species.filter((s) => s.nameZh && s.nameEn).map((s) => [s.nameZh, s.nameEn]));
+  const facilityZhToEn = new Map(gameData.facilities.filter((f) => f.nameZh && f.nameEn).map((f) => [f.nameZh, f.nameEn]));
+
+  for (const tag of [
+    '含陷阱技（闪电伏特、地狱火，建议换果实）',
+    '含陷阱技（超自爆、帕鲁光束）',
+    '缺克制输出（推荐 龙/火 或吃 T0 果实）',
+    '突变·极寒',
+    '已突变',
+  ]) {
+    const en = localizeCheckTagEn(tag, activeSkillZhToEn);
+    assert.equal(cjkRe.test(en), false, `localizeCheckTagEn leaked CJK: "${tag}" -> "${en}"`);
+  }
+  assert.ok(localizeCheckTagEn('含陷阱技（闪电伏特）', activeSkillZhToEn).includes('Lightning Bolt'));
+
+  const allFacEnAudit = localizeBaseAuditEn(
+    {
+      ...farmOnlySeeding,
+      workBreakdown: [
+        {
+          workType: 'Cooling',
+          requiredMinLevel: 1,
+          demandSlots: 2,
+          currentMaxLevel: 0,
+          currentTotalScore: 0,
+          nightCoverageRatio: 0,
+          status: 'missing',
+          demandFacilityNames: gameData.facilities.map((f) => f.nameZh),
+          topIdleCandidates: [],
+        },
+      ],
+      alerts: [
+        {
+          severity: 'warn',
+          title: '1 项工种红灯空缺',
+          detail: '设施需求无人覆盖：冷冻粉碎机、制图桌。',
+        },
+      ],
+    },
+    speciesZhToEn,
+    facilityZhToEn
+  );
+  for (const name of allFacEnAudit.workBreakdown[0].demandFacilityNames ?? []) {
+    assert.equal(cjkRe.test(name), false, `EN facility name leaked CJK: ${name}`);
+  }
+  assert.equal(cjkRe.test(allFacEnAudit.alerts[0].detail), false, `EN base alert leaked CJK: ${allFacEnAudit.alerts[0].detail}`);
+
+  for (const zhNote of [
+    '「空涡龙」仅支持同种自交或固定配方，当前库存缺少对应亲代组合。',
+    '仅使用当前仓库库存时，在 3 代内未找到可合成「阿努比斯」的合法配种链（可尝试放宽代数上限或关闭「仅用已有库存」）。',
+    '在 4 代与预算内暂未找到合成「唤冬兽」的可行路线。',
+  ]) {
+    const enNote = localizeBreedingNoteEn(zhNote, speciesZhToEn);
+    assert.equal(cjkRe.test(enNote), false, `localizeBreedingNoteEn leaked CJK: "${zhNote}" -> "${enNote}"`);
+  }
+
+  for (const alert of [
+    {
+      title: '动态物品实例偏高（读档膨胀提示）',
+      detail: '检测到 6200 条动态物品实例（含背包/储物箱装备、蛋及未拾取掉落物），长期堆积可能拖慢读档速度。',
+    },
+    {
+      title: '存在较多未挂载容器的幽灵帕鲁实体',
+      detail: '发现 35 条未出现在任何帕鲁箱/队伍/据点容器中的实体记录。',
+    },
+    {
+      title: '检测到 Mod 存档标记',
+      detail: '该存档含 bSavedUsingMod=true 标记，未知自定义字段已由游标扫描器安全跳过。',
+    },
+    {
+      title: '存档健康良好',
+      detail: '动态物品实例 420 条，未挂载幽灵实体 0 条，结构校验正常。',
+    },
+    {
+      title: '存档健康良好',
+      detail: '地面散落未拾取物 142 件，暂无失效幽灵帕鲁实体膨胀风险。',
+    },
+  ]) {
+    const enAlert = localizeSaveHealthAlertEn(alert);
+    assert.equal(cjkRe.test(`${enAlert.title} ${enAlert.detail}`), false, `localizeSaveHealthAlertEn leaked CJK: ${JSON.stringify(enAlert)}`);
+  }
+
+  const enPlaceholder = formatPlayerNickname('__NO_PLAYER_DATA__', 'en');
+  assert.equal(cjkRe.test(enPlaceholder), false, `formatPlayerNickname(en) leaked CJK: ${enPlaceholder}`);
+  assert.ok(formatPlayerNickname('__NO_PLAYER_DATA__', 'zh').includes('未载入个人档'));
 });
