@@ -435,8 +435,8 @@ export const TIER3_BUTCHER_PIGS: ButcherPigGuide[] = [
     altSpeciesId: 'BlackMetalDragon',
     tierTagZh: '塑钢 + 碳纤维 + 技术书',
     tierTagEn: 'Plasteel + Carbon + Tech Manual',
-    breedNoteZh: '阿努比斯×魔渊龙 / 同种配',
-    breedNoteEn: 'Astegon × Kitsun / same-species',
+    breedNoteZh: '噬魂兽×艾基鲁迦 / 同种配',
+    breedNoteEn: 'Maraith × Silvegis / same-species',
     drops: [
       { itemId: 'Plastic', labelZh: '塑钢', labelEn: 'Plasteel', qtyText: '2–3', rate: 100, highlight: true },
       { itemId: 'CarbonFiber', labelZh: '碳纤维', labelEn: 'Carbon Fiber', qtyText: '2–3', rate: 100 },

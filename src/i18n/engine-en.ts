@@ -809,6 +809,8 @@ function translateElementsZh(raw: string): string {
 
 const TRAP_SKILL_ZH_TO_EN: Record<string, string> = {
   超自爆: 'Megaton Implode',
+  自爆: 'Implode',
+  '蜂！蜂！蜂！': 'Bee Quiet',
   帕鲁光束: 'Pal Blast',
   太阳光束: 'Solar Blast',
   暗黑雷射: 'Dark Laser',
