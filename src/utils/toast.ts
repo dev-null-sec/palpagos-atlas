@@ -16,7 +16,7 @@ const timers = new Map<number, number>();
 export function dismissToast(id: number) {
   const timer = timers.get(id);
   if (timer !== undefined) {
-    window.clearTimeout(timer);
+    if (typeof window !== 'undefined') window.clearTimeout(timer);
     timers.delete(id);
   }
   toasts.value = toasts.value.filter((t) => t.id !== id);
@@ -34,7 +34,11 @@ export function showToast(
   const dup = toasts.value.find((t) => t.message === clean && t.type === type);
   if (dup) {
     const oldTimer = timers.get(dup.id);
-    if (oldTimer !== undefined) window.clearTimeout(oldTimer);
+    if (oldTimer !== undefined) {
+      if (typeof window !== 'undefined') window.clearTimeout(oldTimer);
+      timers.delete(dup.id);
+    }
+    dup.duration = duration;
     if (typeof window !== 'undefined' && duration > 0) {
       timers.set(
         dup.id,
@@ -52,7 +56,7 @@ export function showToast(
     if (removed) {
       const old = timers.get(removed.id);
       if (old !== undefined) {
-        window.clearTimeout(old);
+        if (typeof window !== 'undefined') window.clearTimeout(old);
         timers.delete(removed.id);
       }
     }

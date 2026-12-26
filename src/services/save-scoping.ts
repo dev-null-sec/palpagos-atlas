@@ -109,10 +109,9 @@ export function scopeSaveForPlayer(
         p.location.kind !== 'global_storage' &&
         Boolean(p.ownerPlayerUid && p.ownerPlayerUid.toLowerCase() !== activeUidLower)
     ) ||
-    (Boolean(activeGuildIdLower) &&
-      save.baseCamps.some(
-        (c) => Boolean(c.guildId && c.guildId.toLowerCase() !== activeGuildIdLower)
-      ));
+    save.baseCamps.some(
+      (c) => Boolean(c.guildId) && c.guildId.toLowerCase() !== activeGuildIdLower
+    );
 
   if (!isMultiplayerContext) {
     return save;

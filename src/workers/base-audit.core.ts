@@ -670,7 +670,7 @@ export function auditBaseCampCore(req: BaseAuditRequest): BaseAuditResult {
     if (!def?.requiredWork) {
       if (/^(Clinic|Ancient_Clinic)$/i.test(placed.objectId)) {
         const prev = demandMap.get('ProductMedicine') ?? { minLv: 1, slots: 0, facNames: new Map<string, number>() };
-        prev.minLv = Math.max(prev.minLv, placed.objectId === 'Ancient_Clinic' ? 3 : 1);
+        prev.minLv = Math.max(prev.minLv, /^Ancient_Clinic$/i.test(placed.objectId) ? 3 : 1);
         prev.slots += 1;
         const fn = labelFacility(placed.objectId);
         prev.facNames.set(fn, (prev.facNames.get(fn) ?? 0) + 1);
@@ -794,7 +794,12 @@ export function auditBaseCampCore(req: BaseAuditRequest): BaseAuditResult {
   // 3) 1.1 全量 24 项「全据点光环帕鲁 & 育婴师词条」清查与实效换算
   const uniqueIdleMap = new Map<string, ParsedPalInstance>();
   for (const p of idleCandidates) {
-    if (!uniqueIdleMap.has(p.instanceId)) uniqueIdleMap.set(p.instanceId, p);
+    const idKey = (p.instanceId || '').toLowerCase();
+    if (!idKey) continue;
+    const existing = uniqueIdleMap.get(idKey);
+    if (!existing || (existing.location?.kind === 'global_storage' && p.location?.kind !== 'global_storage')) {
+      uniqueIdleMap.set(idKey, p);
+    }
   }
   const uniqueIdleList = Array.from(uniqueIdleMap.values());
   const findIdleBySpecies = (speciesId: string): ParsedPalInstance[] => {
@@ -1937,9 +1942,11 @@ export function auditBaseCampCore(req: BaseAuditRequest): BaseAuditResult {
   }
 
   const missingWorks = workBreakdown.filter((w) => w.status === 'missing');
-  // 若电力项已计入无发电帕鲁扣分，则避免在通用工种扣分里对 GenerateElectricity 重复扣分
+  // 若电力项或搬运项已在专项诊断中扣分，避免在通用工种扣分里对 GenerateElectricity / Transport 重复扣分
   const missingWorksForScore = missingWorks.filter(
-    (w) => !(powerPenalizedMissingElectric && w.workType === 'GenerateElectricity')
+    (w) =>
+      !(powerPenalizedMissingElectric && w.workType === 'GenerateElectricity') &&
+      !(transportImbalanced && w.workType === 'Transport')
   );
   if (missingWorksForScore.length > 0) {
     const pen = Math.min(24, missingWorksForScore.length * 8);
@@ -1950,15 +1957,23 @@ export function auditBaseCampCore(req: BaseAuditRequest): BaseAuditResult {
       category: 'workforce',
     });
   }
-  if (missingWorks.length > 0) {
+  const missingWorksForAlerts = missingWorks.filter(
+    (w) => !(transportImbalanced && w.workType === 'Transport')
+  );
+  if (missingWorksForAlerts.length > 0) {
     alerts.push({
       severity: 'error',
-      title: `${missingWorks.length} 项工种红灯空缺`,
-      detail: `当前无人负责：${missingWorks.map((m) => WORK_LABEL_ZH[m.workType] ?? m.workType).join('、')}，可在下方直接挑选闲置替补。`,
+      title: `${missingWorksForAlerts.length} 项工种红灯空缺`,
+      detail: `当前无人负责：${missingWorksForAlerts.map((m) => WORK_LABEL_ZH[m.workType] ?? m.workType).join('、')}，可在下方直接挑选闲置替补。`,
     });
   }
 
-  const understaffedWorks = workBreakdown.filter((w) => w.status === 'understaffed' && w.workType !== 'Transport');
+  const understaffedWorks = workBreakdown.filter(
+    (w) =>
+      w.status === 'understaffed' &&
+      w.workType !== 'Transport' &&
+      !(powerPenalizedMissingElectric && w.workType === 'GenerateElectricity')
+  );
   if (understaffedWorks.length > 0) {
     const pen = Math.min(12, understaffedWorks.length * 4);
     scoreBreakdown.push({
@@ -1971,7 +1986,8 @@ export function auditBaseCampCore(req: BaseAuditRequest): BaseAuditResult {
 
   const nightHaltWorks = workBreakdown.filter((w) => w.status === 'night_halt');
   const nightHaltWorksForScore = nightHaltWorks.filter(
-    (w) => !(powerPenalizedNightElectric && w.workType === 'GenerateElectricity')
+    (w) =>
+      !((powerPenalizedMissingElectric || powerPenalizedNightElectric) && w.workType === 'GenerateElectricity')
   );
   if (nightHaltWorksForScore.length > 0) {
     const pen = Math.min(15, nightHaltWorksForScore.length * 3);

@@ -59,18 +59,29 @@ const NON_COMBAT_WORK_PASSIVE_IDS = new Set<string>([
   'SelfDeathAddItemDrop_up_3',
 ]);
 
-const TRAP_SKILL_ID_SET = new Set<string>(TRAP_SKILL_LIST.map((s) => s.id));
+const PURE_WORK_SPEED_PASSIVES = new Set<string>([
+  'WorldTree_CraftSpeed',
+  'CraftSpeed_up3',
+  'CraftSpeed_up2',
+  'CraftSpeed_up1',
+  'PAL_CorporateSlave',
+]);
+
+const NON_COMBAT_SPECIAL_PASSIVES = new Set<string>(['ForestBoss', 'PAL_masochist']);
+
+const TRAP_SKILL_ID_SET = new Set<string>(TRAP_SKILL_LIST.map((s) => s.id.toLowerCase()));
 
 function isTrueCombatPassive(
   pid: string,
-  passiveMap: Map<string, { id: string; tier: string; tags: string[] }>
+  passiveMap: Map<string, { id: string; tier: string; tags: string[]; effects?: { attackPct?: number } }>
 ): boolean {
-  if (NON_COMBAT_WORK_PASSIVE_IDS.has(pid)) return false;
+  if (NON_COMBAT_WORK_PASSIVE_IDS.has(pid) || NON_COMBAT_SPECIAL_PASSIVES.has(pid)) return false;
   if (COMBAT_PASSIVE_EXPLICIT_IDS.has(pid)) return true;
   if (pid.startsWith('ElementBoost_') || pid.startsWith('ElementResist_')) return true;
-  const pk = passiveMap.get(pid);
+  const pk = passiveMap.get(pid) ?? passiveMap.get(pid.toLowerCase());
   if (!pk || pk.tier === 'negative') return false;
   if (pk.tags.includes('work_speed') && !pk.tags.includes('attack')) return false;
+  if ((pk.effects?.attackPct ?? 0) < 0) return false;
   return pk.tags.includes('attack') || pk.tags.includes('defense');
 }
 
@@ -86,7 +97,12 @@ export function auditSupremeBossReadiness(
   gameData: Pick<GameDataBundle, 'species'> & Partial<Pick<GameDataBundle, 'passives' | 'activeSkills'>>
 ): SupremeReadinessResult {
   const spMap = buildSpeciesLookup(gameData.species);
-  const passiveMap = new Map((gameData.passives ?? []).map((p) => [p.id, p]));
+  const passiveMap = new Map(
+    (gameData.passives ?? []).flatMap((p) => [
+      [p.id, p] as const,
+      [p.id.toLowerCase(), p] as const,
+    ])
+  );
   const activeSkillMap = new Map(
     (gameData.activeSkills ?? []).flatMap((s) => [
       [s.id, s] as const,
@@ -101,7 +117,7 @@ export function auditSupremeBossReadiness(
   const dedupedPals = Array.from(
     ownedPals
       .reduce((acc, pal) => {
-        const key = pal.instanceId || `${pal.speciesId}:${acc.size}`;
+        const key = (pal.instanceId || `${pal.speciesId}:${acc.size}`).toLowerCase();
         const existing = acc.get(key);
         if (!existing || (existing.location?.kind === 'global_storage' && pal.location?.kind !== 'global_storage')) {
           acc.set(key, pal);
@@ -186,14 +202,21 @@ export function auditSupremeBossReadiness(
       gaps.push('缺少战斗词条（注意区分打工/移速词条）');
     }
 
+    const workPassiveCount = pal.passiveIds.filter((pid) => PURE_WORK_SPEED_PASSIVES.has(pid)).length;
+    const isWorkerBuild = workPassiveCount >= 2;
+    if (isWorkerBuild) {
+      gaps.push(`打工配装（含 ${workPassiveCount} 条工速词条，非战斗主力）`);
+      score = Math.max(0, score - 32);
+    }
+
     for (const skId of cleanSkills) {
-      if (TRAP_SKILL_ID_SET.has(skId)) {
+      if (TRAP_SKILL_ID_SET.has(skId.toLowerCase())) {
         trapSkillIds.push(skId);
       }
     }
     if (trapSkillIds.length > 0) {
       const trapNames = trapSkillIds
-        .map((id) => activeSkillMap.get(id)?.nameZh ?? id)
+        .map((id) => activeSkillMap.get(id)?.nameZh ?? activeSkillMap.get(id.toLowerCase())?.nameZh ?? id)
         .join('、');
       gaps.push(`含陷阱技（${trapNames}，建议换果实）`);
       score = Math.max(0, score - 12 * trapSkillIds.length);
@@ -204,12 +227,12 @@ export function auditSupremeBossReadiness(
       score = Math.min(100, score + 6);
     }
 
-    return { pal, score: Math.min(100, score), passedChecks, gaps, trapSkillIds };
+    return { pal, score: Math.min(100, score), passedChecks, gaps, trapSkillIds, isWorkerBuild };
   });
 
   scored.sort((a, b) => b.score - a.score || b.pal.level - a.pal.level);
   const top = scored.slice(0, recommendedRosterSize);
-  const readyCount = top.filter((c) => c.score >= 70).length;
+  const readyCount = top.filter((c) => !c.isWorkerBuild && c.score >= 70).length;
   const readyThreshold = isRaidArmy ? 10 : 2;
 
   return {
@@ -218,6 +241,6 @@ export function auditSupremeBossReadiness(
     recommendedRosterSize,
     overallReady: readyCount >= readyThreshold,
     readyCount,
-    candidates: top,
+    candidates: top.map(({ isWorkerBuild: _isWorkerBuild, ...rest }) => rest),
   };
 }

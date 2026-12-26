@@ -64,6 +64,7 @@ const BREEDING_WORKER_TIMEOUT_MS = 15_000;
 
 let sharedWorker: Worker | null = null;
 let workerFailed = false;
+let workerRespondedOnce = false;
 let nextRequestId = 1;
 const pendingResolvers = new Map<
   number,
@@ -94,6 +95,8 @@ function getBreedingWorker(): Worker | null {
       type: 'module',
     });
     worker.onmessage = (event: MessageEvent<BreedingWorkerResponseMessage>) => {
+      if (sharedWorker !== worker) return;
+      workerRespondedOnce = true;
       const { requestId, result, error } = event.data;
       const entry = pendingResolvers.get(requestId);
       if (!entry) return;
@@ -105,18 +108,29 @@ function getBreedingWorker(): Worker | null {
         entry.resolve(result);
       }
     };
-    worker.onerror = () => {
-      // 例如离线 file:// 源禁止加载 module Worker 时先终止再安全降级至同源纯算法执行
-      workerFailed = true;
-      if (sharedWorker === worker) {
-        sharedWorker = null;
-      }
+    worker.onmessageerror = () => {
+      if (sharedWorker !== worker) return;
+      sharedWorker = null;
       try {
         worker.terminate();
       } catch {
         // ignore
       }
-      rejectAllBreedingPending(new WorkerUnavailableError('Worker 加载受限'));
+      rejectAllBreedingPending(new WorkerUnavailableError('Worker 消息反序列化失败'));
+    };
+    worker.onerror = () => {
+      if (sharedWorker !== worker) return;
+      // 仅在首次加载阶段失败（例如离线 file:// 源禁止加载 module Worker）时永久降级至同源纯算法
+      if (!workerRespondedOnce) {
+        workerFailed = true;
+      }
+      sharedWorker = null;
+      try {
+        worker.terminate();
+      } catch {
+        // ignore
+      }
+      rejectAllBreedingPending(new WorkerUnavailableError('Worker 加载或运行受限'));
     };
     sharedWorker = worker;
     return worker;

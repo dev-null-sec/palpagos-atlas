@@ -111,6 +111,7 @@ export function createBreedingIndex(
   const regularChildrenPool = speciesList
     .filter((s) => s.allowRegularBreeding && s.combiRank < 9000)
     .sort((a, b) => {
+      if (a.id === b.id) return 0;
       if (a.combiRank !== b.combiRank) return a.combiRank - b.combiRank;
       return isBetterTiePriority(a, b) ? -1 : 1;
     });
@@ -188,7 +189,7 @@ export function predictBreedingChild(
       child: uniqList[0].child,
       isUnique: true,
       avgRank: Math.floor((a.combiRank + b.combiRank + 1) / 2),
-      isSameSpecies: a.id === b.id,
+      isSameSpecies: a.id === b.id && uniqList[0].child.id === a.id,
       genderSpecificOutcomes: genderSpecificOutcomes?.length ? genderSpecificOutcomes : undefined,
     };
   }
@@ -211,12 +212,12 @@ export function predictBreedingChild(
 function buildOwnedCountLookup(ownedCounts: Record<string, number>): (id: string) => number {
   const lowerMap = new Map<string, number>();
   for (const [k, v] of Object.entries(ownedCounts)) {
-    if (typeof v === 'number' && v > 0) {
+    if (typeof v === 'number' && Number.isFinite(v) && v > 0) {
       const low = k.toLowerCase();
       lowerMap.set(low, (lowerMap.get(low) ?? 0) + v);
     }
   }
-  return (id: string) => ownedCounts[id] ?? lowerMap.get(id.toLowerCase()) ?? 0;
+  return (id: string) => lowerMap.get(id.toLowerCase()) ?? 0;
 }
 
 /** 反向全量查双亲：返回全部可行 (A, B) 组合（不截断） */
@@ -372,7 +373,7 @@ export function findShortestBreedingChains(
           },
         ],
         totalSteps: 1,
-        ownedPartnerSteps: getOwned(source.id) > 0 ? 1 : 0,
+        ownedPartnerSteps: getOwned(source.id) >= 2 ? 1 : 0,
         hasEndgamePartner: isEndgameOrRareSpecies(source),
       },
     ];

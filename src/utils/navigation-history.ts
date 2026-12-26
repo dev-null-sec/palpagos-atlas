@@ -106,6 +106,8 @@ export function isAppNavSnapshot(val: unknown): val is AppNavSnapshot {
   return (
     obj.__palpagosNav === 1 &&
     typeof obj.idx === 'number' &&
+    Number.isFinite(obj.idx) &&
+    obj.idx >= 0 &&
     typeof obj.tab === 'string' &&
     VALID_TABS.has(obj.tab as NavTabId)
   );
@@ -136,7 +138,9 @@ export function parseNavHash(rawHash: string | null | undefined): {
   const clean = (rawHash ?? '').replace(/^#\/?/, '').trim();
   if (!clean) return { tab: 'overview', overlay: null };
 
-  const [pathRaw, queryRaw] = clean.split('?');
+  const qIdx = clean.indexOf('?');
+  const pathRaw = qIdx >= 0 ? clean.slice(0, qIdx) : clean;
+  const queryRaw = qIdx >= 0 ? clean.slice(qIdx + 1) : '';
   const segs = (pathRaw ?? '').split('/').filter(Boolean);
   const candidateTab = (segs[0] ?? 'overview').toLowerCase() as NavTabId;
   const tab: NavTabId = VALID_TABS.has(candidateTab) ? candidateTab : 'overview';
@@ -185,6 +189,7 @@ export function isSameNavTarget(
     | 'teamsInitialBossId'
     | 'teamsInitialTierKey'
     | 'breedingPresetSpeciesId'
+    | 'breedingPresetPassives'
     | 'breedingLookupMode'
     | 'breedingLookupSpeciesId'
     | 'codexInitialSpeciesId'
@@ -202,6 +207,7 @@ export function isSameNavTarget(
     | 'teamsInitialBossId'
     | 'teamsInitialTierKey'
     | 'breedingPresetSpeciesId'
+    | 'breedingPresetPassives'
     | 'breedingLookupMode'
     | 'breedingLookupSpeciesId'
     | 'codexInitialSpeciesId'
@@ -217,6 +223,9 @@ export function isSameNavTarget(
   if ((a.teamsInitialBossId ?? '') !== (b.teamsInitialBossId ?? '')) return false;
   if ((a.teamsInitialTierKey ?? '') !== (b.teamsInitialTierKey ?? '')) return false;
   if ((a.breedingPresetSpeciesId ?? '') !== (b.breedingPresetSpeciesId ?? '')) return false;
+  const pa = a.breedingPresetPassives ?? [];
+  const pb = b.breedingPresetPassives ?? [];
+  if (pa.length !== pb.length || pa.some((v, idx) => v !== pb[idx])) return false;
   if ((a.breedingLookupMode ?? '') !== (b.breedingLookupMode ?? '')) return false;
   if ((a.breedingLookupSpeciesId ?? '') !== (b.breedingLookupSpeciesId ?? '')) return false;
   if ((a.codexInitialSpeciesId ?? '') !== (b.codexInitialSpeciesId ?? '')) return false;

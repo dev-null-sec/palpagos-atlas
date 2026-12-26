@@ -125,9 +125,13 @@ function matchZhTokenInString(raw: string, token: string): boolean {
     return false;
   }
 
-  // 2. 含汉字词：先直匹配中文原文，再支持“汉字+拼音”混输（如 卓绝jy）
+  // 2. 含汉字词：先直匹配中文原文，再支持“汉字+拼音”混输（如 卓绝jy）；若同时含数字则必须保留所有数字约束
   if (CJK_CHAR_RE.test(token)) {
     if (entry.rawLower.includes(token)) return true;
+    const digitRuns = token.match(/\d+/g);
+    if (digitRuns && !digitRuns.every((d) => entry.rawLower.includes(d))) {
+      return false;
+    }
     const stripped = token.replace(/[^\u3400-\u9fff\uf900-\ufaffa-z]/g, '');
     if (stripped.length >= 2) {
       for (const seg of entry.cjkSegments) {
@@ -246,12 +250,11 @@ export function startsWithLocalizedSearch(
   }
   const raw = textZh ?? '';
   if (!raw) return false;
-  if (raw.toLowerCase().startsWith(kw)) return true;
   if (PURE_LATIN_TOKEN_RE.test(kw)) {
     const entry = getZhEntry(raw);
     const firstFull = (entry.syllablesList[0] ?? []).join('');
     const firstInit = entry.initialPinyins[0] ?? '';
     return firstFull.startsWith(kw) || firstInit.startsWith(kw);
   }
-  return false;
+  return raw.toLowerCase().startsWith(kw);
 }

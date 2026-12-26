@@ -160,8 +160,18 @@ export function scorePalForCombat(
     combatPassivePts += c;
     pureMountPts += m;
     pureWorkPts += w;
-    // Fallback for unlisted custom/new combat passives with explicit attack/defense tags
-    if (c === 0 && m === 0 && w === 0 && sk && (sk.tags.includes('attack') || sk.tags.includes('defense'))) {
+    // Fallback for unlisted custom/new combat passives with positive combat effects (exclude negative, ForestBoss, and player-only buffs)
+    if (
+      c === 0 &&
+      m === 0 &&
+      w === 0 &&
+      sk &&
+      sk.tier !== 'negative' &&
+      pid !== 'ForestBoss' &&
+      !sk.tags.includes('player_buff') &&
+      ((sk.effects.attackPct ?? 0) > 0 ||
+        ((sk.effects.defensePct ?? 0) > 0 && (sk.effects.attackPct ?? 0) >= 0))
+    ) {
       combatPassivePts += sk.tier === 'rainbow' ? 24 : sk.tier === 'gold' ? 14 : 6;
     }
   }
@@ -204,7 +214,12 @@ export function scorePalForWork(
     if (pid === 'Vampire' || pid === 'Nocturnal' || sk?.effects.grantsNocturnal) {
       hasNocturnal = true;
     }
-    if (w === 0 && sk && (sk.tags.includes('work_speed') || sk.tags.includes('san_save'))) {
+    if (
+      w === 0 &&
+      sk &&
+      sk.tier !== 'negative' &&
+      ((sk.effects.workSpeedPct ?? 0) > 0 || (sk.effects.sanDropReducePct ?? 0) > 0)
+    ) {
       workPassivePts += sk.tier === 'rainbow' ? 24 : sk.tier === 'gold' ? 14 : 6;
     }
   }
@@ -241,7 +256,13 @@ export function scorePalForMount(
     const m = MOUNT_PASSIVE_WEIGHTS[pid] ?? 0;
     mountPassivePts += m;
     if (m > 0 && pid !== 'Legend') pureMountCount += 1;
-    if (m === 0 && sk && sk.tags.includes('move_speed')) {
+    if (
+      m === 0 &&
+      sk &&
+      sk.tier !== 'negative' &&
+      !sk.tags.includes('player_buff') &&
+      (sk.effects.moveSpeedPct ?? 0) > 0
+    ) {
       mountPassivePts += sk.tier === 'rainbow' ? 28 : sk.tier === 'gold' ? 16 : 8;
       pureMountCount += 1;
     }
@@ -353,7 +374,10 @@ export function selectPartyOrFallback(
   passiveMap: Map<string, PassiveSkill>,
   speciesMap: SpeciesGetter
 ): { pals: ParsedPalInstance[]; isRealParty: boolean } {
-  const realParty = pals.filter((p) => p.location.kind === 'party').slice(0, 5);
+  const realParty = pals
+    .filter((p) => p.location.kind === 'party')
+    .sort((a, b) => (a.location.boxSlot ?? 99) - (b.location.boxSlot ?? 99))
+    .slice(0, 5);
   if (realParty.length > 0) {
     return { pals: realParty, isRealParty: true };
   }
