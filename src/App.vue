@@ -37,6 +37,7 @@ import {
 } from 'lucide-vue-next';
 import { DEMO_GAME_DATA, DEMO_SAVE_SNAPSHOT } from '@/services/demo-data';
 import { collectSaveBundleFromDataTransfer } from '@/services/workbench-engine';
+import { disposeBreedingWorker } from '@/services/breeding-worker-client';
 import { scopeSaveForPlayer } from '@/services/save-scoping';
 import {
   fetchBridgeRemoteManifest,
@@ -359,16 +360,34 @@ function applySnapshotToVue(snap: AppNavSnapshot, opts: { restoreScroll: boolean
   codexInitialItemId.value = snap.codexInitialItemId;
   baseInitialCampId.value = snap.baseCampId;
 
+  const isPureOverlayToggle =
+    !tabChanged &&
+    !subTabChanged &&
+    (hadOverlay || hasOverlayNow) &&
+    (currentNavSnap.highlightedPalId ?? '') === (snap.highlightedPalId ?? '') &&
+    (currentNavSnap.atlasFocusMarkerGuid ?? '') === (snap.atlasFocusMarkerGuid ?? '') &&
+    (currentNavSnap.atlasFocusLayer ?? '') === (snap.atlasFocusLayer ?? '') &&
+    (currentNavSnap.teamsInitialBossId ?? '') === (snap.teamsInitialBossId ?? '') &&
+    (currentNavSnap.teamsInitialTierKey ?? '') === (snap.teamsInitialTierKey ?? '') &&
+    (currentNavSnap.breedingPresetSpeciesId ?? '') === (snap.breedingPresetSpeciesId ?? '') &&
+    (currentNavSnap.breedingPresetPassives ?? []).join(',') === (snap.breedingPresetPassives ?? []).join(',') &&
+    (currentNavSnap.breedingLookupMode ?? '') === (snap.breedingLookupMode ?? '') &&
+    (currentNavSnap.breedingLookupSpeciesId ?? '') === (snap.breedingLookupSpeciesId ?? '') &&
+    (currentNavSnap.codexInitialSpeciesId ?? '') === (snap.codexInitialSpeciesId ?? '') &&
+    (currentNavSnap.codexInitialItemId ?? '') === (snap.codexInitialItemId ?? '') &&
+    (currentNavSnap.baseCampId ?? '') === (snap.baseCampId ?? '');
+
   if (
-    snap.highlightedPalId ||
-    snap.atlasFocusMarkerGuid ||
-    snap.atlasFocusLayer ||
-    snap.teamsInitialBossId ||
-    snap.breedingPresetSpeciesId ||
-    snap.breedingLookupSpeciesId ||
-    snap.codexInitialSpeciesId ||
-    snap.codexInitialItemId ||
-    snap.baseCampId
+    !isPureOverlayToggle &&
+    (snap.highlightedPalId ||
+      snap.atlasFocusMarkerGuid ||
+      snap.atlasFocusLayer ||
+      snap.teamsInitialBossId ||
+      snap.breedingPresetSpeciesId ||
+      snap.breedingLookupSpeciesId ||
+      snap.codexInitialSpeciesId ||
+      snap.codexInitialItemId ||
+      snap.baseCampId)
   ) {
     crossNavTick.value++;
   }
@@ -626,7 +645,7 @@ function onSelectLang(next: string) {
     // ignore storage errors
   }
   applyLangDocumentMeta(next);
-  if (changed && uploadHint.value && (uploadHintType.value === 'info' || uploadHintType.value === 'success')) {
+  if (changed && uploadHint.value) {
     uploadHint.value = null;
   }
 }
@@ -717,6 +736,8 @@ function applyParsedSaveContract(
       ...rest,
     ].slice(0, 6);
     selectedSnapshotId.value = snapId;
+  } else {
+    selectedSnapshotId.value = '';
   }
   if (!preserveContext) {
     highlightedPalId.value = undefined;
@@ -850,7 +871,16 @@ async function initOrRefreshBridge(manualProbe = false) {
       selectedBridgeWorldId.value = '';
       bridgeWatcher?.stop();
       bridgeWatcher = null;
-      if (bridgeSupportsSaveRootConfig.value && (manualProbe || (!isRealSaveLoaded.value && !hasAutoPromptedSaveRoot))) {
+      if (
+        bridgeSupportsSaveRootConfig.value &&
+        (manualProbe ||
+          (!isRealSaveLoaded.value &&
+            !parsingSave.value &&
+            !hasAutoPromptedSaveRoot &&
+            !activeOverlay.value &&
+            !showPosterModal.value &&
+            !showChangelogModal.value))
+      ) {
         hasAutoPromptedSaveRoot = true;
         showSaveRootModal.value = true;
       } else if (manualProbe) {
@@ -1021,6 +1051,7 @@ async function onSaveRootApplied(payload: {
   defaultWorldId: string | null;
   worlds: LocalBridgeWorldSummary[];
 }) {
+  bridgeInitSeq++;
   const seq = ++bridgeWorldSwitchSeq;
   bridgeWorlds.value = payload.worlds;
   saveRootNoticeDismissed.value = false;
@@ -1033,7 +1064,9 @@ async function onSaveRootApplied(payload: {
   if (bridgeSupportsSaveRootConfig.value) {
     fetchBridgeSaveRoot()
       .then((sr) => {
-        bridgeSaveRootInfo.value = sr;
+        if (seq === bridgeWorldSwitchSeq) {
+          bridgeSaveRootInfo.value = sr;
+        }
       })
       .catch(() => {});
   }
@@ -1078,7 +1111,9 @@ async function onSaveRootApplied(payload: {
   }
 
   if (seq !== bridgeWorldSwitchSeq) return;
-  bridgeWatcher.start();
+  if (bridgeAutoFollow.value) {
+    bridgeWatcher.start();
+  }
   toast.success(
     isZh.value
       ? `已挂载存档目录并开启自动跟进（发现 ${payload.worldCount} 个世界）`
@@ -2178,44 +2213,75 @@ function resetToDemoSave() {
 function mergePickedFiles(files: FileList) {
   const incoming: SaveInputFileBundle = { playerSavs: [] };
   let matchedCount = 0;
-  let bestLevelDepth = Infinity;
-  let bestMetaDepth = Infinity;
-  let bestOptDepth = Infinity;
-  for (const f of Array.from(files)) {
-    const rel = ((f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name).replace(/\\/g, '/');
-    const relLower = rel.toLowerCase();
-    if (
-      relLower.includes('/backup/') ||
-      relLower.startsWith('backup/') ||
-      relLower.includes('/palworld-pal-editor-backup/')
-    ) {
-      continue;
-    }
-    const low = f.name.toLowerCase();
-    if (low.endsWith('_dps.sav')) continue;
-    const depth = rel.split('/').length;
-    if (low === 'level.sav') {
-      if (depth <= bestLevelDepth) {
-        bestLevelDepth = depth;
-        incoming.levelSav = f;
-        matchedCount++;
+
+  const dirOf = (relPath: string): string => {
+    const idx = relPath.lastIndexOf('/');
+    return idx >= 0 ? relPath.slice(0, idx + 1) : '';
+  };
+
+  const candidates = Array.from(files)
+    .map((f) => {
+      const rel = ((f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name).replace(/\\/g, '/');
+      return { file: f, rel, relLower: rel.toLowerCase(), low: f.name.toLowerCase() };
+    })
+    .filter(({ relLower, low }) => {
+      if (!low.endsWith('.sav') || low.endsWith('_dps.sav')) return false;
+      if (
+        relLower.includes('/backup/') ||
+        relLower.startsWith('backup/') ||
+        relLower.includes('/backups/') ||
+        relLower.startsWith('backups/') ||
+        relLower.includes('/palworld-pal-editor-backup/')
+      ) {
+        return false;
       }
-    } else if (low === 'levelmeta.sav') {
-      if (depth <= bestMetaDepth) {
-        bestMetaDepth = depth;
-        incoming.levelMetaSav = f;
-        matchedCount++;
-      }
-    } else if (low === 'worldoption.sav') {
-      if (depth <= bestOptDepth) {
-        bestOptDepth = depth;
-        incoming.worldOptionSav = f;
-        matchedCount++;
-      }
-    } else if (low === 'globalpalstorage.sav') {
+      return true;
+    });
+
+  // 与拖拽入口一致：选中包含多个世界的父目录（如 SaveGames）时锁定最近修改的单一世界目录，防止跨世界混拼
+  const levelCandidates = candidates.filter((c) => c.low === 'level.sav');
+  let targetWorldDir: string | null = null;
+  if (levelCandidates.length > 1) {
+    levelCandidates.sort((a, b) => {
+      const depthA = a.rel.split('/').length;
+      const depthB = b.rel.split('/').length;
+      return (b.file.lastModified ?? 0) - (a.file.lastModified ?? 0) || depthA - depthB;
+    });
+    targetWorldDir = dirOf(levelCandidates[0].relLower);
+  }
+
+  for (const { file: f, relLower, low } of candidates) {
+    if (low === 'globalpalstorage.sav') {
       incoming.globalPalStorageSav = f;
       matchedCount++;
-    } else if (/^[0-9a-f]{32}\.sav$/i.test(f.name)) {
+      continue;
+    }
+    const fileDir = dirOf(relLower);
+    const isWorldRootFile =
+      low === 'level.sav' || low === 'levelmeta.sav' || low === 'worldoption.sav';
+    const isPlayerCandidate =
+      relLower.includes('players/') || /^[0-9a-f]{32}\.sav$/i.test(f.name);
+
+    if (targetWorldDir !== null) {
+      if (isWorldRootFile) {
+        if (fileDir !== targetWorldDir) continue;
+      } else if (isPlayerCandidate) {
+        if (fileDir !== targetWorldDir && fileDir !== `${targetWorldDir}players/`) continue;
+      } else {
+        continue;
+      }
+    }
+
+    if (low === 'level.sav') {
+      incoming.levelSav = f;
+      matchedCount++;
+    } else if (low === 'levelmeta.sav') {
+      incoming.levelMetaSav = f;
+      matchedCount++;
+    } else if (low === 'worldoption.sav') {
+      incoming.worldOptionSav = f;
+      matchedCount++;
+    } else if (isPlayerCandidate) {
       const idx = incoming.playerSavs.findIndex(
         (p) => p.fileName.toLowerCase() === f.name.toLowerCase()
       );
@@ -2261,11 +2327,16 @@ function onWindowDragEnd() {
   draggingOver.value = false;
 }
 
+let globalDropSeq = 0;
+
 async function onGlobalDrop(e: DragEvent) {
   dragDepth = 0;
   draggingOver.value = false;
   if (!e.dataTransfer) return;
+  const seq = ++globalDropSeq;
+  const startParseSeq = parseSeq;
   const { bundle: incoming, detectedNames } = await collectSaveBundleFromDataTransfer(e.dataTransfer);
+  if (seq !== globalDropSeq || startParseSeq !== parseSeq) return;
   if (detectedNames.length > 0) {
     const next = mergeSaveBundles(pendingBundle.value, incoming);
     void parsePendingBundle(next);
@@ -2291,6 +2362,7 @@ onBeforeUnmount(() => {
   bridgeWatcher?.stop();
   bridgeWatcher = null;
   wasmSaveParser.dispose();
+  disposeBreedingWorker();
 });
 </script>
 
@@ -2788,7 +2860,7 @@ onBeforeUnmount(() => {
             :game-data="gameData"
             :tech-filter-enabled="techFilterEnabled"
             :lang="lang"
-            @navigate="(tab) => switchTab(tab, true)"
+            @navigate="(tab, subTab) => (subTab ? commitNav({ tab, subTab, overlay: null }, { isCrossJump: true, resetScroll: true }) : switchTab(tab, true))"
             @export-poster="openRanchPoster"
             @open-codex="handleOpenCodexSpecies"
           />
@@ -2797,6 +2869,7 @@ onBeforeUnmount(() => {
             :save="scopedSave"
             :player="activePlayer"
             :guild="effectiveGuild"
+            :server-wide="!scopeToActivePlayer"
             :game-data="gameData"
             :tech-filter-enabled="techFilterEnabled"
             :initial-target-species-id="breedingPresetSpeciesId"
@@ -2853,10 +2926,11 @@ onBeforeUnmount(() => {
             :save="scopedSave"
             :player="activePlayer"
             :guild="effectiveGuild"
+            :server-wide="!scopeToActivePlayer"
             :game-data="gameData"
             :initial-sub-tab="guideSubTab"
             :lang="lang"
-            @navigate="(tab) => switchTab(tab, true)"
+            @navigate="(tab, subTab) => (subTab ? commitNav({ tab, subTab, overlay: null }, { isCrossJump: true, resetScroll: true }) : switchTab(tab, true))"
             @open-codex="handleOpenCodexSpecies"
             @open-codex-item="handleOpenCodexItem"
             @open-map-layer="handleOpenMapLayer"
@@ -2870,8 +2944,10 @@ onBeforeUnmount(() => {
             :save="scopedSave"
             :player="activePlayer"
             :guild="effectiveGuild"
+            :server-wide="!scopeToActivePlayer"
             :game-data="gameData"
             :highlighted-pal-id="highlightedPalId"
+            :navigation-tick="crossNavTick"
             :initial-sub-tab="palboxSubTab"
             :tech-filter-enabled="techFilterEnabled"
             :lang="lang"
@@ -2887,6 +2963,7 @@ onBeforeUnmount(() => {
             :save="scopedSave"
             :player="activePlayer"
             :guild="effectiveGuild"
+            :server-wide="!scopeToActivePlayer"
             :game-data="gameData"
             :initial-species-id="codexInitialSpeciesId"
             :initial-item-id="codexInitialItemId"
@@ -2936,6 +3013,7 @@ onBeforeUnmount(() => {
         :save="scopedSave"
         :player="activePlayer"
         :guild="effectiveGuild"
+        :server-wide="!scopeToActivePlayer"
         :game-data="gameData"
         :lang="lang"
         :can-step-back="navOverlayDepth > 1 && navHistoryIdx > 0"
@@ -2953,6 +3031,7 @@ onBeforeUnmount(() => {
         :save="scopedSave"
         :player="activePlayer"
         :guild="effectiveGuild"
+        :server-wide="!scopeToActivePlayer"
         :game-data="gameData"
         :lang="lang"
         :pal="posterTargetPal"

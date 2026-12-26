@@ -11,6 +11,7 @@ import {
   buildInventoryCountsMap,
   formatCompactStock,
 } from '@/utils/save-inventory';
+import { dedupeSavePalsByInstance } from '@/services/save-scoping';
 import {
   BUTCHER_PARENT_PASSIVES,
   TIER1_INFINITE_STATIONS,
@@ -31,13 +32,14 @@ const props = defineProps<{
   save: ParsedSaveContract;
   player?: PlayerProgressSummary;
   guild?: GuildSummary;
+  serverWide?: boolean;
   gameData: GameDataBundle;
   speciesMap: SpeciesLookup;
   lang: 'zh' | 'en';
 }>();
 
 const emit = defineEmits<{
-  (e: 'navigate', tab: WorkbenchTab): void;
+  (e: 'navigate', tab: WorkbenchTab, subTab?: string): void;
   (e: 'open-codex', speciesId: string): void;
   (e: 'open-codex-item', itemId: string): void;
   (e: 'open-map-layer', layer: MapMarkerType): void;
@@ -46,7 +48,9 @@ const emit = defineEmits<{
 
 const isZh = computed(() => props.lang === 'zh');
 const passiveMap = computed(() => new Map(props.gameData.passives.map((p) => [p.id, p])));
-const inventoryIndex = computed(() => buildInventoryCountsMap(props.save, props.player, props.guild));
+const inventoryIndex = computed(() =>
+  buildInventoryCountsMap(props.save, props.player, props.guild, { unscoped: Boolean(props.serverWide) })
+);
 
 const coreStockRows = computed(() => {
   const inv = inventoryIndex.value;
@@ -94,7 +98,7 @@ const builtStationSummary = computed(() => {
 
 const ownedBySpecies = computed(() => {
   const map = new Map<string, ParsedPalInstance[]>();
-  for (const p of props.save.pals) {
+  for (const p of dedupeSavePalsByInstance(props.save.pals)) {
     const canon = props.speciesMap.get(p.speciesId)?.id ?? p.speciesId;
     const arr = map.get(canon);
     if (arr) arr.push(p);
@@ -129,7 +133,7 @@ function handleScarceJump(item: ScarceBottleneckGuide) {
     return;
   }
   if (item.jumpTab) {
-    emit('navigate', item.jumpTab);
+    emit('navigate', item.jumpTab, item.jumpSubTab);
   }
 }
 </script>

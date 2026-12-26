@@ -41,6 +41,7 @@ export interface RanchPosterOptions {
   save: ParsedSaveContract;
   player: PlayerProgressSummary;
   guild?: GuildSummary;
+  serverWide?: boolean;
   gameData: GameDataBundle;
   lang: 'zh' | 'en';
   layout: PosterLayoutMode;
@@ -651,7 +652,7 @@ function buildRanchContext(opts: RanchPosterOptions): ComputedRanchContext {
   const totalWorkers = guildCamps.reduce((sum, c) => sum + dedupeBaseWorkers(c.workerPalIds, save.pals).length, 0);
 
   // Core stock highlights (pick 6 most informative real metrics)
-  const inv = buildInventoryCountsMap(save, player, guild);
+  const inv = buildInventoryCountsMap(save, player, guild, { unscoped: Boolean(opts.serverWide) });
   const accentHex: Record<string, string> = {
     gold: '#eab64d',
     emerald: '#34d399',

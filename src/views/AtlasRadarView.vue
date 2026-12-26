@@ -246,18 +246,18 @@ function formatByteSize(bytes: number): string {
   return `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }
 
-async function decodeImageUrl(src: string): Promise<void> {
-  await new Promise<void>((resolve) => {
+async function decodeImageUrl(src: string): Promise<boolean> {
+  return await new Promise<boolean>((resolve) => {
     const img = new Image();
     img.decoding = 'async';
     img.onload = () => {
       if (typeof img.decode === 'function') {
-        img.decode().then(() => resolve()).catch(() => resolve());
+        img.decode().then(() => resolve(true)).catch(() => resolve(true));
       } else {
-        resolve();
+        resolve(true);
       }
     };
-    img.onerror = () => resolve();
+    img.onerror = () => resolve(false);
     img.src = src;
   });
 }
@@ -322,7 +322,7 @@ async function loadMapLayerWithProgress(layer: 'world' | 'tree', rawSrc: string)
     mapLoadDetail.value = isZh.value ? `正在解码高清底图与标点图标…` : 'Decoding map tiles & marker icons…';
 
     // 同步解码底图与基础图例图标，确保界面出现瞬间即完整清晰
-    await Promise.all([
+    const [mapDecoded] = await Promise.all([
       decodeImageUrl(blobUrl),
       ...LAYER_CONFIG.map((cfg) => decodeImageUrl(cfg.icon)),
     ]);
@@ -330,6 +330,10 @@ async function loadMapLayerWithProgress(layer: 'world' | 'tree', rawSrc: string)
     if (seq !== mapLoadSeq) {
       URL.revokeObjectURL(blobUrl);
       return;
+    }
+    if (!mapDecoded) {
+      URL.revokeObjectURL(blobUrl);
+      throw new Error('decode failed');
     }
     const prevCached = DECODED_MAP_CACHE.get(rawSrc);
     if (prevCached && prevCached.startsWith('blob:') && prevCached !== blobUrl) {
@@ -342,21 +346,45 @@ async function loadMapLayerWithProgress(layer: 'world' | 'tree', rawSrc: string)
     mapLoadState.value = 'ready';
   } catch {
     if (seq !== mapLoadSeq) return;
-    // 离线 file:// 等不支持 fetch 的环境回退直连解码
+    // 离线 file:// 等不支持 fetch 的环境回退直连解码；仅成功时写入缓存，失败绝不永久锁死黑底
     mapLoadPercent.value = 60;
     mapLoadDetail.value = isZh.value ? `正在解码${layerName}…` : `Decoding ${layerName}…`;
-    await decodeImageUrl(rawSrc);
+    const ok = await decodeImageUrl(rawSrc);
     if (seq !== mapLoadSeq) return;
-    DECODED_MAP_CACHE.set(rawSrc, rawSrc);
-    resolvedMapHref.value = rawSrc;
-    mapLoadPercent.value = 100;
-    mapLoadState.value = 'ready';
+    if (ok) {
+      DECODED_MAP_CACHE.set(rawSrc, rawSrc);
+      resolvedMapHref.value = rawSrc;
+      mapLoadPercent.value = 100;
+      mapLoadDetail.value = isZh.value ? '加载完成' : 'Loaded';
+      mapLoadState.value = 'ready';
+    } else {
+      mapLoadPercent.value = 0;
+      mapLoadDetail.value = isZh.value
+        ? `${layerName}加载失败，请检查网络或刷新重试`
+        : `Failed to load ${layerName}—check connection and retry`;
+      mapLoadState.value = 'error';
+    }
   }
+}
+
+function resetTouchPointers() {
+  activePointers.clear();
+  isPinching = false;
+  isDragging.value = false;
+  dragPointerId = null;
+}
+
+function onVisibilityResetPointers() {
+  if (document.hidden) resetTouchPointers();
 }
 
 onMounted(() => {
   if (typeof window !== 'undefined') {
     window.addEventListener('keydown', onFullscreenKeydown);
+    window.addEventListener('blur', resetTouchPointers);
+  }
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', onVisibilityResetPointers);
   }
   if (!viewportRef.value) return;
   const updateBox = () => {
@@ -376,8 +404,10 @@ onBeforeUnmount(() => {
   resizeObs?.disconnect();
   if (typeof window !== 'undefined') {
     window.removeEventListener('keydown', onFullscreenKeydown);
+    window.removeEventListener('blur', resetTouchPointers);
   }
   if (typeof document !== 'undefined') {
+    document.removeEventListener('visibilitychange', onVisibilityResetPointers);
     document.body.classList.remove('wb-map-fullscreen');
   }
 });
@@ -647,6 +677,19 @@ function onMarkerClick(m: MapMarker) {
 }
 
 const selectedBaseCamp = ref<{ camp: BaseCampSummary; idx: number } | null>(null);
+watch(
+  () => props.save.baseCamps,
+  (camps) => {
+    if (!selectedBaseCamp.value) return;
+    const targetId = selectedBaseCamp.value.camp.baseCampId;
+    const idx = camps.findIndex((c) => c.baseCampId === targetId);
+    if (idx < 0) {
+      selectedBaseCamp.value = null;
+    } else {
+      selectedBaseCamp.value = { camp: camps[idx], idx };
+    }
+  }
+);
 function onBaseCampClick(camp: BaseCampSummary, idx: number) {
   if (movedDuringDrag) return;
   selectedMarker.value = null;
@@ -675,8 +718,8 @@ function onMapCanvasClick(e: MouseEvent) {
 }
 
 function isBaseCampInWorldTree(camp: BaseCampSummary): boolean {
-  // 世界树子图层对应的实机 gameX <= -1350 且 gameY >= 1020
-  return camp.gameX <= -1350 && camp.gameY >= 1020;
+  // 与 Rust parser.rs is_world_tree_ue_coords(world_x: 347_000..=690_000, world_y: -819_000..=-476_000) 严格对齐
+  return camp.gameX >= -2128 && camp.gameX <= -1381 && camp.gameY >= 1026 && camp.gameY <= 1773;
 }
 
 const layerBaseCamps = computed(() =>
@@ -1338,7 +1381,7 @@ const nearestFastTravelForSelected = computed(() => {
             @focus="quickSearchOpen = true"
             @input="quickSearchOpen = true"
             @blur="quickSearchOpen = false"
-            @keydown.escape="quickSearchOpen = false"
+            @keydown.escape.stop="quickSearchOpen = false"
           >
             <template #prefix>
               <Search :size="13" style="color: var(--wb-muted);" />
@@ -1726,7 +1769,7 @@ const nearestFastTravelForSelected = computed(() => {
                 </div>
                 <div class="wb-muted tabular-nums" style="font-size: 11.5px; margin-top: 3px;">
                   ({{ Math.round(selectedBaseCamp.camp.gameX) }}, {{ Math.round(selectedBaseCamp.camp.gameY) }}) ·
-                  {{ isZh ? `在岗 ${selectedBaseCamp.camp.workerPalIds.length} 只 · 设施 ${selectedBaseCamp.camp.facilities.length} 座` : `${selectedBaseCamp.camp.workerPalIds.length} pals · ${selectedBaseCamp.camp.facilities.length} built` }}
+                  {{ isZh ? `在岗 ${selectedBaseCamp.camp.workerPalIds.length} 只 · 设施 ${selectedBaseCamp.camp.facilities.filter((f) => f.isBuilt !== false).length} 座` : `${selectedBaseCamp.camp.workerPalIds.length} pals · ${selectedBaseCamp.camp.facilities.filter((f) => f.isBuilt !== false).length} built` }}
                 </div>
               </div>
             </div>

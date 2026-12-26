@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { NButton, NModal, NRadioButton, NRadioGroup, NSpin, NSwitch } from 'naive-ui';
 import { Check, Copy, Download, EyeOff, Image as ImageIcon } from 'lucide-vue-next';
 import type { GameDataBundle } from '@/contracts/game-data';
@@ -24,6 +24,7 @@ const props = withDefaults(
     save: ParsedSaveContract;
     player: PlayerProgressSummary;
     guild?: GuildSummary;
+    serverWide?: boolean;
     gameData: GameDataBundle;
     lang: 'zh' | 'en';
     /** 若传入某只具体帕鲁，则切换为「单宠毕业展示卡（1200×675）」模式 */
@@ -76,6 +77,14 @@ const previewImgStyle = computed(() => {
 });
 
 let renderSeq = 0;
+let copiedTimer: number | null = null;
+
+function clearCopiedTimer() {
+  if (copiedTimer !== null && typeof window !== 'undefined') {
+    window.clearTimeout(copiedTimer);
+    copiedTimer = null;
+  }
+}
 
 async function generatePoster() {
   const seq = ++renderSeq;
@@ -95,6 +104,7 @@ async function generatePoster() {
           save: props.save,
           player: props.player,
           guild: props.guild,
+          serverWide: props.serverWide,
           gameData: props.gameData,
           lang: props.lang,
           layout: layoutMode.value,
@@ -107,6 +117,7 @@ async function generatePoster() {
     posterDims.value = { width: res.width, height: res.height };
   } catch (err) {
     if (seq !== renderSeq) return;
+    posterDataUrl.value = null;
     console.error('[PosterExportModal] render failed:', err);
     toast.error(isZh.value ? '名片绘制失败，请重试' : 'Failed to render poster');
   } finally {
@@ -121,6 +132,7 @@ watch(
     () => props.save,
     () => props.player,
     () => props.guild,
+    () => props.serverWide,
     () => props.gameData,
     () => props.lang,
     layoutMode,
@@ -128,12 +140,24 @@ watch(
   ],
   ([open]) => {
     if (open) {
+      clearCopiedTimer();
       copied.value = false;
       void generatePoster();
+    } else {
+      renderSeq++;
+      rendering.value = false;
+      posterDataUrl.value = null;
+      clearCopiedTimer();
+      copied.value = false;
     }
   },
   { immediate: true }
 );
+
+onBeforeUnmount(() => {
+  renderSeq++;
+  clearCopiedTimer();
+});
 
 function downloadPoster() {
   if (!posterDataUrl.value) return;
@@ -157,7 +181,11 @@ async function copyPoster() {
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
       copied.value = true;
       toast.success(isZh.value ? '已复制高清图片到剪贴板' : 'HD image copied to clipboard');
-      window.setTimeout(() => (copied.value = false), 2000);
+      clearCopiedTimer();
+      copiedTimer = window.setTimeout(() => {
+        copied.value = false;
+        copiedTimer = null;
+      }, 2000);
       return;
     }
     downloadPoster();

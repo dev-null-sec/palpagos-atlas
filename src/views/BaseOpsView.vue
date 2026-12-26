@@ -406,25 +406,45 @@ const workerSortBy = ref<'work_desc' | 'issue_first' | 'level_desc'>('work_desc'
 const currentCampWorkers = computed(() => {
   const camp = selectedCamp.value;
   if (!camp) return [];
+  const workPlus1Providers = new Map<WorkSuitabilityType, Set<string>>();
+  for (const a of allAuraEntries.value) {
+    if (a.active && a.kind === 'work_plus1' && a.workType) {
+      workPlus1Providers.set(
+        a.workType,
+        new Set(a.deployedPals.map((dp) => dp.instanceId.toLowerCase()))
+      );
+    }
+  }
   return dedupeBaseWorkers(camp.workerPalIds, props.save.pals).map((pal) => {
     const sp = speciesMap.value.get(pal.speciesId);
-    const works: Array<{ work: WorkSuitabilityType; level: number }> = [];
+    const allWorks: Array<{ work: WorkSuitabilityType; level: number }> = [];
     if (sp) {
       const starBonus = pal.condensationStar === 4 ? 1 : 0;
+      const ranchPassiveBonus = pal.passiveIds.includes('WorkSuitabilityAddRank_MonsterFarm_2')
+        ? 2
+        : pal.passiveIds.includes('WorkSuitabilityAddRank_MonsterFarm_1')
+          ? 1
+          : 0;
+      const palIdLower = pal.instanceId.toLowerCase();
       for (const [wk, lv] of Object.entries(sp.workSuitability)) {
         const base = lv ?? 0;
         if (base <= 0) continue;
-        const bonus = starBonus + (pal.workSuitabilityBonus?.[wk as WorkSuitabilityType] ?? 0);
+        const workKey = wk as WorkSuitabilityType;
+        const providers = workPlus1Providers.get(workKey);
+        const auraBonus =
+          providers && (providers.size > 1 || !providers.has(palIdLower)) ? 1 : 0;
+        const extraRanch = workKey === 'MonsterFarm' ? ranchPassiveBonus : 0;
+        const bonus = starBonus + (pal.workSuitabilityBonus?.[workKey] ?? 0) + auraBonus + extraRanch;
         const total = Math.min(10, base + bonus);
-        works.push({ work: wk as WorkSuitabilityType, level: total });
+        allWorks.push({ work: workKey, level: total });
       }
-      works.sort((a, b) => b.level - a.level);
+      allWorks.sort((a, b) => b.level - a.level);
     }
     const hasVampireOrNocturnal = pal.passiveIds.some((pid) => /Nocturnal|NonSleep|Vampire/i.test(pid));
     const isNocturnal = Boolean(sp?.isNocturnal || hasVampireOrNocturnal);
     const hasNegativePassive = pal.passiveIds.some((pid) => passiveMap.value.get(pid)?.tier === 'negative');
-    const topWorkLevel = works[0]?.level ?? 0;
-    return { pal, sp, works: works.slice(0, 4), isNocturnal, hasNegativePassive, topWorkLevel };
+    const topWorkLevel = allWorks[0]?.level ?? 0;
+    return { pal, sp, allWorks, works: allWorks.slice(0, 4), isNocturnal, hasNegativePassive, topWorkLevel };
   });
 });
 
@@ -474,7 +494,7 @@ const healthyWorkGaps = computed(() =>
 const campWorkerWorkOptions = computed(() => {
   const set = new Set<WorkSuitabilityType>();
   for (const w of currentCampWorkers.value) {
-    for (const wk of w.works) set.add(wk.work);
+    for (const wk of w.allWorks) set.add(wk.work);
   }
   return Array.from(set).map((wk) => ({ label: getWorkLabel(wk, props.lang), value: wk }));
 });
@@ -485,7 +505,7 @@ const displayedCampWorkers = computed(() => {
     if (workerShiftFilter.value === 'daytime' && w.isNocturnal) return false;
     if (
       workerWorkFilters.value.length > 0 &&
-      !workerWorkFilters.value.every((targetWk) => w.works.some((wk) => wk.work === targetWk))
+      !workerWorkFilters.value.every((targetWk) => w.allWorks.some((wk) => wk.work === targetWk))
     ) {
       return false;
     }
@@ -502,8 +522,8 @@ const displayedCampWorkers = computed(() => {
       return b.pal.level - a.pal.level || b.topWorkLevel - a.topWorkLevel;
     }
     if (workerWorkFilters.value.length > 0) {
-      const la = workerWorkFilters.value.reduce((s, tw) => s + (a.works.find((x) => x.work === tw)?.level ?? 0), 0);
-      const lb = workerWorkFilters.value.reduce((s, tw) => s + (b.works.find((x) => x.work === tw)?.level ?? 0), 0);
+      const la = workerWorkFilters.value.reduce((s, tw) => s + (a.allWorks.find((x) => x.work === tw)?.level ?? 0), 0);
+      const lb = workerWorkFilters.value.reduce((s, tw) => s + (b.allWorks.find((x) => x.work === tw)?.level ?? 0), 0);
       if (lb !== la) return lb - la;
     }
     return b.topWorkLevel - a.topWorkLevel || b.pal.level - a.pal.level;
@@ -512,7 +532,7 @@ const displayedCampWorkers = computed(() => {
 
 function findDaytimeWorkerToReplace(workType: WorkSuitabilityType): string | null {
   const sleeping = currentCampWorkers.value.find(
-    (w) => !w.isNocturnal && w.works.some((wk) => wk.work === workType)
+    (w) => !w.isNocturnal && w.allWorks.some((wk) => wk.work === workType)
   );
   if (!sleeping) return null;
   return formatSpeciesDisplayName(sleeping.pal.speciesId, speciesMap.value, props.lang);
@@ -610,18 +630,30 @@ const labTopBonusChips = computed(() => {
 });
 
 watch(
-  () => [props.initialBaseCampId, props.navigationTick, guildCamps.value] as const,
+  () => [props.initialBaseCampId, props.navigationTick] as const,
   ([initId]) => {
     if (initId && guildCamps.value.some((b) => b.baseCampId === initId)) {
       selectedBaseId.value = initId;
-      return;
-    }
-    if (!guildCamps.value.some((b) => b.baseCampId === selectedBaseId.value)) {
-      selectedBaseId.value = guildCamps.value[0]?.baseCampId ?? '';
     }
   },
   { immediate: true }
 );
+
+watch(
+  guildCamps,
+  (camps) => {
+    if (!camps.some((b) => b.baseCampId === selectedBaseId.value)) {
+      const initId = props.initialBaseCampId;
+      selectedBaseId.value =
+        (initId && camps.some((b) => b.baseCampId === initId) ? initId : camps[0]?.baseCampId) ?? '';
+    }
+  },
+  { immediate: true }
+);
+
+watch(selectedBaseId, () => {
+  workerWorkFilters.value = [];
+});
 
 let auditSeq = 0;
 

@@ -17,6 +17,7 @@ export interface GuideActionStep {
   titleZh: string;
   cueZh: string;
   jumpTab?: WorkbenchTab;
+  jumpSubTab?: string;
   jumpLabel?: string;
 }
 
@@ -255,6 +256,7 @@ export const STAGE_PLANS: GuideStagePlan[] = [
         titleZh: '建技能果实农园赌 T0 果实',
         cueZh: '种无/火/冰普通果实，3 号位突变光击阵/流火/冰极冻域',
         jumpTab: 'codex',
+        jumpSubTab: 'active',
         jumpLabel: '突变表',
       },
       {
@@ -352,6 +354,7 @@ export const STAGE_PLANS: GuideStagePlan[] = [
         titleZh: '换装突击步枪 + 帕鲁金属甲',
         cueZh: '刷首波传奇设计图（突击步枪 / 火箭筒 / 帕鲁甲）',
         jumpTab: 'palbox',
+        jumpSubTab: 'schematics',
         jumpLabel: '查图纸',
       },
       {
@@ -374,6 +377,7 @@ export const STAGE_PLANS: GuideStagePlan[] = [
         titleZh: '单独建「空基地」打贝菈露洁',
         cueZh: '严禁在主家召唤团本！开打前用金币塞满背包防超重',
         jumpTab: 'teams',
+        jumpSubTab: 'supreme',
         jumpLabel: '团本体检',
       },
     ],
@@ -493,6 +497,7 @@ export const STAGE_PLANS: GuideStagePlan[] = [
         titleZh: '塑钢/六棱晶 + 外海刷应用技能书',
         cueZh: '海皇鲸+4★海月灵磁力打捞 + 天坠补给箱，转暗系满书打工',
         jumpTab: 'codex',
+        jumpSubTab: 'active',
         jumpLabel: '刷书渠道',
       },
       {
@@ -660,6 +665,7 @@ export const STAGE_PLANS: GuideStagePlan[] = [
         titleZh: '刚满 80 级先通「普通枯星龙」& 8 高难塔',
         cueZh: '普通枯星龙仅 42 万血、高难塔 46~57 万血，先拿图纸与枯星龙蛋',
         jumpTab: 'teams',
+        jumpSubTab: 'supreme',
         jumpLabel: '高难体检',
       },
       {
@@ -668,6 +674,7 @@ export const STAGE_PLANS: GuideStagePlan[] = [
         titleZh: '刷普通默世鹿石板 + 攒满魂/金远古装',
         cueZh: '80 级只是入场券，攒够满魂(+60%)与虹词再去碰高难/【极】/【霸】',
         jumpTab: 'palbox',
+        jumpSubTab: 'schematics',
         jumpLabel: '图纸查漏',
       },
     ],
@@ -756,6 +763,7 @@ export const STAGE_PLANS: GuideStagePlan[] = [
         titleZh: '拉满「满魂 +60% · 300 IV」+ 刷三大巨型多段果实',
         cueZh: '刷启示录(默示录)/沙尘暴/缠根牢狱/光击阵；终端军团优先金刚+鬼神+不死防秒杀',
         jumpTab: 'teams',
+        jumpSubTab: 'supreme',
         jumpLabel: '终局体检',
       },
       {

@@ -14,6 +14,7 @@ import type { GameDataBundle, MapMarkerType } from '@/contracts/game-data';
 import type { GuildSummary, ParsedPalInstance, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
 import type { WorkbenchTab } from '@/views/OverviewView.vue';
 import { buildSpeciesLookup } from '@/workers/base-audit.core';
+import { dedupeSavePalsByInstance } from '@/services/save-scoping';
 import { formatSpeciesDisplayName } from '@/utils/display-names';
 import { getElementIcon, getElementLabel, getWorkIcon } from '@/utils/work-icons';
 import { BREEDING_PRESETS } from '@/data/breeding-presets';
@@ -53,13 +54,14 @@ const props = defineProps<{
   save: ParsedSaveContract;
   player: PlayerProgressSummary;
   guild?: GuildSummary;
+  serverWide?: boolean;
   gameData: GameDataBundle;
   initialSubTab?: GuideChapterId;
   lang: 'zh' | 'en';
 }>();
 
 const emit = defineEmits<{
-  (e: 'navigate', tab: WorkbenchTab): void;
+  (e: 'navigate', tab: WorkbenchTab, subTab?: string): void;
   (e: 'open-codex', speciesId: string): void;
   (e: 'open-codex-item', itemId: string): void;
   (e: 'open-map-layer', layer: MapMarkerType): void;
@@ -116,13 +118,20 @@ const preWorldTreeStages = computed(() => STAGE_PLANS.filter((s) => s.era === 'p
 const postWorldTreeStages = computed(() => STAGE_PLANS.filter((s) => s.era === 'post_world_tree'));
 
 const currentPlayerStageId = computed(() => {
-  const lv = props.player.level ?? 1;
+  const lv = Math.max(1, props.player.level ?? 1);
   const hit = STAGE_PLANS.find((s) => lv >= s.minLv && lv <= s.maxLv);
   return hit?.id ?? STAGE_PLANS[STAGE_PLANS.length - 1].id;
 });
 
 const selectedStageId = ref<string>(currentPlayerStageId.value);
 const userPinnedStage = ref(false);
+watch(
+  () => [props.save, props.player.playerUid] as const,
+  () => {
+    userPinnedStage.value = false;
+    selectedStageId.value = currentPlayerStageId.value;
+  }
+);
 watch(currentPlayerStageId, (next) => {
   if (!userPinnedStage.value) selectedStageId.value = next;
 });
@@ -138,7 +147,7 @@ const activeStage = computed<GuideStagePlan>(
 
 const ownedBySpecies = computed(() => {
   const map = new Map<string, ParsedPalInstance[]>();
-  for (const p of props.save.pals) {
+  for (const p of dedupeSavePalsByInstance(props.save.pals)) {
     const canon = speciesMap.value.get(p.speciesId)?.id ?? p.speciesId;
     const arr = map.get(canon);
     if (arr) arr.push(p);
@@ -155,13 +164,13 @@ const defeatedBossSet = computed(
 );
 
 function getCaptureCount(speciesId: string): number {
-  const direct = props.player.palCaptureCounts[speciesId];
-  if (typeof direct === 'number') return direct;
+  const counts = props.player.palCaptureCounts ?? {};
   const low = speciesId.toLowerCase();
-  for (const [k, v] of Object.entries(props.player.palCaptureCounts)) {
-    if (k.toLowerCase() === low) return v;
+  let best = 0;
+  for (const [k, v] of Object.entries(counts)) {
+    if (k.toLowerCase() === low && typeof v === 'number' && v > best) best = v;
   }
-  return 0;
+  return best;
 }
 
 function getOwnedBest(speciesId: string): { count: number; maxStar: number } {
@@ -176,8 +185,8 @@ function isSingleTargetCleared(target: {
 }): boolean {
   if (target.saveBossAliases?.some((a) => defeatedBossSet.value.has(a.toLowerCase()))) return true;
   if (target.saveQuestId) {
-    const qp = props.player.questProgress[target.saveQuestId];
-    if (qp && (qp.status === 'completed' || qp.completedStepIds.includes('defeat_tower'))) return true;
+    const qp = props.player.questProgress?.[target.saveQuestId];
+    if (qp && (qp.status === 'completed' || (qp.completedStepIds ?? []).includes('defeat_tower'))) return true;
   }
   if (target.checkOwnedSpeciesId) {
     if (getCaptureCount(target.checkOwnedSpeciesId) > 0 || getOwnedBest(target.checkOwnedSpeciesId).count > 0) return true;
@@ -383,7 +392,7 @@ const COMBAT_ARCHETYPES = [
                 v-if="act.jumpTab"
                 type="button"
                 class="wb-action-jump"
-                @click="emit('navigate', act.jumpTab)"
+                @click="emit('navigate', act.jumpTab, act.jumpSubTab)"
               >
                 {{ isZh ? act.jumpLabel : (stageEn(activeStage.id)?.actions[actIdx]?.jumpLabel ?? act.jumpLabel) }} ↗
               </button>
@@ -568,10 +577,11 @@ const COMBAT_ARCHETYPES = [
         :save="save"
         :player="player"
         :guild="guild"
+        :server-wide="serverWide"
         :game-data="gameData"
         :species-map="speciesMap"
         :lang="lang"
-        @navigate="(tab) => emit('navigate', tab)"
+        @navigate="(tab, subTab) => emit('navigate', tab, subTab)"
         @open-codex="(id) => emit('open-codex', id)"
         @open-codex-item="(id) => emit('open-codex-item', id)"
         @open-map-layer="(layer) => emit('open-map-layer', layer)"
@@ -792,7 +802,7 @@ const COMBAT_ARCHETYPES = [
       <!-- T0 果实 vs 陷阱技 -->
       <section class="wb-card" style="display: flex; flex-direction: column; gap: 10px;">
         <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
-          <strong style="font-size: 14px; color: #f8fafc;">{{ isZh ? '三、主动技取舍：T0 必刷 5 果实 vs 7 大陷阱技' : '3. Skill Fruit Priority: T0 Fruits vs Trap Skills' }}</strong>
+          <strong style="font-size: 14px; color: #f8fafc;">{{ isZh ? `三、主动技取舍：T0 必刷 ${t0Fruits.length} 果实 vs ${TRAP_SKILL_LIST.length} 大陷阱技` : `3. Skill Fruit Priority: ${t0Fruits.length} T0 Fruits vs ${TRAP_SKILL_LIST.length} Trap Skills` }}</strong>
           <n-button size="tiny" quaternary type="info" @click="emit('open-skill-guide')">
             {{ isZh ? '查看全部技能与农园获取' : 'All Skills & Orchards' }} <template #icon><ArrowRight :size="12" /></template>
           </n-button>
@@ -808,16 +818,16 @@ const COMBAT_ARCHETYPES = [
                   alt=""
                   style="width: 14px; height: 14px; flex-shrink: 0;"
                 />
-                <strong style="color: #eef2f4; flex-shrink: 0;">{{ isZh ? activeSkillMap.get(m.id)?.nameZh : (activeSkillMap.get(m.id)?.nameEn ?? m.id) }}</strong>
+                <strong style="color: #eef2f4; flex-shrink: 0;">{{ isZh ? (activeSkillMap.get(m.id)?.nameZh ?? m.id) : (activeSkillMap.get(m.id)?.nameEn ?? m.id) }}</strong>
                 <span class="wb-muted" style="font-size: 11.5px;">{{ isZh ? m.verdictZh : (SKILL_META_EN[m.id]?.verdict ?? m.verdictZh) }}</span>
               </div>
             </div>
           </div>
           <div class="wb-surgery-col">
-            <div class="wb-surgery-col-head is-err">{{ isZh ? '7 大陷阱技（僵直 / 自爆，务必用果实换掉）' : '7 Trap Skills (Swap Out Immediately)' }}</div>
+            <div class="wb-surgery-col-head is-err">{{ isZh ? `${TRAP_SKILL_LIST.length} 大陷阱技（僵直 / 自爆，务必用果实换掉）` : `${TRAP_SKILL_LIST.length} Trap Skills (Swap Out Immediately)` }}</div>
             <div class="wb-tag-cloud" style="margin-top: 8px;">
               <span v-for="t in TRAP_SKILL_LIST" :key="t.id" class="wb-kw-pill is-err">
-                {{ isZh ? activeSkillMap.get(t.id)?.nameZh : (activeSkillMap.get(t.id)?.nameEn ?? t.id) }} · {{ isZh ? t.badgeZh : (SKILL_META_EN[t.id]?.badge ?? t.badgeZh) }}
+                {{ isZh ? (activeSkillMap.get(t.id)?.nameZh ?? t.id) : (activeSkillMap.get(t.id)?.nameEn ?? t.id) }} · {{ isZh ? t.badgeZh : (SKILL_META_EN[t.id]?.badge ?? t.badgeZh) }}
               </span>
             </div>
           </div>
