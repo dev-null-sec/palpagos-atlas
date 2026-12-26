@@ -423,6 +423,8 @@ fn run_serve_command(args: &[String], double_clicked: bool) -> ! {
     }
 
     // 体验修复：若用户未写 serve 直接执行 `palpagos-atlas.exe --dir "路径"` 或 `--pick-dir`，视作启动工作台并自动弹浏览器
+    #[cfg(not(target_os = "windows"))]
+    let _ = (explicit_tray, explicit_no_tray);
     let open_browser = !explicit_no_browser
         && (explicit_open || double_clicked || force_pick_dir || (!has_serve_keyword && dir.is_some()));
     let interactive_console = double_clicked || force_pick_dir || (!has_serve_keyword && !explicit_no_browser);

@@ -3120,10 +3120,13 @@ fn handle_update_apply(
     #[cfg(target_os = "windows")]
     let stage_result = stage_updater_script(&script_src, &temp_script);
     #[cfg(not(target_os = "windows"))]
-    let stage_result: std::io::Result<()> = Err(std::io::Error::new(
-        std::io::ErrorKind::Unsupported,
-        "unsupported platform",
-    ));
+    let stage_result: std::io::Result<()> = {
+        let _ = &script_src;
+        Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "unsupported platform",
+        ))
+    };
     if let Err(e) = stage_result {
         write_json(
             stream,
