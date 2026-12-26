@@ -58,7 +58,21 @@ export interface PalSpecies {
   /** 1.1 实机解包：玩家实际可遭遇/捕获的最低等级（综合野生/头目/地下城/团本） */
   catchableMinLevel?: number;
   /** 1.1 实机解包：核心获取类型 */
-  acquisitionKind?: 'wild' | 'sanctuary' | 'boss_only' | 'dungeon_only' | 'raid_or_special' | 'breed_only';
+  acquisitionKind?:
+    | 'wild'
+    | 'fishing'
+    | 'sanctuary'
+    | 'boss_only'
+    | 'world_tree_boss'
+    | 'dungeon_only'
+    | 'raid_boss'
+    | 'meteor_event'
+    | 'mutation_egg'
+    | 'raid_or_special'
+    | 'breed_only';
+  /** 1.1 实机解包：针对非纯野外/特殊机制物种的明确获取说明（绝不留模糊文案） */
+  acquisitionSummaryZh?: string;
+  acquisitionSummaryEn?: string;
   /** 1.1 实机解包：对应鞍具/伙伴技装备科技解锁等级（源自 DT_TechnologyRecipeUnlock） */
   saddleTechLevel?: number;
   /** 鞍具/伙伴技是否属于古代科技栏 */

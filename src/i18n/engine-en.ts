@@ -14,47 +14,95 @@ import type {
 /** Official English names for habitat map regions (habitats.json) */
 export const HABITAT_REGION_EN: Record<string, string> = {
   帕洛斯主岛: 'Palpagos Islands',
+  帕洛斯群岛: 'Palpagos Islands',
+  帕洛斯群岛头目: 'Palpagos Boss',
+  初始台地: 'Windswept Hills',
+  初始台地垂钓: 'Windswept Hills Fishing',
+  翠竹溪谷垂钓: 'Bamboo Groves Fishing',
   樱岛: 'Sakurajima',
+  樱岛头目: 'Sakurajima Boss',
+  樱岛垂钓: 'Sakurajima Fishing',
+  樱岛秘宝钓点: 'Sakurajima Treasure Fishing',
+  樱岛地下城: 'Sakurajima Dungeons',
   黑曜火山: 'Mt. Obsidian',
+  黑曜火山垂钓: 'Mt. Obsidian Fishing',
   天坠之地: 'Feybreak',
+  天坠之地垂钓: 'Feybreak Fishing',
+  天坠之地秘宝钓点: 'Feybreak Treasure Fishing',
   干燥沙漠: 'Desiccated Desert',
+  干燥沙漠头目: 'Desiccated Desert Boss',
+  干燥沙漠垂钓: 'Desiccated Desert Fishing',
   白银灵峰: 'Astral Mountains',
+  白银灵峰头目: 'Astral Mountains Boss',
+  白银灵峰垂钓: 'Astral Mountains Fishing',
+  白银灵峰洞窟: 'Astral Mt. Dungeons',
   天屿浮岛: 'Sunlit Isles',
+  天屿浮岛头目: 'Sunlit Isles Boss',
+  天屿浮岛垂钓: 'Sunlit Isles Fishing',
+  天屿浮岛秘宝钓点: 'Sunlit Isles Treasure Fishing',
+  第一禁猎区: 'Wildlife Sanctuary No. 1',
+  第二禁猎区: 'Wildlife Sanctuary No. 2',
+  第三禁猎区: 'Wildlife Sanctuary No. 3',
+  海岛区域: 'Offshore Isles',
+  初期地下城: 'Starter Dungeons',
+  地下城: 'Dungeons',
   世界树区域: 'World Tree',
+  世界树高阶区: 'World Tree (Apex)',
+  世界树头目: 'World Tree Boss',
+  世界树垂钓: 'World Tree Fishing',
+  世界树秘宝钓点: 'World Tree Treasure Fishing',
 };
 
 /** Official English translations for habitats.json specialNote entries */
 export const HABITAT_SPECIAL_NOTE_EN: Record<string, string> = {
-  '特殊黄金变体 · 可通过特定事件/配种/收集途径获取':
-    'Special golden variant obtained through specific events, breeding, or collection.',
-  '仅限野外头目点位固定刷新（也可通过配种合成）':
-    'Spawns exclusively as a fixed field Alpha boss (also obtainable via breeding).',
-  '仅出没于地下城洞窟（或野外地下城随机刷新）与配种孵蛋':
-    'Found only inside dungeon caves (or random wild dungeon rooms) and via breeding eggs.',
-  '无常规野外分布 · 可通过配种合成或特定地下城/孵蛋获取':
-    'No standard wild spawns. Obtain via breeding, specific dungeons, or egg hatching.',
-  '团本召唤头目（石板祭坛召唤击败后获蛋）':
-    'Summoning Altar Raid Boss—defeat the summoned boss to earn its egg.',
-  '陨石坠落随机事件（樱岛 / 沙漠 / 雪山陨石区）或配种获取':
-    'Meteorite random event (Sakurajima / Desert / Astral Mountains) or breeding.',
-  '陨石坠落随机事件（天坠之地 / 高阶区域陨石事件）或配种获取':
-    'Meteorite random event (Feybreak / high-tier meteor zones) or breeding.',
-  '世界树 / 1.0+ 特殊区域地下城与配种孵蛋获取':
-    'World Tree / 1.0+ special region dungeons and breeding eggs.',
-  '无常规野外分布 · 可通过特殊配种公式合成或高阶蛋孵化':
-    'No standard wild spawns. Obtain via unique breeding combos or high-tier eggs.',
-  '团本召唤头目（贝菈诺娃石板祭坛召唤击败后获蛋）':
-    'Raid Boss—defeat Bellanoir at the Summoning Altar to receive its egg.',
-  '团本召唤头目（贝菈露洁石板祭坛召唤击败后获蛋）':
-    'Raid Boss—defeat Bellanoir Libero at the Summoning Altar to receive its egg.',
-  '团本召唤头目（杰诺多兰石板祭坛召唤击败后获蛋）':
-    'Raid Boss—defeat Xenolord at the Summoning Altar to receive its egg.',
-  '世界树 / 1.0+ 传说级特殊头目或固定配种获取':
-    'World Tree / 1.0+ Legendary special boss or unique breeding formula.',
-  '1.1 世界树终局「霸」级头目（击败 / 捕获获取）':
-    '1.1 World Tree Supreme-tier endgame boss (defeat or capture).',
-  '1.1 世界树「遗失的记忆」主线终局头目':
-    '1.1 World Tree "Lost Memory" main story final boss.',
+  '仅限孵化「闪耀的突变帕鲁蛋」极低概率变异获得（不可野外捕捉，双亲互配仅出普通皮皮鸡）':
+    'Exclusive ultra-rare mutation hatched from Radiant Mutated Eggs (cannot be caught wild; breeding two Golden Chikipis yields normal Chikipi).',
+  '地下城洞窟专属（初始台地/丘陵洞窟 Lv.5–15）· 亦可敌方铁笼解救或配种':
+    'Dungeon-exclusive spawn in Windswept Hills / Hillside Dungeons (Lv.5–15); also obtainable from enemy camp cages or breeding.',
+  '樱岛地下城专属（常规 Lv.40–45 / 头目 Lv.51–52）· 亦可炙热蛋/铁笼/配种获取':
+    'Dungeon-exclusive spawn in Sakurajima Dungeons (Lv.40–45 regular / Lv.51–52 Boss); also from Scorching Eggs, cages, or breeding.',
+  '世界树「腐蚀雾的源头」(-1679, 1644) 固定中BOSS Lv.78':
+    'World Tree Middle Boss Lv.78 at Rotmist Root (-1679, 1644).',
+  '世界树「燐光孢子的源头」(-1935, 1153) 固定中BOSS Lv.78':
+    'World Tree Middle Boss Lv.78 at Shinespore Root (-1935, 1153).',
+  '世界树「封印之室」(-1993, 1350) 终局主线头目 Lv.80':
+    'World Tree Final Story Boss Lv.80 at Sealed Sanctum (-1993, 1350).',
+  '忘却孤岛 (-174, 34) 专属主线头目 Lv.70（解锁世界树前置）':
+    'Dedicated Story Boss Lv.70 at Deserted Islet (-174, 34) — unlocks the World Tree story.',
+  '世界树固定野外头目 Lv.78（-1941, 1516）· 也可配种合成':
+    'Fixed World Tree Alpha Boss Lv.78 (-1941, 1516); also breedable.',
+  '世界树固定野外头目 Lv.79（-1928, 1404）· 也可配种合成':
+    'Fixed World Tree Alpha Boss Lv.79 (-1928, 1404); also breedable.',
+  '世界树固定野外头目 Lv.79（-1925, 1341）· 也可配种合成':
+    'Fixed World Tree Alpha Boss Lv.79 (-1925, 1341); also breedable.',
+  '召唤祭坛团本 Lv.30（4 块贝菈诺娃石板碎片合成，产自森林/沙漠/火山洞窟与远征）':
+    'Summoning Altar Raid Lv.30 (combine 4 Bellanoir Slab Fragments from Forest/Desert/Volcano dungeons & Expeditions).',
+  '召唤祭坛团本 Lv.50（4 块贝菈露洁石板碎片合成，产自沙漠/火山/雪山洞窟与远征）':
+    'Summoning Altar Raid Lv.50 (combine 4 Bellanoir Libero Slab Fragments from Desert/Volcano/Astral dungeons & Expeditions).',
+  '召唤祭坛团本 Lv.55（4 块殁殃石板碎片合成，产自樱岛/天坠洞窟、据点宝箱与远征）':
+    'Summoning Altar Raid Lv.55 (combine 4 Blazamut Ryu Slab Fragments from Sakurajima/Feybreak dungeons, camps & Expeditions).',
+  '召唤祭坛团本 Lv.60（4 块杰诺多兰石板碎片合成，产自樱岛/天坠洞窟与高阶/世界树远征）':
+    'Summoning Altar Raid Lv.60 (combine 4 Xenolord Slab Fragments from Sakurajima/Feybreak dungeons & high-tier/World Tree Expeditions).',
+  '召唤祭坛团本 Lv.70（4 块默世鹿石板碎片合成，产自天坠/天屿/世界树高阶远征与据点宝箱）':
+    'Summoning Altar Raid Lv.70 (combine 4 Hartalis Slab Fragments from Feybreak/Sunlit/World Tree Expeditions & camp chests).',
+  '天降陨石随机事件捕捉（Lv.13–65 随区域浮动，全岛多数区域均触发）· 亦可科研据点铁笼解救':
+    'Meteorite Fall random event spawn (Lv.13–65 scaling by region across most islands); also in lab camp cages.',
+  '高阶陨石坠落随机事件捕捉（沙漠/火山/雪山/天坠/天屿 Lv.33–66）':
+    'High-tier Meteorite Fall random event spawn (Lv.33–66 in Desert, Volcano, Astral Mts, Feybreak & Sunlit Isles).',
+  '1.1 天屿浮岛固定野外头目 Lv.70（-552, -1332）· 同种可配种':
+    'Relocated in 1.1 to a fixed Alpha Boss Lv.70 on Sunlit Isles (-552, -1332); self-breedable.',
+  '干燥沙漠东北固定双头目 Lv.60（441, 679，与混沌骑士同场）':
+    'Fixed Duo Alpha Boss Lv.60 in NE Desiccated Desert (441, 679, alongside Necromus).',
+  '干燥沙漠东北固定双头目 Lv.60（441, 679，与圣光骑士同场）':
+    'Fixed Duo Alpha Boss Lv.60 in NE Desiccated Desert (441, 679, alongside Paladius).',
+  '白银灵峰冰湖固定野外头目 Lv.60（-356, 509）· 同种可配种':
+    'Fixed Alpha Boss Lv.60 on the Astral Mountains frozen lake (-356, 509); self-breedable.',
+  '干燥沙漠东侧固定野外头目 Lv.65（690, 648）· 亦可唤冬兽×冥铠蝎配种':
+    'Fixed Alpha Boss Lv.65 east of Desiccated Desert (690, 648); also breedable via Frostallion × Helzephyr.',
+  '浮冰海岛固定野外头目 Lv.60 · 也可配种合成':
+    'Fixed Alpha Boss Lv.60 on Iceberg Isle; also breedable.',
+  '白银灵峰固定野外头目 Lv.46 · 也可配种合成':
+    'Fixed Alpha Boss Lv.46 in Astral Mountains; also breedable.',
 };
 
 /** Official English names for base facilities used in BaseOpsView & base-audit.core */
@@ -1019,6 +1067,85 @@ export function localizeEndgameVerdictEn(
 }
 
 export function getEnglishVersionManifest(appVersion: string, base: VersionManifest): VersionManifest {
+  if (base.version === '1.1.1') {
+    return {
+      ...base,
+      title: '290/290 Verified Acquisition Audit, World Tree Boss Pins & 8K 16× Tactical Habitat Map',
+      highlights: [
+        'Zero-Ambiguity 290/290 1.1 Pak Acquisition Audit: Documented exact Radiant Mutated Egg hatching for #3B Golden Chikipi (cannot catch wild or breed directly); fixed #17B Pengullet Lux, #18B Penking Lux, #88B Gloopie Ignis & #97B Finsider Ignis from mislabeled Breed/Event to real 1.1 Wild Fishing Spots & Fish Pond tiers; calibrated #27B Mau Cryst wild snow spawns (Lv.30–34), #83 Fenglope early Lv.25 boss, #202 Jetragon 1.1 relocation to Sunlit Isles (Lv.70), Meteorite event ranges, and all 5 Raid Slab fragment sources.',
+        'Complete World Tree & Story Boss Pinning with Auto Layer Switch: Extracted exact 1.1 quest coordinates for #194 Dandilord (Rotmist Root Lv.78), #193 Silvance (Shinespore Root Lv.78), #204 Zenara (Sealed Sanctum Lv.80), #203 Panthalus (Deserted Islet Lv.70), and #199 Necromus (Desiccated Desert twin Lv.60) with auto World Tree map switching & full-map jump; fixed 26 boss level mismatches, bogus World Tree pins, and Lv.0 markers.',
+        '8K 16× Tactical Habitat Map Overhaul: Replaced the blurry heatmap cloud and 420% zoom cap with a 2048 SVG viewport streaming 8K tiles up to 1600% zoom, smart tight-island auto-framing, sharp translucent contours + precision spawn pips, toggleable Fast Travel landmarks with nearest-warp guidance, expandable map height, and live (GameX, GameY) cursor readout.',
+      ],
+      history: [
+        {
+          version: '1.1.1',
+          date: base.releasedAt || '2026-12-27',
+          title: '290/290 Verified Acquisition Audit, World Tree Boss Pins & 8K 16× Tactical Habitat Map',
+          summary: 'Audited all 290 species against live 1.1 .pak files (zero vague Breed/Event labels, exact Radiant Mutated Egg rules, 4 rescued Fishing species, 26 fixed boss levels, plus World Tree pins for Dandilord, Silvance, Zenara, Panthalus & Necromus); rebuilt the Habitat Map with 8K tiles, 1600% zoom, crisp vector contours/pips, Fast Travel landmarks, and live game coordinates.',
+        },
+        {
+          version: '1.1.0',
+          date: '2026-12-27',
+          title: 'Lv.1–80 Level-Aware Progression Overhaul & Full 1.1 Pak Level Calibration',
+          summary: 'Unpacked real 1.1 wild/per-region levels for 290 species, 29 Predator Boss levels, 124 Saddle/Gear unlocks, and 15 Base Buff unlocks; added Overview Lv.X Action Co-Pilot, Codex Catchable-at-Lv/band filters & habitat region levels, Map On-Level filter & Lv badges, auto-targeted Boss Readiness, locked/unlocked Base & Schematic splits, Breeding saddle warnings, and a read-only Lv.1–80 preview slider.',
+        },
+        {
+          version: '1.0.8',
+          date: '2026-12-25',
+          title: 'Full-Stack Bug Sweep, Engine Accuracy Fixes & Desktop/Mobile UX Polish',
+          summary: 'Fixed 3–4 gen gender-flip breeding pruning, same-species count scoring, farm watering/gathering audits, high-tier mining scaling, endgame alt-species & awakening checks, solo Global Palbox isolation, and Rust/WASM GVAS parsing + updater/tray hardening; resolved 11 broken switch labels, stuck HD tile toast, Atlas-to-Base jump targeting, EN CJK leaks, 390px horizontal overflow, and overflowing Codex modals.',
+        },
+        {
+          version: '1.0.7',
+          date: '2026-12-24',
+          title: 'In-App Save Folder Config (Solo / PalServer Live Sync) & Modern Windows Picker',
+          summary: 'Added an in-app Local Save Folder & Live Sync dialog (manual path input with instant diagnostics, native Win32 Explorer folder picker with address bar, and one-click Solo/PalServer candidate switching); opens straight into the web setup guide instead of blocking console dialogs when 0 worlds are found; auto-syncs browser tabs on tray folder switches and masks usernames/SteamIDs.',
+        },
+        {
+          version: '1.0.6',
+          date: '2026-12-24',
+          title: 'Windows System Tray, Embedded Updater & Smoother Re-Launch',
+          summary: 'Added a zero-dependency Win32 system tray icon (left-click opens workbench; right-click switches save folder live, opens app folder, or exits cleanly; auto-hides standalone console windows); embedded update-workbench.ps1 inside the executable and fixed misleading missing-script notices; moved port-in-use detection ahead of folder picking and polished duplicate --dir launches.',
+        },
+        {
+          version: '1.0.5',
+          date: '2026-12-24',
+          title: 'Dedicated Server (PalServer) Auto-Detect, Folder Picker & Forgiving --dir CLI',
+          summary: 'Added Steam PalServer auto-discovery via libraryfolders.vdf and adjacent folders (preferring roots with Level.sav, depth 5 scan), topmost Windows folder picker + console drag-in remembered in save-root.txt, forgiving --dir CLI routing (auto-opens browser without serve/--open, full-width dash & Level.sav normalization), and zero-world polling guard.',
+        },
+        {
+          version: '1.0.4',
+          date: '2026-12-23',
+          title: '1.1 Pak-Verified Boss HP/Co-op Scaling, Dual-Track Supreme Audits & Meta Team Overhaul',
+          summary: 'Calibrated all Hard Tower, Raid, and Supreme boss solo HP, DR, ATK, and co-op HP scaling from 1.1 .pak files; upgraded Supreme Panthalus and Astralym audits to 15-Pal Arena Palbox + 5-Pal Survival dual-track checks; expanded to 10 teams (Frostallion multi-hit, Awakened Hartalis, Dual Astralym Steadfast, Supreme Survival) and T0 giant-boss fruits (Apocalypse, Sand Twister, Circle Vine); fixed Stage 6 order and bridge version checks on UI-only hot updates.',
+        },
+        {
+          version: '1.0.3',
+          date: '2026-12-22',
+          title: 'True Incremental One-Click Updates, Job-Safe Hot-Restart & Modal Scroll Fix',
+          summary: 'Fixed Update Now buttons accidentally forcing full-zip downloads instead of incremental patches; hardened Windows updater spawning with Job Object breakaway + explicit bridge version check; pinned Changelog modal header/progress/footer with internal body scrolling so buttons never clip.',
+        },
+        {
+          version: '1.0.2',
+          date: '2026-12-22',
+          title: '1.1 Zoe Quest & Typeless Astralym, World Tree Base Pinning & Deep-Link Fixes',
+          summary: 'Fixed Zoe 1.1 quest completion, typeless Astralym display/auditing, World Tree base camp coordinate mapping & jump-to-map, Fishing Pond/Medicine Rack/Accumulator work types, unfinished blueprint & wooden/pickup filtering, Global Palbox dedup in boss audits, Item Quick Preview buff labels, deep-link reloads, poster base totals, and CNB mirror prune protection.',
+        },
+        {
+          version: '1.0.1',
+          date: '2026-12-22',
+          title: '1.1 Data Calibration, Co-op Isolation & Updater Hardening',
+          summary: 'Calibrated 1.1 skill cooldowns/categories, Blightstar Dragon food amount, and item descriptions; added all 9 Raid Boss Slab Fragments with sprites; fixed co-op player/guild scoping and Oodle/GVAS parser bounds; hardened local bridge session tokens, manual update check refresh, SHA-256 verification, and rollback.',
+        },
+        {
+          version: '1.0.0',
+          date: '2026-12-21',
+          title: 'Launch Release: Full 1.1 Support, Boss Readiness & Bilingual UI',
+          summary: 'Shipped Ranch Overview, box-based Breeding Lab, 6 meta teams & 14 boss checks, Base Production & 24h telemetry, Palpagos/World Tree dual maps (with Predator & Bounty layers), 6-stage & Resource/Butcher guides, Palbox & 280 schematics, 290-species + 1,100+ items/recipes Codex, Landscape/Portrait HD Profile Posters & Single-Pal Build Cards, ZH/EN switching, and CNB mirror updates.',
+        },
+      ],
+    };
+  }
   if (base.version === '1.1.0') {
     return {
       ...base,

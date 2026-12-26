@@ -314,17 +314,17 @@ export function getRecommendedSphereForTarget(targetLevel: number): PalSphereTie
   return PAL_SPHERE_TIERS[PAL_SPHERE_TIERS.length - 1];
 }
 
-export type PalCatchTier = 'easy' | 'suitable' | 'stretch' | 'danger' | 'breed_only';
+export type PalCatchTier = 'easy' | 'suitable' | 'stretch' | 'danger' | 'mutation_egg' | 'breed_only';
 
 export interface PalCatchAssessment {
   canCatchAtLevel: boolean;
   tier: PalCatchTier;
   minCatchLv: number | null;
   maxWildLv: number | null;
-  /** 简短等级展示（供卡片角标），如 "Lv.1–5" / "头目 Lv.70" / "配种限定" */
+  /** 简短等级展示（供卡片角标），如 "野 Lv.1–5" / "垂钓 Lv.10–54" / "世界树头目 Lv.78" */
   compactLvZh: string;
   compactLvEn: string;
-  /** 详细野生/头目区间说明（供弹窗详情），如 "头目 Lv.11 · 野生 Lv.32–36" */
+  /** 详细野生/头目区间说明（供弹窗详情），如 "头目 Lv.25 · 禁猎区野生 Lv.45–50" */
   rangeTextZh: string;
   rangeTextEn: string;
   badgeZh: string;
@@ -350,17 +350,36 @@ export function evaluateCatchStatus(species: PalSpecies, playerLevel: number): P
   const dMax = species.dungeonLevelMax ?? dMin;
   const minCatchLv = species.catchableMinLevel ?? wMin ?? bLv ?? dMin ?? null;
 
-  let compactLvZh = '配种/特殊';
-  let compactLvEn = 'Breed / Event';
-  let rangeTextZh = '无常规野生分布（通过配种或特殊途径获取）';
-  let rangeTextEn = 'No standard wild spawns (obtain via breeding or special event)';
+  let compactLvZh = '固定配种';
+  let compactLvEn = 'Breeding';
+  let rangeTextZh = species.acquisitionSummaryZh || '通过固定双亲配种获取';
+  let rangeTextEn = species.acquisitionSummaryEn || 'Obtain via fixed breeding combination';
+
+  if (kind === 'mutation_egg') {
+    return {
+      canCatchAtLevel: false,
+      tier: 'mutation_egg',
+      minCatchLv: null,
+      maxWildLv: null,
+      compactLvZh: '闪耀突变蛋',
+      compactLvEn: 'Radiant Egg',
+      rangeTextZh: '孵化「闪耀的突变帕鲁蛋」极低概率变异获得（不可野捕，双亲互配仅出普通种）',
+      rangeTextEn: 'Ultra-rare mutation from hatching Radiant Mutated Eggs (cannot catch wild or breed directly)',
+      badgeZh: '突变蛋限定',
+      badgeEn: 'Mutated Egg',
+      color: '#fde047',
+      bg: 'rgba(234, 179, 8, 0.16)',
+      border: 'rgba(250, 204, 21, 0.42)',
+      recommendedSphere: null,
+    };
+  }
 
   if (kind === 'wild' && wMin !== null) {
     const wSpan = formatLvSpan(wMin, wMax ?? wMin);
     if (bLv !== null && bLv < wMin) {
       compactLvZh = `头目 Lv.${bLv} / 野 ${wSpan}`;
       compactLvEn = `Alpha ${bLv} / ${wSpan}`;
-      rangeTextZh = `野外头目 Lv.${bLv} · 野生群体 ${wSpan}`;
+      rangeTextZh = `固定头目 Lv.${bLv} · 野生群体 ${wSpan}`;
       rangeTextEn = `Alpha Boss Lv.${bLv} · Wild ${wSpan}`;
     } else if (dMin !== null && dMin < wMin) {
       compactLvZh = `洞窟 Lv.${dMin} / 野 ${wSpan}`;
@@ -370,7 +389,7 @@ export function evaluateCatchStatus(species: PalSpecies, playerLevel: number): P
     } else if (bLv !== null) {
       compactLvZh = `野 ${wSpan}`;
       compactLvEn = `Wild ${wSpan}`;
-      rangeTextZh = `野生群体 ${wSpan}（另有野外头目 Lv.${bLv}）`;
+      rangeTextZh = `野生群体 ${wSpan}（另有固定头目 Lv.${bLv}）`;
       rangeTextEn = `Wild ${wSpan} (Alpha Boss Lv.${bLv})`;
     } else {
       compactLvZh = `野 ${wSpan}`;
@@ -378,23 +397,57 @@ export function evaluateCatchStatus(species: PalSpecies, playerLevel: number): P
       rangeTextZh = `野生群体 ${wSpan}`;
       rangeTextEn = `Wild ${wSpan}`;
     }
+  } else if (kind === 'fishing' && wMin !== null) {
+    const wSpan = formatLvSpan(wMin, wMax ?? wMin);
+    compactLvZh = `垂钓 ${wSpan}`;
+    compactLvEn = `Fish ${wSpan}`;
+    rangeTextZh = `野外垂钓点 ${wSpan}（基地钓场亦可钓得）`;
+    rangeTextEn = `Wild Fishing Spots ${wSpan} (also Base Fish Pond)`;
   } else if (kind === 'sanctuary' && wMin !== null) {
     const wSpan = formatLvSpan(wMin, wMax ?? wMin);
-    compactLvZh = `禁猎 ${wSpan}`;
-    compactLvEn = `Sanct. ${wSpan}`;
-    rangeTextZh = `禁猎区野生 ${wSpan}`;
-    rangeTextEn = `Wildlife Sanctuary ${wSpan}`;
+    if (bLv !== null && bLv < wMin) {
+      compactLvZh = `头目 Lv.${bLv} / 禁猎 ${wSpan}`;
+      compactLvEn = `Alpha ${bLv} / Sanct. ${wSpan}`;
+      rangeTextZh = `固定头目 Lv.${bLv} · 禁猎区野生 ${wSpan}`;
+      rangeTextEn = `Alpha Boss Lv.${bLv} · Sanctuary ${wSpan}`;
+    } else if (bLv !== null) {
+      compactLvZh = `禁猎 ${wSpan}`;
+      compactLvEn = `Sanct. ${wSpan}`;
+      rangeTextZh = `禁猎区野生 ${wSpan}（另有固定头目 Lv.${bLv}）`;
+      rangeTextEn = `Wildlife Sanctuary ${wSpan} (Alpha Boss Lv.${bLv})`;
+    } else {
+      compactLvZh = `禁猎 ${wSpan}`;
+      compactLvEn = `Sanct. ${wSpan}`;
+      rangeTextZh = `禁猎区野生 ${wSpan}`;
+      rangeTextEn = `Wildlife Sanctuary ${wSpan}`;
+    }
+  } else if (kind === 'world_tree_boss' && bLv !== null) {
+    compactLvZh = `世界树头目 Lv.${bLv}`;
+    compactLvEn = `Tree Boss Lv.${bLv}`;
+    rangeTextZh = `世界树固定头目 Lv.${bLv}（见世界树地图标点）`;
+    rangeTextEn = `World Tree Fixed Boss Lv.${bLv} (pinned on World Tree map)`;
   } else if (kind === 'boss_only' && bLv !== null) {
     compactLvZh = `头目 Lv.${bLv}`;
     compactLvEn = `Alpha Lv.${bLv}`;
-    rangeTextZh = `仅固定野外头目 Lv.${bLv}（也可配种）`;
-    rangeTextEn = `Fixed Alpha Boss Lv.${bLv} (or breed)`;
+    rangeTextZh = `固定头目 Lv.${bLv}（见地图标点）`;
+    rangeTextEn = `Fixed Alpha Boss Lv.${bLv} (pinned on map)`;
   } else if (kind === 'dungeon_only' && dMin !== null) {
     const dSpan = formatLvSpan(dMin, dMax ?? dMin);
     compactLvZh = `洞窟 ${dSpan}`;
     compactLvEn = `Cave ${dSpan}`;
-    rangeTextZh = `地下城刷新 ${dSpan}`;
-    rangeTextEn = `Dungeon Spawn ${dSpan}`;
+    rangeTextZh = `地下城洞窟专属 ${dSpan}`;
+    rangeTextEn = `Dungeon-Exclusive Spawn ${dSpan}`;
+  } else if (kind === 'raid_boss' && minCatchLv !== null) {
+    compactLvZh = `团本 Lv.${minCatchLv}`;
+    compactLvEn = `Raid Lv.${minCatchLv}`;
+    rangeTextZh = `召唤祭坛石板团本 Lv.${minCatchLv}（讨伐后必掉帕鲁蛋）`;
+    rangeTextEn = `Summoning Altar Raid Boss Lv.${minCatchLv} (drops Pal egg)`;
+  } else if (kind === 'meteor_event' && wMin !== null) {
+    const wSpan = formatLvSpan(wMin, wMax ?? wMin);
+    compactLvZh = `陨石 ${wSpan}`;
+    compactLvEn = `Meteor ${wSpan}`;
+    rangeTextZh = `天降陨石随机事件 ${wSpan}（按区域等级浮动）`;
+    rangeTextEn = `Meteorite Fall Event ${wSpan} (scales by region)`;
   } else if (kind === 'raid_or_special' && minCatchLv !== null) {
     compactLvZh = `特殊 Lv.${minCatchLv}`;
     compactLvEn = `Special Lv.${minCatchLv}`;
@@ -412,7 +465,7 @@ export function evaluateCatchStatus(species: PalSpecies, playerLevel: number): P
       compactLvEn,
       rangeTextZh,
       rangeTextEn,
-      badgeZh: '配种/限定',
+      badgeZh: '配种限定',
       badgeEn: 'Breed Only',
       color: '#c4b5fd',
       bg: 'rgba(139, 92, 246, 0.14)',
@@ -507,6 +560,11 @@ export function matchesPalLevelBand(species: PalSpecies, band: PalLevelBandFilte
     return (
       species.acquisitionKind === 'breed_only' ||
       species.acquisitionKind === 'boss_only' ||
+      species.acquisitionKind === 'world_tree_boss' ||
+      species.acquisitionKind === 'raid_boss' ||
+      species.acquisitionKind === 'meteor_event' ||
+      species.acquisitionKind === 'mutation_egg' ||
+      species.acquisitionKind === 'dungeon_only' ||
       species.acquisitionKind === 'raid_or_special' ||
       species.acquisitionKind === 'sanctuary'
     );

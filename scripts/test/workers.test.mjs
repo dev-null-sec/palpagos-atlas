@@ -2174,3 +2174,121 @@ test('v1.1.0 实机等级数据完整性、全阶段推荐引擎与 EN 零中文
     assert.equal(cjkRe.test(`${item.title} ${item.summary}`), false, `EN manifest history leaked CJK: ${item.version}`);
   }
 });
+
+test('v1.1.1 全量 290 物种明确获取途径、世界树头目、垂钓物种与零模糊文案防线', () => {
+  const cjkRe = /[\u4e00-\u9fff]/;
+  const habitatsPath = path.resolve(repoRoot, 'public/data/game/habitats.json');
+  const habitatsJson = JSON.parse(fs.readFileSync(habitatsPath, 'utf-8'));
+  const spById = new Map(gameData.species.map((s) => [s.id, s]));
+  const fbBySp = new Map();
+  for (const m of gameData.markers) {
+    if (m.type === 'field_boss' && m.speciesId) {
+      const k = m.speciesId.toLowerCase();
+      if (!fbBySp.has(k)) fbBySp.set(k, []);
+      fbBySp.get(k).push(m);
+    }
+  }
+
+  assert.equal(gameData.species.length, 290, '应完整覆盖 290 物种');
+
+  // 1) 290/290 绝对零模糊获取（禁止残留 breed_only / raid_or_special / "特殊途径" / "配种/特殊"）
+  for (const sp of gameData.species) {
+    assert.ok(
+      sp.acquisitionKind && sp.acquisitionKind !== 'breed_only' && sp.acquisitionKind !== 'raid_or_special',
+      `${sp.id} (${sp.nameZh}) 不得残留模糊 acquisitionKind=${sp.acquisitionKind}`
+    );
+    const cs = evaluateCatchStatus(sp, 30);
+    assert.equal(cs.compactLvZh.includes('配种/特殊'), false, `${sp.id} 卡片角标不得含模糊「配种/特殊」`);
+    assert.equal(cs.rangeTextZh.includes('特殊途径'), false, `${sp.id} 详情说明不得含模糊「特殊途径」`);
+    assert.equal(cjkRe.test(`${cs.compactLvEn} ${cs.rangeTextEn} ${cs.badgeEn}`), false, `${sp.id} EN catch status leaked CJK`);
+    if (sp.acquisitionSummaryEn) {
+      assert.equal(cjkRe.test(sp.acquisitionSummaryEn), false, `${sp.id} acquisitionSummaryEn leaked CJK`);
+    }
+
+    const h = habitatsJson.species[sp.id];
+    assert.ok(h, `${sp.id} 应存在于 habitats.json`);
+    if (h.specialNote) {
+      assert.equal(h.specialNote.includes('特定事件/配种/收集途径'), false, `${sp.id} specialNote 残留旧版模糊文案`);
+    }
+    const hasMapPts = Boolean(
+      h.dayWorld?.length || h.nightWorld?.length || h.dayTree?.length || h.nightTree?.length || h.bossWorld?.length || h.bossTree?.length
+    );
+    if (!hasMapPts) {
+      assert.ok(sp.acquisitionSummaryZh && sp.acquisitionSummaryEn, `${sp.id} 无大世界标点时必须具备中英明确获取说明`);
+    }
+    // 零 Lv=0 头目标点防线
+    for (const bp of [...(h.bossWorld ?? []), ...(h.bossTree ?? [])]) {
+      assert.ok(bp[4] > 0, `${sp.id} 不得存在 Lv=0 的头目标点: ${JSON.stringify(bp)}`);
+    }
+    for (const rl of h.regionLevels ?? []) {
+      assert.equal(cjkRe.test(rl.regionEn), false, `${sp.id} regionEn leaked CJK: ${rl.regionEn}`);
+    }
+  }
+
+  // 2) #3B 皮皮鸡（黄金变体）：明确为闪耀的突变帕鲁蛋限定
+  const goldChick = spById.get('ChickenPal_Gold');
+  assert.equal(goldChick.acquisitionKind, 'mutation_egg');
+  assert.ok(goldChick.acquisitionSummaryZh.includes('闪耀的突变帕鲁蛋'));
+  assert.ok(goldChick.acquisitionSummaryEn.includes('Radiant Mutated Egg'));
+  assert.equal(evaluateCatchStatus(goldChick, 19).compactLvZh, '闪耀突变蛋');
+
+  // 3) 4 种垂钓帕鲁不再误标为「配种/特殊」，且具备实机垂钓等级与区域
+  for (const fid of ['Penguin_Electric', 'CaptainPenguin_Black', 'StuffedShark_Fire', 'GhostAnglerfish_Fire']) {
+    const sp = spById.get(fid);
+    assert.equal(sp.acquisitionKind, 'fishing', `${fid} 应为 fishing`);
+    assert.ok(typeof sp.wildLevelMin === 'number' && sp.wildLevelMin >= 10, `${fid} 应有实机垂钓最低等级`);
+    assert.ok((habitatsJson.species[fid]?.regionLevels?.length ?? 0) >= 2, `${fid} 应有垂钓分区等级`);
+    assert.ok(evaluateCatchStatus(sp, 50).compactLvZh.startsWith('垂钓 '), `${fid} 角标应显示垂钓等级`);
+  }
+
+  // 4) 全部 6 个世界树专属头目（含夜蔓爵、暮尘蛾、枯星龙）必须在世界树图层标点 + 存在世界树大地图 marker
+  for (const [wtId, expectedLv] of [
+    ['FlowerPrince', 78],
+    ['Mothman', 78],
+    ['WorldTreeDragon', 80],
+    ['VolcanoDragon_Ice', 78],
+    ['WhiteDeer_Dark', 79],
+    ['DomeArmorDragon', 79],
+  ]) {
+    const sp = spById.get(wtId);
+    assert.equal(sp.acquisitionKind, 'world_tree_boss', `${wtId} 应为 world_tree_boss`);
+    assert.equal(sp.fieldBossLevel, expectedLv, `${wtId} 头目等级应为 ${expectedLv}`);
+    const h = habitatsJson.species[wtId];
+    assert.ok((h.bossTree?.length ?? 0) >= 1, `${wtId} 必须在 habitats.json 中具备 bossTree 标点`);
+    assert.equal(h.bossTree[0][4], expectedLv, `${wtId} bossTree 标点等级应为 ${expectedLv}`);
+    assert.equal(h.dayWorld?.length ?? 0, 0, `${wtId} 仅在世界树出没，应自动切换世界树地图`);
+    const markers = fbBySp.get(wtId.toLowerCase()) ?? [];
+    assert.ok(
+      markers.some((m) => m.regionEn === 'World Tree' && m.recommendedLevel === expectedLv),
+      `${wtId} 应在 game_data.json 中具备世界树大地图头目 marker`
+    );
+  }
+
+  // 5) 关键纠偏校验：空涡龙 1.1 Lv.70 天屿浮岛、奥沧鲸忘却孤岛 Lv.70、混沌骑士双生 Lv.60、净世鹿无世界树假标、百合/黑月女王 Lv.58、云海鹿 Lv.25 头目、冰丝特 Lv.30-34 野生
+  assert.equal(spById.get('JetDragon').fieldBossLevel, 70);
+  assert.equal(spById.get('KingWhale').fieldBossLevel, 70);
+  assert.ok((habitatsJson.species.KingWhale.bossWorld?.length ?? 0) >= 1);
+  assert.equal(spById.get('BlackCentaur').fieldBossLevel, 60);
+  assert.ok((fbBySp.get('blackcentaur')?.length ?? 0) >= 1);
+  assert.equal(habitatsJson.species.WhiteDeer.bossTree?.length ?? 0, 0, '净世鹿不得误挂织夜鹿的世界树头目标点');
+  assert.equal(habitatsJson.species.WhiteDeer.bossWorld[0][4], 65);
+  assert.equal(habitatsJson.species.LilyQueen.bossWorld[0][4], 58);
+  assert.equal(habitatsJson.species.LilyQueen_Dark.bossWorld[0][4], 58);
+  assert.equal(spById.get('FengyunDeeper').catchableMinLevel, 25);
+  assert.equal(evaluateCatchStatus(spById.get('FengyunDeeper'), 25).canCatchAtLevel, true);
+  assert.equal(spById.get('Bastet_Ice').acquisitionKind, 'wild');
+  assert.equal(spById.get('Bastet_Ice').wildLevelMin, 30);
+  assert.equal(spById.get('LegendDeer').acquisitionKind, 'raid_boss');
+  assert.equal(spById.get('LegendDeer').catchableMinLevel, 70);
+
+  // 6) 全局版本号强一致防线：package.json === Cargo.toml === public/version.json === src/App.vue APP_VERSION
+  const pkgJson = JSON.parse(fs.readFileSync(path.resolve(repoRoot, 'package.json'), 'utf-8'));
+  const verJson = JSON.parse(fs.readFileSync(path.resolve(repoRoot, 'public/version.json'), 'utf-8'));
+  const cargoToml = fs.readFileSync(path.resolve(repoRoot, 'Cargo.toml'), 'utf-8');
+  const appVueSrc = fs.readFileSync(path.resolve(repoRoot, 'src/App.vue'), 'utf-8');
+  const cargoVer = cargoToml.match(/^version\s*=\s*"([^"]+)"/m)?.[1];
+  const appVer = appVueSrc.match(/const APP_VERSION\s*=\s*'([^']+)'/)?.[1];
+  assert.equal(verJson.version, pkgJson.version, 'public/version.json 必须与 package.json 版本一致');
+  assert.equal(cargoVer, pkgJson.version, 'Cargo.toml workspace.package.version 必须与 package.json 版本一致');
+  assert.equal(appVer, pkgJson.version, 'src/App.vue APP_VERSION 必须与 package.json 版本一致（防止顶栏旧版本号与假更新横幅）');
+});

@@ -130,6 +130,10 @@ const hasFieldBoss = computed(() => {
   );
 });
 
+const fastTravelMarkers = computed(() =>
+  props.gameData.markers.filter((m) => m.type === 'fast_travel')
+);
+
 const effectiveLevel = computed(
   () => props.playerLevel ?? props.save.players[0]?.level ?? props.save.worldMeta.hostPlayerLevel ?? 1
 );
@@ -459,7 +463,7 @@ function formatLoc(pal: ParsedPalInstance): string {
         </div>
       </div>
 
-      <!-- 4. 栖息地分布地图 -->
+      <!-- 4. 8K 精准栖息地分布地图 -->
       <PalHabitatMap
         :species-id="species.id"
         :species-name="isZh ? species.nameZh : species.nameEn"
@@ -467,6 +471,10 @@ function formatLoc(pal: ParsedPalInstance): string {
         :habitat="habitatRecord"
         :loading="habitatLoading"
         :has-field-boss="hasFieldBoss"
+        :fast-travel-markers="fastTravelMarkers"
+        :acquisition-kind="species.acquisitionKind"
+        :acquisition-summary-zh="species.acquisitionSummaryZh"
+        :acquisition-summary-en="species.acquisitionSummaryEn"
         :player-level="effectiveLevel"
         :lang="lang"
         @locate-boss="emit('locate-boss', species.id)"

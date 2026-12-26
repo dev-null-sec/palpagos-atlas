@@ -264,6 +264,10 @@ const bossSpeciesSet = computed(() => {
   return set;
 });
 
+const fastTravelMarkers = computed(() =>
+  props.gameData.markers.filter((m) => m.type === 'fast_travel')
+);
+
 const toast = useToast();
 // ======================== 1. 帕鲁全图鉴（严格交集 AND 多选，属性最多 2 项） ========================
 const palSearch = ref('');
@@ -1579,7 +1583,7 @@ const learnersOfSelectedSkill = computed(() => {
           </div>
         </div>
 
-        <!-- 1.1 官方栖息区域分布云图（昼/夜切换 + 主岛/世界树双图 + 头目坐标 + 分区野生等级） -->
+        <!-- 1.1 官方栖息区域精准分布图（8K 瓦片 + 1600% 缩放 + 昼/夜 + 主岛/世界树双图 + 传送点地标 + 头目坐标） -->
         <PalHabitatMap
           :species-id="selectedSpecies.id"
           :species-name="isZh ? selectedSpecies.nameZh : selectedSpecies.nameEn"
@@ -1587,6 +1591,10 @@ const learnersOfSelectedSkill = computed(() => {
           :habitat="selectedSpeciesHabitat"
           :loading="habitatLoading"
           :has-field-boss="bossSpeciesSet.has(selectedSpecies.id.toLowerCase())"
+          :fast-travel-markers="fastTravelMarkers"
+          :acquisition-kind="selectedSpecies.acquisitionKind"
+          :acquisition-summary-zh="selectedSpecies.acquisitionSummaryZh"
+          :acquisition-summary-en="selectedSpecies.acquisitionSummaryEn"
           :player-level="player.level"
           :lang="lang"
           @locate-boss="showPalDetailModal = false; emit('locate-boss', selectedSpecies.id)"

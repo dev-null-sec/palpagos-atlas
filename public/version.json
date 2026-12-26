@@ -1,21 +1,27 @@
 {
-  "version": "1.1.0",
-  "tag": "v1.1.0",
+  "version": "1.1.1",
+  "tag": "v1.1.1",
   "releasedAt": "2026-12-27",
   "minCliVersion": "1.0.8",
-  "title": "全流程等级联动大升级：1.1 实机野生/捕食者/鞍具等级全量解包与全视图适级决策",
+  "title": "全量 290 物种获取途径零模糊核查、世界树头目实机补全与 8K 精准栖息分布图重构",
   "highlights": [
-    "Palworld 1.1 实机 .pak 等级数据全量解包：精准提取全部 290 种帕鲁的真实野生等级区间、分区野生等级（含孤岛/禁猎/地下城/世界树分级并隔离 Lv.80 世界树光环池）、全部 29 处捕食者实机等级（Lv.25–55）、124 种帕鲁鞍具/伙伴装备真实解锁等级、10 档帕鲁球与 15 座据点增益设施科技解锁等级，彻底取代估算值。",
-    "牧场总览、全图鉴与收集地图深度等级联动：总览新增「Lv.X 当前等级作战建议」面板（阶段目标、当前主力球、可推高塔/头目/捕食者/通缉犯与最省力 12 捕冲级推荐）及可点击体检的 8 塔等级卡片；全图鉴新增「Lv.X 可抓」与 6 档野生等级筛选、野生等级排序、推荐球与鞍具解锁提示及栖息图分区等级；大地图新增「适级 ≤Lv.X+5」筛选、放大标点等级徽章、捕食者实机等级与弹窗适级对比。",
-    "备战、据点、图纸、配种与全局等级试算全线打通：备战页不再默认把中前期玩家丢去 Lv.120【霸】枯星龙，改为按当前等级与破塔记录自动定位下一座未破高塔或世界树目标并展示全部 14 位 Boss 适级状态；据点增益与资源矿场自动区分已解锁可建与差 N 级未解锁；设计图新增「仅 Lv.X 可用」与适级排序；配种计算器新增鞍具未解锁提前预警；顶栏点击玩家等级可滑块试算 Lv.1–80 任意阶段（不改存档）。"
+    "全量 290 种帕鲁 1.1 实机 .pak 逐一核查，彻底清零模糊「配种/特殊」：补全 #3B 皮皮鸡（黄金变体）的真实获取机制（「闪耀的突变帕鲁蛋」极低概率变异孵化，双黄金皮皮鸡互配仅产普通种）；从 1.1 实机垂钓表与钓场表纠正 #17B 闪丸丸、#18B 闪丸王、#88B 粉粉布偶鲨、#97B 炙灯鱼的野外垂钓点等级与区域；校准 #27B 冰丝特雪原野生群落（Lv.30–34）、#83 云海鹿早期 Lv.25 头目、#202 空涡龙 1.1 迁移天屿浮岛 Lv.70、#145/#146 陨石事件真实等级区间与全部 5 位石板团本碎片产区。",
+    "补全全部世界树中/终局头目与双生头目实机标点并自动切图：从 1.1 任务定位表精准提取并上线 #194 夜蔓爵（世界树「腐蚀雾的源头」Lv.78）、#193 暮尘蛾（世界树「燐光孢子的源头」Lv.78）、#204 枯星龙（世界树「封印之室」Lv.80）、#203 奥沧鲸（忘却孤岛 Lv.70）与 #199 混沌骑士（干燥沙漠双生 Lv.60）的实机地图标点与大地图跳转；修复 26 处头目等级与旧版未放置数据冲突、消除净世鹿误挂世界树假标及百合/黑月女王 Lv.0 标点。",
+    "图鉴栖息分布图全面升级为 8K 矢量精准分布图（1600% 缩放 + 传送点地标）：全面取代旧版模糊点云雾团与 420% 缩放上限，重构为 2048 矢量 SVG 引擎 + 放大自动叠加 8K 超清瓦片 + 最高 1600% 滚轮/双指缩放与大图展开；以锐利通透轮廓区 + 精确刷怪节点取代糊雾，新增附近传送点地标开关、最近传送点导航提示与实时游戏坐标读数，小禁猎区岛屿与世界树点位开窗即看清具体方位。"
   ],
-  "githubReleaseUrl": "https://github.com/dev-null-sec/palpagos-atlas/releases/tag/v1.1.0",
-  "cnbReleaseUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/releases/tag/v1.1.0",
-  "githubZipUrl": "https://github.com/dev-null-sec/palpagos-atlas/releases/download/v1.1.0/palpagos-atlas-v1.1.0-windows-x64.zip",
-  "cnbZipUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/releases/download/v1.1.0/palpagos-atlas-v1.1.0-windows-x64.zip",
+  "githubReleaseUrl": "https://github.com/dev-null-sec/palpagos-atlas/releases/tag/v1.1.1",
+  "cnbReleaseUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/releases/tag/v1.1.1",
+  "githubZipUrl": "https://github.com/dev-null-sec/palpagos-atlas/releases/download/v1.1.1/palpagos-atlas-v1.1.1-windows-x64.zip",
+  "cnbZipUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/releases/download/v1.1.1/palpagos-atlas-v1.1.1-windows-x64.zip",
   "cnbUpdateManifestUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/git/raw/update-feed/latest/update-manifest.json",
   "githubUpdateManifestUrl": "https://raw.githubusercontent.com/dev-null-sec/palpagos-atlas/update-feed/latest/update-manifest.json",
   "history": [
+    {
+      "version": "1.1.1",
+      "date": "2026-12-27",
+      "title": "全量 290 物种获取途径零模糊核查、世界树头目实机补全与 8K 精准栖息分布图重构",
+      "summary": "基于 Palworld 1.1 .pak 全量核查全部 290 物种获取方式，彻底清零「配种/特殊」模糊标签（明确黄金皮皮鸡闪耀突变蛋机制、纠正 4 种垂钓帕鲁与 26 处头目实机等级、补齐夜蔓爵/暮尘蛾/枯星龙/奥沧鲸/混沌骑士地图标点与世界树自动切图）；全面重构栖息分布图为 8K 瓦片 + 1600% 缩放矢量精准分布图，以锐利轮廓区与精确刷怪点取代模糊雾团，并新增传送点地标与实时坐标。"
+    },
     {
       "version": "1.1.0",
       "date": "2026-12-27",
