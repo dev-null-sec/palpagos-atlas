@@ -277,21 +277,27 @@ pub fn parse_save_parameter_props(payload: &[u8]) -> Result<RawSaveParameter, Pa
             "GotWorkSuitabilityAddRankList" | "WorkSuitabilityOverflowGrantedRankList" => {
                 let is_overflow = prop.name == "WorkSuitabilityOverflowGrantedRankList";
                 if let Ok((_st, count, mut ac)) = enter_struct_array(&prop) {
-                    for _ in 0..count {
+                    'work_rank_arr: for _ in 0..count {
                         if ac.is_eof() {
                             break;
                         }
                         let mut suit = String::new();
                         let mut rank: i32 = 0;
-                        while let Ok(Some(ep)) = next_property(&mut ac) {
-                            if ep.name == "WorkSuitability" {
-                                if let Ok(s) = read_prop_string(&ep) {
-                                    suit = strip_enum_prefix(&s);
+                        loop {
+                            match next_property(&mut ac) {
+                                Ok(Some(ep)) => {
+                                    if ep.name == "WorkSuitability" {
+                                        if let Ok(s) = read_prop_string(&ep) {
+                                            suit = strip_enum_prefix(&s);
+                                        }
+                                    } else if ep.name == "Rank" {
+                                        if let Ok(v) = read_prop_i32(&ep) {
+                                            rank = v;
+                                        }
+                                    }
                                 }
-                            } else if ep.name == "Rank" {
-                                if let Ok(v) = read_prop_i32(&ep) {
-                                    rank = v;
-                                }
+                                Ok(None) => break,
+                                Err(_) => break 'work_rank_arr,
                             }
                         }
                         if !suit.is_empty() && suit != "None" && suit != "MAX" && rank > 0 {
@@ -313,12 +319,22 @@ pub fn parse_save_parameter_props(payload: &[u8]) -> Result<RawSaveParameter, Pa
             }
             "SanityValue" => {
                 if let Ok(v) = read_prop_f32(&prop) {
-                    out.san = Some((v * 10.0).round() / 10.0);
+                    if v.is_finite() {
+                        let rounded = (((v as f64) * 10.0).round() / 10.0) as f32;
+                        if rounded.is_finite() {
+                            out.san = Some(rounded);
+                        }
+                    }
                 }
             }
             "FullStomach" => {
                 if let Ok(v) = read_prop_f32(&prop) {
-                    out.hunger = Some((v * 10.0).round() / 10.0);
+                    if v.is_finite() {
+                        let rounded = (((v as f64) * 10.0).round() / 10.0) as f32;
+                        if rounded.is_finite() {
+                            out.hunger = Some(rounded);
+                        }
+                    }
                 }
             }
             "OwnerPlayerUId" => {
@@ -581,8 +597,13 @@ pub fn parse_guild_lab_rawdata(raw: &[u8]) -> Option<(BTreeMap<String, f32>, Opt
         let id = c.read_fstring().ok()?;
         let work_amount = c.read_f32().ok()?;
         if !id.is_empty() && id != "None" && work_amount.is_finite() && work_amount > 0.0 {
-            let rounded = (work_amount * 10.0).round() / 10.0;
-            progress.insert(id, rounded);
+            let rounded = (((work_amount as f64) * 10.0).round() / 10.0) as f32;
+            let value = if rounded.is_finite() && rounded > 0.0 {
+                rounded
+            } else {
+                work_amount
+            };
+            progress.insert(id, value);
         }
     }
     let mut current_research = None;

@@ -286,8 +286,12 @@ fn parse_world_option(
                     }
                     "PalEggDefaultHatchingTime" => {
                         if let Ok(v) = read_prop_f32(&sp) {
-                            opt.pal_egg_default_hatching_time_hours =
-                                Some((v * 100.0).round() / 100.0);
+                            if v.is_finite() && v >= 0.0 {
+                                let rounded = (((v as f64) * 100.0).round() / 100.0) as f32;
+                                if rounded.is_finite() {
+                                    opt.pal_egg_default_hatching_time_hours = Some(rounded);
+                                }
+                            }
                         }
                     }
                     _ => {}
@@ -554,17 +558,23 @@ fn parse_player_sav(
                 }
                 "OrderedQuestArray_FullRelease" | "OrderedQuestArray" => {
                     if let Ok((_st, count, mut qc)) = enter_struct_array(&prop) {
-                        for _ in 0..count {
+                        'ordered_quests: for _ in 0..count {
                             if qc.is_eof() {
                                 break;
                             }
-                            while let Ok(Some(qp)) = next_property(&mut qc) {
-                                if qp.name == "QuestName" {
-                                    if let Ok(name) = read_prop_string(&qp) {
-                                        if !name.is_empty() && name != "None" {
-                                            pf.ordered_quests.push(name);
+                            loop {
+                                match next_property(&mut qc) {
+                                    Ok(Some(qp)) => {
+                                        if qp.name == "QuestName" {
+                                            if let Ok(name) = read_prop_string(&qp) {
+                                                if !name.is_empty() && name != "None" {
+                                                    pf.ordered_quests.push(name);
+                                                }
+                                            }
                                         }
                                     }
+                                    Ok(None) => break,
+                                    Err(_) => break 'ordered_quests,
                                 }
                             }
                         }
@@ -604,19 +614,26 @@ fn parse_player_sav(
                             }
                             "RelicObtainForInstanceFlagByType" => {
                                 if let Ok((_st, count, mut ac)) = enter_struct_array(&rp) {
-                                    for _ in 0..count {
+                                    'relic_by_type: for _ in 0..count {
                                         if ac.is_eof() {
                                             break;
                                         }
-                                        while let Ok(Some(ep)) = next_property(&mut ac) {
-                                            if ep.name == "Flags" {
-                                                if let Ok(keys) =
-                                                    read_name_bool_map_true_keys(ep.payload)
-                                                {
-                                                    for k in keys {
-                                                        obtained_relics.insert(normalize_guid(&k));
+                                        loop {
+                                            match next_property(&mut ac) {
+                                                Ok(Some(ep)) => {
+                                                    if ep.name == "Flags" {
+                                                        if let Ok(keys) =
+                                                            read_name_bool_map_true_keys(ep.payload)
+                                                        {
+                                                            for k in keys {
+                                                                obtained_relics
+                                                                    .insert(normalize_guid(&k));
+                                                            }
+                                                        }
                                                     }
                                                 }
+                                                Ok(None) => break,
+                                                Err(_) => break 'relic_by_type,
                                             }
                                         }
                                     }
@@ -1491,17 +1508,26 @@ pub fn parse_save_bundle(input: &SaveBundleInput<'_>) -> Result<ParsedSaveContra
                 }
                 total_uncompressed_bytes += dec_len;
                 let uid = pf.summary.player_uid.clone();
-                if let Some(ref cid) = pf.otomo_container_id {
-                    otomo_container_to_player.insert(cid.clone(), uid.clone());
-                }
-                if let Some(ref cid) = pf.pal_storage_container_id {
-                    palbox_container_to_player.insert(cid.clone(), uid.clone());
-                }
-                for ic_id in &pf.inventory_container_ids {
-                    item_container_to_player.insert(ic_id.clone(), uid.clone());
-                }
                 if !uid.is_empty() {
+                    if let Some(ref cid) = pf.otomo_container_id {
+                        otomo_container_to_player.insert(cid.clone(), uid.clone());
+                    }
+                    if let Some(ref cid) = pf.pal_storage_container_id {
+                        palbox_container_to_player.insert(cid.clone(), uid.clone());
+                    }
+                    for ic_id in &pf.inventory_container_ids {
+                        item_container_to_player.insert(ic_id.clone(), uid.clone());
+                    }
                     player_files_by_uid.insert(uid, pf);
+                } else {
+                    warnings.push(ParseWarning {
+                        code: "EMPTY_PLAYER_UID".to_string(),
+                        message: format!(
+                            "玩家存档 {} 缺少有效的 PlayerUId，已跳过其容器归属映射以免污染其它玩家数据",
+                            p_in.file_name
+                        ),
+                        recoverable: true,
+                    });
                 }
             }
             Err(e) => warnings.push(ParseWarning {
@@ -1712,6 +1738,10 @@ pub fn parse_save_bundle(input: &SaveBundleInput<'_>) -> Result<ParsedSaveContra
             }
         }
         for (cid, counts) in &ld.item_counts_by_container {
+            // 与设计图统计保持互斥：已归属公会共享储物箱的容器不重复计入据点箱，避免全量库存双算
+            if ld.guild_storage_container_to_guild.contains_key(cid) {
+                continue;
+            }
             if let Some(bc_id) = ld.item_container_to_base.get(cid) {
                 let map = base_items.entry(bc_id.clone()).or_default();
                 for (k, &v) in counts {
