@@ -2,7 +2,7 @@ use crate::folder_picker::{pick_folder_modern, try_acquire_picker_lock, FolderPi
 use pal_save_core::{parse_save_bundle, LoadedSaveParts, PlayerSavInput, SaveBundleInput};
 use serde_json::{json, Value};
 use std::collections::hash_map::RandomState;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::env;
 use std::fs;
 use std::hash::{BuildHasher, Hasher};
@@ -55,6 +55,8 @@ const MAX_CACHED_WORLDS: usize = 4;
 const MAX_CACHED_META: usize = 64;
 const MAX_SCAN_DIRS: usize = 1500;
 const MANIFEST_CACHE_TTL_SECS: u64 = 60;
+const MANIFEST_FAIL_BACKOFF_SECS: u64 = 12;
+const REQUEST_TOTAL_TIMEOUT_SECS: u64 = 5;
 const PARSE_RETRY_ATTEMPTS: usize = 3;
 const PARSE_RETRY_DELAY_MS: u64 = 150;
 
@@ -160,6 +162,7 @@ struct BridgeCache {
     meta_by_stamp: HashMap<String, MetaPreview>,
     parsed_by_world: HashMap<String, CachedWorldParse>,
     manifest: Option<CachedManifest>,
+    manifest_last_failed_at: Option<Instant>,
 }
 
 fn generate_session_token() -> String {
@@ -205,25 +208,40 @@ static ATOMIC_WRITE_SEQ: AtomicU64 = AtomicU64::new(0);
 
 fn write_file_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let seq = ATOMIC_WRITE_SEQ.fetch_add(1, Ordering::Relaxed);
-    let tmp_name = format!(
-        "{}.tmp.{}.{}.{}",
-        path.file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("status"),
-        std::process::id(),
-        now_unix_ms(),
-        seq
-    );
-    let tmp_path = path.with_file_name(tmp_name);
+    let base_name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("status");
+    let stamp = format!("{}.{}.{}", std::process::id(), now_unix_ms(), seq);
+    let tmp_path = path.with_file_name(format!("{base_name}.tmp.{stamp}"));
     fs::write(&tmp_path, bytes)?;
-    if fs::rename(&tmp_path, path).is_err() {
-        let _ = fs::remove_file(path);
-        if let Err(e) = fs::rename(&tmp_path, path) {
+    if fs::rename(&tmp_path, path).is_ok() {
+        return Ok(());
+    }
+    // Windows 下目标文件已存在时 rename 会失败：先将原文件移至临时备份，替换失败则回滚恢复，避免丢失原配置
+    let bak_path = path.with_file_name(format!("{base_name}.bak.{stamp}"));
+    let had_existing = path.exists();
+    if had_existing {
+        if let Err(e) = fs::rename(path, &bak_path) {
             let _ = fs::remove_file(&tmp_path);
             return Err(e);
         }
     }
-    Ok(())
+    match fs::rename(&tmp_path, path) {
+        Ok(()) => {
+            if had_existing {
+                let _ = fs::remove_file(&bak_path);
+            }
+            Ok(())
+        }
+        Err(e) => {
+            let _ = fs::remove_file(&tmp_path);
+            if had_existing {
+                let _ = fs::rename(&bak_path, path);
+            }
+            Err(e)
+        }
+    }
 }
 
 #[cfg(target_os = "windows")]
@@ -347,6 +365,7 @@ struct BridgeRuntime {
     active_updater_pid: AtomicU32,
     last_force_manifest_ms: AtomicU64,
     update_lock: Mutex<()>,
+    save_root_switch_lock: Mutex<()>,
     manifest_fetch_lock: Mutex<()>,
     active_connections: Arc<AtomicUsize>,
 }
@@ -366,6 +385,7 @@ impl BridgeRuntime {
             active_updater_pid: AtomicU32::new(0),
             last_force_manifest_ms: AtomicU64::new(0),
             update_lock: Mutex::new(()),
+            save_root_switch_lock: Mutex::new(()),
             manifest_fetch_lock: Mutex::new(()),
             active_connections: Arc::new(AtomicUsize::new(0)),
         }
@@ -394,8 +414,18 @@ impl BridgeRuntime {
         worlds
     }
 
-    fn set_save_root_with_source(&self, new_root: PathBuf, source: SaveRootSource) -> Vec<DiscoveredWorld> {
-        self.save_root_generation.fetch_add(1, Ordering::SeqCst);
+    fn set_save_root_with_source(
+        &self,
+        new_root: PathBuf,
+        source: SaveRootSource,
+        pre_scanned_worlds: Option<Vec<DiscoveredWorld>>,
+        persist: bool,
+    ) -> (Vec<DiscoveredWorld>, bool) {
+        let _switch_guard = self
+            .save_root_switch_lock
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let new_gen = self.save_root_generation.fetch_add(1, Ordering::SeqCst) + 1;
         {
             let mut guard = self.save_root.write().unwrap_or_else(|e| e.into_inner());
             *guard = (new_root.clone(), source);
@@ -405,10 +435,17 @@ impl BridgeRuntime {
             cache.parsed_by_world.clear();
             cache.meta_by_stamp.clear();
         }
-        let worlds = discover_worlds(&new_root);
-        self.cached_world_count.store(worlds.len(), Ordering::SeqCst);
+        let persisted = if persist {
+            persist_saved_save_root(&new_root).is_ok()
+        } else {
+            false
+        };
+        let worlds = pre_scanned_worlds.unwrap_or_else(|| discover_worlds(&new_root));
+        if self.save_root_generation.load(Ordering::SeqCst) == new_gen {
+            self.cached_world_count.store(worlds.len(), Ordering::SeqCst);
+        }
         crate::tray::notify_tray_tooltip_refresh();
-        worlds
+        (worlds, persisted)
     }
 
     fn acquire_parse_singleflight(&self, key: &str) -> Arc<Mutex<()>> {
@@ -454,7 +491,8 @@ impl RunningBridgeHandle {
 
     pub fn set_save_root(&self, new_root: PathBuf) -> usize {
         self.runtime
-            .set_save_root_with_source(new_root, SaveRootSource::Custom)
+            .set_save_root_with_source(new_root, SaveRootSource::Custom, None, true)
+            .0
             .len()
     }
 }
@@ -650,9 +688,22 @@ pub fn mask_path_for_display(path: &Path) -> String {
     }
 }
 
+fn strip_prefix_ignore_ascii_case<'a>(s: &'a str, prefix: &str) -> Option<&'a str> {
+    if s.len() >= prefix.len()
+        && s.is_char_boundary(prefix.len())
+        && s[..prefix.len()].eq_ignore_ascii_case(prefix)
+    {
+        Some(&s[prefix.len()..])
+    } else {
+        None
+    }
+}
+
 fn normalize_lexical_win_or_posix(raw: &str) -> String {
     let mut s = raw.trim().replace('/', "\\");
-    if let Some(stripped) = s.strip_prefix(r"\\?\UNC\") {
+    if let Some(stripped) = strip_prefix_ignore_ascii_case(&s, r"\\?\UNC\") {
+        s = format!(r"\\{stripped}");
+    } else if let Some(stripped) = strip_prefix_ignore_ascii_case(&s, r"\\.\UNC\") {
         s = format!(r"\\{stripped}");
     } else if let Some(stripped) = s.strip_prefix(r"\\?\") {
         s = stripped.to_string();
@@ -662,10 +713,10 @@ fn normalize_lexical_win_or_posix(raw: &str) -> String {
     let bytes = s.as_bytes();
     let (prefix, rest) = if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
         (format!("{}:", (bytes[0] as char).to_ascii_lowercase()), &s[2..])
-    } else if s.starts_with(r"\\") {
-        (r"\\".to_string(), &s[2..])
-    } else if s.starts_with('\\') {
-        ("\\".to_string(), &s[1..])
+    } else if let Some(after) = s.strip_prefix(r"\\") {
+        (r"\\".to_string(), after)
+    } else if let Some(after) = s.strip_prefix('\\') {
+        ("\\".to_string(), after)
     } else {
         (String::new(), s.as_str())
     };
@@ -706,7 +757,7 @@ fn check_unsafe_root_str(raw: &str) -> Result<(), (&'static str, String)> {
             && norm.as_bytes()[0].is_ascii_alphabetic()
             && norm.as_bytes()[1] == b':'
             && norm.as_bytes()[2] == b'\\');
-    if is_win_drive_root || norm == "\\" {
+    if is_win_drive_root || norm == "\\" || norm == r"\\" {
         return Err((
             "UNSAFE_ROOT_PATH",
             "请不要直接填写整个盘符根目录（例如 C:\\ 或 D:\\），请具体到 PalServer、SaveGames\\0 或含 Level.sav 的世界文件夹。".to_string(),
@@ -721,6 +772,26 @@ fn check_unsafe_root_str(raw: &str) -> Result<(), (&'static str, String)> {
         "\\users",
         "\\programdata",
     ];
+    if let Some(unc_rest) = trimmed_no_slash.strip_prefix(r"\\") {
+        let segs: Vec<&str> = unc_rest.split('\\').filter(|s| !s.is_empty()).collect();
+        // 拒绝裸 UNC 主机（\\host）或共享根目录（\\host\share、\\127.0.0.1\c$）
+        if segs.len() <= 2 {
+            return Err((
+                "UNSAFE_ROOT_PATH",
+                "请不要直接填写网络共享根目录（例如 \\\\server\\share），请进一步具体到包含存档的子目录。".to_string(),
+            ));
+        }
+        // 拒绝 UNC 共享下的顶级系统目录（例如 \\127.0.0.1\c$\Windows）
+        if segs.len() == 3 {
+            let sub = format!("\\{}", segs[2]);
+            if forbidden_sys_roots.iter().any(|suffix| sub == *suffix) {
+                return Err((
+                    "UNSAFE_ROOT_PATH",
+                    "该目录范围过大，请进一步选到 PalServer、SaveGames\\0 或包含 Level.sav 的具体世界目录。".to_string(),
+                ));
+            }
+        }
+    }
     if trimmed_no_slash.len() > 2
         && trimmed_no_slash.as_bytes()[1] == b':'
         && forbidden_sys_roots
@@ -1257,10 +1328,24 @@ struct HttpRequest {
     body: Vec<u8>,
 }
 
-fn read_bounded_line<R: BufRead>(
-    reader: &mut R,
+fn apply_remaining_read_deadline(
+    stream: &TcpStream,
+    deadline: Instant,
+) -> Result<(), (u16, &'static str)> {
+    let now = Instant::now();
+    if now >= deadline {
+        return Err((408, "Request Timeout"));
+    }
+    let rem = deadline.duration_since(now).min(Duration::from_secs(3));
+    let _ = stream.set_read_timeout(Some(rem));
+    Ok(())
+}
+
+fn read_bounded_line(
+    reader: &mut BufReader<&mut TcpStream>,
     total_bytes: &mut usize,
     max_total_bytes: usize,
+    deadline: Instant,
 ) -> Result<Option<String>, (u16, &'static str)> {
     let mut line_bytes = Vec::new();
     loop {
@@ -1268,9 +1353,13 @@ fn read_bounded_line<R: BufRead>(
         if remaining == 0 {
             return Err((431, "Request Header Fields Too Large"));
         }
-        let chunk = reader
-            .fill_buf()
-            .map_err(|_| (400u16, "Bad Request"))?;
+        apply_remaining_read_deadline(reader.get_ref(), deadline)?;
+        let chunk = reader.fill_buf().map_err(|e| match e.kind() {
+            std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock => {
+                (408u16, "Request Timeout")
+            }
+            _ => (400u16, "Bad Request"),
+        })?;
         if chunk.is_empty() {
             if line_bytes.is_empty() {
                 return Ok(None);
@@ -1295,13 +1384,16 @@ fn read_bounded_line<R: BufRead>(
 }
 
 fn read_http_request(stream: &mut TcpStream) -> Result<HttpRequest, (u16, &'static str)> {
+    let deadline = Instant::now() + Duration::from_secs(REQUEST_TOTAL_TIMEOUT_SECS);
     let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(15)));
 
     let mut reader = BufReader::new(stream);
     let mut total_bytes = 0usize;
 
-    let Some(request_line) = read_bounded_line(&mut reader, &mut total_bytes, MAX_REQUEST_HEADER_BYTES)? else {
+    let Some(request_line) =
+        read_bounded_line(&mut reader, &mut total_bytes, MAX_REQUEST_HEADER_BYTES, deadline)?
+    else {
         return Err((400, "Empty Request"));
     };
 
@@ -1317,7 +1409,9 @@ fn read_http_request(stream: &mut TcpStream) -> Result<HttpRequest, (u16, &'stat
 
     let mut headers = HashMap::new();
     let mut saw_header_end = false;
-    while let Some(line) = read_bounded_line(&mut reader, &mut total_bytes, MAX_REQUEST_HEADER_BYTES)? {
+    while let Some(line) =
+        read_bounded_line(&mut reader, &mut total_bytes, MAX_REQUEST_HEADER_BYTES, deadline)?
+    {
         let trimmed = line.trim_end_matches(['\r', '\n']);
         if trimmed.is_empty() {
             saw_header_end = true;
@@ -1356,9 +1450,23 @@ fn read_http_request(stream: &mut TcpStream) -> Result<HttpRequest, (u16, &'stat
         }
         if cl > 0 {
             body.resize(cl, 0);
-            reader
-                .read_exact(&mut body)
-                .map_err(|_| (400u16, "Bad Request"))?;
+            let mut offset = 0usize;
+            while offset < cl {
+                apply_remaining_read_deadline(reader.get_ref(), deadline)?;
+                match reader.read(&mut body[offset..]) {
+                    Ok(0) => return Err((400, "Bad Request")),
+                    Ok(n) => offset += n,
+                    Err(e)
+                        if matches!(
+                            e.kind(),
+                            std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
+                        ) =>
+                    {
+                        return Err((408, "Request Timeout"));
+                    }
+                    Err(_) => return Err((400, "Bad Request")),
+                }
+            }
         }
     }
 
@@ -1791,6 +1899,9 @@ fn sanitize_static_rel_path(req_path: &str) -> Result<String, ()> {
 }
 
 fn static_cache_control_for(rel: &str, ext_source: &Path) -> &'static str {
+    if rel.starts_with("wasm/") {
+        return "no-cache";
+    }
     match ext_source
         .extension()
         .and_then(|s| s.to_str())
@@ -1798,7 +1909,7 @@ fn static_cache_control_for(rel: &str, ext_source: &Path) -> &'static str {
         .to_ascii_lowercase()
         .as_str()
     {
-        "html" | "json" => "no-cache",
+        "html" | "json" | "wasm" => "no-cache",
         "js" | "mjs" | "css" if rel.starts_with("assets/") => "public, max-age=31536000, immutable",
         _ => "public, max-age=3600",
     }
@@ -2298,8 +2409,8 @@ fn handle_save_root_set(
         return;
     }
 
-    let applied_worlds = rt.set_save_root_with_source(target_path.clone(), target_source);
-    let _ = persist_saved_save_root(&target_path);
+    let (applied_worlds, persisted) =
+        rt.set_save_root_with_source(target_path.clone(), target_source, Some(worlds), true);
     let items = build_world_summaries(rt, &applied_worlds);
     let default_world_id = applied_worlds.first().map(|w| w.world_id.as_str());
 
@@ -2314,6 +2425,7 @@ fn handle_save_root_set(
         },
         &json!({
             "ok": true,
+            "persisted": persisted,
             "applied": true,
             "displayPath": mask_path_for_display(&target_path),
             "source": target_source.as_str(),
@@ -2452,8 +2564,12 @@ fn handle_save_root_pick(
                 );
                 return;
             }
-            let applied_worlds = rt.set_save_root_with_source(target_path.clone(), SaveRootSource::Custom);
-            let _ = persist_saved_save_root(&target_path);
+            let (applied_worlds, persisted) = rt.set_save_root_with_source(
+                target_path.clone(),
+                SaveRootSource::Custom,
+                Some(worlds),
+                true,
+            );
             let items = build_world_summaries(rt, &applied_worlds);
             let default_world_id = applied_worlds.first().map(|w| w.world_id.as_str());
             write_json(
@@ -2469,6 +2585,7 @@ fn handle_save_root_pick(
                     "ok": true,
                     "cancelled": false,
                     "applied": true,
+                    "persisted": persisted,
                     "displayPath": mask_path_for_display(&target_path),
                     "source": SaveRootSource::Custom.as_str(),
                     "worldCount": applied_worlds.len(),
@@ -2569,11 +2686,39 @@ fn read_live_update_status(rt: &BridgeRuntime) -> Value {
             obj.insert("running".to_string(), json!(is_running));
         }
     }
-    if !val.get("running").and_then(Value::as_bool).unwrap_or(false) {
-        let active_pid = rt.active_updater_pid.load(Ordering::SeqCst);
-        if active_pid != 0 && !is_pid_alive(active_pid) {
-            rt.active_updater_pid.store(0, Ordering::SeqCst);
+    let is_running_now = val.get("running").and_then(Value::as_bool).unwrap_or(false);
+    let active_pid = rt.active_updater_pid.load(Ordering::SeqCst);
+    if is_running_now {
+        let status_pid = val
+            .get("updaterPid")
+            .and_then(Value::as_u64)
+            .and_then(|p| u32::try_from(p).ok())
+            .unwrap_or(0);
+        let effective_pid = if status_pid != 0 { status_pid } else { active_pid };
+        let age_ms = val
+            .get("updatedAtMs")
+            .and_then(Value::as_u64)
+            .map(|ts| now_unix_ms().saturating_sub(ts))
+            .unwrap_or(u64::MAX);
+        // 若更新器进程已意外退出（或主程序重启后残留 running 状态且超过 3 秒启动宽限期），解除 10 分钟死锁允许立即重试
+        let dead_process = (effective_pid != 0 && !is_pid_alive(effective_pid))
+            || (effective_pid == 0 && age_ms > 3_000);
+        if dead_process {
+            if active_pid != 0 && !is_pid_alive(active_pid) {
+                rt.active_updater_pid.store(0, Ordering::SeqCst);
+            }
+            if let Some(obj) = val.as_object_mut() {
+                obj.insert("stage".to_string(), json!("error"));
+                obj.insert("running".to_string(), json!(false));
+                obj.insert(
+                    "message".to_string(),
+                    json!("更新程序已意外退出，请点击重试或手动运行「一键更新工作台.bat」。"),
+                );
+                obj.insert("error".to_string(), json!("UPDATER_EXITED_UNEXPECTEDLY"));
+            }
         }
+    } else if active_pid != 0 && !is_pid_alive(active_pid) {
+        rt.active_updater_pid.store(0, Ordering::SeqCst);
     }
     {
         let mut cache = rt
@@ -2601,6 +2746,7 @@ const REMOTE_MANIFEST_SOURCES: &[(&str, &str)] = &[
 ];
 
 fn fetch_json_via_curl(url: &str) -> Option<Value> {
+    const MAX_MANIFEST_BYTES: usize = 256 * 1024;
     #[cfg(target_os = "windows")]
     let mut cmd = {
         let mut c = Command::new(resolve_windows_system_exe("curl.exe", "curl.exe"));
@@ -2609,7 +2755,7 @@ fn fetch_json_via_curl(url: &str) -> Option<Value> {
     };
     #[cfg(not(target_os = "windows"))]
     let mut cmd = Command::new("curl");
-    let output = cmd
+    let mut child = cmd
         .args([
             "-fsSL",
             "--connect-timeout",
@@ -2621,16 +2767,27 @@ fn fetch_json_via_curl(url: &str) -> Option<Value> {
             url,
         ])
         .stdin(Stdio::null())
+        .stdout(Stdio::piped())
         .stderr(Stdio::null())
-        .output()
+        .spawn()
         .ok()?;
-    if !output.status.success() || output.stdout.len() > 256 * 1024 {
+    let mut raw = Vec::new();
+    if let Some(stdout) = child.stdout.take() {
+        let mut limited = stdout.take((MAX_MANIFEST_BYTES + 1) as u64);
+        let _ = limited.read_to_end(&mut raw);
+    }
+    if raw.len() > MAX_MANIFEST_BYTES {
+        let _ = child.kill();
+        let _ = child.wait();
         return None;
     }
-    let body = output
-        .stdout
+    let status = child.wait().ok()?;
+    if !status.success() {
+        return None;
+    }
+    let body = raw
         .strip_prefix(&[0xEF, 0xBB, 0xBF])
-        .unwrap_or(&output.stdout);
+        .unwrap_or(&raw);
     let val: Value = serde_json::from_slice(body).ok()?;
     let ver = val.get("version").and_then(Value::as_str)?;
     if ver.trim().is_empty() {
@@ -2649,24 +2806,22 @@ fn handle_update_manifest(
         .query
         .get("force")
         .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"));
-    let now_ms = now_unix_ms();
-    let force_cooled_down = force_requested && {
-        let prev = rt.last_force_manifest_ms.load(Ordering::SeqCst);
-        now_ms.saturating_sub(prev) < 3000
-    };
-    let force = force_requested && !force_cooled_down;
-    if !force {
-        let cached_hit = {
+    if !force_requested {
+        let cached_state = {
             let guard = rt.cache.lock().unwrap_or_else(|e| e.into_inner());
-            guard.manifest.as_ref().and_then(|c| {
+            let hit = guard.manifest.as_ref().and_then(|c| {
                 if c.fetched_at.elapsed() < Duration::from_secs(MANIFEST_CACHE_TTL_SECS) {
                     Some((c.source, c.manifest.clone()))
                 } else {
                     None
                 }
-            })
+            });
+            let recent_fail = guard.manifest_last_failed_at.is_some_and(|t| {
+                t.elapsed() < Duration::from_secs(MANIFEST_FAIL_BACKOFF_SECS)
+            });
+            (hit, recent_fail)
         };
-        if let Some((source, manifest)) = cached_hit {
+        if let Some((source, manifest)) = cached_state.0 {
             write_json(
                 stream,
                 &ResponseOptions {
@@ -2680,32 +2835,58 @@ fn handle_update_manifest(
                     "ok": true,
                     "source": source,
                     "manifest": manifest,
+                }),
+            );
+            return;
+        }
+        if cached_state.1 {
+            write_json(
+                stream,
+                &ResponseOptions {
+                    status: 502,
+                    reason: "Bad Gateway",
+                    allowed_origin,
+                    include_pna: false,
+                    extra_headers: &[],
+                },
+                &json!({
+                    "ok": false,
+                    "error": "MANIFEST_UNREACHABLE",
+                    "message": "CNB 与 GitHub 版本清单均暂不可达。"
                 }),
             );
             return;
         }
     }
 
-    // 单飞锁防并发请求触发外网 curl 风暴
+    // 单飞锁防并发请求触发外网 curl 风暴；冷却判定放在锁内消除并发 force TOCTOU
     let _fetch_guard = rt
         .manifest_fetch_lock
         .lock()
         .unwrap_or_else(|e| e.into_inner());
-    if force {
-        rt.last_force_manifest_ms.store(now_unix_ms(), Ordering::SeqCst);
-    }
-    if !force {
+    let now_ms = now_unix_ms();
+    let force_cooled_down = force_requested && {
+        let prev = rt.last_force_manifest_ms.load(Ordering::SeqCst);
+        now_ms.saturating_sub(prev) < 3000
+    };
+    let effective_force = force_requested && !force_cooled_down;
+    if !effective_force {
         let rechecked = {
             let guard = rt.cache.lock().unwrap_or_else(|e| e.into_inner());
-            guard.manifest.as_ref().and_then(|c| {
+            let hit = guard.manifest.as_ref().and_then(|c| {
                 if c.fetched_at.elapsed() < Duration::from_secs(MANIFEST_CACHE_TTL_SECS) {
                     Some((c.source, c.manifest.clone()))
                 } else {
                     None
                 }
-            })
+            });
+            let recent_fail = !force_requested
+                && guard.manifest_last_failed_at.is_some_and(|t| {
+                    t.elapsed() < Duration::from_secs(MANIFEST_FAIL_BACKOFF_SECS)
+                });
+            (hit, recent_fail)
         };
-        if let Some((source, manifest)) = rechecked {
+        if let Some((source, manifest)) = rechecked.0 {
             write_json(
                 stream,
                 &ResponseOptions {
@@ -2723,6 +2904,26 @@ fn handle_update_manifest(
             );
             return;
         }
+        if rechecked.1 {
+            write_json(
+                stream,
+                &ResponseOptions {
+                    status: 502,
+                    reason: "Bad Gateway",
+                    allowed_origin,
+                    include_pna: false,
+                    extra_headers: &[],
+                },
+                &json!({
+                    "ok": false,
+                    "error": "MANIFEST_UNREACHABLE",
+                    "message": "CNB 与 GitHub 版本清单均暂不可达。"
+                }),
+            );
+            return;
+        }
+    } else {
+        rt.last_force_manifest_ms.store(now_ms, Ordering::SeqCst);
     }
 
     for (source, url) in REMOTE_MANIFEST_SOURCES {
@@ -2734,6 +2935,7 @@ fn handle_update_manifest(
                     source,
                     manifest: manifest.clone(),
                 });
+                guard.manifest_last_failed_at = None;
             }
             write_json(
                 stream,
@@ -2752,6 +2954,10 @@ fn handle_update_manifest(
             );
             return;
         }
+    }
+    {
+        let mut guard = rt.cache.lock().unwrap_or_else(|e| e.into_inner());
+        guard.manifest_last_failed_at = Some(Instant::now());
     }
     write_json(
         stream,
@@ -3370,8 +3576,9 @@ fn discover_worlds(root: &Path) -> Vec<DiscoveredWorld> {
 
     let mut world_dirs = Vec::new();
     let mut visited = 0usize;
+    let mut visited_canon: HashSet<PathBuf> = HashSet::new();
     // 支持从世界目录(0) / SaveGames\0(1) / SaveGames(2) / Pal\Saved(3) / PalServer 根目录(5) 向下扫描，带上限防卡顿
-    collect_world_dirs(root, 0, 5, &mut visited, &mut world_dirs);
+    collect_world_dirs(root, 0, 5, &mut visited, &mut visited_canon, &mut world_dirs);
 
     let mut worlds = Vec::with_capacity(world_dirs.len());
     for dir in world_dirs {
@@ -3393,10 +3600,16 @@ fn collect_world_dirs(
     depth: usize,
     max_depth: usize,
     visited: &mut usize,
+    visited_canon: &mut HashSet<PathBuf>,
     out: &mut Vec<PathBuf>,
 ) {
     if *visited >= MAX_SCAN_DIRS {
         return;
+    }
+    if let Ok(canon) = fs::canonicalize(dir) {
+        if !visited_canon.insert(canon) {
+            return;
+        }
     }
     *visited += 1;
     if dir.join("Level.sav").is_file() {
@@ -3446,7 +3659,7 @@ fn collect_world_dirs(
         if *visited >= MAX_SCAN_DIRS {
             break;
         }
-        collect_world_dirs(&sub, depth + 1, max_depth, visited, out);
+        collect_world_dirs(&sub, depth + 1, max_depth, visited, visited_canon, out);
     }
 }
 

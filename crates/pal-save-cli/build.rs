@@ -1,17 +1,31 @@
+use std::collections::HashSet;
 use std::env;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-fn collect_files(root: &Path, dir: &Path, out: &mut Vec<(String, PathBuf)>) {
+fn collect_files(
+    root: &Path,
+    dir: &Path,
+    visited_canon: &mut HashSet<PathBuf>,
+    out: &mut Vec<(String, PathBuf)>,
+) {
+    if let Ok(canon) = fs::canonicalize(dir) {
+        if !visited_canon.insert(canon) {
+            return;
+        }
+    }
     println!("cargo:rerun-if-changed={}", dir.display());
     let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
     for entry in entries.flatten() {
+        if entry.file_type().map(|t| t.is_symlink()).unwrap_or(false) {
+            continue;
+        }
         let path = entry.path();
         if path.is_dir() {
-            collect_files(root, &path, out);
+            collect_files(root, &path, visited_canon, out);
         } else if path.is_file() {
             let Ok(rel) = path.strip_prefix(root) else {
                 continue;
@@ -57,7 +71,8 @@ fn main() {
 
     let canon_root = fs::canonicalize(&web_dir).unwrap_or(web_dir);
     let mut files = Vec::new();
-    collect_files(&canon_root, &canon_root, &mut files);
+    let mut visited_canon = HashSet::new();
+    collect_files(&canon_root, &canon_root, &mut visited_canon, &mut files);
     files.sort_by(|a, b| a.0.cmp(&b.0));
 
     writeln!(f, "pub const HAS_EMBEDDED_WEB: bool = true;").unwrap();

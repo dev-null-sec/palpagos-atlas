@@ -96,7 +96,16 @@ $AllowedDownloadHosts = @(
 
 function Sanitize-ErrorText([string]$Text) {
     if ([string]::IsNullOrEmpty($Text)) { return '' }
-    $s = [regex]::Replace($Text, '[A-Za-z]:[\\/][^\s"'',;）)】>]+', '<本机路径>')
+    $s = $Text
+    foreach ($known in @($script:rootDir, $script:tempBase, $env:USERPROFILE, $env:LOCALAPPDATA, $env:TEMP)) {
+        if (-not [string]::IsNullOrWhiteSpace($known)) {
+            $trimmed = $known.TrimEnd('\', '/')
+            if ($trimmed.Length -ge 3) {
+                $s = [regex]::Replace($s, [regex]::Escape($trimmed), '<本机路径>', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+            }
+        }
+    }
+    $s = [regex]::Replace($s, '[A-Za-z]:[\\/][^\s"'',;）)】>]+', '<本机路径>')
     $s = [regex]::Replace($s, '\\\\[^\s"'',;）)】>]+', '<本机路径>')
     return $s
 }
@@ -1105,9 +1114,9 @@ try {
         if (-not $canTryIncremental) {
             Write-UiLog '未检测到本地增量清单，本次使用完整便携包升级（升级后将自动启用增量更新）。' 'Yellow'
         }
-        $zipCandidates = Resolve-FileDownloadCandidates -LocalFeed $LocalFeedDir `
+        $zipCandidates = @(Resolve-FileDownloadCandidates -LocalFeed $LocalFeedDir `
             -FileName "palpagos-atlas-v$remoteVer-windows-x64.zip" `
-            -CnbUrl ([string]$manifest.cnbZipUrl) -GithubUrl ([string]$manifest.githubZipUrl)
+            -CnbUrl ([string]$manifest.cnbZipUrl) -GithubUrl ([string]$manifest.githubZipUrl))
         if ($zipCandidates.Count -eq 0) {
             throw '版本清单中未包含有效的安装包下载地址。'
         }
@@ -1268,6 +1277,9 @@ try {
             if (Test-Path -LiteralPath $scriptBackupDir) { Remove-Item -LiteralPath $scriptBackupDir -Recurse -Force -ErrorAction SilentlyContinue }
             New-Item -ItemType Directory -Force -Path $scriptBackupDir | Out-Null
 
+            # 必须在 Move-Item 移走 $webDir 之前判定是否为单 EXE 精简安装，否则缺少 scripts/ 的便携版会误删 web/
+            $isStandaloneExeInstall = (-not (Test-Path -LiteralPath $webDir)) -and (-not (Test-Path -LiteralPath (Join-Path $rootDir 'scripts')))
+
             if (Test-Path -LiteralPath $exePath) {
                 Copy-Item -LiteralPath $exePath -Destination $exeBackup -Force
             }
@@ -1281,7 +1293,6 @@ try {
                 Copy-Item -LiteralPath $origSelfScriptPath -Destination $selfScriptBackup -Force
             }
 
-            $isStandaloneExeInstall = (-not (Test-Path -LiteralPath $webDir)) -and (-not (Test-Path -LiteralPath (Join-Path $rootDir 'scripts')))
             $spawnedFullPid = 0
 
             $copiedExe = $false

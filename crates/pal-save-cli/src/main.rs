@@ -232,15 +232,19 @@ fn prompt_save_root_interactive() -> Option<PathBuf> {
 
     let dialog_title = "请选择《幻兽帕鲁》存档目录（含 Level.sav 的世界文件夹或 SaveGames\\0）";
     if let Some(picked) = try_windows_folder_dialog(dialog_title, None) {
-        let wc = discover_world_count(&picked);
-        eprintln!("已选择目录（发现 {wc} 个世界，路径已脱敏隐藏）");
-        if wc > 0 {
-            if persist_saved_save_root(&picked).is_ok() {
-                eprintln!("已记住该存档目录（保存于程序同级 {SAVE_ROOT_CONFIG_FILE}，删掉可重新选择）。");
+        if let Err((_code, msg)) = validate_save_root_path(&picked) {
+            eprintln!("所选目录不安全，已拒绝挂载：{msg}");
+        } else {
+            let wc = discover_world_count(&picked);
+            eprintln!("已选择目录（发现 {wc} 个世界，路径已脱敏隐藏）");
+            if wc > 0 {
+                if persist_saved_save_root(&picked).is_ok() {
+                    eprintln!("已记住该存档目录（保存于程序同级 {SAVE_ROOT_CONFIG_FILE}，删掉可重新选择）。");
+                }
+                return Some(picked);
             }
-            return Some(picked);
+            eprintln!("提示: 所选目录下未发现 Level.sav，可改用下方拖拽/粘贴方式重试。");
         }
-        eprintln!("提示: 所选目录下未发现 Level.sav，可改用下方拖拽/粘贴方式重试。");
     }
 
     eprintln!();
@@ -258,8 +262,8 @@ fn prompt_save_root_interactive() -> Option<PathBuf> {
             return None;
         }
         let candidate = normalize_user_save_path(trimmed);
-        if !candidate.exists() {
-            eprintln!("路径不存在，请检查引号/空格后再试（直接按 Enter 可跳过）: {}", candidate.display());
+        if let Err((_code, msg)) = validate_save_root_path(&candidate) {
+            eprintln!("目录无效，请重新输入（直接按 Enter 可跳过）: {msg}");
             continue;
         }
         let wc = discover_world_count(&candidate);
@@ -289,17 +293,20 @@ fn is_port_already_listening(port: u16) -> bool {
     if stream.write_all(req.as_bytes()).is_err() {
         return false;
     }
-    let mut buf = [0u8; 2048];
-    let mut total = 0usize;
-    while total < buf.len() {
-        match stream.read(&mut buf[total..]) {
-            Ok(0) => break,
-            Ok(n) => total += n,
-            Err(_) => break,
-        }
+    let mut raw = Vec::new();
+    let _ = stream.take(16 * 1024).read_to_end(&mut raw);
+    let text = String::from_utf8_lossy(&raw);
+    let Some((head, body)) = text.split_once("\r\n\r\n") else {
+        return false;
+    };
+    let status_line = head.lines().next().unwrap_or("");
+    if !status_line.starts_with("HTTP/1.1 200") && !status_line.starts_with("HTTP/1.0 200") {
+        return false;
     }
-    let text = String::from_utf8_lossy(&buf[..total]);
-    text.contains("\"pal-save-cli\"")
+    serde_json::from_str::<serde_json::Value>(body.trim())
+        .ok()
+        .and_then(|v| v.get("service").and_then(|s| s.as_str()).map(|s| s == "pal-save-cli"))
+        .unwrap_or(false)
 }
 
 fn handle_already_running(
@@ -372,7 +379,7 @@ fn run_serve_command(args: &[String], double_clicked: bool) -> ! {
                 let Some(val) = args.get(i + 1) else {
                     eprintln!("参数 --dir 缺少目录路径。");
                     eprintln!("正确示例: palpagos-atlas.exe --dir \"D:\\PalServer\\Pal\\Saved\\SaveGames\\0\"");
-                    pause_if_interactive(!explicit_no_browser);
+                    pause_if_interactive(double_clicked || (!has_serve_keyword && !explicit_no_browser));
                     std::process::exit(2);
                 };
                 dir = Some(normalize_user_save_path(val));
@@ -416,13 +423,8 @@ fn run_serve_command(args: &[String], double_clicked: bool) -> ! {
     }
 
     // 体验修复：若用户未写 serve 直接执行 `palpagos-atlas.exe --dir "路径"` 或 `--pick-dir`，视作启动工作台并自动弹浏览器
-    let open_browser = if explicit_no_browser {
-        false
-    } else if explicit_open || double_clicked || force_pick_dir || (!has_serve_keyword && dir.is_some()) {
-        true
-    } else {
-        false
-    };
+    let open_browser = !explicit_no_browser
+        && (explicit_open || double_clicked || force_pick_dir || (!has_serve_keyword && dir.is_some()));
     let interactive_console = double_clicked || force_pick_dir || (!has_serve_keyword && !explicit_no_browser);
     let has_explicit_dir = dir.is_some();
 
