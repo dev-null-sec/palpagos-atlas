@@ -36,6 +36,7 @@ const props = defineProps<{
   save?: ParsedSaveContract;
   player?: PlayerProgressSummary;
   guild?: GuildSummary;
+  serverWide?: boolean;
   speciesMap: SpeciesLookup;
   initialItemId?: string;
   navigationTick?: number;
@@ -48,7 +49,9 @@ const emit = defineEmits<{
 }>();
 
 const isZh = computed(() => props.lang === 'zh');
-const inventoryIndex = computed(() => buildInventoryCountsMap(props.save, props.player, props.guild));
+const inventoryIndex = computed(() =>
+  buildInventoryCountsMap(props.save, props.player, props.guild, { unscoped: Boolean(props.serverWide) })
+);
 
 function itemStock(itemId: string): number {
   return inventoryIndex.value.getCount(itemId);
@@ -95,6 +98,7 @@ const RARITY_META: Record<number, { zh: string; en: string; color: string; bg: s
   2: { zh: '稀有', en: 'Rare', color: '#7dd3fc', bg: 'rgba(56,189,248,0.12)', border: 'rgba(56,189,248,0.34)' },
   3: { zh: '史诗', en: 'Epic', color: '#d8b4fe', bg: 'rgba(168,85,247,0.14)', border: 'rgba(168,85,247,0.36)' },
   4: { zh: '传奇', en: 'Legendary', color: '#fcd34d', bg: 'rgba(245,185,66,0.16)', border: 'rgba(245,185,66,0.42)' },
+  5: { zh: '终局限定', en: 'Mythic', color: '#fda4af', bg: 'rgba(251,113,133,0.18)', border: 'rgba(251,113,133,0.46)' },
 };
 
 const MERCHANT_META: Record<MerchantSourceType, { zh: string; en: string; color: string }> = {
@@ -105,6 +109,18 @@ const MERCHANT_META: Record<MerchantSourceType, { zh: string; en: string; color:
 };
 
 function formatBuffEffect(type: string, value: number): string {
+  if (type === 'HungerResist' && value < 0) {
+    const abs = Math.abs(value);
+    return isZh.value ? `饱食度消耗加快 +${abs}%` : `Faster Hunger +${abs}%`;
+  }
+  if (type === 'SANResist' && value < 0) {
+    const abs = Math.abs(value);
+    if (abs >= 1000) {
+      const mult = (abs / 100).toLocaleString();
+      return isZh.value ? `SAN 值加速下降 (${mult}×)` : `Rapid SAN Drain (${mult}×)`;
+    }
+    return isZh.value ? `SAN 值加速下降 +${abs}%` : `Faster SAN Drop +${abs}%`;
+  }
   const map: Record<string, { zh: string; en: string; suffix?: string }> = {
     WorkSpeed: { zh: '工作速度', en: 'Work Speed', suffix: '%' },
     Attack: { zh: '攻击力', en: 'Attack', suffix: '%' },
@@ -274,7 +290,7 @@ const filteredItems = computed(() => {
 
 let focusingItem = false;
 
-watch([search, categoryFilter, quickFilter, sortBy], () => {
+watch([search, categoryFilter, quickFilter, sortBy, inventoryIndex], () => {
   if (!focusingItem) {
     page.value = 1;
   }

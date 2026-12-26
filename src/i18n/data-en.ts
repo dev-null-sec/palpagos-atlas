@@ -280,6 +280,14 @@ export const SKILL_META_EN: Record<string, { badge: string; verdict: string }> =
     badge: 'Trap · Suicide',
     verdict: 'P1200 on paper, but instantly knocks the Pal out. Never equip on endgame fighters.',
   },
+  SelfDestruct: {
+    badge: 'Trap · Suicide',
+    verdict: 'Instantly knocks the Pal out on cast and drops as a Skill Fruit—never equip on endgame fighters.',
+  },
+  SelfDestruct_Bee: {
+    badge: 'Trap · Suicide',
+    verdict: 'Beegarde-family self-destruct skill that instantly knocks the Pal out; never keep on combat carries.',
+  },
   HyperBeam: {
     badge: 'Trap · Lockout',
     verdict: 'Inflated 22.5 paper DPS: massive charge root easily whiffs mobile bosses and eats red telegraphs.',
@@ -1775,11 +1783,11 @@ export const GUIDE_STAGE_EN: Record<string, GuideStageEnEntry> = {
     goalLine: 'Milestone: Lv.80 · Normal Astralym cleared + Hard Towers swept · Max souls & Gold Ancient gear',
     actions: [
       { title: 'Carry Sacred Water + farm 7 World Tree passives', cue: 'Bring Dimensional Leap & collect Ancient Relics for Double-Edged Blade / Demon Hand', jumpLabel: 'Tree Map' },
-      { title: 'Build Double-Egg + Babysitter & Nocturnal workforce', cue: 'Braloha (75% egg pickup rate) + Dynamoff + Grintale (2× egg drop) + Demon Hand Dark workers', jumpLabel: 'Presets' },
+      { title: 'Build Double-Egg + Babysitter & Nocturnal workforce', cue: 'Braloha (+50% egg speed) + Dynamoff (+40% hatch speed) + Grintale (75% double egg) + Demon Hand Dark workers', jumpLabel: 'Presets' },
       { title: 'Clear Normal Astralym & 8 Hard Towers at Lv.80', cue: '420K Normal Astralym & 464K–570K Hard Towers drop Astralym egg & blueprints', jumpLabel: 'Audit' },
       { title: 'Farm Normal Hartalis slab + Gold Ancient gear', cue: 'Lv.80 is only the entry ticket—stack +60% souls before Hard/Ultra/Supreme', jumpLabel: 'Schematics' },
     ],
-    keyPals: ['Normal Hartalis drop; Astralym killer', '75% Alpha egg rate (Philanthropist)', 'Base hatch +40% (+Babysitter)', 'Breeding Farm double eggs (+Philanthropist)'],
+    keyPals: ['Normal Hartalis drop; Astralym killer', '75% double egg (Philanthropist)', 'Base hatch +40% (+Babysitter)', 'Dark Mining Lv.7 + Demon Hand'],
     bosses: {
       boss_normal_worldtree_dragon: {
         name: 'Normal · Zenara & Astralym',

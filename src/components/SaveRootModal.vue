@@ -132,22 +132,33 @@ function clearError() {
   rejectedDisplayPath.value = null;
 }
 
+let infoReqSeq = 0;
+
 async function refreshSaveRootInfo() {
   if (!props.bridgeConnected || !props.bridgeSupportsSaveRootConfig) return;
+  const seq = ++infoReqSeq;
   loadingInfo.value = true;
   try {
-    info.value = await fetchBridgeSaveRoot();
+    const res = await fetchBridgeSaveRoot();
+    if (seq === infoReqSeq && props.bridgeConnected) {
+      info.value = res;
+    }
   } catch {
     // 保留已有状态
   } finally {
-    loadingInfo.value = false;
+    if (seq === infoReqSeq) {
+      loadingInfo.value = false;
+    }
   }
 }
 
 watch(
   () => props.initialInfo,
   (next) => {
-    if (next) info.value = next;
+    if (next) {
+      infoReqSeq++;
+      info.value = next;
+    }
   }
 );
 
@@ -157,12 +168,14 @@ watch(
     if (open) {
       clearError();
       void refreshSaveRootInfo();
+    } else {
+      infoReqSeq++;
     }
   }
 );
 
 async function submitManualPath() {
-  if (busy.value) return;
+  if (busy.value || !props.bridgeConnected) return;
   clearError();
   const trimmed = pathInput.value.trim();
   if (!trimmed) {
@@ -172,7 +185,7 @@ async function submitManualPath() {
   applying.value = true;
   try {
     const res = await setBridgeSaveRoot({ path: trimmed });
-    if (res.applied) {
+    if (res.applied && props.show && props.bridgeConnected) {
       pathInput.value = '';
       emit('applied', {
         displayPath: res.displayPath,
@@ -184,12 +197,15 @@ async function submitManualPath() {
       void refreshSaveRootInfo();
     }
   } catch (err) {
+    if (!props.show) return;
     if (err instanceof LocalBridgeError) {
       errorCode.value = err.code;
       errorDetail.value = err.message;
     } else {
       errorCode.value = 'UNKNOWN';
-      errorDetail.value = err instanceof Error ? err.message : String(err);
+      errorDetail.value = isZh.value
+        ? '无法连接本机伴侣服务，请确认程序仍在运行后重试。'
+        : 'Cannot reach local bridge service—check that it is still running.';
     }
   } finally {
     applying.value = false;
@@ -197,12 +213,12 @@ async function submitManualPath() {
 }
 
 async function triggerBrowseFolder() {
-  if (busy.value) return;
+  if (busy.value || !props.bridgeConnected) return;
   clearError();
   picking.value = true;
   try {
     const res = await pickBridgeSaveRoot();
-    if (res.cancelled) return;
+    if (res.cancelled || !props.show || !props.bridgeConnected) return;
     if (res.applied && res.worlds && res.displayPath && res.source) {
       pathInput.value = '';
       emit('applied', {
@@ -219,12 +235,15 @@ async function triggerBrowseFolder() {
       rejectedDisplayPath.value = res.displayPath ?? null;
     }
   } catch (err) {
+    if (!props.show) return;
     if (err instanceof LocalBridgeError) {
       errorCode.value = err.code;
       errorDetail.value = err.message;
     } else {
       errorCode.value = 'PICKER_FAILED';
-      errorDetail.value = err instanceof Error ? err.message : String(err);
+      errorDetail.value = isZh.value
+        ? '调用文件夹选择窗口失败或连接已断开，请重试或直接粘贴目录路径。'
+        : 'Folder picker failed or bridge disconnected—retry or paste the path directly.';
     }
   } finally {
     picking.value = false;
@@ -232,12 +251,12 @@ async function triggerBrowseFolder() {
 }
 
 async function switchToCandidate(cand: LocalBridgeSaveRootCandidate) {
-  if (busy.value || cand.isCurrent) return;
+  if (busy.value || cand.isCurrent || !props.bridgeConnected) return;
   clearError();
   switchingCandidateId.value = cand.id;
   try {
     const res = await setBridgeSaveRoot({ candidateId: cand.id });
-    if (res.applied) {
+    if (res.applied && props.show && props.bridgeConnected) {
       emit('applied', {
         displayPath: res.displayPath,
         source: res.source,
@@ -248,12 +267,15 @@ async function switchToCandidate(cand: LocalBridgeSaveRootCandidate) {
       void refreshSaveRootInfo();
     }
   } catch (err) {
+    if (!props.show) return;
     if (err instanceof LocalBridgeError) {
       errorCode.value = err.code;
       errorDetail.value = err.message;
     } else {
       errorCode.value = 'UNKNOWN';
-      errorDetail.value = err instanceof Error ? err.message : String(err);
+      errorDetail.value = isZh.value
+        ? '切换目录失败，请确认本机伴侣仍在运行。'
+        : 'Failed to switch folder—check that the local bridge is running.';
     }
   } finally {
     switchingCandidateId.value = null;
@@ -267,9 +289,9 @@ async function switchToCandidate(cand: LocalBridgeSaveRootCandidate) {
     :show="show"
     preset="card"
     transform-origin="center"
-    :mask-closable="!busy"
-    :close-on-esc="!busy"
-    :closable="!busy"
+    :mask-closable="!applying && !switchingCandidateId"
+    :close-on-esc="!applying && !switchingCandidateId"
+    :closable="!applying && !switchingCandidateId"
     style="width: min(630px, 94vw); background: #0e1619; border: 1px solid rgba(148,179,174,0.24);"
     :bordered="false"
     @update:show="emit('update:show', $event)"
@@ -333,8 +355,20 @@ async function switchToCandidate(cand: LocalBridgeSaveRootCandidate) {
         </div>
       </div>
 
+      <!-- 本机伴侣断连提示（优先于旧版降级提示，防止断连误报旧版 v?） -->
+      <div v-if="!bridgeConnected" class="wb-sr-error">
+        <AlertTriangle :size="15" style="flex-shrink: 0; margin-top: 2px;" />
+        <div>
+          {{
+            isZh
+              ? '当前未连接到本机伴侣程序（palpagos-atlas.exe）。请先启动本机伴侣后再切换监听目录，或直接将存档文件夹拖进网页只读解析。'
+              : 'Disconnected from the local bridge (palpagos-atlas.exe). Restart the local bridge to configure folders, or drag your save folder straight into the page.'
+          }}
+        </div>
+      </div>
+
       <!-- 旧版伴侣降级提示 -->
-      <div v-if="!bridgeSupportsSaveRootConfig" class="wb-sr-error">
+      <div v-else-if="!bridgeSupportsSaveRootConfig" class="wb-sr-error">
         <AlertTriangle :size="15" style="flex-shrink: 0; margin-top: 2px;" />
         <div>
           {{

@@ -7,7 +7,7 @@ import type { WorkSuitabilityType } from './game-data';
 
 export const SAVE_SCHEMA_VERSION = 2;
 
-export type SaveCompressionKind = 'PlZ_0x31' | 'PlZ_0x32' | 'PlM1_Oodle' | 'RawGVAS';
+export type SaveCompressionKind = 'PlZ_0x30_Raw' | 'PlZ_0x31' | 'PlZ_0x32' | 'PlM1_Oodle' | 'RawGVAS';
 
 /** 4 份离散存档文件的载入状态（绝不静音显示 0） */
 export interface LoadedSaveParts {

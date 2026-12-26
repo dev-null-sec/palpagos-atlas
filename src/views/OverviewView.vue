@@ -38,7 +38,7 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
-  (e: 'navigate', tab: WorkbenchTab): void;
+  (e: 'navigate', tab: WorkbenchTab, subTab?: string): void;
   (e: 'export-poster'): void;
   (e: 'open-codex', speciesId: string): void;
 }>();
@@ -187,7 +187,13 @@ const towerRecruitTotal = computed(
   () => props.gameData.questChains.filter((qc) => qc.category === 'tower_recruit').length || 8
 );
 
+const isMultiplayerSave = computed(
+  () => props.save.players.length > 1 || props.save.guilds.length > 1
+);
 const displayGuildName = computed(() => {
+  if (!props.guild && isMultiplayerSave.value) {
+    return isZh.value ? '暂无公会' : 'No Guild';
+  }
   const raw = (props.guild?.guildName ?? '').trim();
   if (!raw || raw === '无名公会' || raw === 'Unnamed Guild') {
     return isZh.value ? '个人默认公会' : 'Solo Guild';
@@ -195,19 +201,18 @@ const displayGuildName = computed(() => {
   return raw;
 });
 const healthAlerts = computed(() =>
-  props.save.health.alerts
+  (props.save.health?.alerts ?? [])
     .filter((a) => a.severity === 'error' || a.severity === 'warn')
     .map((a) => (isZh.value ? a : { ...a, ...localizeSaveHealthAlertEn(a) }))
 );
 const displayPlayerNickname = computed(() => formatPlayerNickname(props.player.nickname, props.lang));
 const hasHealthIssue = computed(
-  () => healthAlerts.value.length > 0 || props.save.warnings.length > 0
+  () => healthAlerts.value.length > 0 || (props.save.warnings?.length ?? 0) > 0
 );
 const cleanWorldName = computed(() => props.save.worldMeta.worldName.replace(/（Skeleton Demo）|\(Skeleton Demo\)/g, '').trim());
 const modStats = computed(() =>
   inspectSaveModStats(props.save, props.gameData.species, props.gameData.passives)
 );
-const isMultiplayerSave = computed(() => props.save.players.length > 1);
 </script>
 
 <template>
@@ -355,9 +360,9 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
         role="button"
         tabindex="0"
         class="wb-stat-card is-gold is-clickable"
-        @click="emit('navigate', 'palbox')"
-        @keydown.enter.prevent="emit('navigate', 'palbox')"
-        @keydown.space.prevent="emit('navigate', 'palbox')"
+        @click="emit('navigate', 'palbox', 'schematics')"
+        @keydown.enter.prevent="emit('navigate', 'palbox', 'schematics')"
+        @keydown.space.prevent="emit('navigate', 'palbox', 'schematics')"
       >
         <div class="wb-stat-head">
           <span class="wb-stat-label">{{ isZh ? '传奇 / 史诗设计图' : 'High-Tier Schematics' }}</span>

@@ -229,6 +229,11 @@ watch(
   () => props.show,
   (open) => {
     if (open) {
+      keyword.value = '';
+      elementFilters.value = [];
+      workFilters.value = [];
+      ownedOnly.value = false;
+      regularOnly.value = false;
       sortBy.value = props.defaultSort;
       page.value = 1;
     }

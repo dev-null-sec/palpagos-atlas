@@ -31,7 +31,8 @@ export interface CakeStockBreakdown {
 export function buildInventoryCountsMap(
   save?: ParsedSaveContract | null,
   player?: PlayerProgressSummary | null,
-  guild?: GuildSummary | null
+  guild?: GuildSummary | null,
+  options?: { unscoped?: boolean }
 ): SaveInventoryIndex {
   const totalByLower = new Map<string, number>();
 
@@ -44,30 +45,43 @@ export function buildInventoryCountsMap(
     }
   };
 
-  if (player?.inventoryItemCounts) {
-    addRecord(player.inventoryItemCounts);
-  }
-
-  // 若指定了当前公会，仅累计该公会共享箱与属于该公会的据点箱（大小写不敏感），严防联机串箱
-  if (guild) {
-    addRecord(guild.guildChestItemCounts);
-    const targetGuildLower = guild.guildId.toLowerCase();
+  if (options?.unscoped) {
+    // 全服汇总模式：汇总所有玩家背包、所有公会共享箱与所有据点箱
+    for (const p of save?.players ?? []) {
+      addRecord(p.inventoryItemCounts);
+    }
+    for (const g of save?.guilds ?? []) {
+      addRecord(g.guildChestItemCounts);
+    }
     for (const camp of save?.baseCamps ?? []) {
-      if (camp.guildId.toLowerCase() === targetGuildLower) {
-        addRecord(camp.storedItemCounts);
-      }
+      addRecord(camp.storedItemCounts);
     }
   } else {
-    // 多人档中若选中了无所属公会的玩家，仅统计其个人背包，绝不把全服其他公会的共享箱/据点箱混算进来
-    const isMultiplayerUnguildedPlayer =
-      Boolean(player) &&
-      ((save?.players?.length ?? 0) > 1 || (save?.guilds?.length ?? 0) > 1);
-    if (!isMultiplayerUnguildedPlayer) {
-      for (const g of save?.guilds ?? []) {
-        addRecord(g.guildChestItemCounts);
-      }
+    if (player?.inventoryItemCounts) {
+      addRecord(player.inventoryItemCounts);
+    }
+
+    // 若指定了当前公会，仅累计该公会共享箱与属于该公会的据点箱（大小写不敏感），严防联机串箱
+    if (guild) {
+      addRecord(guild.guildChestItemCounts);
+      const targetGuildLower = guild.guildId.toLowerCase();
       for (const camp of save?.baseCamps ?? []) {
-        addRecord(camp.storedItemCounts);
+        if (camp.guildId.toLowerCase() === targetGuildLower) {
+          addRecord(camp.storedItemCounts);
+        }
+      }
+    } else {
+      // 多人档中若选中了无所属公会的玩家，仅统计其个人背包，绝不把全服其他公会的共享箱/据点箱混算进来
+      const isMultiplayerUnguildedPlayer =
+        Boolean(player) &&
+        ((save?.players?.length ?? 0) > 1 || (save?.guilds?.length ?? 0) > 1);
+      if (!isMultiplayerUnguildedPlayer) {
+        for (const g of save?.guilds ?? []) {
+          addRecord(g.guildChestItemCounts);
+        }
+        for (const camp of save?.baseCamps ?? []) {
+          addRecord(camp.storedItemCounts);
+        }
       }
     }
   }

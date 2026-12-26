@@ -76,6 +76,7 @@ export interface ScarceBottleneckGuide {
   tipEn: string;
   jumpMapLayer?: MapMarkerType;
   jumpTab?: WorkbenchTab;
+  jumpSubTab?: string;
   jumpLabelZh?: string;
   jumpLabelEn?: string;
 }
@@ -435,8 +436,8 @@ export const TIER3_BUTCHER_PIGS: ButcherPigGuide[] = [
     altSpeciesId: 'BlackMetalDragon',
     tierTagZh: '塑钢 + 碳纤维 + 技术书',
     tierTagEn: 'Plasteel + Carbon + Tech Manual',
-    breedNoteZh: '阿努比斯×魔渊龙 / 同种配',
-    breedNoteEn: 'Astegon × Kitsun / same-species',
+    breedNoteZh: '噬魂兽×艾基鲁迦 / 同种配',
+    breedNoteEn: 'Maraith × Silvegis / same-species',
     drops: [
       { itemId: 'Plastic', labelZh: '塑钢', labelEn: 'Plasteel', qtyText: '2–3', rate: 100, highlight: true },
       { itemId: 'CarbonFiber', labelZh: '碳纤维', labelEn: 'Carbon Fiber', qtyText: '2–3', rate: 100 },
@@ -606,6 +607,7 @@ export const TIER4_SCARCE_BOTTLENECKS: ScarceBottleneckGuide[] = [
     tipZh: '应用技能书千万别喂给非夜行打工宠！全部留给天生暗系夜行毕业打工宠省下吸血鬼槽。',
     tipEn: 'Save Applied Work Books exclusively for naturally nocturnal Dark workers so you save a passive slot.',
     jumpTab: 'codex',
+    jumpSubTab: 'active',
     jumpLabelZh: '看技能书 5 大刷法',
     jumpLabelEn: 'Work Book Sources',
   },
@@ -621,6 +623,7 @@ export const TIER4_SCARCE_BOTTLENECKS: ScarceBottleneckGuide[] = [
     tipZh: '去「帕鲁箱与图纸」可实时核对 280 张史诗/传奇图纸里还漏了哪几张及对应掉落点。',
     tipEn: 'Use Palbox & Schematics to audit all 280 Epic/Legendary blueprints against your live save.',
     jumpTab: 'palbox',
+    jumpSubTab: 'schematics',
     jumpLabelZh: '核对 280 张图纸',
     jumpLabelEn: 'Audit 280 Schematics',
   },

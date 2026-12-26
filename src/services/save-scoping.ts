@@ -1,6 +1,27 @@
 import type { PalSpecies, PassiveSkill } from '../contracts/game-data';
 import type { GuildSummary, ParsedPalInstance, ParsedSaveContract } from '../contracts/save-schema';
 
+/**
+ * 按 instanceId（大小写不敏感）对存档帕鲁列表去重，优先保留非跨世界全局箱（global_storage）的本体实例，
+ * 避免已同步至全球帕鲁终端的克隆副本在统计、台账、图鉴或阵容分配中被重复计数。
+ */
+export function dedupeSavePalsByInstance(pals: ParsedPalInstance[]): ParsedPalInstance[] {
+  const byId = new Map<string, ParsedPalInstance>();
+  let fallbackSeq = 0;
+  for (const pal of pals) {
+    const rawId = (pal.instanceId || '').trim();
+    const key = rawId ? rawId.toLowerCase() : `__anon_${fallbackSeq++}`;
+    const existing = byId.get(key);
+    if (
+      !existing ||
+      (existing.location?.kind === 'global_storage' && pal.location?.kind !== 'global_storage')
+    ) {
+      byId.set(key, pal);
+    }
+  }
+  return Array.from(byId.values());
+}
+
 const SPECIAL_VANILLA_SPECIES_PATTERNS = [
   /^(Female|Male)_People|^People_|Merchant|Syndicate|Police|PalDealer|Visitor/i,
   /^Yakushima/i,
@@ -109,10 +130,9 @@ export function scopeSaveForPlayer(
         p.location.kind !== 'global_storage' &&
         Boolean(p.ownerPlayerUid && p.ownerPlayerUid.toLowerCase() !== activeUidLower)
     ) ||
-    (Boolean(activeGuildIdLower) &&
-      save.baseCamps.some(
-        (c) => Boolean(c.guildId && c.guildId.toLowerCase() !== activeGuildIdLower)
-      ));
+    save.baseCamps.some(
+      (c) => Boolean(c.guildId) && c.guildId.toLowerCase() !== activeGuildIdLower
+    );
 
   if (!isMultiplayerContext) {
     return save;

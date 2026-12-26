@@ -42,6 +42,7 @@ const props = defineProps<{
   save: ParsedSaveContract;
   player: PlayerProgressSummary;
   guild?: GuildSummary;
+  serverWide?: boolean;
   gameData: GameDataBundle;
   techFilterEnabled: boolean;
   initialTargetSpeciesId?: string;
@@ -59,7 +60,9 @@ const emit = defineEmits<{
 }>();
 
 const isZh = computed(() => props.lang === 'zh');
-const inventoryIndex = computed(() => buildInventoryCountsMap(props.save, props.player, props.guild));
+const inventoryIndex = computed(() =>
+  buildInventoryCountsMap(props.save, props.player, props.guild, { unscoped: Boolean(props.serverWide) })
+);
 const cakeStock = computed(() => getCakeBreakdown(inventoryIndex.value));
 const cakeBreakdownDetail = computed(() => {
   const c = cakeStock.value;
@@ -630,6 +633,18 @@ async function runSolve() {
     if (seq === solveSeq) {
       result.value = res;
     }
+  } catch (err) {
+    if (seq === solveSeq) {
+      const detail = err instanceof Error ? err.message : String(err);
+      result.value = {
+        elapsedMs: 0,
+        truncatedByBudget: true,
+        routes: [],
+        note: isZh.value
+          ? `配种路线求解中断（${detail}），请稍后重试或减少搜索代数。`
+          : `Breeding solver interrupted (${detail}). Retry or lower max generations.`,
+      };
+    }
   } finally {
     if (seq === solveSeq) {
       solving.value = false;
@@ -713,7 +728,8 @@ const bestRoutePassiveHits = computed(() => {
 
 const isPartialPassiveResult = computed(() =>
   Boolean(
-    result.value &&
+    !solving.value &&
+      result.value &&
       requiredPassiveIds.value.length > 0 &&
       (result.value.routes.length === 0 || bestRoutePassiveHits.value < requiredPassiveIds.value.length)
   )
@@ -1673,7 +1689,9 @@ const isPartialPassiveResult = computed(() =>
                       <PalElementIcons :elements="row.child.elements" :size="11" :gap="1" :lang="lang" />
                       <span style="font-size: 12.5px; font-weight: 600; color: #f8fafc;">{{ isZh ? row.child.nameZh : row.child.nameEn }}</span>
                     </span>
-                    <div v-if="row.isUnique" style="font-size: 10px; color: var(--wb-gold);">{{ isZh ? '固定配方' : 'Unique' }}</div>
+                    <div v-if="row.isUnique" style="font-size: 10px; color: var(--wb-gold);">
+                      {{ isZh ? '固定配方' : 'Unique' }}{{ row.parentAGender ? (row.parentAGender === 'Male' ? (isZh ? ' · 主亲需♂' : ' · Base ♂') : (isZh ? ' · 主亲需♀' : ' · Base ♀')) : '' }}
+                    </div>
                     <div v-else class="wb-muted tabular-nums" style="font-size: 10px;">#{{ row.child.zukanIndex }}</div>
                   </div>
                 </div>
@@ -1812,13 +1830,13 @@ const isPartialPassiveResult = computed(() =>
                       <span style="display: inline-flex; align-items: center; gap: 5px;">
                         <PalAvatar :species="step.parentA" :species-id="step.parentA.id" :size="26" :lang="lang" />
                         <PalElementIcons :elements="step.parentA.elements" :size="11" :gap="1" :lang="lang" />
-                        <strong style="font-size: 12.5px;">{{ isZh ? step.parentA.nameZh : step.parentA.nameEn }}</strong>
+                        <strong style="font-size: 12.5px;">{{ step.parentAGender === 'Male' ? '♂ ' : step.parentAGender === 'Female' ? '♀ ' : '' }}{{ isZh ? step.parentA.nameZh : step.parentA.nameEn }}</strong>
                       </span>
                       <span class="wb-muted">×</span>
                       <span style="display: inline-flex; align-items: center; gap: 5px;">
                         <PalAvatar :species="step.parentB" :species-id="step.parentB.id" :size="26" :lang="lang" />
                         <PalElementIcons :elements="step.parentB.elements" :size="11" :gap="1" :lang="lang" />
-                        <strong style="font-size: 12.5px;">{{ isZh ? step.parentB.nameZh : step.parentB.nameEn }}</strong>
+                        <strong style="font-size: 12.5px;">{{ step.parentBGender === 'Male' ? '♂ ' : step.parentBGender === 'Female' ? '♀ ' : '' }}{{ isZh ? step.parentB.nameZh : step.parentB.nameEn }}</strong>
                         <n-tag v-if="step.partnerOwnedCount > 0" size="tiny" type="success" :bordered="false">
                           {{ isZh ? `有${step.partnerOwnedCount}只` : `${step.partnerOwnedCount} owned` }}
                         </n-tag>

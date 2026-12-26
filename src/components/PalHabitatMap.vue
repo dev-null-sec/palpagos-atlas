@@ -195,6 +195,7 @@ function onWheel(e: WheelEvent) {
 function onPointerDown(e: PointerEvent) {
   if (zoom.value <= 1.02) return;
   if ((e.target as HTMLElement | null)?.closest('[data-hab-ui]')) return;
+  if (dragPointerId !== null && dragPointerId !== e.pointerId) return;
   isDragging.value = true;
   dragPointerId = e.pointerId;
   dragStartX = e.clientX;
@@ -209,7 +210,7 @@ function onPointerDown(e: PointerEvent) {
 }
 
 function onPointerMove(e: PointerEvent) {
-  if (!isDragging.value) return;
+  if (!isDragging.value || dragPointerId !== e.pointerId) return;
   const el = e.currentTarget as HTMLElement;
   const rect = el.getBoundingClientRect();
   const baseSide = Math.min(rect.width, rect.height);
@@ -222,6 +223,7 @@ function onPointerMove(e: PointerEvent) {
 }
 
 function onPointerUp(e?: PointerEvent) {
+  if (e && dragPointerId !== null && e.pointerId !== dragPointerId) return;
   if (dragPointerId !== null && e?.currentTarget) {
     try {
       (e.currentTarget as HTMLElement).releasePointerCapture?.(dragPointerId);
@@ -394,7 +396,7 @@ onMounted(() => {
             type="button"
             class="wb-hab-seg-btn"
             :class="{ 'is-active': activeLayer === 'world' }"
-            @click="activeLayer = 'world'; resetView(true)"
+            @click="activeLayer = 'world'; hoveredBoss = null; resetView(true)"
           >
             {{ isZh ? '主岛' : 'Main' }}
           </button>
@@ -402,7 +404,7 @@ onMounted(() => {
             type="button"
             class="wb-hab-seg-btn"
             :class="{ 'is-active': activeLayer === 'tree' }"
-            @click="activeLayer = 'tree'; resetView(true)"
+            @click="activeLayer = 'tree'; hoveredBoss = null; resetView(true)"
           >
             {{ isZh ? '世界树' : 'Tree' }}
           </button>

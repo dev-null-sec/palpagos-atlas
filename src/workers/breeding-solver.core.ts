@@ -1182,9 +1182,10 @@ export function solveBreedingCore(
         for (const s of bucket) activeReps.push(s);
       }
 
-      // 若活跃代表过多，按“命中词条数 > 离目标更近 > 非野生 > 杂词条少”截断至 Top 140，确保 O(R^2) 稳定在毫秒级
+      // 若活跃代表过多，按性别均衡 + 目标近邻优先保底，再按“命中词条数 > 离目标更近 > 非野生 > 杂词条少”截断至 Top 140，
+      // 防止单一性别高命中无关宠挤掉关键桥接亲本而破坏 maxGenerations 单调性
       if (activeReps.length > 140) {
-        activeReps.sort((a, b) => {
+        const cmpRep = (a: SearchState, b: SearchState): number => {
           const pm = popcount4(b.mask) - popcount4(a.mask);
           if (pm !== 0) return pm;
           if (a.wildSpeciesIds.length !== b.wildSpeciesIds.length) {
@@ -1194,8 +1195,42 @@ export function solveBreedingCore(
           const db = distToTarget[b.speciesIdx];
           if (da !== db) return da - db;
           return a.junkCount - b.junkCount;
-        });
-        activeReps.length = 140;
+        };
+
+        const picked = new Set<SearchState>();
+        const addUpTo = (candidates: SearchState[], limit: number) => {
+          let added = 0;
+          for (const st of candidates) {
+            if (picked.size >= 140 || added >= limit) break;
+            if (!picked.has(st)) {
+              picked.add(st);
+              added++;
+            }
+          }
+        };
+
+        // 1) 为目标反向边直连及 2 步内桥接物种优先保底（按距离与词条命中排序）
+        const nearBridge = activeReps
+          .filter((s) => distToTarget[s.speciesIdx] <= Math.min(2, remainingGens))
+          .sort((a, b) => distToTarget[a.speciesIdx] - distToTarget[b.speciesIdx] || cmpRep(a, b));
+        addUpTo(nearBridge, 48);
+
+        // 2) 保底雌雄双性别代表，避免单一性别高命中物种把另一性别全部挤出
+        const females = activeReps
+          .filter((s) => s.gender === 'Female' || s.gender === 'Any')
+          .sort(cmpRep);
+        const males = activeReps
+          .filter((s) => s.gender === 'Male' || s.gender === 'Any')
+          .sort(cmpRep);
+        addUpTo(females, 46);
+        addUpTo(males, 46);
+
+        // 3) 剩余配额按全局最优补满至 140
+        activeReps.sort(cmpRep);
+        addUpTo(activeReps, 140 - picked.size);
+
+        activeReps.length = 0;
+        for (const st of picked) activeReps.push(st);
       }
 
       for (let i = 0; i < activeReps.length; i++) {
@@ -1346,11 +1381,14 @@ export function solveBreedingCore(
     skippedModSpeciesCount > 0 ? `（已自动跳过 ${skippedModSpeciesCount} 只 Mod 物种）` : '';
 
   if (routes.length === 0) {
-    const reasonHint = !targetSpecies.allowRegularBreeding
-      ? `「${targetSpecies.nameZh}」仅支持同种自交或固定配方，当前库存缺少对应亲代组合${modSkipNote}`
-      : req.inventoryOnly
-        ? `仅使用当前仓库库存时，在 ${maxGen} 代内未找到可合成「${targetSpecies.nameZh}」的合法配种链（可尝试放宽代数上限或关闭「仅用已有库存」）${modSkipNote}`
-        : `在 ${maxGen} 代与预算内暂未找到合成「${targetSpecies.nameZh}」的可行路线${modSkipNote}`;
+    const hasAnyFormula = graph.reverseEdges[targetIdx].length > 0;
+    const reasonHint = !hasAnyFormula
+      ? `「${targetSpecies.nameZh}」暂无可合成的常规或固定配种配方，需通过捕获或特定活动/孵蛋获取${modSkipNote}`
+      : !targetSpecies.allowRegularBreeding
+        ? `「${targetSpecies.nameZh}」仅支持同种自交或固定配方，当前库存缺少对应亲代组合${modSkipNote}`
+        : req.inventoryOnly
+          ? `仅使用当前仓库库存时，在 ${maxGen} 代内未找到可合成「${targetSpecies.nameZh}」的合法配种链（可尝试放宽代数上限或关闭「仅用已有库存」）${modSkipNote}`
+          : `在 ${maxGen} 代与预算内暂未找到合成「${targetSpecies.nameZh}」的可行路线${modSkipNote}`;
     return {
       elapsedMs,
       truncatedByBudget,

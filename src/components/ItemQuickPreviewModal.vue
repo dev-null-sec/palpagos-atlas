@@ -32,6 +32,7 @@ const props = defineProps<{
   save: ParsedSaveContract;
   player: PlayerProgressSummary;
   guild?: GuildSummary;
+  serverWide?: boolean;
   gameData: GameDataBundle;
   lang: 'zh' | 'en';
   canStepBack?: boolean;
@@ -50,10 +51,13 @@ const emit = defineEmits<{
 const isZh = computed(() => props.lang === 'zh');
 const extraData = ref<EncyclopediaExtraBundle | null>(getCachedEncyclopediaExtra());
 const extraLoading = ref(false);
+const extraLoadFailed = ref(false);
 const showSpecialSources = ref(false);
 
 const speciesMap = computed(() => buildSpeciesLookup(props.gameData.species));
-const inventoryIndex = computed(() => buildInventoryCountsMap(props.save, props.player, props.guild));
+const inventoryIndex = computed(() =>
+  buildInventoryCountsMap(props.save, props.player, props.guild, { unscoped: Boolean(props.serverWide) })
+);
 
 function materialDisplayName(itemId: string): string {
   const hit = itemMap.value.get(itemId);
@@ -90,6 +94,7 @@ const RARITY_META: Record<number, { zh: string; en: string; color: string; bg: s
   2: { zh: '稀有', en: 'Rare', color: '#7dd3fc', bg: 'rgba(56,189,248,0.12)', border: 'rgba(56,189,248,0.34)' },
   3: { zh: '史诗', en: 'Epic', color: '#d8b4fe', bg: 'rgba(192,132,252,0.14)', border: 'rgba(192,132,252,0.36)' },
   4: { zh: '传奇', en: 'Legendary', color: '#fde047', bg: 'rgba(234,179,8,0.16)', border: 'rgba(234,179,8,0.44)' },
+  5: { zh: '终局限定', en: 'Mythic', color: '#fda4af', bg: 'rgba(251,113,133,0.18)', border: 'rgba(251,113,133,0.46)' },
 };
 
 const MERCHANT_META: Record<MerchantSourceType, { zh: string; en: string; color: string }> = {
@@ -133,8 +138,9 @@ const itemReverse = computed(() => {
       ranchPals.push(sp);
     }
   }
-  normalDrops.sort((a, b) => b.maxQty - a.maxQty || b.rate - a.rate);
-  specialDrops.sort((a, b) => b.maxQty - a.maxQty || b.rate - a.rate);
+  const expectedYield = (d: PalDropSource) => ((d.minQty + d.maxQty) / 2) * (d.rate / 100);
+  normalDrops.sort((a, b) => expectedYield(b) - expectedYield(a) || b.rate - a.rate || b.maxQty - a.maxQty);
+  specialDrops.sort((a, b) => expectedYield(b) - expectedYield(a) || b.rate - a.rate || b.maxQty - a.maxQty);
 
   for (const prod of ex.items) {
     if (!prod.recipes?.length) continue;
@@ -149,18 +155,27 @@ const itemReverse = computed(() => {
   return { normalDrops, specialDrops, ranchPals, usedIn };
 });
 
+async function loadExtraNow() {
+  extraLoading.value = true;
+  extraLoadFailed.value = false;
+  try {
+    const loaded = await loadEncyclopediaExtra();
+    extraData.value = loaded;
+    if (!loaded) extraLoadFailed.value = true;
+  } catch {
+    extraLoadFailed.value = true;
+  } finally {
+    extraLoading.value = false;
+  }
+}
+
 watch(
   [() => props.show, () => props.itemId],
   async ([open]) => {
     if (!open) return;
     showSpecialSources.value = false;
     if (!extraData.value) {
-      extraLoading.value = true;
-      try {
-        extraData.value = await loadEncyclopediaExtra();
-      } finally {
-        extraLoading.value = false;
-      }
+      await loadExtraNow();
     }
   },
   { immediate: true }
@@ -187,6 +202,18 @@ function formatDuration(sec: number): string {
 }
 
 function formatBuffEffect(type: string, value: number): string {
+  if (type === 'HungerResist' && value < 0) {
+    const abs = Math.abs(value);
+    return isZh.value ? `饱食度消耗加快 +${abs}%` : `Faster Hunger +${abs}%`;
+  }
+  if (type === 'SANResist' && value < 0) {
+    const abs = Math.abs(value);
+    if (abs >= 1000) {
+      const mult = (abs / 100).toLocaleString();
+      return isZh.value ? `SAN 值加速下降 (${mult}×)` : `Rapid SAN Drain (${mult}×)`;
+    }
+    return isZh.value ? `SAN 值加速下降 +${abs}%` : `Faster SAN Drop +${abs}%`;
+  }
   const map: Record<string, { zh: string; en: string; suffix?: string }> = {
     WorkSpeed: { zh: '工作速度', en: 'Work Speed', suffix: '%' },
     Attack: { zh: '攻击力', en: 'Attack', suffix: '%' },
@@ -513,6 +540,26 @@ function conditionLabel(cond?: string): string {
     <div v-else-if="extraLoading" style="padding: 36px 12px; display: flex; flex-direction: column; align-items: center; gap: 10px;">
       <n-spin size="medium" />
       <span class="wb-muted" style="font-size: 12px;">{{ isZh ? '正在载入 1.1 物品与配方数据…' : 'Loading 1.1 item & recipe data…' }}</span>
+    </div>
+    <div v-else-if="extraLoadFailed" style="padding: 24px 12px;">
+      <n-empty
+        :description="
+          isZh
+            ? '物品与配方数据加载失败，请检查网络连接后重试。'
+            : 'Failed to load item & recipe catalog. Check your connection and retry.'
+        "
+      >
+        <template #extra>
+          <div style="display: flex; gap: 8px; justify-content: center;">
+            <n-button size="small" type="primary" secondary @click="loadExtraNow">
+              {{ isZh ? '重试加载' : 'Retry' }}
+            </n-button>
+            <n-button size="small" quaternary @click="emit('close')">
+              {{ isZh ? '关闭' : 'Close' }}
+            </n-button>
+          </div>
+        </template>
+      </n-empty>
     </div>
     <div v-else style="padding: 24px 12px;">
       <n-empty

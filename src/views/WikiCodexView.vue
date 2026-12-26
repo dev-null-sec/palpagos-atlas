@@ -14,6 +14,7 @@ import {
 import type { ActiveSkillDef, GameDataBundle, PalElementType, PalSpecies, PassiveRankTier, WorkSuitabilityType } from '@/contracts/game-data';
 import type { GuildSummary, ParsedPalInstance, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
 import { buildSpeciesLookup } from '@/workers/base-audit.core';
+import { dedupeSavePalsByInstance } from '@/services/save-scoping';
 import {
   createBreedingIndex,
   findAllParentPairsForTarget,
@@ -58,6 +59,7 @@ const props = defineProps<{
   save: ParsedSaveContract;
   player: PlayerProgressSummary;
   guild?: GuildSummary;
+  serverWide?: boolean;
   gameData: GameDataBundle;
   initialSpeciesId?: string;
   initialItemId?: string;
@@ -217,9 +219,11 @@ const speciesMap = computed(() => buildSpeciesLookup(props.gameData.species));
 const passiveMap = computed(() => new Map(props.gameData.passives.map((p) => [p.id, p])));
 const activeSkillMap = computed(() => new Map((props.gameData.activeSkills ?? []).map((s) => [s.id, s])));
 
+const uniqueSavePals = computed(() => dedupeSavePalsByInstance(props.save.pals));
+
 const ownedBySpecies = computed(() => {
   const map = new Map<string, ParsedPalInstance[]>();
-  for (const p of props.save.pals) {
+  for (const p of uniqueSavePals.value) {
     const canon = speciesMap.value.get(p.speciesId)?.id ?? p.speciesId;
     const arr = map.get(canon);
     if (arr) arr.push(p);
@@ -581,7 +585,7 @@ const PASSIVE_TIER_ORDER: Record<PassiveRankTier, number> = {
 
 const ownedPassiveCountMap = computed(() => {
   const map = new Map<string, number>();
-  for (const p of props.save.pals) {
+  for (const p of uniqueSavePals.value) {
     for (const pid of new Set(p.passiveIds)) {
       map.set(pid, (map.get(pid) ?? 0) + 1);
     }
@@ -640,10 +644,12 @@ watch(
   { immediate: true }
 );
 
-const palsWithFocusedPassive = computed(() => {
+const allPalsWithFocusedPassive = computed(() => {
   if (!focusedPassiveId.value) return [];
-  return props.save.pals.filter((p) => p.passiveIds.includes(focusedPassiveId.value)).slice(0, 60);
+  return uniqueSavePals.value.filter((p) => p.passiveIds.includes(focusedPassiveId.value));
 });
+
+const palsWithFocusedPassive = computed(() => allPalsWithFocusedPassive.value.slice(0, 60));
 
 const activeSearch = ref('');
 const activeElementFilter = ref<'all' | PalElementType>('all');
@@ -665,6 +671,9 @@ watch(
         selectedSpecies.value = hit;
         showActiveSkillModal.value = false;
         showPalDetailModal.value = true;
+      } else {
+        showPalDetailModal.value = false;
+        showActiveSkillModal.value = false;
       }
       return;
     }
@@ -674,11 +683,16 @@ watch(
         selectedActiveSkill.value = sk;
         showPalDetailModal.value = false;
         showActiveSkillModal.value = true;
+      } else {
+        showPalDetailModal.value = false;
+        showActiveSkillModal.value = false;
+        skillModalOpenedFromPal.value = false;
       }
       return;
     }
     showPalDetailModal.value = false;
     showActiveSkillModal.value = false;
+    skillModalOpenedFromPal.value = false;
   },
   { immediate: true }
 );
@@ -751,7 +765,7 @@ const learnersOfSelectedSkill = computed(() => {
       <div class="wb-inline-metrics">
         <span><b>{{ gameData.species.length }}</b> {{ isZh ? '物种' : 'Pals' }}</span>
         <span class="wb-sep">·</span>
-        <span><b>{{ extraData?.items.length ?? 1104 }}</b> {{ isZh ? '物品配方' : 'Items' }}</span>
+        <span><b>{{ extraData?.items.length ?? 1087 }}</b> {{ isZh ? '物品配方' : 'Items' }}</span>
         <span class="wb-sep">·</span>
         <span><b>{{ gameData.passives.length }}</b> {{ isZh ? '被动词条' : 'Passives' }}</span>
         <span class="wb-sep">·</span>
@@ -780,7 +794,7 @@ const learnersOfSelectedSkill = computed(() => {
         @click="subTab = 'items'"
       >
         <span>{{ isZh ? '物品与配方' : 'Items & Recipes' }}</span>
-        <span class="wb-subtab-count tabular-nums">{{ extraData?.items.length ?? 1104 }}</span>
+        <span class="wb-subtab-count tabular-nums">{{ extraData?.items.length ?? 1087 }}</span>
       </button>
       <button
         type="button"
@@ -1012,6 +1026,7 @@ const learnersOfSelectedSkill = computed(() => {
         :save="save"
         :player="player"
         :guild="guild"
+        :server-wide="serverWide"
         :species-map="speciesMap"
         :initial-item-id="focusedItemTargetId"
         :navigation-tick="itemNavTick"
@@ -1128,7 +1143,9 @@ const learnersOfSelectedSkill = computed(() => {
 
           <div style="display: flex; justify-content: space-between; align-items: center;">
             <strong style="font-size: 13.5px;">{{ isZh ? '实档持有此词条的帕鲁' : 'Pals With This Passive in Your Save' }}</strong>
-            <span class="wb-muted tabular-nums" style="font-size: 12px;">{{ palsWithFocusedPassive.length }}{{ isZh ? ' 只' : '' }}</span>
+            <span class="wb-muted tabular-nums" style="font-size: 12px;">
+              {{ allPalsWithFocusedPassive.length }}{{ isZh ? ' 只' : '' }}<template v-if="allPalsWithFocusedPassive.length > 60"> ({{ isZh ? '显示前 60 只' : 'top 60' }})</template>
+            </span>
           </div>
           <n-empty v-if="palsWithFocusedPassive.length === 0" :description="isZh ? '当前存档仓库内暂未找到携带该词条的帕鲁' : 'No Pals with this passive in your box'" />
           <div v-else style="display: flex; flex-direction: column; gap: 6px; max-height: 460px; overflow-y: auto;">

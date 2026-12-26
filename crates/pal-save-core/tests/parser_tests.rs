@@ -2,7 +2,8 @@ use flate2::write::ZlibEncoder;
 use flate2::Compression;
 use pal_save_core::decompress::{decompress_sav, detect_container_magic, finalize_oodle_output};
 use pal_save_core::gvas::{
-    format_ue_guid_upper, ue_ticks_to_iso8601, ue_to_game_coords, ue_to_pixel,
+    format_ue_guid_upper, read_prop_i32, ue_ticks_to_iso8601, ue_to_game_coords, ue_to_pixel,
+    PropertyMeta, RawProperty,
 };
 use pal_save_core::rawdata::{
     parse_character_container_slot_rawdata, parse_guild_lab_rawdata, parse_guild_rawdata,
@@ -1474,6 +1475,181 @@ fn malformed_oodle_and_truncated_map_count_fail_fast() {
     assert_eq!(
         parse_item_slot_entry(Some(&item_id_struct), Some(3), None),
         Some(("Cake".to_string(), 3))
+    );
+}
+
+#[test]
+fn r3_empty_player_uid_guild_chest_mutex_and_numeric_bounds() {
+    // 1. read_prop_i32 对超 i32::MAX 的无符号大值执行饱和钳制，不回绕为负数
+    let huge_u32 = 3_000_000_000u32.to_le_bytes();
+    let prop_u32 = RawProperty {
+        name: "StackCount".to_string(),
+        prop_type: "UInt32Property".to_string(),
+        size: huge_u32.len(),
+        meta: PropertyMeta::Plain,
+        payload: &huge_u32,
+    };
+    assert_eq!(read_prop_i32(&prop_u32).unwrap(), i32::MAX);
+
+    // 2. ue_to_game_coords 极端超大有限值溢出 f32 时返回有限默认值 (0, 0)
+    let (gx, gy) = ue_to_game_coords(1e300, -1e300);
+    assert!(gx.is_finite() && gy.is_finite());
+
+    // 3. 研究所极小正进度 (< 0.05) 不得被舍入归零
+    let mut lab_raw = Vec::new();
+    lab_raw.extend_from_slice(&1u32.to_le_bytes());
+    push_fstring_ascii(&mut lab_raw, "Mining1");
+    lab_raw.extend_from_slice(&0.02f32.to_le_bytes());
+    push_fstring_ascii(&mut lab_raw, "Mining1");
+    lab_raw.extend_from_slice(&0u32.to_le_bytes());
+    let (prog, _) = parse_guild_lab_rawdata(&lab_raw).unwrap();
+    assert!(
+        prog.get("Mining1").copied().unwrap_or(0.0) > 0.0,
+        "极小正进度 0.02 不应舍入为 0.0"
+    );
+
+    // 4. 文件名非 32 位 hex 且内部缺 PlayerUId 的玩家档不得污染容器归属映射，应产出 EMPTY_PLAYER_UID 告警
+    let bag_cid = guid_from_u32s(0x9100, 0, 0, 1);
+    let mut psd = Vec::new();
+    let mut inv_info = Vec::new();
+    let mut cid_struct = Vec::new();
+    push_prop_struct(&mut cid_struct, "ID", "Guid", &bag_cid);
+    push_none(&mut cid_struct);
+    push_prop_struct(&mut inv_info, "CommonContainerId", "PalContainerId", &cid_struct);
+    push_none(&mut inv_info);
+    push_prop_struct(&mut psd, "InventoryInfo", "PalPlayerInventoryData", &inv_info);
+    push_none(&mut psd);
+    let mut bad_player_gvas = Vec::new();
+    push_gvas_header(&mut bad_player_gvas, "/Script/Pal.PalWorldPlayerSaveGame");
+    push_prop_struct(&mut bad_player_gvas, "SaveData", "PalWorldPlayerSaveData", &psd);
+    push_none(&mut bad_player_gvas);
+    bad_player_gvas.extend_from_slice(&0u32.to_le_bytes());
+
+    // 5. 同时出现在 GuildItemStorage 与 MapObject ItemContainer 的共享箱不得在 base_camps.stored_item_counts 中重复统计
+    let guild_id = guid_from_u32s(0x9200, 0, 0, 1);
+    let base_id = guid_from_u32s(0x9300, 0, 0, 1);
+    let shared_cid = guid_from_u32s(0x9400, 0, 0, 1);
+    let admin_uid = guid_from_u32s(0x0000, 0, 0, 1);
+
+    let mut wsd = Vec::new();
+    let mut g_raw = Vec::new();
+    g_raw.extend_from_slice(&guild_id);
+    push_fstring_ascii(&mut g_raw, "MutexGuild");
+    g_raw.extend_from_slice(&0u32.to_le_bytes());
+    g_raw.push(0);
+    g_raw.extend_from_slice(&1u32.to_le_bytes());
+    g_raw.extend_from_slice(&base_id);
+    g_raw.extend_from_slice(&10i32.to_le_bytes());
+    g_raw.extend_from_slice(&0u32.to_le_bytes());
+    push_fstring_ascii(&mut g_raw, "MutexGuild");
+    g_raw.extend_from_slice(&admin_uid);
+    g_raw.extend_from_slice(&1u32.to_le_bytes());
+    g_raw.extend_from_slice(&admin_uid);
+    g_raw.extend_from_slice(&0i64.to_le_bytes());
+    push_fstring_ascii(&mut g_raw, "Host");
+    let mut grp_entry = Vec::new();
+    grp_entry.extend_from_slice(&guild_id);
+    push_prop_enum(&mut grp_entry, "GroupType", "EPalGroupType", "EPalGroupType::Guild");
+    push_prop_byte_array(&mut grp_entry, "RawData", &g_raw);
+    push_none(&mut grp_entry);
+    push_prop_map(&mut wsd, "GroupSaveDataMap", "StructProperty", "StructProperty", 1, &grp_entry);
+
+    let mut ge_entry = Vec::new();
+    ge_entry.extend_from_slice(&guild_id);
+    let mut gis_struct = Vec::new();
+    let mut gis_raw = Vec::new();
+    gis_raw.extend_from_slice(&shared_cid);
+    gis_raw.extend_from_slice(&0u32.to_le_bytes());
+    push_prop_byte_array(&mut gis_struct, "RawData", &gis_raw);
+    push_none(&mut gis_struct);
+    push_prop_struct(&mut ge_entry, "GuildItemStorage", "PalGuildItemStorage", &gis_struct);
+    push_none(&mut ge_entry);
+    push_prop_map(&mut wsd, "GuildExtraSaveDataMap", "StructProperty", "StructProperty", 1, &ge_entry);
+
+    let mut bc_body = Vec::new();
+    bc_body.extend_from_slice(&base_id);
+    let mut bc_raw = Vec::new();
+    bc_raw.extend_from_slice(&base_id);
+    push_fstring_ascii(&mut bc_raw, "MutexBase");
+    bc_raw.push(1);
+    push_ftransform(&mut bc_raw, 0.0, 0.0, 0.0);
+    bc_raw.extend_from_slice(&3500.0f32.to_le_bytes());
+    bc_raw.extend_from_slice(&guild_id);
+    push_ftransform(&mut bc_raw, 0.0, 0.0, 0.0);
+    bc_raw.extend_from_slice(&[0u8; 16]);
+    push_prop_byte_array(&mut bc_body, "RawData", &bc_raw);
+    push_none(&mut bc_body);
+    push_prop_map(&mut wsd, "BaseCampSaveData", "StructProperty", "StructProperty", 1, &bc_body);
+
+    let mut chest_mo = Vec::new();
+    let mut oid_s = Vec::new();
+    push_fstring_ascii(&mut oid_s, "GuildChest");
+    push_prop_plain(&mut chest_mo, "MapObjectId", "NameProperty", &oid_s);
+    let mut mraw = Vec::new();
+    mraw.extend_from_slice(&guid_from_u32s(0x9500, 0, 0, 1));
+    mraw.extend_from_slice(&[0u8; 16]);
+    mraw.extend_from_slice(&base_id);
+    mraw.extend_from_slice(&guild_id);
+    mraw.extend_from_slice(&1000i32.to_le_bytes());
+    mraw.extend_from_slice(&1000i32.to_le_bytes());
+    push_ftransform(&mut mraw, 0.0, 0.0, 0.0);
+    let mut model = Vec::new();
+    push_prop_byte_array(&mut model, "RawData", &mraw);
+    push_none(&mut model);
+    push_prop_struct(&mut chest_mo, "Model", "PalMapObjectModelSaveData", &model);
+    let mut cm = Vec::new();
+    let mut mod_entry = Vec::new();
+    push_fstring_ascii(&mut mod_entry, "EPalMapObjectConcreteModelModuleType::ItemContainer");
+    let mut ic_mraw = Vec::new();
+    ic_mraw.extend_from_slice(&shared_cid);
+    ic_mraw.extend_from_slice(&[0u8; 17]);
+    push_prop_byte_array(&mut mod_entry, "RawData", &ic_mraw);
+    push_none(&mut mod_entry);
+    push_prop_map(&mut cm, "ModuleMap", "EnumProperty", "StructProperty", 1, &mod_entry);
+    push_none(&mut cm);
+    push_prop_struct(&mut chest_mo, "ConcreteModel", "PalMapObjectConcreteModelSaveData", &cm);
+    push_none(&mut chest_mo);
+    push_prop_struct_array(&mut wsd, "MapObjectSaveData", "PalMapObjectSaveData", &[chest_mo]);
+
+    let mut ic_entry = Vec::new();
+    push_prop_struct(&mut ic_entry, "ID", "Guid", &shared_cid);
+    push_none(&mut ic_entry);
+    let mut sraw = Vec::new();
+    sraw.extend_from_slice(&0u32.to_le_bytes());
+    sraw.extend_from_slice(&77u32.to_le_bytes());
+    push_fstring_ascii(&mut sraw, "Cake");
+    sraw.extend_from_slice(&[0u8; 16]);
+    let mut sl = Vec::new();
+    push_prop_byte_array(&mut sl, "RawData", &sraw);
+    push_none(&mut sl);
+    push_prop_struct_array(&mut ic_entry, "Slots", "PalItemSlotSaveData", &[sl]);
+    push_none(&mut ic_entry);
+    push_prop_map(&mut wsd, "ItemContainerSaveData", "StructProperty", "StructProperty", 1, &ic_entry);
+    push_none(&mut wsd);
+
+    let mut level_gvas = Vec::new();
+    push_gvas_header(&mut level_gvas, "/Script/Pal.PalWorldSaveGame");
+    push_prop_struct(&mut level_gvas, "worldSaveData", "PalWorldSaveData", &wsd);
+    push_none(&mut level_gvas);
+    level_gvas.extend_from_slice(&0u32.to_le_bytes());
+
+    let out = parse_save_bundle(&SaveBundleInput {
+        level_sav: Some(&level_gvas),
+        player_savs: vec![PlayerSavInput {
+            file_name: "backup.sav",
+            bytes: &bad_player_gvas,
+        }],
+        ..Default::default()
+    })
+    .unwrap();
+    assert!(
+        out.warnings.iter().any(|w| w.code == "EMPTY_PLAYER_UID"),
+        "空 PlayerUId 的玩家文件应产出 EMPTY_PLAYER_UID 告警"
+    );
+    assert_eq!(out.guilds[0].guild_chest_item_counts.get("Cake").copied(), Some(77));
+    assert!(
+        !out.base_camps[0].stored_item_counts.contains_key("Cake"),
+        "已计入公会共享箱的容器不得重复计入据点储物箱"
     );
 }
 

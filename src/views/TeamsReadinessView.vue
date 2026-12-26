@@ -5,6 +5,7 @@ import { ArrowRight, CheckCircle2, Compass, ShieldAlert, Swords, Users } from 'l
 import type { GameDataBundle } from '@/contracts/game-data';
 import type { ParsedPalInstance, ParsedSaveContract } from '@/contracts/save-schema';
 import { buildSpeciesLookup } from '@/workers/base-audit.core';
+import { dedupeSavePalsByInstance } from '@/services/save-scoping';
 import { formatSpeciesDisplayName } from '@/utils/display-names';
 import { getElementIcon, getElementLabel } from '@/utils/work-icons';
 import {
@@ -117,6 +118,12 @@ function selectEndgameBoss(bossId: string, tierOverride?: EndgameDifficultyKey) 
     selectedTierKey.value = hit.tiers[0].key;
   }
   userPickedComp.value = false;
+  const r = endgameReport.value;
+  if (r.mode === 'party') {
+    selectedCompIdx.value = r.bestCompIndex;
+  } else if (r.mode === 'dual_arena') {
+    selectedCompIdx.value = r.party.bestCompIndex;
+  }
 }
 
 watch(
@@ -242,7 +249,7 @@ const activeExternalChecklist = computed(() => {
 
 const ownedPalsByCanonical = computed(() => {
   const map = new Map<string, ParsedPalInstance[]>();
-  for (const p of props.save.pals) {
+  for (const p of dedupeSavePalsByInstance(props.save.pals)) {
     const canon = speciesMap.value.get(p.speciesId)?.id ?? p.speciesId;
     const arr = map.get(canon);
     if (arr) arr.push(p);

@@ -41,6 +41,7 @@ export interface RanchPosterOptions {
   save: ParsedSaveContract;
   player: PlayerProgressSummary;
   guild?: GuildSummary;
+  serverWide?: boolean;
   gameData: GameDataBundle;
   lang: 'zh' | 'en';
   layout: PosterLayoutMode;
@@ -483,8 +484,9 @@ function buildRanchContext(opts: RanchPosterOptions): ComputedRanchContext {
       : rawGuild;
 
   // Towers & World Tree
+  const questProgressMap = player.questProgress ?? {};
   const towerStatuses = TOWER_BADGE_ORDER.map((t) => {
-    const qp = player.questProgress[t.questId];
+    const qp = questProgressMap[t.questId];
     const recruited = qp?.status === 'completed';
     const cleared = recruited || Boolean(qp?.completedStepIds?.includes('defeat_tower'));
     return {
@@ -500,30 +502,47 @@ function buildRanchContext(opts: RanchPosterOptions): ComputedRanchContext {
   const towerRecruited = towerStatuses.filter((t) => t.state === 'recruited').length;
 
   const wtQuest = gameData.questChains.find((q) => q.category === 'world_tree_memory');
-  const wtProg = wtQuest ? player.questProgress[wtQuest.id] : undefined;
+  const wtProg = wtQuest ? questProgressMap[wtQuest.id] : undefined;
   const worldTreeTotal = wtQuest?.steps.length || 3;
+  const wtValidSteps = new Set((wtQuest?.steps ?? []).map((s) => s.stepId));
+  const wtMatchedSteps = new Set(
+    (wtProg?.completedStepIds ?? []).filter((sid) => wtValidSteps.size === 0 || wtValidSteps.has(sid))
+  );
   const worldTreeDone =
-    wtProg?.status === 'completed' ? worldTreeTotal : (wtProg?.completedStepIds?.length ?? 0);
+    wtProg?.status === 'completed'
+      ? worldTreeTotal
+      : Math.min(worldTreeTotal, wtMatchedSteps.size);
 
-  // Progress counts
-  const capturedSpecies = Object.values(player.palCaptureCounts).filter((c) => c > 0).length;
-  const twelveMaxed = Object.values(player.palCaptureCounts).filter((c) => c >= 12).length;
+  // Progress counts（按官方 species 集合过滤并小写去重，避免 Boss/人类/Mod 键导致超过分母）
+  const captureByLower = new Map<string, number>();
+  for (const [rawId, rawCnt] of Object.entries(player.palCaptureCounts ?? {})) {
+    if (typeof rawCnt !== 'number' || !Number.isFinite(rawCnt) || rawCnt <= 0) continue;
+    const low = rawId.toLowerCase();
+    captureByLower.set(low, Math.max(captureByLower.get(low) ?? 0, rawCnt));
+  }
+  let capturedSpecies = 0;
+  let twelveMaxed = 0;
+  for (const sp of gameData.species) {
+    const cnt = captureByLower.get(sp.id.toLowerCase()) ?? 0;
+    if (cnt > 0) capturedSpecies++;
+    if (cnt >= 12) twelveMaxed++;
+  }
 
   const relicMarkers = gameData.markers.filter((m) => m.type === 'lifmunk_effigy');
-  const relSet = new Set(player.obtainedRelicGuids.map((g) => g.toUpperCase()));
+  const relSet = new Set((player.obtainedRelicGuids ?? []).map((g) => g.toUpperCase()));
   const relicMatched = relicMarkers.filter((m) => m.guid && relSet.has(m.guid.toUpperCase())).length;
 
   const ftMarkers = gameData.markers.filter((m) => m.type === 'fast_travel');
-  const ftSet = new Set(player.unlockedFastTravelGuids.map((g) => g.toUpperCase()));
+  const ftSet = new Set((player.unlockedFastTravelGuids ?? []).map((g) => g.toUpperCase()));
   const fastTravelDone = ftMarkers.filter((m) => m.guid && ftSet.has(m.guid.toUpperCase())).length;
 
   const guildCamps = guild
-    ? save.baseCamps.filter((b) => b.guildId.toLowerCase() === guild.guildId.toLowerCase())
-    : save.baseCamps;
+    ? (save.baseCamps ?? []).filter((b) => b.guildId.toLowerCase() === guild.guildId.toLowerCase())
+    : (save.baseCamps ?? []);
 
-  const ownedBp = new Set<string>(player.ownedSchematicItemIds);
+  const ownedBp = new Set<string>(player.ownedSchematicItemIds ?? []);
   for (const camp of guildCamps) {
-    for (const sid of camp.storedSchematicItemIds) ownedBp.add(sid);
+    for (const sid of camp.storedSchematicItemIds ?? []) ownedBp.add(sid);
   }
   const ownedSchematics = gameData.schematics.filter((s) => ownedBp.has(s.itemId));
   const bpLegendOwned = ownedSchematics.filter((s) => s.rarity === 'legendary').length;
@@ -532,14 +551,15 @@ function buildRanchContext(opts: RanchPosterOptions): ComputedRanchContext {
   const labSummary = evaluateGuildLabResearch(guild);
 
   // Pal asset counters (去重跨世界全局箱重复 instanceId，避免持宠/4★/满300被重复翻倍统计)
-  const uniquePals = dedupeSavePalsByInstance(save.pals);
+  const rawPals = save.pals ?? [];
+  const uniquePals = dedupeSavePalsByInstance(rawPals);
   const totalPals = uniquePals.length;
   const fourStarCount = uniquePals.filter((p) => p.condensationStar >= 4).length;
   const perfectIvCount = uniquePals.filter(
     (p) => p.ivs.hp >= 100 && getPalAtkIv(p) >= 100 && p.ivs.defense >= 100
   ).length;
   const alphaLuckyCount = uniquePals.filter((p) => p.isBoss || p.isLucky).length;
-  const globalBoxCount = save.pals.filter((p) => p.location.kind === 'global_storage').length;
+  const globalBoxCount = rawPals.filter((p) => p.location?.kind === 'global_storage').length;
 
   // Party & Hall of Fame
   const partySelection = selectPartyOrFallback(uniquePals, passiveMap, speciesMap);
@@ -593,8 +613,9 @@ function buildRanchContext(opts: RanchPosterOptions): ComputedRanchContext {
       workGear: 'normal',
       guild,
     });
-    const topProd = [...(audit.productionEstimates ?? [])]
-      .filter((p) => p.estimatedPerHour > 0)
+    const positiveProds = [...(audit.productionEstimates ?? [])].filter((p) => p.estimatedPerHour > 0);
+    const resourceProds = positiveProds.filter((p) => p.category !== 'workforce');
+    const topProd = (resourceProds.length > 0 ? resourceProds : positiveProds)
       .sort((a, b) => b.estimatedPerHour - a.estimatedPerHour)
       .slice(0, 2);
     const builtFacCount = camp.facilities.filter((f) => f.isBuilt !== false).length;
@@ -606,6 +627,11 @@ function buildRanchContext(opts: RanchPosterOptions): ComputedRanchContext {
               const label = isZh
                 ? shortZh
                 : (prodEnByKey[p.key] ?? getWorkLabel(p.workType, 'en'));
+              if (p.category === 'workforce') {
+                return isZh
+                  ? `${label} ${Math.round(p.estimatedPerHour)}`
+                  : `${label} ${Math.round(p.estimatedPerHour)} pwr`;
+              }
               return `${label} ~${Math.round(p.estimatedPerHour)}/h`;
             })
             .join(' · ')
@@ -626,7 +652,7 @@ function buildRanchContext(opts: RanchPosterOptions): ComputedRanchContext {
   const totalWorkers = guildCamps.reduce((sum, c) => sum + dedupeBaseWorkers(c.workerPalIds, save.pals).length, 0);
 
   // Core stock highlights (pick 6 most informative real metrics)
-  const inv = buildInventoryCountsMap(save, player, guild);
+  const inv = buildInventoryCountsMap(save, player, guild, { unscoped: Boolean(opts.serverWide) });
   const accentHex: Record<string, string> = {
     gold: '#eab64d',
     emerald: '#34d399',
@@ -963,16 +989,18 @@ function drawLandscapePoster(
   // Left Panel: 8 Tower Boss Badges + World Tree (x=36, w=786, h=196)
   fillGlassPanel(ctx, 36, 114, 786, 196, 14, { topAccent: '#2dd4bf' });
 
+  const towerHeaderTitle = isZh ? '高塔首通与 1.1 招募徽章' : 'Tower Clears & 1.1 Recruits';
   ctx.fillStyle = '#f1f5f9';
   ctx.font = `700 16px ${FONT_STACK}`;
-  ctx.fillText(isZh ? '高塔首通与 1.1 招募徽章' : 'Tower Clears & 1.1 Recruits', 56, 144);
+  ctx.fillText(towerHeaderTitle, 56, 144);
+  const towerHeaderW = ctx.measureText(towerHeaderTitle).width;
 
   const towerStatText = isZh
     ? `首通 ${rc.towerCleared}/8  ·  招募 ${rc.towerRecruited}/8`
     : `Clear ${rc.towerCleared}/8  ·  Recruit ${rc.towerRecruited}/8`;
   ctx.fillStyle = '#5eead4';
   ctx.font = `600 13px ${FONT_STACK}`;
-  ctx.fillText(towerStatText, 278, 144);
+  ctx.fillText(towerStatText, 56 + towerHeaderW + 16, 144);
 
   // World Tree pill on right of panel header
   const wtPillText = isZh
@@ -1246,7 +1274,7 @@ function drawLandscapePoster(
           : formatMutationTag(pal.mutationTag, isZh, false);
       ctx.fillStyle = '#5eead4';
       ctx.font = `600 11px ${FONT_STACK}`;
-      ctx.fillText(tagTxt, sx + 82, slotY + 75);
+      drawEllipsisText(ctx, tagTxt, sx + 82, slotY + 75, sx + slotW - 14 - (sx + 82));
     }
 
     // IV mini strip
@@ -1287,7 +1315,7 @@ function drawLandscapePoster(
     ctx.font = `600 11px ${FONT_STACK}`;
     ctx.fillText(isZh ? '装备主动技' : 'Active Skills', sx + 14, slotY + 214);
 
-    const skills = pal.equippedActiveSkills.slice(0, 3);
+    const skills = (pal.equippedActiveSkills ?? []).slice(0, 3);
     if (skills.length === 0) {
       ctx.fillStyle = '#475569';
       ctx.font = `500 12px ${FONT_STACK}`;
@@ -1387,7 +1415,7 @@ function drawLandscapePoster(
       ctx.fillStyle = '#6ee7b7';
       drawEllipsisText(
         ctx,
-        `IV ${pal.ivs.hp}/${pal.ivs.shot}/${pal.ivs.defense} (AVG ${ivAvg})${awkPart}`,
+        `IV ${pal.ivs.hp}/${getPalAtkIv(pal)}/${pal.ivs.defense} (AVG ${ivAvg})${awkPart}`,
         ax + 12,
         ay + 118,
         aceW - 24
@@ -1795,7 +1823,7 @@ function drawPortraitPoster(
     }
 
     // 3 Active Skills on right (x=808..1028)
-    pal.equippedActiveSkills.slice(0, 3).forEach((skId, sIdx) => {
+    (pal.equippedActiveSkills ?? []).slice(0, 3).forEach((skId, sIdx) => {
       drawSkillNameLine(ctx, 810, ry + 24 + sIdx * 21, 218, skId, rc.activeSkillMap, isZh);
     });
   }
@@ -2065,7 +2093,7 @@ export async function renderSinglePalCard(opts: SinglePalCardOptions): Promise<{
   if (sp?.iconPath) preloadPaths.add(sp.iconPath);
   for (const el of sp?.elements ?? []) preloadPaths.add(getElementIcon(el));
   for (const w of works) preloadPaths.add(getWorkIcon(w.work));
-  for (const skId of pal.equippedActiveSkills.slice(0, 3)) {
+  for (const skId of (pal.equippedActiveSkills ?? []).slice(0, 3)) {
     const sk = lookupActiveSkill(activeSkillMap, skId);
     if (sk?.element && sk.element !== 'None') preloadPaths.add(getElementIcon(sk.element));
   }
@@ -2469,7 +2497,7 @@ export async function renderSinglePalCard(opts: SinglePalCardOptions): Promise<{
   // 3 Active Skill cards side by side
   const skW = 214;
   const skGap = 12;
-  const skills = pal.equippedActiveSkills.slice(0, 3);
+  const skills = (pal.equippedActiveSkills ?? []).slice(0, 3);
   for (let i = 0; i < 3; i++) {
     const skId = skills[i];
     const sx = 482 + i * (skW + skGap);
