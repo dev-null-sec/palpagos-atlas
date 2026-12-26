@@ -4697,4 +4697,66 @@ mod tests {
         srv.shutdown();
         let _ = fs::remove_dir_all(&tmp);
     }
+
+    #[test]
+    fn test_r3_unc_root_validation_wasm_no_cache_and_dead_updater_recovery() {
+        // 1. UNC 大小写前缀、裸共享根与 UNC 下的系统目录必须全部拦截
+        for bad in [
+            r"\\?\unc\127.0.0.1\c$\",
+            r"\\127.0.0.1\c$",
+            r"\\127.0.0.1\c$\Windows",
+            r"\\server\share\..",
+            r"\\server",
+        ] {
+            let res = check_unsafe_root_str(bad);
+            assert!(
+                matches!(res, Err(("UNSAFE_ROOT_PATH", _))),
+                "UNC 危险路径应被拦截: {bad}, got {res:?}"
+            );
+        }
+        // 合法的 UNC 深层 PalServer 目录仍应通过词法安全校验
+        assert!(check_unsafe_root_str(r"\\nas\palserver\Pal\Saved\SaveGames\0").is_ok());
+
+        // 2. wasm/ 下无哈希资产必须返回 no-cache，防止热更新后命中 1 小时旧缓存
+        assert_eq!(
+            static_cache_control_for("wasm/pal_save_wasm.js", Path::new("wasm/pal_save_wasm.js")),
+            "no-cache"
+        );
+        assert_eq!(
+            static_cache_control_for(
+                "wasm/pal_save_wasm_bg.wasm",
+                Path::new("wasm/pal_save_wasm_bg.wasm")
+            ),
+            "no-cache"
+        );
+
+        // 3. 更新器状态文件残留 running=true 但对应 updaterPid 已死亡时，read_live_update_status 必须立即解除死锁
+        let test_port = 59_876u16;
+        let status_path = update_status_file_path(test_port);
+        let dead_pid = 999_999_999u32;
+        let stale_payload = json!({
+            "stage": "downloading",
+            "percent": 40,
+            "running": true,
+            "message": "正在下载更新包…",
+            "updaterPid": dead_pid,
+            "updatedAtMs": now_unix_ms()
+        });
+        write_file_atomic(&status_path, &serde_json::to_vec(&stale_payload).unwrap()).unwrap();
+        let rt = BridgeRuntime::new(
+            ServerConfig {
+                save_root: empty_save_root_placeholder(),
+                save_root_source: SaveRootSource::Unmounted,
+                port: test_port,
+                extra_allowed_origins: Vec::new(),
+                static_web_dir: None,
+            },
+            test_port,
+        );
+        let live = read_live_update_status(&rt);
+        let _ = fs::remove_file(&status_path);
+        assert_eq!(live["running"], false, "已退出的更新器不应继续卡死 running=true");
+        assert_eq!(live["stage"], "error");
+        assert_eq!(live["error"], "UPDATER_EXITED_UNEXPECTEDLY");
+    }
 }

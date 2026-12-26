@@ -11,7 +11,7 @@ import {
   DEFAULT_NODE_BUDGET,
 } from '../../src/workers/breeding-solver.core.ts';
 import { auditBaseCampCore, buildSpeciesLookup, dedupeBaseWorkers } from '../../src/workers/base-audit.core.ts';
-import { inspectSaveModStats, scopeSaveForPlayer } from '../../src/services/save-scoping.ts';
+import { dedupeSavePalsByInstance, inspectSaveModStats, scopeSaveForPlayer } from '../../src/services/save-scoping.ts';
 import { LAB_RESEARCH_CATALOG, evaluateGuildLabResearch } from '../../src/data/lab-research.ts';
 import { buildInventoryCountsMap, getCakeBreakdown } from '../../src/utils/save-inventory.ts';
 import { matchesLocalizedSearch, startsWithLocalizedSearch } from '../../src/utils/search-match.ts';
@@ -19,6 +19,7 @@ import {
   detectPalRole,
   getPalIvGrade,
   scorePalForCombat,
+  scorePalForMount,
   scorePalForWork,
   selectHallOfFamePals,
   selectPartyOrFallback,
@@ -39,6 +40,8 @@ import { ACTIVE_SKILL_META, TRAP_SKILL_LIST } from '../../src/data/skill-meta.ts
 import { ENDGAME_BOSS_CATALOG } from '../../src/data/endgame-bosses.ts';
 import { STAGE_PLANS } from '../../src/data/strategy-guide.ts';
 import { auditEndgameBoss } from '../../src/utils/endgame-audit.ts';
+import { auditSupremeBossReadiness } from '../../src/utils/supreme-audit.ts';
+import { TIER3_BUTCHER_PIGS } from '../../src/data/resource-guide.ts';
 import {
   BREEDING_PRESET_EN,
   ENDGAME_BOSS_EN,
@@ -91,15 +94,29 @@ function assertRouteLegality(route, expectedTargetId) {
     (s) => s.allowRegularBreeding && s.combiRank > 0 && s.combiRank < 9000
   );
   const uniqueLookup = new Map();
+  const uniqueListByPair = new Map();
   for (const c of gameData.uniqueCombos) {
     const a = lookup.get(c.parentA);
     const b = lookup.get(c.parentB);
     const ch = lookup.get(c.child);
     if (a && b && ch) {
-      uniqueLookup.set(`${a.id.toLowerCase()}|${b.id.toLowerCase()}`, {
+      const aLow = a.id.toLowerCase();
+      const bLow = b.id.toLowerCase();
+      uniqueLookup.set(`${aLow}|${bLow}`, {
         child: ch,
         comboId: c.id,
       });
+      const pairKey = aLow <= bLow ? `${aLow}|${bLow}` : `${bLow}|${aLow}`;
+      const list = uniqueListByPair.get(pairKey) ?? [];
+      list.push({
+        parentAId: aLow,
+        parentBId: bLow,
+        parentAGender: c.parentAGender,
+        parentBGender: c.parentBGender,
+        child: ch,
+        comboId: c.id,
+      });
+      uniqueListByPair.set(pairKey, list);
     }
   }
 
@@ -120,7 +137,31 @@ function assertRouteLegality(route, expectedTargetId) {
     );
     const spA = lookup.get(pa.speciesId);
     const spB = lookup.get(pb.speciesId);
-    const expected = resolveChildSpeciesWithCombo(spA, spB, regularPool, uniqueLookup);
+    const aLow = spA.id.toLowerCase();
+    const bLow = spB.id.toLowerCase();
+    const pairKey = aLow <= bLow ? `${aLow}|${bLow}` : `${bLow}|${aLow}`;
+    const pairCombos = uniqueListByPair.get(pairKey);
+    const gA = pa.gender && pa.gender !== 'Any' ? pa.gender : node.requiredParentAGender;
+    const gB = pb.gender && pb.gender !== 'Any' ? pb.gender : node.requiredParentBGender;
+    const matchGender = (actual, req) => !req || !actual || actual === 'Any' || actual === req;
+    let expected;
+    if (pairCombos && pairCombos.length > 0) {
+      const matched = pairCombos.find(
+        (c) =>
+          (c.parentAId === aLow &&
+            c.parentBId === bLow &&
+            matchGender(gA, c.parentAGender) &&
+            matchGender(gB, c.parentBGender)) ||
+          (c.parentAId === bLow &&
+            c.parentBId === aLow &&
+            matchGender(gB, c.parentAGender) &&
+            matchGender(gA, c.parentBGender))
+      );
+      if (matched) expected = { child: matched.child, uniqueComboId: matched.comboId };
+    }
+    if (!expected) {
+      expected = resolveChildSpeciesWithCombo(spA, spB, regularPool, uniqueLookup);
+    }
     assert.ok(expected, `无法推导出合法子代: ${pa.speciesId} x ${pb.speciesId}`);
     assert.equal(
       expected.child.id,
@@ -2021,4 +2062,273 @@ test('v1.0.8 全量捉虫回归：多代配种同性别翻盘、单人+全局箱
   const enPlaceholder = formatPlayerNickname('__NO_PLAYER_DATA__', 'en');
   assert.equal(cjkRe.test(enPlaceholder), false, `formatPlayerNickname(en) leaked CJK: ${enPlaceholder}`);
   assert.ok(formatPlayerNickname('__NO_PLAYER_DATA__', 'zh').includes('未载入个人档'));
+});
+
+test('Round 3 regressions: 炸蛋鸟掉落、配种单调性、据点防重扣、终局/海报评分、搜索隔离与全局箱去重', () => {
+  // 1. [D-01] 炸蛋鸟掉落真实火药 Gunpowder2，且百科中不再残留 "zh-hans text" 废弃占位物品
+  const extra = JSON.parse(
+    fs.readFileSync(path.join(repoRoot, 'public/data/game/encyclopedia_extra.json'), 'utf-8')
+  );
+  assert.ok(
+    extra.palExtra.ColorfulBird.drops.some((d) => d.itemId === 'Gunpowder2'),
+    '炸蛋鸟应掉落真实火药 Gunpowder2 而非废弃占位 Gunpowder'
+  );
+  assert.equal(
+    extra.items.some(
+      (it) =>
+        String(it.nameZh || '').trim().toLowerCase() === 'zh-hans text' ||
+        String(it.nameEn || '').trim().toLowerCase() === 'en text'
+    ),
+    false,
+    'encyclopedia_extra.items 不应残留未本地化占位条目'
+  );
+
+  // 2. [B-20 / B-36] 自爆陷阱技补全 + 异构格里芬配方与 Stage 5 EN 纠偏
+  const trapIds = new Set(TRAP_SKILL_LIST.map((s) => s.id));
+  assert.ok(trapIds.has('SelfDestruct') && trapIds.has('SelfDestruct_Bee'));
+  assert.ok(SKILL_META_EN.SelfDestruct && SKILL_META_EN.SelfDestruct_Bee);
+  const bgPig = TIER3_BUTCHER_PIGS.find((p) => p.speciesId === 'BlackGriffon');
+  assert.ok(bgPig?.breedNoteZh.includes('噬魂兽') && bgPig?.breedNoteZh.includes('艾基鲁迦'));
+  assert.ok(bgPig?.breedNoteEn.includes('Maraith') && bgPig?.breedNoteEn.includes('Silvegis'));
+  assert.ok(GUIDE_STAGE_EN.post_1.actions[1].cue.includes('+50% egg speed'));
+  assert.ok(GUIDE_STAGE_EN.post_1.keyPals[1].includes('75% double egg'));
+
+  // 3. [B-13] 配种求解器 maxGenerations 单调性：145 只无关雄性填充下 2/3/4 代均应稳定找到 2 代桥接路线
+  const fillerMales = Array.from({ length: 145 }, (_, i) =>
+    makePal({
+      instanceId: `FILLER_M_${i}`,
+      speciesId: 'SheepBall',
+      gender: 'Male',
+      passiveIds: ['Legend', 'CraftSpeed_up3'],
+    })
+  );
+  const bridgeOwned = [
+    makePal({ instanceId: 'BR_1', speciesId: 'PinkCat', gender: 'Male', passiveIds: ['Legend'] }),
+    makePal({ instanceId: 'BR_2', speciesId: 'TentacleTurtle_Ground', gender: 'Female', passiveIds: ['CraftSpeed_up3'] }),
+    makePal({ instanceId: 'BR_3', speciesId: 'BluePlatypus_Fire', gender: 'Male', passiveIds: [] }),
+    makePal({ instanceId: 'BR_4', speciesId: 'KendoFrog_Dark', gender: 'Female', passiveIds: [] }),
+    ...fillerMales,
+  ];
+  for (const maxGen of [2, 3, 4]) {
+    const res = solveBreedingCore({
+      targetSpeciesId: 'FoxMage_Dark',
+      requiredPassiveIds: ['Legend', 'CraftSpeed_up3'],
+      inventoryOnly: true,
+      maxGenerations: maxGen,
+      prioritizeHighIv: false,
+      ownedPals: bridgeOwned,
+      speciesList: gameData.species,
+      uniqueCombos: gameData.uniqueCombos,
+    });
+    assert.ok(res.routes.length > 0, `maxGenerations=${maxGen} 不应因 Top-140 截断丢失可行路线`);
+    assertRouteLegality(res.routes[0], 'FoxMage_Dark');
+  }
+
+  // 4. [B-14 / B-15] 据点评分防重复扣分（缺搬运仅扣 -14 不再叠扣 -8；缺发电机不再叠扣发电等级/夜行扣分）
+  const noTransAudit = auditBaseCampCore({
+    baseCamp: {
+      baseCampId: 'R3_NO_TRANS',
+      name: 'NoTransport',
+      guildId: 'G1',
+      level: 20,
+      pixelX: 500,
+      pixelY: 500,
+      gameX: 0,
+      gameY: 0,
+      workerPalIds: ['M1', 'M2'],
+      facilities: [
+        { instanceId: 'C1', objectId: 'CopperPit', isBuilt: true },
+        { instanceId: 'C2', objectId: 'CopperPit_2', isBuilt: true },
+      ],
+      storedSchematicItemIds: [],
+      palBedCount: 4,
+      hotSpringCount: 1,
+      foodBoxCount: 1,
+    },
+    candidatePals: [
+      makePal({ instanceId: 'M1', speciesId: 'IceSeal_Ground', level: 50 }),
+      makePal({ instanceId: 'M2', speciesId: 'IceSeal_Ground', level: 50 }),
+    ],
+    lockedOtherBasePalIds: [],
+    gameData,
+    focus: 'balanced',
+  });
+  const transportDeductions = noTransAudit.scoreBreakdown.filter(
+    (d) => d.category === 'logistics' || d.reasonZh.includes('搬运')
+  );
+  assert.equal(transportDeductions.length, 1, `缺少搬运只应扣一次分，实际=${JSON.stringify(transportDeductions)}`);
+
+  const noGenAudit = auditBaseCampCore({
+    baseCamp: {
+      baseCampId: 'R3_NO_GEN',
+      name: 'NoGenerator',
+      guildId: 'G1',
+      level: 20,
+      pixelX: 500,
+      pixelY: 500,
+      gameX: 0,
+      gameY: 0,
+      workerPalIds: ['E1'],
+      facilities: [{ instanceId: 'O1', objectId: 'OilPump', isBuilt: true }],
+      storedSchematicItemIds: [],
+      palBedCount: 2,
+      hotSpringCount: 1,
+      foodBoxCount: 1,
+    },
+    candidatePals: [makePal({ instanceId: 'E1', speciesId: 'FlyingManta_Thunder', level: 50 })],
+    lockedOtherBasePalIds: [],
+    gameData,
+    focus: 'nocturnal_24h',
+  });
+  const elecWorkforceDup = noGenAudit.scoreBreakdown.filter(
+    (d) => d.category === 'workforce' && d.reasonZh.includes('发电')
+  );
+  assert.equal(elecWorkforceDup.length, 0, `缺发电机扣 -15 后不应在通用工种里重复扣发电分: ${JSON.stringify(elecWorkforceDup)}`);
+
+  // 5. [B-17 / B-22] 单导入无公会玩家联机 Fail-Closed + 全服库存 unscoped 聚合
+  const coopSave = {
+    schemaVersion: 2,
+    worldMeta: {
+      worldName: 'CoopR3',
+      inGameDay: 10,
+      hostPlayerLevel: 50,
+      compression: 'PlM1_Oodle',
+      uncompressedBytes: 1024,
+      parseDurationMs: 5,
+      loadedParts: { hasLevelSav: true, hasPlayerSav: true, hasGlobalPalStorage: false, hasWorldOptionSav: false },
+    },
+    guilds: [
+      { guildId: 'GUILD_OTHER', guildName: 'Other', adminPlayerUid: 'P_OTHER', memberPlayerUids: ['P_OTHER'], baseCampIds: ['CAMP_OTHER'], guildChestItemCounts: { Cake: 20 } },
+    ],
+    players: [
+      {
+        playerUid: 'P_SOLO',
+        nickname: 'Unguilded',
+        level: 40,
+        technologyPoints: 0,
+        ancientTechnologyPoints: 0,
+        unlockedRecipes: [],
+        relicPossessNum: 0,
+        obtainedRelicGuids: [],
+        unlockedFastTravelGuids: [],
+        obtainedNoteIds: [],
+        defeatedBossIds: [],
+        questProgress: {},
+        palCaptureCounts: {},
+        ownedSchematicItemIds: [],
+        inventoryItemCounts: { Cake: 3 },
+      },
+    ],
+    defaultPlayerUid: 'P_SOLO',
+    pals: [],
+    baseCamps: [
+      {
+        baseCampId: 'CAMP_OTHER',
+        guildId: 'GUILD_OTHER',
+        name: 'OtherBase',
+        level: 10,
+        pixelX: 500,
+        pixelY: 500,
+        gameX: 0,
+        gameY: 0,
+        workerPalIds: [],
+        facilities: [],
+        storedSchematicItemIds: [],
+        storedItemCounts: { Cake: 7 },
+        palBedCount: 1,
+        hotSpringCount: 1,
+        foodBoxCount: 1,
+      },
+    ],
+    health: { dynamicDroppedItemCount: 0, totalCharacterCount: 1, orphanPalCount: 0, mapObjectCount: 0, alerts: [] },
+    warnings: [],
+  };
+  const scopedUnguilded = scopeSaveForPlayer(coopSave, 'P_SOLO', true);
+  assert.equal(scopedUnguilded.baseCamps.length, 0, '单导入无公会玩家不得看见他人工会据点');
+  const serverWideInv = buildInventoryCountsMap(coopSave, coopSave.players[0], undefined, { unscoped: true });
+  assert.equal(serverWideInv.getCount('Cake'), 30, '全服视角应合并玩家背包 + 公会箱 + 据点箱');
+
+  // 6. [B-18 / B-19 / B-21] ForestBoss/受虐狂排除、普通佐伊低 IV 门槛与纯打工宠团本扣分
+  const zoeBoss = ENDGAME_BOSS_CATALOG.find((b) => b.id === 'tower_hard_zoe');
+  const zoeIv25 = makePal({
+    instanceId: 'ZOE_IV25',
+    speciesId: 'Anubis',
+    level: 40,
+    condensationStar: 1,
+    ivs: { hp: 25, shot: 25, melee: 25, defense: 25 },
+    passiveIds: ['Legend', 'PAL_ALLAttack_up3'],
+  });
+  const zoeNormalReport = auditEndgameBoss(zoeBoss, 'normal', [zoeIv25], gameData);
+  const zoeCarrySlot = zoeNormalReport.comps
+    .flatMap((c) => c.slots)
+    .find((s) => s.matchedPal?.instanceId === 'ZOE_IV25' && s.slot.role === 'dps_pal');
+  if (zoeCarrySlot) {
+    assert.equal(zoeCarrySlot.ready, true, '平均 IV 25 超过普通佐伊 minDpsIv(20) 时不应被硬编码 40 误拒');
+  }
+
+  const raidRyu = gameData.supremeBosses.find((b) => b.id === 'Raid_BlazamutRyu_Ultra');
+  if (raidRyu) {
+    const pureWorkerAnubis = makePal({
+      instanceId: 'WORK_ANU',
+      speciesId: 'Anubis',
+      level: 80,
+      condensationStar: 4,
+      ivs: { hp: 85, shot: 85, melee: 85, defense: 85 },
+      passiveIds: ['WorldTree_CraftSpeed', 'CraftSpeed_up3', 'PAL_CorporateSlave', 'WorldTree_Sanity'],
+    });
+    const supRes = auditSupremeBossReadiness(raidRyu, [pureWorkerAnubis], gameData);
+    assert.equal(supRes.readyCount, 0, '纯打工配装不得被 auditSupremeBossReadiness 误判为团本达标战力');
+    assert.ok(supRes.candidates[0].gaps.some((g) => g.includes('打工配装')));
+  }
+
+  // 7. [B-29 / B-30 / B-31 / B-37] 海报评分过滤负面/人伤/玩家移速词条 + 随身队伍按 boxSlot 排序
+  const passiveMap = new Map(gameData.passives.map((p) => [p.id, p]));
+  const spMap = buildSpeciesLookup(gameData.species);
+  const plainAnubis = makePal({ instanceId: 'P_PLAIN', speciesId: 'Anubis', passiveIds: [] });
+  const noukinAnubis = makePal({ instanceId: 'P_NOUKIN', speciesId: 'Anubis', passiveIds: ['Noukin'] });
+  assert.ok(
+    scorePalForWork(noukinAnubis, passiveMap, spMap.get('Anubis')) <=
+      scorePalForWork(plainAnubis, passiveMap, spMap.get('Anubis')),
+    '脑筋(-50% 工速)不应增加打工评分'
+  );
+  const plainLamb = makePal({ instanceId: 'L_PLAIN', speciesId: 'SheepBall', passiveIds: [] });
+  const forestLamb = makePal({ instanceId: 'L_FOREST', speciesId: 'SheepBall', passiveIds: ['ForestBoss'] });
+  assert.ok(
+    scorePalForCombat(forestLamb, passiveMap, spMap.get('SheepBall')) <=
+      scorePalForCombat(plainLamb, passiveMap, spMap.get('SheepBall')),
+    'ForestBoss(-999% 对帕鲁伤害)不应增加战斗评分'
+  );
+  const moonPlayerSpeed = makePal({ instanceId: 'M_SPD', speciesId: 'MoonQueen', passiveIds: ['GYM_MoonQueen_otomo'] });
+  assert.equal(scorePalForMount(moonPlayerSpeed, passiveMap), -999, '仅加玩家移速的词条不应入选坐骑王');
+
+  const unorderedParty = [
+    makePal({ instanceId: 'SLOT5', speciesId: 'SharkKid', location: { kind: 'party', boxSlot: 5 } }),
+    makePal({ instanceId: 'SLOT1', speciesId: 'CatVampire', location: { kind: 'party', boxSlot: 1 } }),
+    makePal({ instanceId: 'SLOT3', speciesId: 'Anubis', location: { kind: 'party', boxSlot: 3 } }),
+  ];
+  const orderedParty = selectPartyOrFallback(unorderedParty, passiveMap, spMap);
+  assert.deepEqual(orderedParty.pals.map((p) => p.instanceId), ['SLOT1', 'SLOT3', 'SLOT5']);
+
+  // 8. [B-35 / B-41 / B-42 / B-45 / B-49] 搜索数字约束/前缀隔离、导航校验与全局箱去重
+  assert.equal(matchesLocalizedSearch('印花枪2', { zh: ['印花枪1'] }, 'zh'), false);
+  assert.equal(matchesLocalizedSearch('印花枪2', { zh: ['印花枪2'] }, 'zh'), true);
+  assert.equal(startsWithLocalizedSearch('ai', 'AI核心', 'AI Core', 'zh'), false);
+  assert.equal(isAppNavSnapshot({ __palpagosNav: 1, idx: Number.NaN, tab: 'overview' }), false);
+  assert.equal(isAppNavSnapshot({ __palpagosNav: 1, idx: -1, tab: 'overview' }), false);
+  assert.equal(parseNavHash('#codex/items?item=a?b').overlay?.kind, 'item');
+  assert.equal(
+    isSameNavTarget(
+      { tab: 'breeding', subTab: 'breeding', breedingPresetSpeciesId: 'Anubis', breedingPresetPassives: ['Legend'] },
+      { tab: 'breeding', subTab: 'breeding', breedingPresetSpeciesId: 'Anubis', breedingPresetPassives: ['CraftSpeed_up3'] }
+    ),
+    false
+  );
+
+  const demoSave = JSON.parse(
+    fs.readFileSync(path.join(repoRoot, 'public/data/game/demo_save.json'), 'utf-8')
+  );
+  const dedupedDemo = dedupeSavePalsByInstance(demoSave.pals);
+  assert.equal(demoSave.pals.length, 326);
+  assert.equal(dedupedDemo.length, 319, 'demo_save 含 7 组全局箱重复 instanceId，去重后应为 319');
+  assert.equal(dedupedDemo.filter((p) => p.condensationStar >= 4).length, 83);
 });
