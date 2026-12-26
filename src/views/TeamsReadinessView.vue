@@ -3,10 +3,16 @@ import { computed, ref, watch } from 'vue';
 import { NButton, NProgress, NSpace, NTag, NTooltip } from 'naive-ui';
 import { ArrowRight, CheckCircle2, Compass, ShieldAlert, Swords, Users } from 'lucide-vue-next';
 import type { GameDataBundle } from '@/contracts/game-data';
-import type { ParsedPalInstance, ParsedSaveContract } from '@/contracts/save-schema';
+import type { ParsedPalInstance, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
 import { buildSpeciesLookup } from '@/workers/base-audit.core';
 import { formatSpeciesDisplayName } from '@/utils/display-names';
 import { getElementIcon, getElementLabel } from '@/utils/work-icons';
+import {
+  evaluateCombatLevelTier,
+  isTowerDefeatedByAliases,
+  pickRecommendedBossForPlayer,
+  TOWER_BOSS_ID_TO_ALIASES,
+} from '@/utils/level-progression';
 import {
   ENDGAME_BOSS_CATALOG,
   ENDGAME_CATEGORY_META,
@@ -55,6 +61,7 @@ const FARMING_PANEL_ID = '__farming_drop_guide__';
 
 const props = defineProps<{
   save: ParsedSaveContract;
+  player?: PlayerProgressSummary;
   gameData: GameDataBundle;
   initialSubTab?: 'teams' | 'supreme';
   initialBossId?: string;
@@ -87,16 +94,42 @@ watch(
 const selectedTeamId = ref<string>(TEAM_PRESETS[0]?.id ?? '');
 const selectedFlexBySlot = ref<Record<string, string>>({});
 
+const effectivePlayer = computed(() => props.player ?? props.save.players[0]);
+const playerLevel = computed(
+  () => effectivePlayer.value?.level ?? props.save.worldMeta.hostPlayerLevel ?? 1
+);
+
+const recommendedBossTarget = computed(() =>
+  pickRecommendedBossForPlayer(
+    playerLevel.value,
+    effectivePlayer.value?.defeatedBossIds,
+    ENDGAME_BOSS_CATALOG
+  )
+);
+
 const selectedBattleCategory = ref<EndgameBattleCategory>('world_endgame');
 const selectedEndgameBossId = ref<string>('endgame_world_tree_dragon');
 const selectedTierKey = ref<EndgameDifficultyKey>('normal');
 const selectedCompIdx = ref<number>(0);
 const userPickedComp = ref<boolean>(false);
+const userPickedBoss = ref<boolean>(false);
 
 const isFarmingTrackActive = computed(() => selectedTeamId.value === FARMING_PANEL_ID);
 const trapSkillSet = new Set(TRAP_SKILL_LIST.map((s) => s.id));
 
+function applyRecommendedBoss() {
+  const rec = recommendedBossTarget.value;
+  const hit = ENDGAME_BOSS_CATALOG.find((b) => b.id === rec.bossId);
+  if (!hit) return;
+  selectedBattleCategory.value = hit.category;
+  selectedEndgameBossId.value = hit.id;
+  selectedTierKey.value = rec.tierKey;
+  userPickedComp.value = false;
+  userPickedBoss.value = false;
+}
+
 function selectBattleCategory(cat: EndgameBattleCategory) {
+  userPickedBoss.value = true;
   selectedBattleCategory.value = cat;
   const first = ENDGAME_BOSS_CATALOG.find((b) => b.category === cat);
   if (first) {
@@ -106,9 +139,10 @@ function selectBattleCategory(cat: EndgameBattleCategory) {
   }
 }
 
-function selectEndgameBoss(bossId: string, tierOverride?: EndgameDifficultyKey) {
+function selectEndgameBoss(bossId: string, tierOverride?: EndgameDifficultyKey, isUserAction = true) {
   const hit = ENDGAME_BOSS_CATALOG.find((b) => b.id === bossId);
   if (!hit) return;
+  if (isUserAction) userPickedBoss.value = true;
   selectedBattleCategory.value = hit.category;
   selectedEndgameBossId.value = hit.id;
   if (tierOverride && hit.tiers.some((t) => t.key === tierOverride)) {
@@ -128,11 +162,65 @@ watch(
       syncingSubTabProp = false;
     }
     if (props.initialBossId) {
-      selectEndgameBoss(props.initialBossId, props.initialTierKey);
+      selectEndgameBoss(props.initialBossId, props.initialTierKey, true);
     }
   },
   { immediate: true }
 );
+
+watch(
+  () => [props.save, effectivePlayer.value?.playerUid] as const,
+  () => {
+    if (!props.initialBossId) {
+      userPickedBoss.value = false;
+      applyRecommendedBoss();
+    }
+  }
+);
+
+watch(
+  recommendedBossTarget,
+  () => {
+    if (!userPickedBoss.value && !props.initialBossId) {
+      applyRecommendedBoss();
+    }
+  },
+  { immediate: true }
+);
+
+const isViewingRecommendedBoss = computed(
+  () =>
+    activeEndgameBoss.value.id === recommendedBossTarget.value.bossId &&
+    selectedTierKey.value === recommendedBossTarget.value.tierKey
+);
+
+function getBossChipMeta(boss: (typeof ENDGAME_BOSS_CATALOG)[number]) {
+  const aliases = TOWER_BOSS_ID_TO_ALIASES[boss.id];
+  const normalCleared = aliases ? isTowerDefeatedByAliases(effectivePlayer.value?.defeatedBossIds, aliases) : false;
+  const evalTier = normalCleared && boss.tiers.length > 1 ? boss.tiers[1] : boss.tiers[0];
+  const assess = evaluateCombatLevelTier(playerLevel.value, evalTier.bossLevel);
+  const lvSpan =
+    boss.tiers.length > 1
+      ? `Lv.${boss.tiers[0].bossLevel}/${boss.tiers[boss.tiers.length - 1].bossLevel}`
+      : `Lv.${boss.tiers[0].bossLevel}`;
+  return { normalCleared, assess, lvSpan };
+}
+
+const activeBossLevelAssessment = computed(() =>
+  evaluateCombatLevelTier(playerLevel.value, endgameReport.value.tier.bossLevel)
+);
+
+const TEAM_STAGE_BADGE: Record<string, { zh: string; en: string; minLv: number }> = {
+  arena_dual_supreme_survive: { zh: 'Lv.80 · 双【霸】终局', en: 'Lv.80 · Supreme', minLv: 75 },
+  world_tree_astralym: { zh: 'Lv.75+ · 世界树', en: 'Lv.75+ · World Tree', minLv: 70 },
+  human_frost_burst: { zh: 'Lv.60+ · 通用毕业', en: 'Lv.60+ · Endgame', minLv: 55 },
+  human_flame_cannon: { zh: 'Lv.60+ · 高难塔/团本', en: 'Lv.60+ · Hard Towers', minLv: 55 },
+  human_universal_gun: { zh: 'Lv.55+ · 全能推图', en: 'Lv.55+ · All-Purpose', minLv: 50 },
+};
+
+function getTeamStageBadge(teamId: string): { zh: string; en: string; minLv: number } {
+  return TEAM_STAGE_BADGE[teamId] ?? { zh: 'Lv.65+ · 后期成型', en: 'Lv.65+ · Late-Game', minLv: 60 };
+}
 
 const speciesMap = computed(() => buildSpeciesLookup(props.gameData.species));
 const passiveMap = computed(() => new Map(props.gameData.passives.map((p) => [p.id, p])));
@@ -756,10 +844,30 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
                   <n-tag size="tiny" :bordered="false" style="background: rgba(245, 185, 66, 0.14); color: #fcd34d;">
                     {{ isZh ? activeTeamEval.team.mathTag : (teamEn(activeTeamEval.team.id)?.mathTag ?? activeTeamEval.team.mathTag) }}
                   </n-tag>
+                  <span
+                    class="wb-lv-pill tabular-nums"
+                    :style="
+                      playerLevel >= getTeamStageBadge(activeTeamEval.team.id).minLv
+                        ? { color: '#6ee7b7', background: 'rgba(16,185,129,0.12)', borderColor: 'rgba(52,211,153,0.32)' }
+                        : { color: '#fcd34d', background: 'rgba(245,185,66,0.12)', borderColor: 'rgba(245,185,66,0.34)' }
+                    "
+                  >
+                    {{ isZh ? getTeamStageBadge(activeTeamEval.team.id).zh : getTeamStageBadge(activeTeamEval.team.id).en }}
+                  </span>
                 </div>
                 <p style="margin: 6px 0 0; font-size: 13px; color: var(--wb-text-soft); line-height: 1.55;">
                   {{ isZh ? activeTeamEval.team.summaryZh : (teamEn(activeTeamEval.team.id)?.summary ?? activeTeamEval.team.summaryZh) }}
                 </p>
+                <div
+                  v-if="playerLevel < getTeamStageBadge(activeTeamEval.team.id).minLv"
+                  style="margin-top: 6px; font-size: 11.5px; color: #fcd34d;"
+                >
+                  {{
+                    isZh
+                      ? `提示：当前参考等级 Lv.${playerLevel}，该套属于后期成型配队，可先用配种计算器留好胚子；当下推进可切到「高难塔主/备战」体检适级高塔。`
+                      : `Note: At Lv.${playerLevel}, this is a late-game target comp. Save breeding parents ahead of time and audit on-level Towers in the Boss Prep tab.`
+                  }}
+                </div>
               </div>
 
               <div style="min-width: 196px; display: flex; flex-direction: column; gap: 5px;">
@@ -1040,11 +1148,25 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
             </button>
           </div>
 
-          <div class="wb-muted" style="font-size: 12px; line-height: 1.5;">
-            {{ isZh ? ENDGAME_CATEGORY_META[selectedBattleCategory].descZh : ENDGAME_CAT_EN[selectedBattleCategory].desc }}
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <div class="wb-muted" style="font-size: 12px; line-height: 1.5;">
+              {{ isZh ? ENDGAME_CATEGORY_META[selectedBattleCategory].descZh : ENDGAME_CAT_EN[selectedBattleCategory].desc }}
+            </div>
+            <div style="display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0;">
+              <span
+                v-if="isViewingRecommendedBoss"
+                class="wb-lv-pill tabular-nums"
+                style="color: #5eead4; background: rgba(45,212,191,0.12); border-color: rgba(45,212,191,0.34);"
+              >
+                {{ isZh ? recommendedBossTarget.reasonZh : recommendedBossTarget.reasonEn }}
+              </span>
+              <n-button v-else size="tiny" secondary type="primary" @click="applyRecommendedBoss">
+                {{ isZh ? `定位 Lv.${playerLevel} 推荐目标` : `Auto-Pick for Lv.${playerLevel}` }}
+              </n-button>
+            </div>
           </div>
 
-          <!-- Boss 头像芯片列表 -->
+          <!-- Boss 头像芯片列表（带 1.1 等级跨度与适级/已破状态） -->
           <div style="display: flex; flex-wrap: wrap; gap: 7px;">
             <button
               v-for="boss in categoryBosses"
@@ -1057,7 +1179,26 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
               <PalAvatar :species="speciesMap.get(boss.bossSpeciesId)" :species-id="boss.bossSpeciesId" :size="22" :show-element="false" :lang="lang" />
               <span style="font-weight: 600;">{{ isZh ? boss.shortNameZh : (bossEn(boss.id)?.shortName ?? boss.shortNameZh) }}</span>
               <span class="wb-muted tabular-nums" style="font-size: 10.5px;">
-                {{ boss.tiers.length > 1 ? (isZh ? `${boss.tiers.length}档` : `${boss.tiers.length} tiers`) : `Lv.${boss.tiers[0].bossLevel}` }}
+                {{ getBossChipMeta(boss).lvSpan }}
+              </span>
+              <span
+                v-if="getBossChipMeta(boss).normalCleared"
+                class="wb-lv-pill"
+                style="padding: 0 5px; font-size: 10px; color: #6ee7b7; background: rgba(16,185,129,0.14); border-color: rgba(52,211,153,0.34);"
+              >
+                {{ isZh ? '普通已破' : 'Cleared' }}
+              </span>
+              <span
+                v-else
+                class="wb-lv-pill"
+                style="padding: 0 5px; font-size: 10px;"
+                :style="{
+                  color: getBossChipMeta(boss).assess.color,
+                  background: getBossChipMeta(boss).assess.bg,
+                  borderColor: getBossChipMeta(boss).assess.border,
+                }"
+              >
+                {{ isZh ? getBossChipMeta(boss).assess.shortZh : getBossChipMeta(boss).assess.shortEn }}
               </span>
             </button>
           </div>
@@ -1073,6 +1214,20 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
                   <strong style="font-size: 16px; color: #f8fafc;">{{ isZh ? endgameReport.boss.fullNameZh : (bossEn(endgameReport.boss.id)?.fullName ?? endgameReport.boss.fullNameZh) }}</strong>
                   <span class="wb-pill-stat tabular-nums" style="padding: 1px 8px; font-size: 11.5px;">
                     Lv.{{ endgameReport.tier.bossLevel }}
+                  </span>
+                  <span
+                    class="wb-lv-pill tabular-nums"
+                    :style="{
+                      color: activeBossLevelAssessment.color,
+                      background: activeBossLevelAssessment.bg,
+                      borderColor: activeBossLevelAssessment.border,
+                    }"
+                  >
+                    {{
+                      isZh
+                        ? `你 Lv.${playerLevel} · ${activeBossLevelAssessment.labelZh}`
+                        : `You Lv.${playerLevel} · ${activeBossLevelAssessment.labelEn}`
+                    }}
                   </span>
                   <span class="wb-pill-stat tabular-nums" style="padding: 1px 8px; font-size: 11.5px; color: #fcd34d; border-color: rgba(245,185,66,0.32);">
                     {{ isZh ? '单人 HP ' : 'Solo HP ' }}{{ isZh ? endgameReport.tier.hpLabelZh : (tierEn(endgameReport.boss.id, endgameReport.tier.key)?.hpLabel ?? endgameReport.tier.hpLabelZh) }}

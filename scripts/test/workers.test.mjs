@@ -38,6 +38,20 @@ import { BREEDING_PRESETS } from '../../src/data/breeding-presets.ts';
 import { ACTIVE_SKILL_META, TRAP_SKILL_LIST } from '../../src/data/skill-meta.ts';
 import { ENDGAME_BOSS_CATALOG } from '../../src/data/endgame-bosses.ts';
 import { STAGE_PLANS } from '../../src/data/strategy-guide.ts';
+import {
+  BASE_BUFF_UNLOCK_LEVEL,
+  PAL_SPHERE_TIERS,
+  TOWER_QUEST_LEVEL_MAP,
+  evaluateCatchStatus,
+  evaluateCombatLevelTier,
+  evaluateUnlockStatus,
+  getHighestUnlockedSphere,
+  getLevelStageBrief,
+  getRecommendedSphereForTarget,
+  matchesPalLevelBand,
+  pickRecommendedBossForPlayer,
+} from '../../src/utils/level-progression.ts';
+import { getEnglishVersionManifest } from '../../src/i18n/engine-en.ts';
 import { auditEndgameBoss } from '../../src/utils/endgame-audit.ts';
 import {
   BREEDING_PRESET_EN,
@@ -2021,4 +2035,142 @@ test('v1.0.8 全量捉虫回归：多代配种同性别翻盘、单人+全局箱
   const enPlaceholder = formatPlayerNickname('__NO_PLAYER_DATA__', 'en');
   assert.equal(cjkRe.test(enPlaceholder), false, `formatPlayerNickname(en) leaked CJK: ${enPlaceholder}`);
   assert.ok(formatPlayerNickname('__NO_PLAYER_DATA__', 'zh').includes('未载入个人档'));
+});
+
+test('v1.1.0 实机等级数据完整性、全阶段推荐引擎与 EN 零中文残留回归', () => {
+  const cjkRe = /[\u4e00-\u9fff]/;
+
+  // 1) 1.1 .pak 实机解包野生等级 / 捕食者等级 / 鞍具解锁等级 / 分区栖息等级校验
+  const predatorMarkers = gameData.markers.filter((m) => m.type === 'predator_boss');
+  assert.equal(predatorMarkers.length, 29, '应有 29 处捕食者标点');
+  for (const pm of predatorMarkers) {
+    assert.ok(
+      typeof pm.recommendedLevel === 'number' && pm.recommendedLevel >= 25 && pm.recommendedLevel <= 60,
+      `捕食者 ${pm.nameZh} 应有实机等级 (25..60)，实际=${pm.recommendedLevel}`
+    );
+  }
+
+  const wildSpecies = gameData.species.filter((s) => typeof s.wildLevelMin === 'number');
+  assert.ok(wildSpecies.length >= 250, `应有至少 250 种带实机野生等级的帕鲁，实际=${wildSpecies.length}`);
+
+  const spById = new Map(gameData.species.map((s) => [s.id, s]));
+  const deer = spById.get('Deer');
+  assert.ok(deer, '应存在紫霞鹿 Deer');
+  assert.ok((deer.wildLevelMin ?? 99) <= 10 && (deer.wildLevelMax ?? 99) <= 20, `紫霞鹿野生等级不应被 Lv.80 世界树光环池污染，实际=${deer.wildLevelMin}-${deer.wildLevelMax}`);
+  assert.equal(deer.saddleTechLevel, 12, '紫霞鹿鞍具应为 Lv.12');
+
+  const chillet = spById.get('WeaselDragon');
+  assert.ok(chillet);
+  assert.equal(chillet.fieldBossLevel, 11, '疾旋鼬野外头目应为 Lv.11');
+  assert.ok((chillet.wildLevelMin ?? 0) >= 30 && (chillet.wildLevelMax ?? 99) <= 40, `疾旋鼬野生区间应约 Lv.32-36，实际=${chillet.wildLevelMin}-${chillet.wildLevelMax}`);
+
+  const necromus = spById.get('BlackCentaur');
+  assert.ok(necromus);
+  assert.equal(necromus.fieldBossLevel, 60, '混沌骑士双子头目应为 Lv.60');
+
+  const jetragon = spById.get('JetDragon');
+  assert.ok(jetragon);
+  assert.equal(jetragon.saddleTechLevel, 70, '空涡龙导弹鞍具应为 Lv.70');
+
+  const bastigor = spById.get('SnowTigerBeastMan');
+  assert.ok(bastigor);
+  assert.equal(bastigor.saddleTechLevel, 73, '霜牙王装备应为 Lv.73');
+
+  const wtd = spById.get('WorldTreeDragon');
+  assert.ok(wtd);
+  assert.notEqual(wtd.unlockTechLevel, 40, '枯星龙不得残留旧版假公式 rarity*4=40');
+
+  const saddleSpeciesCount = gameData.species.filter((s) => typeof s.saddleTechLevel === 'number').length;
+  assert.ok(saddleSpeciesCount >= 120, `应解包至少 120 种实机鞍具/装备解锁等级，实际=${saddleSpeciesCount}`);
+
+  const habitatsPath = path.resolve(repoRoot, 'public/data/game/habitats.json');
+  const habitatsJson = JSON.parse(fs.readFileSync(habitatsPath, 'utf-8'));
+  assert.ok(habitatsJson.species.KendoFrog?.regionLevels?.length >= 2, '武士蛙应含多区域野生等级');
+
+  // 2) 全部 10 档帕鲁球图标存在且解锁等级单调递增
+  assert.equal(PAL_SPHERE_TIERS.length, 10);
+  let prevUnlock = 0;
+  for (const s of PAL_SPHERE_TIERS) {
+    assert.ok(s.unlockLevel > prevUnlock, `帕鲁球解锁等级应递增: ${s.itemId}`);
+    prevUnlock = s.unlockLevel;
+    const iconDisk = path.resolve(repoRoot, 'public', s.iconPath.replace(/^\.\//, ''));
+    assert.ok(fs.existsSync(iconDisk), `缺少帕鲁球图标: ${s.iconPath}`);
+    assert.equal(cjkRe.test(s.nameEn), false, `EN sphere name leaked CJK: ${s.nameEn}`);
+  }
+  assert.equal(getHighestUnlockedSphere(1).itemId, 'PalSphere');
+  assert.equal(getHighestUnlockedSphere(58).itemId, 'PalSphere_Exotic');
+  assert.equal(getHighestUnlockedSphere(80).itemId, 'PalSphere_Ancient_2');
+  assert.equal(getRecommendedSphereForTarget(10).itemId, 'PalSphere');
+  assert.equal(getRecommendedSphereForTarget(72).itemId, 'PalSphere_Ancient_1');
+
+  // 3) 15 座据点增益设施科技解锁等级完整
+  assert.equal(Object.keys(BASE_BUFF_UNLOCK_LEVEL).length, 15);
+  assert.equal(BASE_BUFF_UNLOCK_LEVEL.research_lab, 19);
+  assert.equal(BASE_BUFF_UNLOCK_LEVEL.beta_wave, 46);
+  assert.equal(BASE_BUFF_UNLOCK_LEVEL.transmission_tower, 48);
+
+  // 4) 抓捕/战斗/科技解锁与分段过滤判定
+  const sheep = spById.get('SheepBall');
+  assert.ok(sheep);
+  assert.equal(evaluateCatchStatus(sheep, 15).canCatchAtLevel, true);
+  assert.equal(evaluateCatchStatus(jetragon, 30).canCatchAtLevel, false);
+  assert.equal(evaluateCatchStatus(jetragon, 30).tier, 'danger');
+  assert.equal(evaluateCatchStatus(jetragon, 68).canCatchAtLevel, true);
+  assert.equal(matchesPalLevelBand(sheep, '1-15', 20), true);
+  assert.equal(matchesPalLevelBand(sheep, '61-80', 20), false);
+  assert.equal(matchesPalLevelBand(jetragon, 'special', 65), true);
+
+  assert.equal(evaluateCombatLevelTier(50, 20).tier, 'easy');
+  assert.equal(evaluateCombatLevelTier(50, 52).tier, 'suitable');
+  assert.equal(evaluateCombatLevelTier(50, 56).tier, 'stretch');
+  assert.equal(evaluateCombatLevelTier(50, 70).tier, 'danger');
+
+  const lockedSaddle = evaluateUnlockStatus(70, 52, false);
+  assert.equal(lockedSaddle.unlocked, false);
+  assert.equal(lockedSaddle.diff, 18);
+  assert.equal(evaluateUnlockStatus(12, 52, false).unlocked, true);
+
+  // 5) 按等级自动推荐 Boss：不同阶段均给出合理目标，绝不误把 Lv.15 丢去 Lv.120【霸】
+  const rec15 = pickRecommendedBossForPlayer(15, [], ENDGAME_BOSS_CATALOG);
+  assert.equal(rec15.bossId, 'tower_hard_zoe');
+  assert.equal(rec15.tierKey, 'normal');
+
+  const rec35 = pickRecommendedBossForPlayer(35, ['grassboss', 'lily'], ENDGAME_BOSS_CATALOG);
+  assert.equal(rec35.bossId, 'tower_hard_axel');
+  assert.equal(rec35.tierKey, 'normal');
+
+  const allTowerAliases = Object.values(TOWER_QUEST_LEVEL_MAP).flatMap((m) => m.defeatedAliases);
+  const rec72 = pickRecommendedBossForPlayer(72, allTowerAliases, ENDGAME_BOSS_CATALOG);
+  assert.equal(rec72.bossId, 'endgame_king_whale');
+  assert.equal(rec72.tierKey, 'normal');
+
+  const rec80 = pickRecommendedBossForPlayer(80, allTowerAliases, ENDGAME_BOSS_CATALOG);
+  assert.equal(rec80.bossId, 'endgame_world_tree_dragon');
+  assert.equal(rec80.tierKey, 'normal');
+
+  // 6) EN 零中文残留全量扫查（level-progression + v1.1.0 公告清单）
+  for (const lv of [10, 25, 45, 62, 74, 80]) {
+    const br = getLevelStageBrief(lv);
+    assert.equal(cjkRe.test(`${br.titleEn} ${br.recommendedRegionsEn} ${br.sphere.nameEn}`), false);
+    const rec = pickRecommendedBossForPlayer(lv, lv >= 70 ? allTowerAliases : [], ENDGAME_BOSS_CATALOG);
+    assert.equal(cjkRe.test(rec.reasonEn), false, `reasonEn leaked CJK: ${rec.reasonEn}`);
+    for (const sp of [sheep, chillet, jetragon, wtd]) {
+      const cs = evaluateCatchStatus(sp, lv);
+      assert.equal(cjkRe.test(`${cs.compactLvEn} ${cs.rangeTextEn} ${cs.badgeEn}`), false);
+    }
+    const ul = evaluateUnlockStatus(70, lv, true);
+    assert.equal(cjkRe.test(ul.labelEn), false);
+    const ct = evaluateCombatLevelTier(lv, 60);
+    assert.equal(cjkRe.test(`${ct.labelEn} ${ct.shortEn}`), false);
+  }
+
+  const versionJson = JSON.parse(fs.readFileSync(path.resolve(repoRoot, 'public/version.json'), 'utf-8'));
+  const enManifest = getEnglishVersionManifest(versionJson.version, versionJson);
+  assert.equal(cjkRe.test(enManifest.title), false, `EN manifest title leaked CJK: ${enManifest.title}`);
+  for (const h of enManifest.highlights ?? []) {
+    assert.equal(cjkRe.test(h), false, `EN manifest highlight leaked CJK: ${h}`);
+  }
+  for (const item of enManifest.history ?? []) {
+    assert.equal(cjkRe.test(`${item.title} ${item.summary}`), false, `EN manifest history leaked CJK: ${item.version}`);
+  }
 });

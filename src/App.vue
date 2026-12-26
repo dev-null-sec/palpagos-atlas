@@ -9,7 +9,9 @@ import {
   NButton,
   NConfigProvider,
   NDropdown,
+  NPopover,
   NSelect,
+  NSlider,
   NTooltip,
   zhCN,
   type DropdownOption,
@@ -31,6 +33,7 @@ import {
   MoreHorizontal,
   Radio,
   RefreshCw,
+  SlidersHorizontal,
   Swords,
   Upload,
   Users,
@@ -81,6 +84,7 @@ import ToastHost from '@/components/ToastHost.vue';
 import { TEAM_PRESETS } from '@/data/team-presets';
 import { useToast } from '@/utils/toast';
 import { formatPlayerNickname } from '@/utils/display-names';
+import type { PalLevelBandFilter } from '@/utils/level-progression';
 import {
   buildNavHash,
   createInitialNavSnapshot,
@@ -92,7 +96,7 @@ import {
   type NavTabId,
 } from '@/utils/navigation-history';
 
-const APP_VERSION = '1.0.8';
+const APP_VERSION = '1.1.0';
 const REMOTE_VERSION_ENDPOINTS: Array<{ label: string; url: string }> = [
   { label: '本地清单', url: './version.json' },
   { label: 'GitHub Pages', url: 'https://dev-null-sec.github.io/palpagos-atlas/version.json' },
@@ -181,6 +185,7 @@ const palboxSubTab = ref<'palbox' | 'schematics' | undefined>(undefined);
 const codexInitialSpeciesId = ref<string | undefined>(undefined);
 const codexInitialItemId = ref<string | undefined>(undefined);
 const codexSubTab = ref<'paldex' | 'items' | 'passive' | 'active' | undefined>(undefined);
+const codexInitialLevelBand = ref<PalLevelBandFilter | undefined>(undefined);
 const baseInitialCampId = ref<string | undefined>(undefined);
 const crossNavTick = ref(0);
 const showMoreTools = ref(false);
@@ -635,8 +640,15 @@ watch(lang, (next) => applyLangDocumentMeta(next), { immediate: true });
 
 const naiveLocale = computed(() => (lang.value === 'en' ? enUS : zhCN));
 const naiveDateLocale = computed(() => (lang.value === 'en' ? dateEnUS : dateZhCN));
-const techFilterEnabled = ref(false);
+const previewLevelOverride = ref<number | null>(null);
+const showDesktopLevelPopover = ref(false);
+const showMobileLevelPopover = ref(false);
 const toast = useToast();
+
+watch(activeTab, () => {
+  showDesktopLevelPopover.value = false;
+  showMobileLevelPopover.value = false;
+});
 const gameData = ref<GameDataBundle>(DEMO_GAME_DATA);
 const dataSourceLoaded = ref(false);
 const defaultDemoSave = ref<ParsedSaveContract>(DEMO_SAVE_SNAPSHOT);
@@ -1488,6 +1500,25 @@ const activePlayer = computed(
     currentSave.value.players[0]
 );
 
+watch([currentSave, selectedPlayerUid], () => {
+  previewLevelOverride.value = null;
+});
+
+const effectivePlayer = computed(() => {
+  const base = activePlayer.value;
+  if (!base || previewLevelOverride.value === null) return base;
+  return {
+    ...base,
+    level: previewLevelOverride.value,
+  };
+});
+
+const isLevelSimulated = computed(
+  () => previewLevelOverride.value !== null && previewLevelOverride.value !== (activePlayer.value?.level ?? 1)
+);
+
+const LEVEL_PREVIEW_MARKS = [15, 30, 45, 60, 80] as const;
+
 const activeGuild = computed(() => {
   const playerGuildLower = activePlayer.value?.guildId?.toLowerCase() ?? '';
   const playerUidLower = activePlayer.value?.playerUid?.toLowerCase() ?? '';
@@ -1752,6 +1783,19 @@ function handleOpenBossAudit(payload: { bossId: string; tierKey?: EndgameDifficu
       subTab: 'supreme',
       teamsInitialBossId: payload.bossId,
       teamsInitialTierKey: payload.tierKey,
+      overlay: null,
+    },
+    { isCrossJump: true, resetScroll: true }
+  );
+}
+
+function handleOpenCodexCatchable() {
+  codexInitialLevelBand.value = 'catchable';
+  crossNavTick.value++;
+  commitNav(
+    {
+      tab: 'codex',
+      subTab: 'paldex',
       overlay: null,
     },
     { isCrossJump: true, resetScroll: true }
@@ -2407,10 +2451,11 @@ onBeforeUnmount(() => {
                   class="wb-tool-btn"
                   :disabled="bridgeProbing"
                   :title="isZh ? '立即从本机重新读取最新存档' : 'Reload latest save from disk'"
+                  :aria-label="isZh ? '立即刷新存档' : 'Refresh save'"
                   @click="refreshBridgeNow"
                 >
                   <RefreshCw :size="13" :class="{ 'wb-spin': bridgeProbing }" />
-                  <span>{{ isZh ? '刷新' : 'Refresh' }}</span>
+                  <span class="wb-refresh-label">{{ isZh ? '刷新' : 'Refresh' }}</span>
                 </button>
 
                 <button
@@ -2462,17 +2507,86 @@ onBeforeUnmount(() => {
               v-if="playerOptions.length > 1"
               v-model:value="selectedPlayerUid"
               size="small"
-              class="wb-player-pill"
-              style="width: 152px; flex-shrink: 0;"
+              class="wb-player-pill wb-player-select-desktop"
               :options="playerOptions"
             />
-            <span
-              v-else-if="playerOptions.length === 1"
-              class="wb-topbar-meta wb-player-pill"
-              :title="playerOptions[0].label"
+            <n-popover
+              v-if="effectivePlayer"
+              v-model:show="showDesktopLevelPopover"
+              trigger="click"
+              placement="bottom"
+              :width="270"
             >
-              {{ playerOptions[0].label }}
-            </span>
+              <template #trigger>
+                <button
+                  type="button"
+                  class="wb-tool-btn wb-player-pill tabular-nums"
+                  :class="{ 'is-gold': isLevelSimulated }"
+                  style="padding: 0 7px;"
+                  :title="isZh ? '点击可临时滑块试算任意等级（Lv.1–80）的适级范围，不改动存档' : 'Click to preview any level (Lv.1–80) without editing your save'"
+                >
+                  <SlidersHorizontal :size="12" style="opacity: 0.78;" />
+                  <span v-if="playerOptions.length === 1">
+                    {{
+                      isLevelSimulated
+                        ? (isZh ? `试算 Lv.${effectivePlayer.level}` : `Sim Lv.${effectivePlayer.level}`)
+                        : `Lv.${effectivePlayer.level} · ${formatPlayerNickname(activePlayer.nickname, lang).replace(/（Lv\.\d+）/g, '').trim()}`
+                    }}
+                  </span>
+                  <span v-else>
+                    {{ isLevelSimulated ? (isZh ? `试算 ${effectivePlayer.level}` : `Sim ${effectivePlayer.level}`) : `Lv.${effectivePlayer.level}` }}
+                  </span>
+                </button>
+              </template>
+              <div class="wb-level-popover">
+                <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
+                  <strong style="font-size: 12.5px; color: #f8fafc;">
+                    {{ isZh ? '参考等级视角（只读试算）' : 'Reference Level Preview' }}
+                  </strong>
+                  <span class="tabular-nums" style="font-size: 13px; font-weight: 700; color: #5eead4;">
+                    Lv.{{ effectivePlayer.level }}
+                  </span>
+                </div>
+                <div class="wb-muted" style="font-size: 11px; line-height: 1.45;">
+                  {{
+                    isZh
+                      ? `存档真实等级为 Lv.${activePlayer.level}；拖动滑块可预览任意阶段的可抓帕鲁、高塔与图纸解锁状态。`
+                      : `Save level is Lv.${activePlayer.level}. Preview catchable Pals, bosses & unlocks at any level.`
+                  }}
+                </div>
+                <n-slider
+                  :value="effectivePlayer.level"
+                  :min="1"
+                  :max="80"
+                  :step="1"
+                  @update:value="(v: number) => { previewLevelOverride = v === activePlayer.level ? null : v; }"
+                />
+                <div style="display: flex; gap: 5px; flex-wrap: wrap; align-items: center; justify-content: space-between;">
+                  <div style="display: flex; gap: 4px; flex-wrap: wrap;">
+                    <button
+                      v-for="lv in LEVEL_PREVIEW_MARKS"
+                      :key="lv"
+                      type="button"
+                      class="wb-layer-chip tabular-nums"
+                      :class="{ 'is-active': effectivePlayer.level === lv }"
+                      style="padding: 2px 7px; font-size: 11px;"
+                      @click="previewLevelOverride = lv === activePlayer.level ? null : lv"
+                    >
+                      {{ lv }}
+                    </button>
+                  </div>
+                  <n-button
+                    v-if="isLevelSimulated"
+                    size="tiny"
+                    type="warning"
+                    secondary
+                    @click="previewLevelOverride = null"
+                  >
+                    {{ isZh ? `恢复 Lv.${activePlayer.level}` : `Reset Lv.${activePlayer.level}` }}
+                  </n-button>
+                </div>
+              </div>
+            </n-popover>
 
             <n-tooltip v-if="isMultiplayerSave" trigger="hover" placement="bottom">
               <template #trigger>
@@ -2521,6 +2635,67 @@ onBeforeUnmount(() => {
                 <div>{{ currentSave.worldMeta.loadedParts.hasWorldOptionSav ? '✓' : '○' }} {{ isZh ? '世界规则参数 (WorldOption.sav)' : 'World Settings (WorldOption.sav)' }}</div>
               </div>
             </n-tooltip>
+
+            <n-popover
+              v-if="effectivePlayer"
+              v-model:show="showMobileLevelPopover"
+              trigger="click"
+              placement="bottom-end"
+              :width="260"
+            >
+              <template #trigger>
+                <button
+                  type="button"
+                  class="wb-tool-btn wb-mobile-only tabular-nums"
+                  :class="{ 'is-gold': isLevelSimulated }"
+                  style="padding: 0 7px; font-size: 11.5px;"
+                  :aria-label="isZh ? '参考等级试算' : 'Preview level'"
+                >
+                  <span>Lv.{{ effectivePlayer.level }}</span>
+                </button>
+              </template>
+              <div class="wb-level-popover">
+                <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
+                  <strong style="font-size: 12.5px; color: #f8fafc;">
+                    {{ isZh ? '参考等级试算' : 'Reference Level' }}
+                  </strong>
+                  <span class="tabular-nums" style="font-size: 13px; font-weight: 700; color: #5eead4;">
+                    Lv.{{ effectivePlayer.level }}
+                  </span>
+                </div>
+                <n-slider
+                  :value="effectivePlayer.level"
+                  :min="1"
+                  :max="80"
+                  :step="1"
+                  @update:value="(v: number) => { previewLevelOverride = v === activePlayer.level ? null : v; }"
+                />
+                <div style="display: flex; gap: 4px; flex-wrap: wrap; align-items: center; justify-content: space-between;">
+                  <div style="display: flex; gap: 4px; flex-wrap: wrap;">
+                    <button
+                      v-for="lv in LEVEL_PREVIEW_MARKS"
+                      :key="lv"
+                      type="button"
+                      class="wb-layer-chip tabular-nums"
+                      :class="{ 'is-active': effectivePlayer.level === lv }"
+                      style="padding: 2px 7px; font-size: 11px;"
+                      @click="previewLevelOverride = lv === activePlayer.level ? null : lv"
+                    >
+                      {{ lv }}
+                    </button>
+                  </div>
+                  <n-button
+                    v-if="isLevelSimulated"
+                    size="tiny"
+                    type="warning"
+                    secondary
+                    @click="previewLevelOverride = null"
+                  >
+                    {{ isZh ? `恢复 Lv.${activePlayer.level}` : `Reset` }}
+                  </n-button>
+                </div>
+              </div>
+            </n-popover>
 
             <n-dropdown
               trigger="click"
@@ -2783,22 +2958,23 @@ onBeforeUnmount(() => {
           <OverviewView
             v-if="activeTab === 'overview'"
             :save="scopedSave"
-            :player="activePlayer"
+            :player="effectivePlayer"
             :guild="effectiveGuild"
             :game-data="gameData"
-            :tech-filter-enabled="techFilterEnabled"
             :lang="lang"
             @navigate="(tab) => switchTab(tab, true)"
             @export-poster="openRanchPoster"
             @open-codex="handleOpenCodexSpecies"
+            @open-boss-audit="handleOpenBossAudit"
+            @locate-marker="(guid) => commitNav({ tab: 'atlas', atlasFocusMarkerGuid: guid, overlay: null }, { isCrossJump: true, resetScroll: true })"
+            @open-codex-catchable="handleOpenCodexCatchable"
           />
           <BreedingLabView
             v-else-if="activeTab === 'breeding'"
             :save="scopedSave"
-            :player="activePlayer"
+            :player="effectivePlayer"
             :guild="effectiveGuild"
             :game-data="gameData"
-            :tech-filter-enabled="techFilterEnabled"
             :initial-target-species-id="breedingPresetSpeciesId"
             :initial-passives="breedingPresetPassives"
             :initial-sub-tab="breedingSubTab"
@@ -2812,6 +2988,7 @@ onBeforeUnmount(() => {
           <TeamsReadinessView
             v-else-if="activeTab === 'teams'"
             :save="scopedSave"
+            :player="effectivePlayer"
             :game-data="gameData"
             :initial-sub-tab="teamsSubTab"
             :initial-boss-id="teamsInitialBossId"
@@ -2828,6 +3005,7 @@ onBeforeUnmount(() => {
           <BaseOpsView
             v-else-if="activeTab === 'base'"
             :save="scopedSave"
+            :player="effectivePlayer"
             :guild="effectiveGuild"
             :game-data="gameData"
             :initial-base-camp-id="baseInitialCampId"
@@ -2839,9 +3017,8 @@ onBeforeUnmount(() => {
           <AtlasRadarView
             v-else-if="activeTab === 'atlas'"
             :save="scopedSave"
-            :player="activePlayer"
+            :player="effectivePlayer"
             :game-data="gameData"
-            :tech-filter-enabled="techFilterEnabled"
             :focus-marker-guid="atlasFocusMarkerGuid"
             :focus-layer="atlasFocusLayer"
             :navigation-tick="crossNavTick"
@@ -2851,7 +3028,7 @@ onBeforeUnmount(() => {
           <StrategyGuideView
             v-else-if="activeTab === 'guide'"
             :save="scopedSave"
-            :player="activePlayer"
+            :player="effectivePlayer"
             :guild="effectiveGuild"
             :game-data="gameData"
             :initial-sub-tab="guideSubTab"
@@ -2868,12 +3045,11 @@ onBeforeUnmount(() => {
           <PalboxProgressView
             v-else-if="activeTab === 'palbox'"
             :save="scopedSave"
-            :player="activePlayer"
+            :player="effectivePlayer"
             :guild="effectiveGuild"
             :game-data="gameData"
             :highlighted-pal-id="highlightedPalId"
             :initial-sub-tab="palboxSubTab"
-            :tech-filter-enabled="techFilterEnabled"
             :lang="lang"
             @open-codex="handleOpenCodexSpecies"
             @breed-target="handleCodexBreedTarget"
@@ -2885,12 +3061,13 @@ onBeforeUnmount(() => {
           <WikiCodexView
             v-else-if="activeTab === 'codex'"
             :save="scopedSave"
-            :player="activePlayer"
+            :player="effectivePlayer"
             :guild="effectiveGuild"
             :game-data="gameData"
             :initial-species-id="codexInitialSpeciesId"
             :initial-item-id="codexInitialItemId"
             :initial-sub-tab="codexSubTab"
+            :initial-level-band="codexInitialLevelBand"
             :navigation-tick="crossNavTick"
             :active-overlay="activeOverlay"
             :can-step-back="navOverlayDepth > 1 && navHistoryIdx > 0"
@@ -2916,6 +3093,7 @@ onBeforeUnmount(() => {
         :species-id="activeOverlay?.kind === 'pal' ? activeOverlay.speciesId : null"
         :save="scopedSave"
         :game-data="gameData"
+        :player-level="effectivePlayer?.level"
         :lang="lang"
         :can-step-back="navOverlayDepth > 1 && navHistoryIdx > 0"
         :back-label="isZh ? (navPrevLabelZh ? `返回 ${navPrevLabelZh}` : '返回上一项') : (navPrevLabelEn ? `Back to ${navPrevLabelEn}` : 'Back')"
@@ -2934,7 +3112,7 @@ onBeforeUnmount(() => {
         :show="activeOverlay?.kind === 'item'"
         :item-id="activeOverlay?.kind === 'item' ? activeOverlay.itemId : null"
         :save="scopedSave"
-        :player="activePlayer"
+        :player="effectivePlayer"
         :guild="effectiveGuild"
         :game-data="gameData"
         :lang="lang"

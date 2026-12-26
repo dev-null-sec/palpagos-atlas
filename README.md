@@ -11,7 +11,7 @@
 
 <p>
   <a href="https://github.com/dev-null-sec/palpagos-atlas/releases/latest">
-    <img src="https://img.shields.io/badge/Release-v1.0.8-C9A45C?style=flat-square" alt="Release v1.0.8" />
+    <img src="https://img.shields.io/badge/Release-v1.1.0-C9A45C?style=flat-square" alt="Release v1.1.0" />
   </a>
   <img src="https://img.shields.io/badge/Platforms-Win%20%C2%B7%20Mac%20%C2%B7%20Linux-0EA5E9?style=flat-square" alt="Platforms" />
   <img src="https://img.shields.io/badge/Palworld-1.0%20%2F%201.1-2DD4BF?style=flat-square" alt="Palworld 1.0 / 1.1" />
@@ -55,6 +55,8 @@
 
 ## 主要功能
 
+- **全流程 Lv.1–80 等级联动与 1.1 实机解包数据**
+  内置 Palworld 1.1 实机 `.pak` 解包的 290 种帕鲁野生/分区等级、29 处捕食者等级、124 种鞍具解锁等级与 15 座据点增益设施解锁等级；总览实时推荐当前等级可推高塔/头目/捕食者与 12 捕冲级名单，图鉴/地图/图纸/备战/据点/配种全线按玩家等级联动过滤与预警，顶栏还支持滑块试算任意等级阶段。
 - **按现有仓库规划配种与正反查**
   同时读取当前世界帕鲁箱、跨世界全局箱与箱内蛋糕余量，按期望词条算 1～4 代合成路线并标明亲代在箱子第几页第几格；内置 32 套 1.1 常用毕业方案、正反查公式、跨代传词条与帕鲁手术台直打省蛋糕提示。
 - **全岛与世界树互动地图**

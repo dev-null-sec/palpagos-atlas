@@ -29,12 +29,15 @@ import { groupMarkersByFastTravel } from '@/services/workbench-engine';
 import { formatBaseCampName } from '@/utils/display-names';
 import { useToast } from '@/utils/toast';
 import { matchesLocalizedSearch, startsWithLocalizedSearch } from '@/utils/search-match';
+import {
+  evaluateCombatLevelTier,
+  getRecommendedSphereForTarget,
+} from '@/utils/level-progression';
 
 const props = defineProps<{
   save: ParsedSaveContract;
   player: PlayerProgressSummary;
   gameData: GameDataBundle;
-  techFilterEnabled?: boolean;
   focusMarkerGuid?: string;
   focusLayer?: MapMarkerType;
   navigationTick?: number;
@@ -126,6 +129,7 @@ const uncollectedOnly = ref(
     ? localStorage.getItem('palpagos_atlas_uncollected') === '1'
     : true
 );
+const levelSuitableOnly = ref(false);
 watch(selectedTypes, (v) => {
   try {
     localStorage.setItem('palpagos_atlas_types', JSON.stringify(v));
@@ -808,8 +812,37 @@ async function jumpToQuickMatch(m: MapMarker) {
   if (uncollectedOnly.value && isCollected(m)) {
     uncollectedOnly.value = false;
   }
+  if (
+    levelSuitableOnly.value &&
+    typeof m.recommendedLevel === 'number' &&
+    m.recommendedLevel > props.player.level + 5
+  ) {
+    levelSuitableOnly.value = false;
+  }
   await nextTick();
   focusMarker(m);
+}
+
+const COMBAT_LEVEL_MARKER_TYPES = new Set<MapMarkerType>([
+  'field_boss',
+  'predator_boss',
+  'bounty_target',
+  'schematic_drop',
+]);
+
+function markerCombatTier(m: MapMarker) {
+  if (!COMBAT_LEVEL_MARKER_TYPES.has(m.type) || typeof m.recommendedLevel !== 'number') {
+    return null;
+  }
+  return evaluateCombatLevelTier(props.player.level, m.recommendedLevel);
+}
+
+function isRegionInPlayerBand(levelText: string): boolean {
+  const m = levelText.match(/(\d+)\s*[-–]\s*(\d+)/);
+  if (!m) return false;
+  const lo = Number(m[1]);
+  const hi = Number(m[2]);
+  return props.player.level >= lo - 3 && props.player.level <= hi + 4;
 }
 
 const layerScopedMarkers = computed(() =>
@@ -817,10 +850,10 @@ const layerScopedMarkers = computed(() =>
     const inLayer = mapLayer.value === 'tree' ? m.regionEn === 'World Tree' : m.regionEn !== 'World Tree';
     if (!inLayer) return false;
     if (
-      props.techFilterEnabled &&
-      (m.type === 'field_boss' || m.type === 'schematic_drop') &&
-      m.recommendedLevel &&
-      m.recommendedLevel > props.player.level + 8
+      levelSuitableOnly.value &&
+      COMBAT_LEVEL_MARKER_TYPES.has(m.type) &&
+      typeof m.recommendedLevel === 'number' &&
+      m.recommendedLevel > props.player.level + 5
     ) {
       return false;
     }
@@ -884,6 +917,13 @@ watch(
     }
     if (uncollectedOnly.value && isCollected(target)) {
       uncollectedOnly.value = false;
+    }
+    if (
+      levelSuitableOnly.value &&
+      typeof target.recommendedLevel === 'number' &&
+      target.recommendedLevel > props.player.level + 5
+    ) {
+      levelSuitableOnly.value = false;
     }
     focusMarker(target);
   },
@@ -1164,7 +1204,9 @@ function markerStatusInfo(m: MapMarker): { text: string; color: string; hint?: s
   }
   if (m.type === 'predator_boss') {
     return {
-      text: isZh.value ? '击杀掉落捕食者核心 · 周期刷新' : 'Drops Predator Core · Respawns',
+      text: isZh.value
+        ? `不可捕获 · 掉捕食者核心${m.recommendedLevel ? ` · Lv.${m.recommendedLevel}` : ''}`
+        : `Uncatchable · Predator Core${m.recommendedLevel ? ` · Lv.${m.recommendedLevel}` : ''}`,
       color: '#fb923c',
       hint: isZh.value
         ? '捕食者帕鲁不可捕获，击败后必定掉落捕食者核心（用于制作大容量背包袋等高阶配件）。'
@@ -1365,7 +1407,7 @@ const nearestFastTravelForSelected = computed(() => {
                   {{ markerName(m) }}
                 </div>
                 <div class="wb-muted tabular-nums" style="font-size: 11px;">
-                  {{ markerTypeLabel(m.type) }} · {{ markerRegion(m) }} · ({{ m.gameX }}, {{ m.gameY }})
+                  {{ markerTypeLabel(m.type) }}<template v-if="m.recommendedLevel"> · Lv.{{ m.recommendedLevel }}</template> · {{ markerRegion(m) }} · ({{ m.gameX }}, {{ m.gameY }})
                 </div>
               </div>
               <n-tag v-if="m.regionEn === 'World Tree'" size="tiny" :bordered="false" type="info">{{ isZh ? '世界树' : 'World Tree' }}</n-tag>
@@ -1383,6 +1425,16 @@ const nearestFastTravelForSelected = computed(() => {
         >
           <n-switch :value="uncollectedOnly" size="small" @update:value="(v) => (uncollectedOnly = v)" @click.stop />
           <span class="wb-muted" style="font-size: 12px;">{{ isZh ? '隐藏已收集' : 'Hide Collected' }}</span>
+        </label>
+        <label
+          style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer; user-select: none; white-space: nowrap;"
+          :title="isZh ? '仅保留当前等级适级（≤ Lv.' + (player.level + 5) + '）的头目、捕食者、通缉犯与油田；传送点/雕像/手记不受影响' : 'Show only combat/oil rig markers up to Lv.' + (player.level + 5) + ' (waypoints & collectibles stay visible)'"
+          @click="levelSuitableOnly = !levelSuitableOnly"
+        >
+          <n-switch :value="levelSuitableOnly" size="small" @update:value="(v) => (levelSuitableOnly = v)" @click.stop />
+          <span class="wb-muted tabular-nums" style="font-size: 12px;" :style="levelSuitableOnly ? 'color: #5eead4;' : ''">
+            {{ isZh ? `适级 ≤Lv.${player.level + 5}` : `≤Lv.${player.level + 5}` }}
+          </span>
         </label>
         <button
           v-if="manualCollectedList.length > 0"
@@ -1425,7 +1477,11 @@ const nearestFastTravelForSelected = computed(() => {
               @click.stop="jumpToRegion(reg)"
             >
               <span>{{ isZh ? reg.label : reg.labelEn }}</span>
-              <span v-if="reg.levelText" class="wb-region-lv">{{ reg.levelText }}</span>
+              <span
+                v-if="reg.levelText"
+                class="wb-region-lv tabular-nums"
+                :style="isRegionInPlayerBand(reg.levelText) ? 'color: #5eead4; font-weight: 600;' : ''"
+              >{{ reg.levelText }}</span>
             </button>
           </div>
 
@@ -1630,7 +1686,7 @@ const nearestFastTravelForSelected = computed(() => {
               <circle
                 r="14"
                 fill="#0b1315"
-                :stroke="selectedMarker === m ? '#ffffff' : m.type === 'predator_boss' ? '#ef4444' : '#fb7185'"
+                :stroke="selectedMarker === m ? '#ffffff' : (markerCombatTier(m)?.color ?? (m.type === 'predator_boss' ? '#ef4444' : '#fb7185'))"
                 :stroke-width="selectedMarker === m ? 2.8 : 2.1"
               />
               <image
@@ -1643,7 +1699,31 @@ const nearestFastTravelForSelected = computed(() => {
                 clip-path="url(#atlas-boss-avatar-clip)"
               />
               <circle v-else r="8" :fill="m.type === 'predator_boss' ? '#f97316' : '#fb7185'" />
-              <title>{{ markerName(m) }} ({{ m.gameX }}, {{ m.gameY }})</title>
+              <g v-if="m.recommendedLevel && zoom >= 1.8" transform="translate(0, 14)">
+                <rect
+                  x="-15"
+                  y="-5.5"
+                  width="30"
+                  height="11"
+                  rx="4"
+                  fill="rgba(7, 13, 18, 0.92)"
+                  :stroke="markerCombatTier(m)?.color ?? '#94a3b8'"
+                  stroke-width="0.9"
+                />
+                <text
+                  x="0"
+                  y="0.5"
+                  text-anchor="middle"
+                  dominant-baseline="central"
+                  :fill="markerCombatTier(m)?.color ?? '#f8fafc'"
+                  font-size="7.5"
+                  font-weight="700"
+                  style="pointer-events: none; font-variant-numeric: tabular-nums;"
+                >
+                  Lv.{{ m.recommendedLevel }}
+                </text>
+              </g>
+              <title>{{ markerName(m) }}{{ m.recommendedLevel ? ` · Lv.${m.recommendedLevel}` : '' }} ({{ m.gameX }}, {{ m.gameY }})</title>
             </g>
 
             <!-- 2.5 手机低倍空间聚合数字簇（点击直接放大展开） -->
@@ -1770,6 +1850,33 @@ const nearestFastTravelForSelected = computed(() => {
                   </span>
                 </div>
                 <div
+                  v-if="markerCombatTier(selectedMarker)"
+                  style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 6px;"
+                >
+                  <span
+                    class="wb-lv-pill tabular-nums"
+                    :style="{
+                      color: markerCombatTier(selectedMarker)!.color,
+                      background: markerCombatTier(selectedMarker)!.bg,
+                      borderColor: markerCombatTier(selectedMarker)!.border,
+                    }"
+                  >
+                    {{ isZh ? `目标 Lv.${selectedMarker.recommendedLevel} vs 你 Lv.${player.level} · ${markerCombatTier(selectedMarker)!.labelZh}` : `Lv.${selectedMarker.recommendedLevel} vs You Lv.${player.level} · ${markerCombatTier(selectedMarker)!.labelEn}` }}
+                  </span>
+                  <span
+                    v-if="selectedMarker.type === 'field_boss' && selectedMarker.recommendedLevel"
+                    class="wb-sphere-chip tabular-nums"
+                    style="padding: 1px 6px; font-size: 10.5px;"
+                  >
+                    <img
+                      :src="getRecommendedSphereForTarget(selectedMarker.recommendedLevel).iconPath"
+                      alt=""
+                      style="width: 13px; height: 13px; object-fit: contain;"
+                    />
+                    <span>{{ isZh ? getRecommendedSphereForTarget(selectedMarker.recommendedLevel).nameZh : getRecommendedSphereForTarget(selectedMarker.recommendedLevel).nameEn }}</span>
+                  </span>
+                </div>
+                <div
                   v-if="markerStatusInfo(selectedMarker).hint"
                   class="wb-muted"
                   style="font-size: 11px; margin-top: 3px; opacity: 0.84; line-height: 1.35;"
@@ -1887,8 +1994,22 @@ const nearestFastTravelForSelected = computed(() => {
                     {{ markerName(stop.marker) }}
                   </span>
                 </span>
-                <span class="wb-muted tabular-nums" style="flex-shrink: 0; font-size: 11.5px; align-self: flex-start; margin-top: 1px;">
-                  ({{ stop.marker.gameX }}, {{ stop.marker.gameY }})
+                <span style="display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0; align-self: flex-start; margin-top: 1px;">
+                  <span
+                    v-if="markerCombatTier(stop.marker)"
+                    class="wb-lv-pill tabular-nums"
+                    style="padding: 0 5px; font-size: 10px;"
+                    :style="{
+                      color: markerCombatTier(stop.marker)!.color,
+                      background: markerCombatTier(stop.marker)!.bg,
+                      borderColor: markerCombatTier(stop.marker)!.border,
+                    }"
+                  >
+                    Lv.{{ stop.marker.recommendedLevel }} · {{ isZh ? markerCombatTier(stop.marker)!.shortZh : markerCombatTier(stop.marker)!.shortEn }}
+                  </span>
+                  <span class="wb-muted tabular-nums" style="font-size: 11px;">
+                    ({{ stop.marker.gameX }}, {{ stop.marker.gameY }})
+                  </span>
                 </span>
               </button>
             </div>

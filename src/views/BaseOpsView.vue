@@ -14,12 +14,13 @@ import {
   Sun,
 } from 'lucide-vue-next';
 import type { GameDataBundle, WorkSuitabilityType } from '@/contracts/game-data';
-import type { BaseCampSummary, GuildSummary, ParsedPalInstance, ParsedSaveContract } from '@/contracts/save-schema';
+import type { BaseCampSummary, GuildSummary, ParsedPalInstance, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
 import type { BaseAuditFocus, BaseAuditResult, BaseBuffFacility, BaseWorkGear } from '@/contracts/workers';
 import { auditBaseCamp } from '@/services/workbench-engine';
 import { buildSpeciesLookup, dedupeBaseWorkers } from '@/workers/base-audit.core';
 import { formatPalContainerLabel, formatSpeciesDisplayName } from '@/utils/display-names';
 import { WORK_META, getWorkIcon, getWorkLabel } from '@/utils/work-icons';
+import { BASE_BUFF_UNLOCK_LEVEL, evaluateUnlockStatus } from '@/utils/level-progression';
 import { FRIENDLY_FACILITY_EN, localizeBaseAuditEn } from '@/i18n/engine-en';
 import PassiveBadge from '@/components/PassiveBadge.vue';
 import PalAvatar from '@/components/PalAvatar.vue';
@@ -27,6 +28,7 @@ import PalElementIcons from '@/components/PalElementIcons.vue';
 
 const props = defineProps<{
   save: ParsedSaveContract;
+  player?: PlayerProgressSummary;
   guild?: GuildSummary;
   gameData: GameDataBundle;
   initialBaseCampId?: string;
@@ -361,9 +363,19 @@ const workBuffFacilities = computed(() =>
   (displayResult.value?.buffFacilityChecklist ?? []).filter((b) => b.group === 'work')
 );
 
-function getBuffTileState(b: BaseBuffFacility): 'built' | 'guild_shared' | 'recommended' | 'inactive' {
+const playerLevel = computed(
+  () => props.player?.level ?? props.save.players[0]?.level ?? props.save.worldMeta.hostPlayerLevel ?? 1
+);
+
+function getBuffUnlockLevel(buffId: string): number {
+  return BASE_BUFF_UNLOCK_LEVEL[buffId] ?? 1;
+}
+
+function getBuffTileState(b: BaseBuffFacility): 'built' | 'guild_shared' | 'recommended' | 'locked' | 'inactive' {
   if (b.built) return 'built';
   if (b.id === 'research_lab' && hasLabInOtherGuildBase.value) return 'guild_shared';
+  const unlockLv = getBuffUnlockLevel(b.id);
+  if (playerLevel.value < unlockLv) return 'locked';
   if (b.relevant) return 'recommended';
   return 'inactive';
 }
@@ -372,12 +384,14 @@ const buffWallSummary = computed(() => {
   const all = displayResult.value?.buffFacilityChecklist ?? [];
   let built = 0;
   let recommendedMissing = 0;
+  let lockedCount = 0;
   for (const b of all) {
     const st = getBuffTileState(b);
     if (st === 'built' || st === 'guild_shared') built++;
     else if (st === 'recommended') recommendedMissing++;
+    else if (st === 'locked') lockedCount++;
   }
-  return { total: all.length, built, recommendedMissing };
+  return { total: all.length, built, recommendedMissing, lockedCount };
 });
 
 const allAuraEntries = computed(() => displayResult.value?.baseAuraChecklist ?? []);
@@ -1259,10 +1273,13 @@ watch(
                 <strong style="font-size: 14px; color: #eef2f4;">{{ isZh ? '全据点增益设施' : 'Base-Wide Buff Structures' }}</strong>
                 <span>{{ isZh ? '已生效' : 'Active' }} <b>{{ buffWallSummary.built }}</b> / {{ buffWallSummary.total }}</span>
                 <span v-if="buffWallSummary.recommendedMissing > 0" style="color: var(--wb-gold);">
-                  {{ isZh ? `本据点建议补建 ${buffWallSummary.recommendedMissing} 座` : `Recommended to build: ${buffWallSummary.recommendedMissing}` }}
+                  {{ isZh ? `已解锁建议补建 ${buffWallSummary.recommendedMissing} 座` : `Unlocked & recommended: ${buffWallSummary.recommendedMissing}` }}
+                </span>
+                <span v-if="buffWallSummary.lockedCount > 0" class="wb-muted">
+                  {{ isZh ? `科技未解锁 ${buffWallSummary.lockedCount} 座` : `Locked by Lv: ${buffWallSummary.lockedCount}` }}
                 </span>
               </div>
-              <span class="wb-muted" style="font-size: 11.5px;">{{ isZh ? '全局 5 座 + 专属工种雕像 10 座（搬运/牧场无雕像，靠下方光环宠补足）' : '5 global + 10 work statues (Transport/Ranch use aura Pals below)' }}</span>
+              <span class="wb-muted" style="font-size: 11.5px;">{{ isZh ? '全局 5 座 + 专属工种雕像 10 座（按当前 Lv.' + playerLevel + ' 自动区分已解锁与未解锁）' : '5 global + 10 work statues (auto-filtered by Lv.' + playerLevel + ' tech unlock)' }}</span>
             </div>
 
             <div class="wb-buff-grid">
@@ -1274,6 +1291,7 @@ watch(
                   'is-built': getBuffTileState(b) === 'built',
                   'is-guild-shared': getBuffTileState(b) === 'guild_shared',
                   'is-recommended': getBuffTileState(b) === 'recommended',
+                  'is-locked': getBuffTileState(b) === 'locked',
                   'is-inactive': getBuffTileState(b) === 'inactive',
                 }"
               >
@@ -1286,6 +1304,7 @@ watch(
                       {{ b.labelZh }}
                     </strong>
                     <span
+                      class="tabular-nums"
                       style="font-size: 10.5px; font-weight: 600; flex-shrink: 0;"
                       :style="{
                         color:
@@ -1295,7 +1314,9 @@ watch(
                               ? '#38bdf8'
                               : getBuffTileState(b) === 'recommended'
                                 ? 'var(--wb-gold)'
-                                : 'var(--wb-dim)',
+                                : getBuffTileState(b) === 'locked'
+                                  ? '#94a3b8'
+                                  : 'var(--wb-dim)',
                       }"
                     >
                       {{
@@ -1304,8 +1325,12 @@ watch(
                           : getBuffTileState(b) === 'guild_shared'
                             ? (isZh ? '他基地已建' : 'Shared')
                             : getBuffTileState(b) === 'recommended'
-                              ? (isZh ? '建议补建' : 'Missing')
-                              : (isZh ? '未建' : 'None')
+                              ? (isZh ? `Lv.${getBuffUnlockLevel(b.id)} 建议补建` : `Lv.${getBuffUnlockLevel(b.id)} Build`)
+                              : getBuffTileState(b) === 'locked'
+                                ? (isZh
+                                    ? `Lv.${getBuffUnlockLevel(b.id)}（差${evaluateUnlockStatus(getBuffUnlockLevel(b.id), playerLevel).diff}级）`
+                                    : `Lv.${getBuffUnlockLevel(b.id)} (-${evaluateUnlockStatus(getBuffUnlockLevel(b.id), playerLevel).diff})`)
+                                : (isZh ? `Lv.${getBuffUnlockLevel(b.id)} 未建` : `Lv.${getBuffUnlockLevel(b.id)}`)
                       }}
                     </span>
                   </div>

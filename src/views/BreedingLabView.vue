@@ -32,6 +32,7 @@ import {
 import { localizeBreedingNoteEn } from '@/i18n/engine-en';
 import { buildInventoryCountsMap, getCakeBreakdown } from '@/utils/save-inventory';
 import { matchesLocalizedSearch } from '@/utils/search-match';
+import { evaluateCatchStatus, evaluateUnlockStatus } from '@/utils/level-progression';
 import PassiveBadge from '@/components/PassiveBadge.vue';
 import PalAvatar from '@/components/PalAvatar.vue';
 import PalElementIcons from '@/components/PalElementIcons.vue';
@@ -43,7 +44,6 @@ const props = defineProps<{
   player: PlayerProgressSummary;
   guild?: GuildSummary;
   gameData: GameDataBundle;
-  techFilterEnabled: boolean;
   initialTargetSpeciesId?: string;
   initialPassives?: string[];
   initialSubTab?: 'breeding' | 'lookup';
@@ -274,11 +274,21 @@ onBeforeUnmount(() => {
 
 const targetSpeciesObj = computed(() => speciesMap.value.get(targetSpeciesId.value));
 
-const filteredSpeciesList = computed(() =>
-  props.gameData.species.filter(
-    (s) => !props.techFilterEnabled || (s.unlockTechLevel ?? 1) <= props.player.level + 8
-  )
+const targetCatchInfo = computed(() =>
+  targetSpeciesObj.value ? evaluateCatchStatus(targetSpeciesObj.value, props.player.level) : null
 );
+
+const targetSaddleStatus = computed(() =>
+  targetSpeciesObj.value?.saddleTechLevel
+    ? evaluateUnlockStatus(
+        targetSpeciesObj.value.saddleTechLevel,
+        props.player.level,
+        Boolean(targetSpeciesObj.value.saddleIsAncient)
+      )
+    : null
+);
+
+const filteredSpeciesList = computed(() => props.gameData.species);
 
 const ownedSpeciesCounts = computed(() => {
   const map: Record<string, number> = {};
@@ -788,7 +798,11 @@ const isPartialPassiveResult = computed(() =>
                 </div>
               </div>
               <span class="wb-muted tabular-nums" style="font-size: 11.5px;">
-                {{ isZh ? `共 ${BREEDING_PRESETS.length} 套 1.1 实机毕业方案 · 悬停看配招思路` : `${BREEDING_PRESETS.length} 1.1 builds · hover for details` }}
+                {{
+                  player.level < 55
+                    ? (isZh ? `共 ${BREEDING_PRESETS.length} 套后期毕业预设 · 当前 Lv.${player.level} 可直接下方自选任意目标` : `${BREEDING_PRESETS.length} late-game presets · pick any species below for Lv.${player.level}`)
+                    : (isZh ? `共 ${BREEDING_PRESETS.length} 套 1.1 实机毕业方案 · 悬停看配招思路` : `${BREEDING_PRESETS.length} 1.1 builds · hover for details`)
+                }}
               </span>
             </div>
 
@@ -912,6 +926,44 @@ const isPartialPassiveResult = computed(() =>
                   {{ isZh ? '已满 4/4 个词条上限' : '4/4 passive slots full' }}
                 </span>
               </div>
+            </div>
+          </div>
+
+          <!-- 1.1 实机目标野生等级与鞍具/伙伴装备科技解锁提醒（防止前期提前孵出却骑不了的坐骑） -->
+          <div
+            v-if="targetSpeciesObj && (targetSaddleStatus || targetCatchInfo)"
+            class="wb-level-strip"
+            style="margin-top: 10px;"
+          >
+            <div class="wb-level-strip-item">
+              <span
+                v-if="targetSaddleStatus"
+                class="wb-lv-pill tabular-nums"
+                :style="
+                  targetSaddleStatus.unlocked
+                    ? { color: '#6ee7b7', background: 'rgba(16,185,129,0.12)', borderColor: 'rgba(52,211,153,0.32)' }
+                    : { color: '#fcd34d', background: 'rgba(245,185,66,0.14)', borderColor: 'rgba(245,185,66,0.38)' }
+                "
+              >
+                {{
+                  targetSaddleStatus.unlocked
+                    ? (isZh ? `鞍具/装备 Lv.${targetSaddleStatus.requiredLevel} 已解锁` : `Gear Lv.${targetSaddleStatus.requiredLevel} Unlocked`)
+                    : (isZh ? `鞍具需 Lv.${targetSaddleStatus.requiredLevel}（差 ${targetSaddleStatus.diff} 级）` : `Gear Lv.${targetSaddleStatus.requiredLevel} (-${targetSaddleStatus.diff} Lv)`)
+                }}
+              </span>
+              <span v-if="targetSaddleStatus && !targetSaddleStatus.unlocked" style="font-size: 12px; color: #fde68a;">
+                {{
+                  isZh
+                    ? `当前参考等级 Lv.${player.level}，配出「${targetSpeciesObj.nameZh}」后暂无法解锁其骑乘鞍具或伙伴装备。`
+                    : `At Lv.${player.level}, ${targetSpeciesObj.nameEn}'s saddle/partner gear is not unlocked yet.`
+                }}
+              </span>
+              <span v-else-if="targetCatchInfo" class="wb-muted tabular-nums" style="font-size: 12px;">
+                {{ isZh ? targetCatchInfo.rangeTextZh : targetCatchInfo.rangeTextEn }}
+              </span>
+            </div>
+            <div v-if="targetSaddleStatus && !targetSaddleStatus.unlocked && targetCatchInfo" class="wb-muted tabular-nums" style="font-size: 11.5px;">
+              {{ isZh ? targetCatchInfo.compactLvZh : targetCatchInfo.compactLvEn }}
             </div>
           </div>
 

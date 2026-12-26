@@ -23,6 +23,7 @@ import {
   type ScarceBottleneckGuide,
 } from '@/data/resource-guide';
 import { formatSpeciesDisplayName } from '@/utils/display-names';
+import { evaluateUnlockStatus } from '@/utils/level-progression';
 import PalAvatar from '@/components/PalAvatar.vue';
 import PalElementIcons from '@/components/PalElementIcons.vue';
 import PassiveBadge from '@/components/PassiveBadge.vue';
@@ -45,6 +46,9 @@ const emit = defineEmits<{
 }>();
 
 const isZh = computed(() => props.lang === 'zh');
+const playerLevel = computed(
+  () => props.player?.level ?? props.save.players[0]?.level ?? props.save.worldMeta.hostPlayerLevel ?? 1
+);
 const passiveMap = computed(() => new Map(props.gameData.passives.map((p) => [p.id, p])));
 const inventoryIndex = computed(() => buildInventoryCountsMap(props.save, props.player, props.guild));
 
@@ -222,14 +226,18 @@ function handleScarceJump(item: ScarceBottleneckGuide) {
                 <n-tag
                   size="tiny"
                   :bordered="false"
-                  :type="getBuiltCount(st) > 0 ? 'success' : 'default'"
+                  :type="getBuiltCount(st) > 0 ? 'success' : evaluateUnlockStatus(st.unlockLevel, playerLevel, st.isAncient).unlocked ? 'warning' : 'default'"
                   style="flex-shrink: 0;"
                 >
                   <template v-if="getBuiltCount(st) > 0" #icon><CheckCircle2 :size="11" /></template>
                   {{
                     getBuiltCount(st) > 0
                       ? (isZh ? `已建 ${getBuiltCount(st)}` : `Built ×${getBuiltCount(st)}`)
-                      : (isZh ? '待建' : 'Unbuilt')
+                      : evaluateUnlockStatus(st.unlockLevel, playerLevel, st.isAncient).unlocked
+                        ? (isZh ? '已解锁可建' : 'Ready to Build')
+                        : (isZh
+                            ? `差 ${evaluateUnlockStatus(st.unlockLevel, playerLevel, st.isAncient).diff} 级解锁`
+                            : `Locked (-${evaluateUnlockStatus(st.unlockLevel, playerLevel, st.isAncient).diff} Lv)`)
                   }}
                 </n-tag>
               </div>
@@ -349,11 +357,23 @@ function handleScarceJump(item: ScarceBottleneckGuide) {
           </div>
         </div>
         <div style="display: flex; gap: 6px; flex-wrap: wrap;">
-          <n-tag size="small" :bordered="false" :type="hasDisassemblyConveyor ? 'success' : 'warning'">
-            {{ hasDisassemblyConveyor ? (isZh ? '✓ 已建帕鲁解体传送带 (Lv.56)' : '✓ Disassembly Conveyor Built') : (isZh ? '○ 建议建：帕鲁解体传送带 (Lv.56)' : '○ Build: Disassembly Conveyor (Lv.56)') }}
+          <n-tag size="small" :bordered="false" :type="hasDisassemblyConveyor ? 'success' : playerLevel >= 56 ? 'warning' : 'default'">
+            {{
+              hasDisassemblyConveyor
+                ? (isZh ? '✓ 已建帕鲁解体传送带 (Lv.56)' : '✓ Disassembly Conveyor Built')
+                : playerLevel >= 56
+                  ? (isZh ? '○ 已解锁 · 建议建解体传送带 (Lv.56)' : '○ Unlocked · Build Conveyor (Lv.56)')
+                  : (isZh ? `○ 解体传送带需 Lv.56（差 ${56 - playerLevel} 级）` : `○ Conveyor at Lv.56 (-${56 - playerLevel} Lv)`)
+            }}
           </n-tag>
-          <n-tag size="small" :bordered="false" :type="hasAncientHatchery ? 'success' : 'default'">
-            {{ hasAncientHatchery ? (isZh ? '✓ 已建古代文明配种器 (Lv.76)' : '✓ Ancient Hatchery Built') : (isZh ? '○ 终局：古代文明配种器 (Lv.76)' : '○ Endgame: Ancient Hatchery (Lv.76)') }}
+          <n-tag size="small" :bordered="false" :type="hasAncientHatchery ? 'success' : playerLevel >= 76 ? 'info' : 'default'">
+            {{
+              hasAncientHatchery
+                ? (isZh ? '✓ 已建古代文明配种器 (Lv.76)' : '✓ Ancient Hatchery Built')
+                : playerLevel >= 76
+                  ? (isZh ? '○ 已解锁 · 古代文明配种器 (Lv.76)' : '○ Unlocked · Ancient Hatchery (Lv.76)')
+                  : (isZh ? `○ 古代配种器需 Lv.76（差 ${76 - playerLevel} 级）` : `○ Ancient Hatchery Lv.76 (-${76 - playerLevel} Lv)`)
+            }}
           </n-tag>
         </div>
       </div>

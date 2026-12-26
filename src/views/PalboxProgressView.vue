@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, h, nextTick, ref, watch } from 'vue';
-import { NButton, NCollapse, NCollapseItem, NEmpty, NInput, NPagination, NRadioButton, NRadioGroup, NSelect, NTag, NSpace } from 'naive-ui';
+import { NButton, NCollapse, NCollapseItem, NEmpty, NInput, NPagination, NRadioButton, NRadioGroup, NSelect, NSwitch, NTag, NSpace } from 'naive-ui';
 import { ArrowUpDown, BookOpen, Compass, GitFork, Image as ImageIcon, RotateCcw, Search, Sparkles } from 'lucide-vue-next';
 import type { GameDataBundle, PalElementType, SchematicDef, WorkSuitabilityType } from '@/contracts/game-data';
 import type { GuildSummary, ParsedPalInstance, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
@@ -9,6 +9,7 @@ import { parseZukanSortKey } from '@/utils/breeding-lookup';
 import { matchesLocalizedSearch } from '@/utils/search-match';
 import { formatSpeciesDisplayName } from '@/utils/display-names';
 import { ELEMENT_META, WORK_META } from '@/utils/work-icons';
+import { evaluateUnlockStatus } from '@/utils/level-progression';
 import { useToast } from '@/utils/toast';
 import PassiveBadge from '@/components/PassiveBadge.vue';
 import PalAvatar from '@/components/PalAvatar.vue';
@@ -21,7 +22,6 @@ const props = defineProps<{
   gameData: GameDataBundle;
   highlightedPalId?: string;
   initialSubTab?: 'palbox' | 'schematics';
-  techFilterEnabled?: boolean;
   lang: 'zh' | 'en';
 }>();
 
@@ -76,7 +76,8 @@ const schematicFilter = ref<'all' | 'missing' | 'owned'>('all');
 const schematicRarity = ref<'all' | 'legendary' | 'epic'>('all');
 const schematicSlot = ref<'all' | 'weapon' | 'armor' | 'helm' | 'shield' | 'accessory' | 'other'>('all');
 const schematicSourceGroup = ref<'all' | 'oilrig' | 'worldtree' | 'boss' | 'chest'>('all');
-const schematicSortBy = ref<'missing_first' | 'rarity_desc' | 'stat_desc' | 'tech_desc' | 'name_asc'>('missing_first');
+const schematicUsableOnly = ref(false);
+const schematicSortBy = ref<'missing_first' | 'level_fit' | 'rarity_desc' | 'stat_desc' | 'tech_desc' | 'name_asc'>('missing_first');
 
 const elementOptions = computed(() =>
   (Object.entries(ELEMENT_META) as Array<[PalElementType, (typeof ELEMENT_META)[PalElementType]]>).map(([k, m]) => ({
@@ -296,8 +297,9 @@ function matchesSchematicSourceGroup(sc: SchematicDef, grp: typeof schematicSour
 
 const filteredSchematics = computed(() => {
   const kw = schematicKeyword.value.trim();
+  const pLv = props.player.level;
   const rows = props.gameData.schematics.filter((sc) => {
-    if (props.techFilterEnabled && sc.unlockTechLevel && sc.unlockTechLevel > props.player.level + 5) return false;
+    if (schematicUsableOnly.value && sc.unlockTechLevel && sc.unlockTechLevel > pLv) return false;
     const owned = ownedSchematicSet.value.has(sc.itemId);
     if (schematicFilter.value === 'missing' && owned) return false;
     if (schematicFilter.value === 'owned' && !owned) return false;
@@ -322,6 +324,12 @@ const filteredSchematics = computed(() => {
     const rarityScore = (r: string) => (r === 'legendary' ? 2 : r === 'epic' ? 1 : 0);
     const statScore = (sc: SchematicDef) => Math.max(sc.physicalAtk ?? 0, sc.physicalDef ?? 0);
 
+    if (schematicSortBy.value === 'level_fit') {
+      const aUnlocked = (a.unlockTechLevel ?? 1) <= pLv ? 0 : 1;
+      const bUnlocked = (b.unlockTechLevel ?? 1) <= pLv ? 0 : 1;
+      if (aUnlocked !== bUnlocked) return aUnlocked - bUnlocked;
+      return (b.unlockTechLevel ?? 0) - (a.unlockTechLevel ?? 0) || ownedA - ownedB || rarityScore(b.rarity) - rarityScore(a.rarity);
+    }
     if (schematicSortBy.value === 'rarity_desc') {
       return rarityScore(b.rarity) - rarityScore(a.rarity) || ownedA - ownedB || statScore(b) - statScore(a);
     }
@@ -343,7 +351,7 @@ const displayedSchematics = computed(() => {
   return filteredSchematics.value.slice(start, start + schematicPageSize);
 });
 
-watch([schematicKeyword, schematicFilter, schematicRarity, schematicSlot, schematicSourceGroup, schematicSortBy], () => {
+watch([schematicKeyword, schematicFilter, schematicRarity, schematicSlot, schematicSourceGroup, schematicUsableOnly, schematicSortBy], () => {
   schematicPage.value = 1;
 });
 
@@ -746,12 +754,14 @@ const condensationSummary = computed(() => {
               style="width: 162px;"
               :options="isZh ? [
                 { label: '未获得优先', value: 'missing_first' },
+                { label: '当前等级可用优先', value: 'level_fit' },
                 { label: '传奇品质优先', value: 'rarity_desc' },
                 { label: '攻防数值从高到低', value: 'stat_desc' },
                 { label: '科技等级从高到低', value: 'tech_desc' },
                 { label: '按图纸名称排序', value: 'name_asc' },
               ] : [
                 { label: 'Missing First', value: 'missing_first' },
+                { label: 'Usable at Lv First', value: 'level_fit' },
                 { label: 'Legendary First', value: 'rarity_desc' },
                 { label: 'ATK/DEF Desc', value: 'stat_desc' },
                 { label: 'Tech Level Desc', value: 'tech_desc' },
@@ -815,6 +825,15 @@ const condensationSummary = computed(() => {
               { label: 'Chests / Dungeons', value: 'chest' },
             ]"
           />
+          <label
+            style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer; user-select: none; white-space: nowrap;"
+            @click="schematicUsableOnly = !schematicUsableOnly"
+          >
+            <n-switch :value="schematicUsableOnly" size="small" @update:value="(v) => (schematicUsableOnly = v)" @click.stop />
+            <span class="wb-muted tabular-nums" style="font-size: 12px;" :style="schematicUsableOnly ? 'color: #5eead4;' : ''">
+              {{ isZh ? `仅 Lv.${player.level} 可用` : `Usable ≤Lv.${player.level}` }}
+            </span>
+          </label>
         </div>
       </div>
 
@@ -889,7 +908,21 @@ const condensationSummary = computed(() => {
                 {{ sc.rarity === 'legendary' ? (isZh ? '传奇' : 'Legendary') : (isZh ? '史诗' : 'Epic') }}
               </span>
               <span>· {{ slotLabel(sc.slotType) }}</span>
-              <span v-if="sc.unlockTechLevel">· Lv.{{ sc.unlockTechLevel }}</span>
+              <span
+                v-if="sc.unlockTechLevel"
+                :style="{
+                  color: evaluateUnlockStatus(sc.unlockTechLevel, player.level).unlocked ? '#6ee7b7' : '#fcd34d',
+                  fontWeight: 600,
+                }"
+              >
+                · {{
+                  evaluateUnlockStatus(sc.unlockTechLevel, player.level).unlocked
+                    ? `Lv.${sc.unlockTechLevel} ✓`
+                    : (isZh
+                        ? `Lv.${sc.unlockTechLevel} (差${evaluateUnlockStatus(sc.unlockTechLevel, player.level).diff}级)`
+                        : `Lv.${sc.unlockTechLevel} (-${evaluateUnlockStatus(sc.unlockTechLevel, player.level).diff})`)
+                }}
+              </span>
               <span v-if="sc.physicalAtk" style="color: #fca5a5;">· ATK {{ sc.physicalAtk }}</span>
               <span v-else-if="sc.physicalDef" style="color: #93c5fd;">· DEF {{ sc.physicalDef }}</span>
             </div>

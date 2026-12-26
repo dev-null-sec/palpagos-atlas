@@ -3,6 +3,15 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { NButton, NTag } from 'naive-ui';
 import { Compass, MapPin, Minus, Moon, Plus, RotateCcw, Sparkles, Sun, Sunrise } from 'lucide-vue-next';
 import { HABITAT_REGION_EN, HABITAT_SPECIAL_NOTE_EN } from '@/i18n/engine-en';
+import { evaluateCombatLevelTier, formatLvSpan } from '@/utils/level-progression';
+
+export interface SpeciesRegionLevel {
+  regionZh: string;
+  regionEn: string;
+  minLv: number;
+  maxLv: number;
+  kind: string;
+}
 
 export interface SpeciesHabitatRecord {
   dayWorld?: Array<[number, number, number]>;
@@ -12,6 +21,7 @@ export interface SpeciesHabitatRecord {
   bossWorld?: Array<[number, number, number, number, number]>;
   bossTree?: Array<[number, number, number, number, number]>;
   regions: string[];
+  regionLevels?: SpeciesRegionLevel[];
   specialNote?: string;
 }
 
@@ -29,6 +39,7 @@ const props = defineProps<{
   habitat: SpeciesHabitatRecord | null;
   loading?: boolean;
   hasFieldBoss?: boolean;
+  playerLevel?: number;
   lang?: 'zh' | 'en';
 }>();
 
@@ -540,18 +551,38 @@ onMounted(() => {
         </div>
       </div>
 
-      <!-- 底部主要栖息区域摘要 + 跳转全岛地图 -->
+      <!-- 底部主要栖息区域摘要（含 1.1 实机分区野生等级） + 跳转全岛地图 -->
       <div class="wb-habitat-foot">
         <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
           <span class="wb-muted" style="font-size: 11.5px;">{{ isZh ? '主要出没：' : 'Regions:' }}</span>
-          <span
-            v-for="reg in habitat?.regions ?? []"
-            :key="reg"
-            class="wb-hab-region-tag"
-          >
-            {{ isZh ? reg : (HABITAT_REGION_EN[reg] ?? reg) }}
-          </span>
-          <span v-if="!(habitat?.regions?.length)" class="wb-muted" style="font-size: 11.5px;">
+          <template v-if="habitat?.regionLevels && habitat.regionLevels.length > 0">
+            <span
+              v-for="rl in habitat.regionLevels"
+              :key="`${rl.regionZh}-${rl.minLv}-${rl.maxLv}-${rl.kind}`"
+              class="wb-hab-region-tag tabular-nums"
+              :style="
+                playerLevel
+                  ? {
+                      borderColor: evaluateCombatLevelTier(playerLevel, rl.minLv).border,
+                      color: evaluateCombatLevelTier(playerLevel, rl.minLv).color,
+                      background: evaluateCombatLevelTier(playerLevel, rl.minLv).bg,
+                    }
+                  : undefined
+              "
+            >
+              {{ isZh ? rl.regionZh : rl.regionEn }} · {{ formatLvSpan(rl.minLv, rl.maxLv) }}
+            </span>
+          </template>
+          <template v-else-if="habitat?.regions?.length">
+            <span
+              v-for="reg in habitat.regions"
+              :key="reg"
+              class="wb-hab-region-tag"
+            >
+              {{ isZh ? reg : (HABITAT_REGION_EN[reg] ?? reg) }}
+            </span>
+          </template>
+          <span v-else class="wb-muted" style="font-size: 11.5px;">
             {{ activeLayer === 'tree' ? (isZh ? '世界树区域' : 'World Tree') : (isZh ? '帕洛斯主岛' : 'Palpagos Islands') }}
           </span>
         </div>

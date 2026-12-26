@@ -36,6 +36,7 @@ import {
 import { buildSpeciesLookup } from '@/workers/base-audit.core';
 import { formatPalContainerLabel, stripUeRichText } from '@/utils/display-names';
 import { getWorkIcon, getWorkLabel } from '@/utils/work-icons';
+import { evaluateCatchStatus, evaluateUnlockStatus } from '@/utils/level-progression';
 import PalAvatar from '@/components/PalAvatar.vue';
 import PalElementIcons from '@/components/PalElementIcons.vue';
 import PassiveBadge from '@/components/PassiveBadge.vue';
@@ -46,6 +47,7 @@ const props = defineProps<{
   speciesId: string | null;
   save: ParsedSaveContract;
   gameData: GameDataBundle;
+  playerLevel?: number;
   lang: 'zh' | 'en';
   canStepBack?: boolean;
   backLabel?: string;
@@ -127,6 +129,24 @@ const hasFieldBoss = computed(() => {
     (m) => m.type === 'field_boss' && m.speciesId?.toLowerCase() === low
   );
 });
+
+const effectiveLevel = computed(
+  () => props.playerLevel ?? props.save.players[0]?.level ?? props.save.worldMeta.hostPlayerLevel ?? 1
+);
+
+const catchStatus = computed(() =>
+  species.value ? evaluateCatchStatus(species.value, effectiveLevel.value) : null
+);
+
+const saddleUnlockStatus = computed(() =>
+  species.value?.saddleTechLevel
+    ? evaluateUnlockStatus(
+        species.value.saddleTechLevel,
+        effectiveLevel.value,
+        Boolean(species.value.saddleIsAncient)
+      )
+    : null
+);
 
 const workEntries = computed(() => {
   const sp = species.value;
@@ -289,6 +309,49 @@ function formatLoc(pal: ParsedPalInstance): string {
         </div>
       </div>
 
+      <!-- 1.5 1.1 实机野生等级、捕获难度、推荐帕鲁球与鞍具科技解锁 -->
+      <div
+        v-if="catchStatus"
+        class="wb-level-strip"
+      >
+        <div class="wb-level-strip-item">
+          <span
+            class="wb-lv-pill tabular-nums"
+            :style="{ color: catchStatus.color, background: catchStatus.bg, borderColor: catchStatus.border }"
+          >
+            {{ isZh ? catchStatus.badgeZh : catchStatus.badgeEn }}
+          </span>
+          <span class="tabular-nums" style="font-size: 12px; color: #e2e8f0;">
+            {{ isZh ? catchStatus.rangeTextZh : catchStatus.rangeTextEn }}
+          </span>
+        </div>
+        <div class="wb-level-strip-meta">
+          <span
+            v-if="catchStatus.recommendedSphere"
+            class="wb-sphere-chip tabular-nums"
+            :title="
+              isZh
+                ? `推荐至少携带 ${catchStatus.recommendedSphere.nameZh}（科技 Lv.${catchStatus.recommendedSphere.unlockLevel} 解锁）`
+                : `Recommended: ${catchStatus.recommendedSphere.nameEn} (Tech Lv.${catchStatus.recommendedSphere.unlockLevel})`
+            "
+          >
+            <img :src="catchStatus.recommendedSphere.iconPath" alt="" style="width: 15px; height: 15px; object-fit: contain;" />
+            <span>{{ isZh ? catchStatus.recommendedSphere.nameZh : catchStatus.recommendedSphere.nameEn }}</span>
+          </span>
+          <span
+            v-if="saddleUnlockStatus"
+            class="wb-lv-pill tabular-nums"
+            :style="
+              saddleUnlockStatus.unlocked
+                ? { color: '#6ee7b7', background: 'rgba(16,185,129,0.12)', borderColor: 'rgba(52,211,153,0.32)' }
+                : { color: '#fcd34d', background: 'rgba(245,185,66,0.12)', borderColor: 'rgba(245,185,66,0.34)' }
+            "
+          >
+            {{ isZh ? `鞍具/装备 · ${saddleUnlockStatus.labelZh}` : `Gear · ${saddleUnlockStatus.labelEn}` }}
+          </span>
+        </div>
+      </div>
+
       <!-- 2. 伙伴技能 -->
       <div
         v-if="species.partnerSkillNameZh || species.partnerSkillDescZh"
@@ -404,6 +467,7 @@ function formatLoc(pal: ParsedPalInstance): string {
         :habitat="habitatRecord"
         :loading="habitatLoading"
         :has-field-boss="hasFieldBoss"
+        :player-level="effectiveLevel"
         :lang="lang"
         @locate-boss="emit('locate-boss', species.id)"
         @breed-lookup="emit('breed-lookup', species.id)"

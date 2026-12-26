@@ -1019,6 +1019,79 @@ export function localizeEndgameVerdictEn(
 }
 
 export function getEnglishVersionManifest(appVersion: string, base: VersionManifest): VersionManifest {
+  if (base.version === '1.1.0') {
+    return {
+      ...base,
+      title: 'Lv.1–80 Level-Aware Progression Overhaul & Full 1.1 Pak Level Calibration',
+      highlights: [
+        '100% Real Palworld 1.1 Pak Level Data: Unpacked exact wild spawn level ranges and per-region habitat levels across all 290 species (cleanly isolating Lv.80 World Tree aura pools), all 29 Predator Boss levels (Lv.25–55), 124 Pal Saddle/Partner Gear tech unlock levels, all 10 Pal Sphere tiers, and all 15 Base Buff Building unlock levels.',
+        'Level-Aware Overview, Codex & World Map: Added an Overview Lv.X Action Co-Pilot (stage brief, highest unlocked Pal Sphere, on-level Towers/Alphas/Predators/Bounties, and easiest 12-capture EXP picks) plus clickable 8-Tower cards with Normal/Hard levels; added Catchable-at-Lv and 6 level-band filters, wild-level sorting, recommended spheres, saddle unlock badges, and per-region habitat levels in Codex; added On-Level map filtering, zoom-in Lv badges, and target-vs-player popups on the World Map.',
+        'Smart Boss Prep, Base/Schematic Unlocks, Breeding Saddle Alerts & Level Slider: Boss Readiness now auto-selects your next uncleared Tower or World Tree milestone instead of dropping early players onto Lv.120 Supreme Astralym; Base Buff structures and Resource Quarries distinguish unlocked vs. locked facilities; Schematics add Usable-at-Lv filtering and sorting; Breeding Lab warns when a target Pal\'s saddle is not unlocked yet; click the top-bar level pill anytime to simulate Lv.1–80 without editing your save.',
+      ],
+      history: [
+        {
+          version: '1.1.0',
+          date: base.releasedAt || '2026-12-27',
+          title: 'Lv.1–80 Level-Aware Progression Overhaul & Full 1.1 Pak Level Calibration',
+          summary: 'Unpacked real 1.1 wild/per-region levels for 290 species, 29 Predator Boss levels, 124 Saddle/Gear unlocks, and 15 Base Buff unlocks; added Overview Lv.X Action Co-Pilot, Codex Catchable-at-Lv/band filters & habitat region levels, Map On-Level filter & Lv badges, auto-targeted Boss Readiness, locked/unlocked Base & Schematic splits, Breeding saddle warnings, and a read-only Lv.1–80 preview slider.',
+        },
+        {
+          version: '1.0.8',
+          date: '2026-12-25',
+          title: 'Full-Stack Bug Sweep, Engine Accuracy Fixes & Desktop/Mobile UX Polish',
+          summary: 'Fixed 3–4 gen gender-flip breeding pruning, same-species count scoring, farm watering/gathering audits, high-tier mining scaling, endgame alt-species & awakening checks, solo Global Palbox isolation, and Rust/WASM GVAS parsing + updater/tray hardening; resolved 11 broken switch labels, stuck HD tile toast, Atlas-to-Base jump targeting, EN CJK leaks, 390px horizontal overflow, and overflowing Codex modals.',
+        },
+        {
+          version: '1.0.7',
+          date: '2026-12-24',
+          title: 'In-App Save Folder Config (Solo / PalServer Live Sync) & Modern Windows Picker',
+          summary: 'Added an in-app Local Save Folder & Live Sync dialog (manual path input with instant diagnostics, native Win32 Explorer folder picker with address bar, and one-click Solo/PalServer candidate switching); opens straight into the web setup guide instead of blocking console dialogs when 0 worlds are found; auto-syncs browser tabs on tray folder switches and masks usernames/SteamIDs.',
+        },
+        {
+          version: '1.0.6',
+          date: '2026-12-24',
+          title: 'Windows System Tray, Embedded Updater & Smoother Re-Launch',
+          summary: 'Added a zero-dependency Win32 system tray icon (left-click opens workbench; right-click switches save folder live, opens app folder, or exits cleanly; auto-hides standalone console windows); embedded update-workbench.ps1 inside the executable and fixed misleading missing-script notices; moved port-in-use detection ahead of folder picking and polished duplicate --dir launches.',
+        },
+        {
+          version: '1.0.5',
+          date: '2026-12-24',
+          title: 'Dedicated Server (PalServer) Auto-Detect, Folder Picker & Forgiving --dir CLI',
+          summary: 'Added Steam PalServer auto-discovery via libraryfolders.vdf and adjacent folders (preferring roots with Level.sav, depth 5 scan), topmost Windows folder picker + console drag-in remembered in save-root.txt, forgiving --dir CLI routing (auto-opens browser without serve/--open, full-width dash & Level.sav normalization), and zero-world polling guard.',
+        },
+        {
+          version: '1.0.4',
+          date: '2026-12-23',
+          title: '1.1 Pak-Verified Boss HP/Co-op Scaling, Dual-Track Supreme Audits & Meta Team Overhaul',
+          summary: 'Calibrated all Hard Tower, Raid, and Supreme boss solo HP, DR, ATK, and co-op HP scaling from 1.1 .pak files; upgraded Supreme Panthalus and Astralym audits to 15-Pal Arena Palbox + 5-Pal Survival dual-track checks; expanded to 10 teams (Frostallion multi-hit, Awakened Hartalis, Dual Astralym Steadfast, Supreme Survival) and T0 giant-boss fruits (Apocalypse, Sand Twister, Circle Vine); fixed Stage 6 order and bridge version checks on UI-only hot updates.',
+        },
+        {
+          version: '1.0.3',
+          date: '2026-12-22',
+          title: 'True Incremental One-Click Updates, Job-Safe Hot-Restart & Modal Scroll Fix',
+          summary: 'Fixed Update Now buttons accidentally forcing full-zip downloads instead of incremental patches; hardened Windows updater spawning with Job Object breakaway + explicit bridge version check; pinned Changelog modal header/progress/footer with internal body scrolling so buttons never clip.',
+        },
+        {
+          version: '1.0.2',
+          date: '2026-12-22',
+          title: '1.1 Zoe Quest & Typeless Astralym, World Tree Base Pinning & Deep-Link Fixes',
+          summary: 'Fixed Zoe 1.1 quest completion, typeless Astralym display/auditing, World Tree base camp coordinate mapping & jump-to-map, Fishing Pond/Medicine Rack/Accumulator work types, unfinished blueprint & wooden/pickup filtering, Global Palbox dedup in boss audits, Item Quick Preview buff labels, deep-link reloads, poster base totals, and CNB mirror prune protection.',
+        },
+        {
+          version: '1.0.1',
+          date: '2026-12-22',
+          title: '1.1 Data Calibration, Co-op Isolation & Updater Hardening',
+          summary: 'Calibrated 1.1 skill cooldowns/categories, Blightstar Dragon food amount, and item descriptions; added all 9 Raid Boss Slab Fragments with sprites; fixed co-op player/guild scoping and Oodle/GVAS parser bounds; hardened local bridge session tokens, manual update check refresh, SHA-256 verification, and rollback.',
+        },
+        {
+          version: '1.0.0',
+          date: '2026-12-21',
+          title: 'Launch Release: Full 1.1 Support, Boss Readiness & Bilingual UI',
+          summary: 'Shipped Ranch Overview, box-based Breeding Lab, 6 meta teams & 14 boss checks, Base Production & 24h telemetry, Palpagos/World Tree dual maps (with Predator & Bounty layers), 6-stage & Resource/Butcher guides, Palbox & 280 schematics, 290-species + 1,100+ items/recipes Codex, Landscape/Portrait HD Profile Posters & Single-Pal Build Cards, ZH/EN switching, and CNB mirror updates.',
+        },
+      ],
+    };
+  }
   if (base.version === '1.0.8') {
     return {
       ...base,

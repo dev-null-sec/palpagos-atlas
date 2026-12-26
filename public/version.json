@@ -1,21 +1,27 @@
 {
-  "version": "1.0.8",
-  "tag": "v1.0.8",
-  "releasedAt": "2026-12-25",
+  "version": "1.1.0",
+  "tag": "v1.1.0",
+  "releasedAt": "2026-12-27",
   "minCliVersion": "1.0.8",
-  "title": "全站稳定性扫除、配种/据点/备战引擎精度修复与桌面/移动端体验全面打磨",
+  "title": "全流程等级联动大升级：1.1 实机野生/捕食者/鞍具等级全量解包与全视图适级决策",
   "highlights": [
-    "核心算法与存档解析深度修复：修复多代配种在 3~4 代下同性别翻盘 4/4 最优解丢失、同种自交单只误标双亲齐全、农田缺浇水/采集不扣分、高阶采矿被旧上限截断、满配替补物种输给低练主推及未觉醒/0-IV 主 C 误判达标；修复单人存档混入跨世界全局箱帕鲁时的误隔离问题；加固 GVAS 解析器、WorldOption/全局箱解码与本机服务热更新/托盘稳定性。",
-    "全站交互与视觉体验扫除：修复全站 11 处点击开关文字无反应、地图高清瓦片提示常驻不消、点击据点地图跳转未精准定位到目标据点、暂停/恢复实时跟进与全服视角公会串台、未知/Mod 帕鲁与物品快查点击无反应、护盾图纸筛选缺失与一图流导出海报错位；消除英文模式全部设施/健康提醒/陷阱技/人名中文残留。",
-    "响应式布局与移动端打磨：修复 390px 移动端配种页横向溢出、图鉴详情弹窗撑破屏幕、顶栏按钮在 681~960px 区间裁切与英文宽屏顶栏玩家等级截断、更多工具菜单遮挡弹窗及小屏触控区偏小等问题，并补全键盘聚焦与无障碍支持。"
+    "Palworld 1.1 实机 .pak 等级数据全量解包：精准提取全部 290 种帕鲁的真实野生等级区间、分区野生等级（含孤岛/禁猎/地下城/世界树分级并隔离 Lv.80 世界树光环池）、全部 29 处捕食者实机等级（Lv.25–55）、124 种帕鲁鞍具/伙伴装备真实解锁等级、10 档帕鲁球与 15 座据点增益设施科技解锁等级，彻底取代估算值。",
+    "牧场总览、全图鉴与收集地图深度等级联动：总览新增「Lv.X 当前等级作战建议」面板（阶段目标、当前主力球、可推高塔/头目/捕食者/通缉犯与最省力 12 捕冲级推荐）及可点击体检的 8 塔等级卡片；全图鉴新增「Lv.X 可抓」与 6 档野生等级筛选、野生等级排序、推荐球与鞍具解锁提示及栖息图分区等级；大地图新增「适级 ≤Lv.X+5」筛选、放大标点等级徽章、捕食者实机等级与弹窗适级对比。",
+    "备战、据点、图纸、配种与全局等级试算全线打通：备战页不再默认把中前期玩家丢去 Lv.120【霸】枯星龙，改为按当前等级与破塔记录自动定位下一座未破高塔或世界树目标并展示全部 14 位 Boss 适级状态；据点增益与资源矿场自动区分已解锁可建与差 N 级未解锁；设计图新增「仅 Lv.X 可用」与适级排序；配种计算器新增鞍具未解锁提前预警；顶栏点击玩家等级可滑块试算 Lv.1–80 任意阶段（不改存档）。"
   ],
-  "githubReleaseUrl": "https://github.com/dev-null-sec/palpagos-atlas/releases/tag/v1.0.8",
-  "cnbReleaseUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/releases/tag/v1.0.8",
-  "githubZipUrl": "https://github.com/dev-null-sec/palpagos-atlas/releases/download/v1.0.8/palpagos-atlas-v1.0.8-windows-x64.zip",
-  "cnbZipUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/releases/download/v1.0.8/palpagos-atlas-v1.0.8-windows-x64.zip",
+  "githubReleaseUrl": "https://github.com/dev-null-sec/palpagos-atlas/releases/tag/v1.1.0",
+  "cnbReleaseUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/releases/tag/v1.1.0",
+  "githubZipUrl": "https://github.com/dev-null-sec/palpagos-atlas/releases/download/v1.1.0/palpagos-atlas-v1.1.0-windows-x64.zip",
+  "cnbZipUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/releases/download/v1.1.0/palpagos-atlas-v1.1.0-windows-x64.zip",
   "cnbUpdateManifestUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/git/raw/update-feed/latest/update-manifest.json",
   "githubUpdateManifestUrl": "https://raw.githubusercontent.com/dev-null-sec/palpagos-atlas/update-feed/latest/update-manifest.json",
   "history": [
+    {
+      "version": "1.1.0",
+      "date": "2026-12-27",
+      "title": "全流程等级联动大升级：1.1 实机野生/捕食者/鞍具等级全量解包与全视图适级决策",
+      "summary": "从 Palworld 1.1 .pak 全量解包 290 种帕鲁野生/分区等级、29 处捕食者等级、124 种鞍具与 15 座增益建筑真实解锁等级；上线总览「Lv.X 作战建议」面板与 8 塔等级体检跳转、图鉴「Lv.X 可抓」/分段筛选/野生等级排序/推荐球与栖息图分区等级、大地图适级筛选与标点等级、备战页按等级自动定位目标、据点/矿场/图纸解锁分层、配种鞍具提前预警以及顶栏 Lv.1–80 参考等级滑块试算。"
+    },
     {
       "version": "1.0.8",
       "date": "2026-12-25",

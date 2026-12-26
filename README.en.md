@@ -11,7 +11,7 @@ Open your local world save folder (with live auto-refresh on Windows) to plan br
 
 <p>
   <a href="https://github.com/dev-null-sec/palpagos-atlas/releases/latest">
-    <img src="https://img.shields.io/badge/Release-v1.0.8-C9A45C?style=flat-square" alt="Release v1.0.8" />
+    <img src="https://img.shields.io/badge/Release-v1.1.0-C9A45C?style=flat-square" alt="Release v1.1.0" />
   </a>
   <img src="https://img.shields.io/badge/Platforms-Win%20%C2%B7%20Mac%20%C2%B7%20Linux-0EA5E9?style=flat-square" alt="Platforms" />
   <img src="https://img.shields.io/badge/Palworld-1.0%20%2F%201.1-2DD4BF?style=flat-square" alt="Palworld 1.0 / 1.1" />
@@ -55,6 +55,8 @@ Open your local world save folder (with live auto-refresh on Windows) to plan br
 
 ## Features
 
+- **Lv.1–80 Level-Aware Progression & 1.1 Pak Data**
+  Uses real Palworld 1.1 `.pak` tables for wild/per-region levels across all 290 species, 29 Predator Boss levels, 124 Saddle/Gear unlocks, and 15 Base Buff unlocks; Overview recommends on-level Towers, Alphas, Predators, and 12-capture EXP targets, Codex/Map/Schematics/Base/Breeding/Boss Audits all scale with your current level, and the top bar lets you preview any level from Lv.1 to Lv.80 without touching your save.
 - **Owned-Inventory Breeding Planner**
   Reads your current world Palbox, Global Pal Storage, and real Cake stock across bases to plan 1–4 generation chains with exact box page/slot locations, paired with 32 common 1.1 build presets, forward/reverse formula lookup, chain transfer, and Surgery Table passive-implant hints.
 - **Interactive Palpagos & World Tree Maps**

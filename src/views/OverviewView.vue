@@ -1,16 +1,28 @@
 <script setup lang="ts">
-import { computed } from 'vue';
-import { NAlert, NTag, NTooltip } from 'naive-ui';
+import { computed, ref } from 'vue';
+import { NAlert, NButton, NSwitch, NTag, NTooltip } from 'naive-ui';
 import {
   ArrowUpRight,
   CheckCircle2,
   Circle,
+  Compass,
+  Sparkles,
+  Swords,
+  Target,
 } from 'lucide-vue-next';
 import type { GameDataBundle } from '@/contracts/game-data';
 import type { GuildSummary, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
+import type { EndgameDifficultyKey } from '@/data/endgame-bosses';
 import { inspectSaveModStats } from '@/services/save-scoping';
 import { formatPlayerNickname } from '@/utils/display-names';
 import { localizeSaveHealthAlertEn } from '@/i18n/engine-en';
+import {
+  evaluateCatchStatus,
+  evaluateCombatLevelTier,
+  getLevelStageBrief,
+  isTowerDefeatedByAliases,
+  TOWER_QUEST_LEVEL_MAP,
+} from '@/utils/level-progression';
 import PalAvatar from '@/components/PalAvatar.vue';
 import PalElementIcons from '@/components/PalElementIcons.vue';
 
@@ -33,7 +45,6 @@ const props = defineProps<{
   player: PlayerProgressSummary;
   guild?: GuildSummary;
   gameData: GameDataBundle;
-  techFilterEnabled: boolean;
   lang: 'zh' | 'en';
 }>();
 
@@ -41,9 +52,13 @@ const emit = defineEmits<{
   (e: 'navigate', tab: WorkbenchTab): void;
   (e: 'export-poster'): void;
   (e: 'open-codex', speciesId: string): void;
+  (e: 'open-boss-audit', payload: { bossId: string; tierKey?: EndgameDifficultyKey }): void;
+  (e: 'locate-marker', guid: string): void;
+  (e: 'open-codex-catchable'): void;
 }>();
 
 const isZh = computed(() => props.lang === 'zh');
+const nearTwelveCatchableOnly = ref(false);
 
 const speciesMap = computed(() => new Map(props.gameData.species.map((s) => [s.id, s])));
 const speciesLowerSet = computed(() => new Set(props.gameData.species.map((s) => s.id.toLowerCase())));
@@ -75,14 +90,190 @@ const legacyRelicOffset = computed(() =>
 
 const nearTwelveSpecies = computed(() => {
   return props.gameData.species
-    .filter((s) => !props.techFilterEnabled || (s.unlockTechLevel ?? 1) <= props.player.level + 5)
     .map((s) => ({
       species: s,
       count: getCaptureCount(s.id),
+      catchInfo: evaluateCatchStatus(s, props.player.level),
     }))
     .filter((row) => row.count > 0 && row.count < 12)
-    .sort((a, b) => b.count - a.count);
+    .filter((row) => !nearTwelveCatchableOnly.value || row.catchInfo.canCatchAtLevel)
+    .sort((a, b) => {
+      if (a.catchInfo.canCatchAtLevel !== b.catchInfo.canCatchAtLevel) {
+        return a.catchInfo.canCatchAtLevel ? -1 : 1;
+      }
+      return b.count - a.count;
+    });
 });
+
+const stageBrief = computed(() => getLevelStageBrief(props.player.level));
+
+const catchableSpeciesCount = computed(
+  () => props.gameData.species.filter((s) => evaluateCatchStatus(s, props.player.level).canCatchAtLevel).length
+);
+
+interface ActionTargetItem {
+  id: string;
+  kind: 'tower' | 'field_boss' | 'predator_boss' | 'bounty_target';
+  titleZh: string;
+  titleEn: string;
+  subZh: string;
+  subEn: string;
+  level: number;
+  speciesId?: string;
+  auditBossId?: string;
+  tierKey?: EndgameDifficultyKey;
+  markerGuid?: string;
+  assessment: ReturnType<typeof evaluateCombatLevelTier>;
+}
+
+function isTowerCleared(questId: string): boolean {
+  const qp = props.player.questProgress[questId];
+  if (qp?.status === 'completed' || qp?.completedStepIds?.includes('defeat_tower')) return true;
+  const meta = TOWER_QUEST_LEVEL_MAP[questId];
+  return meta ? isTowerDefeatedByAliases(props.player.defeatedBossIds, meta.defeatedAliases) : false;
+}
+
+const currentLevelTargets = computed<ActionTargetItem[]>(() => {
+  const pLv = props.player.level;
+  const list: ActionTargetItem[] = [];
+
+  // 1) 最贴近当前等级的未破高塔（普通塔优先；全破普通塔且 Lv>=68 后提示高难塔）
+  const nextTowers = towerQuests.value
+    .map((qc) => {
+      const meta = TOWER_QUEST_LEVEL_MAP[qc.id];
+      if (!meta) return null;
+      const cleared = isTowerCleared(qc.id);
+      const targetLv = cleared ? meta.hardLv : meta.normalLv;
+      const tierKey: EndgameDifficultyKey = cleared ? 'hard' : 'normal';
+      return { qc, meta, cleared, targetLv, tierKey };
+    })
+    .filter((x): x is NonNullable<typeof x> => Boolean(x))
+    .filter((x) => (!x.cleared ? x.targetLv <= pLv + 10 : pLv >= 66 && x.targetLv <= pLv + 8))
+    .sort((a, b) => {
+      if (a.cleared !== b.cleared) return a.cleared ? 1 : -1;
+      return Math.abs(a.targetLv - pLv) - Math.abs(b.targetLv - pLv);
+    });
+
+  for (const t of nextTowers.slice(0, 2)) {
+    list.push({
+      id: `tower:${t.qc.id}:${t.tierKey}`,
+      kind: 'tower',
+      titleZh: `${shortTowerTitle(t.qc)}${t.tierKey === 'hard' ? '（高难）' : ''}`,
+      titleEn: `${shortTowerTitle(t.qc)}${t.tierKey === 'hard' ? ' (Hard)' : ''}`,
+      subZh: `${t.meta.regionZh} · 去备战体检`,
+      subEn: `${t.meta.regionEn} · Boss Audit`,
+      level: t.targetLv,
+      speciesId: QUEST_PARTNER_PAL[t.qc.id],
+      auditBossId: t.meta.auditBossId,
+      tierKey: t.tierKey,
+      assessment: evaluateCombatLevelTier(pLv, t.targetLv),
+    });
+  }
+
+  // 2) 当前适级野外头目 / 捕食者 / 通缉犯（优先未抓满 12 捕的头目和适级捕食者）
+  const mapTargets = props.gameData.markers
+    .filter(
+      (m) =>
+        (m.type === 'field_boss' || m.type === 'predator_boss' || m.type === 'bounty_target') &&
+        typeof m.recommendedLevel === 'number' &&
+        m.recommendedLevel >= Math.max(1, pLv - 10) &&
+        m.recommendedLevel <= pLv + 5
+    )
+    .map((m) => {
+      const lv = m.recommendedLevel ?? pLv;
+      const cap = m.speciesId ? getCaptureCount(m.speciesId) : 0;
+      const priorityBonus =
+        m.type === 'field_boss' && cap === 0
+          ? -5
+          : m.type === 'predator_boss'
+            ? -2
+            : 0;
+      return {
+        marker: m,
+        lv,
+        score: Math.abs(lv - pLv) + priorityBonus,
+      };
+    })
+    .sort((a, b) => a.score - b.score || b.lv - a.lv);
+
+  const pickedKinds = new Map<string, number>();
+  for (const row of mapTargets) {
+    if (list.length >= 5) break;
+    const m = row.marker;
+    const kindCount = pickedKinds.get(m.type) ?? 0;
+    if (kindCount >= 2) continue;
+    pickedKinds.set(m.type, kindCount + 1);
+    const kindTagZh =
+      m.type === 'field_boss' ? '野外头目' : m.type === 'predator_boss' ? '捕食者 · 掉核心' : '通缉犯';
+    const kindTagEn =
+      m.type === 'field_boss' ? 'Alpha Boss' : m.type === 'predator_boss' ? 'Predator · Core' : 'Bounty';
+    list.push({
+      id: `marker:${m.guid}`,
+      kind: m.type as 'field_boss' | 'predator_boss' | 'bounty_target',
+      titleZh: m.nameZh,
+      titleEn: m.nameEn || m.nameZh,
+      subZh: `${kindTagZh} · 地图定位`,
+      subEn: `${kindTagEn} · Locate on Map`,
+      level: row.lv,
+      speciesId: m.speciesId,
+      markerGuid: m.guid,
+      assessment: evaluateCombatLevelTier(pLv, row.lv),
+    });
+  }
+
+  return list;
+});
+
+const recommendedExpCaptures = computed(() => {
+  const pLv = props.player.level;
+  return props.gameData.species
+    .filter(
+      (s) =>
+        (s.acquisitionKind === 'wild' || s.acquisitionKind === 'sanctuary') &&
+        typeof s.wildLevelMin === 'number' &&
+        s.wildLevelMin <= pLv + 4
+    )
+    .map((s) => {
+      const count = getCaptureCount(s.id);
+      const catchInfo = evaluateCatchStatus(s, pLv);
+      const minLv = s.wildLevelMin ?? catchInfo.minCatchLv ?? 99;
+      return { species: s, count, catchInfo, minLv };
+    })
+    .filter((r) => r.count < 12 && r.catchInfo.canCatchAtLevel)
+    .sort((a, b) => {
+      // 优先推荐等级接近当前阶段（经验高且省球）+ 已抓进度的物种
+      const aMidDist = Math.abs(a.minLv - Math.max(1, pLv - 6));
+      const bMidDist = Math.abs(b.minLv - Math.max(1, pLv - 6));
+      const aScore = aMidDist - (a.count > 0 ? a.count * 1.4 : 0);
+      const bScore = bMidDist - (b.count > 0 ? b.count * 1.4 : 0);
+      return aScore - bScore || b.count - a.count;
+    })
+    .slice(0, 6);
+});
+
+function handleActionTargetClick(item: ActionTargetItem) {
+  if (item.kind === 'tower' && item.auditBossId) {
+    emit('open-boss-audit', { bossId: item.auditBossId, tierKey: item.tierKey });
+    return;
+  }
+  if (item.markerGuid) {
+    emit('locate-marker', item.markerGuid);
+  }
+}
+
+function getTowerMeta(questId: string) {
+  return TOWER_QUEST_LEVEL_MAP[questId] ?? null;
+}
+
+function openTowerBossAudit(questId: string) {
+  const meta = TOWER_QUEST_LEVEL_MAP[questId];
+  if (!meta) return;
+  const cleared = isTowerCleared(questId);
+  emit('open-boss-audit', {
+    bossId: meta.auditBossId,
+    tierKey: cleared ? 'hard' : 'normal',
+  });
+}
 
 const guildCamps = computed(() => {
   if (!props.guild) return props.save.baseCamps;
@@ -454,6 +645,163 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
       </div>
     </div>
 
+    <!-- Lv.X 当前等级作战与抓宠建议面板（全自动联动玩家真实等级 / 试算等级） -->
+    <section class="wb-card wb-level-copilot-card">
+      <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 12px;">
+        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+          <span
+            class="wb-lv-pill tabular-nums"
+            style="color: #5eead4; background: rgba(45, 212, 191, 0.14); border-color: rgba(45, 212, 191, 0.36); font-weight: 700;"
+          >
+            Lv.{{ player.level }} · {{ stageBrief.stageCode }}
+          </span>
+          <strong style="font-size: 14.5px; color: #f8fafc;">
+            {{ isZh ? stageBrief.titleZh : stageBrief.titleEn }}
+          </strong>
+          <span class="wb-muted" style="font-size: 12px;">
+            {{ isZh ? `推荐探索：${stageBrief.recommendedRegionsZh}` : `Focus: ${stageBrief.recommendedRegionsEn}` }}
+          </span>
+        </div>
+
+        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+          <span
+            class="wb-sphere-chip tabular-nums"
+            :title="
+              isZh
+                ? `当前科技已解锁最高帕鲁球：${stageBrief.sphere.nameZh}（Lv.${stageBrief.sphere.unlockLevel} 解锁，舒适抓捕至 Lv.${stageBrief.sphere.comfortMaxLevel}）`
+                : `Highest unlocked sphere: ${stageBrief.sphere.nameEn} (Lv.${stageBrief.sphere.unlockLevel}, comfortable up to Lv.${stageBrief.sphere.comfortMaxLevel})`
+            "
+          >
+            <img :src="stageBrief.sphere.iconPath" alt="" style="width: 16px; height: 16px; object-fit: contain;" />
+            <span>{{ isZh ? `当前主力球：${stageBrief.sphere.nameZh}` : `Best Sphere: ${stageBrief.sphere.nameEn}` }}</span>
+          </span>
+          <n-button size="tiny" type="primary" secondary @click="emit('open-codex-catchable')">
+            <template #icon><Sparkles :size="12" /></template>
+            {{ isZh ? `查看 Lv.${player.level} 可抓帕鲁 (${catchableSpeciesCount})` : `Catchable at Lv.${player.level} (${catchableSpeciesCount})` }}
+          </n-button>
+        </div>
+      </div>
+
+      <div class="wb-action-grid">
+        <!-- 左列：当前适级可推高塔 / 野外头目 / 捕食者 / 通缉犯 -->
+        <div class="wb-action-col">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+            <span style="display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; color: #e2e8f0;">
+              <Swords :size="13" style="color: #f5b942;" />
+              {{ isZh ? '当前等级可推 Boss / 高塔 / 捕食者' : 'On-Level Towers, Alphas & Predators' }}
+            </span>
+            <button
+              type="button"
+              class="wb-link-subtle"
+              @click="emit('navigate', 'atlas')"
+            >
+              {{ isZh ? '全岛地图 ↗' : 'Full Map ↗' }}
+            </button>
+          </div>
+          <div v-if="currentLevelTargets.length === 0" class="wb-muted" style="font-size: 12px; padding: 10px 0;">
+            {{ isZh ? '当前阶段所有适级主线目标已清空，可前往配队备战挑战高难高塔或世界树双【霸】。' : 'All on-level story targets cleared — head to Boss Prep for Hard Towers or World Tree Raids.' }}
+          </div>
+          <div v-else style="display: flex; flex-direction: column; gap: 6px;">
+            <button
+              v-for="item in currentLevelTargets"
+              :key="item.id"
+              type="button"
+              class="wb-action-row"
+              @click="handleActionTargetClick(item)"
+            >
+              <div style="display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1;">
+                <PalAvatar
+                  v-if="item.speciesId"
+                  :species="speciesMap.get(item.speciesId)"
+                  :species-id="item.speciesId"
+                  :size="28"
+                  :lang="lang"
+                />
+                <div
+                  v-else
+                  style="width: 28px; height: 28px; border-radius: 7px; background: rgba(248,113,113,0.14); display: flex; align-items: center; justify-content: center; flex-shrink: 0;"
+                >
+                  <Target :size="14" style="color: #fca5a5;" />
+                </div>
+                <div style="min-width: 0; text-align: left;">
+                  <div style="font-size: 12.5px; font-weight: 600; color: #f1f5f9; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                    {{ isZh ? item.titleZh : item.titleEn }}
+                  </div>
+                  <div class="wb-muted" style="font-size: 11px;">
+                    {{ isZh ? item.subZh : item.subEn }}
+                  </div>
+                </div>
+              </div>
+              <div style="display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0;">
+                <span class="tabular-nums" style="font-size: 11.5px; font-weight: 600; color: #cbd5e1;">
+                  Lv.{{ item.level }}
+                </span>
+                <span
+                  class="wb-lv-pill tabular-nums"
+                  :style="{ color: item.assessment.color, background: item.assessment.bg, borderColor: item.assessment.border }"
+                >
+                  {{ isZh ? item.assessment.shortZh : item.assessment.shortEn }}
+                </span>
+              </div>
+            </button>
+          </div>
+        </div>
+
+        <!-- 右列：当前等级最省力 12 捕冲级推荐 -->
+        <div class="wb-action-col">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+            <span style="display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; color: #e2e8f0;">
+              <Compass :size="13" style="color: #5eead4;" />
+              {{ isZh ? '当前等级最省力 12 捕冲级推荐' : 'Best On-Level 12-Capture EXP Picks' }}
+            </span>
+            <button
+              type="button"
+              class="wb-link-subtle"
+              @click="emit('open-codex-catchable')"
+            >
+              {{ isZh ? '全部可抓 ↗' : 'All Catchable ↗' }}
+            </button>
+          </div>
+          <div v-if="recommendedExpCaptures.length === 0" class="wb-muted" style="font-size: 12px; padding: 10px 0;">
+            {{ isZh ? '当前等级区间内的野生帕鲁已全部达成 12 捕！' : 'All wild species at this level have already reached 12 captures!' }}
+          </div>
+          <div v-else class="wb-action-pal-grid">
+            <button
+              v-for="rec in recommendedExpCaptures"
+              :key="rec.species.id"
+              type="button"
+              class="wb-action-pal-chip"
+              @click="emit('open-codex', rec.species.id)"
+            >
+              <PalAvatar :species="rec.species" :species-id="rec.species.id" :size="30" :lang="lang" />
+              <div style="min-width: 0; flex: 1; text-align: left;">
+                <div style="display: flex; justify-content: space-between; align-items: center; gap: 4px;">
+                  <strong style="font-size: 12px; color: #f1f5f9; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                    {{ isZh ? rec.species.nameZh : rec.species.nameEn }}
+                  </strong>
+                  <span class="tabular-nums" style="font-size: 11px; font-weight: 600; color: var(--wb-gold); flex-shrink: 0;">
+                    {{ rec.count }}/12
+                  </span>
+                </div>
+                <div style="display: flex; align-items: center; gap: 5px; margin-top: 2px; min-width: 0;">
+                  <span
+                    class="tabular-nums"
+                    style="font-size: 10.5px; white-space: nowrap; flex-shrink: 0;"
+                    :style="{ color: rec.catchInfo.color }"
+                  >
+                    {{ isZh ? rec.catchInfo.compactLvZh : rec.catchInfo.compactLvEn }}
+                  </span>
+                  <span v-if="rec.catchInfo.recommendedSphere" class="wb-muted" style="font-size: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0;">
+                    · {{ isZh ? rec.catchInfo.recommendedSphere.nameZh : rec.catchInfo.recommendedSphere.nameEn }}
+                  </span>
+                </div>
+              </div>
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- 1.1 高塔招募与世界树主线进度（1 张全宽世界树主线卡 + 工整 4×2 塔主网格） -->
     <div class="wb-card">
       <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 14px; flex-wrap: wrap; gap: 8px;">
@@ -543,12 +891,15 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
         </div>
       </div>
 
-      <!-- 8 位高塔首领工整 4×2 网格 -->
+      <!-- 8 位高塔首领工整 4×2 网格（显示 1.1 普通/高难等级，点击直跳备战审计） -->
       <div class="wb-tower-grid">
         <div
           v-for="qc in towerQuests"
           :key="qc.id"
-          style="padding: 11px 13px; border-radius: 10px; background: var(--wb-surface-2); border: 1px solid var(--wb-border); display: flex; flex-direction: column; gap: 9px;"
+          role="button"
+          tabindex="0"
+          class="wb-card-interactive"
+          style="padding: 11px 13px; border-radius: 10px; background: var(--wb-surface-2); border: 1px solid var(--wb-border); display: flex; flex-direction: column; gap: 9px; cursor: pointer;"
           :style="
             player.questProgress[qc.id]?.status === 'completed'
               ? 'border-color: rgba(52, 211, 153, 0.28); background: rgba(52, 211, 153, 0.04);'
@@ -556,6 +907,10 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
                 ? 'border-color: rgba(245, 185, 66, 0.25);'
                 : ''
           "
+          :title="isZh ? '点击跳转配队与备战体检该高塔' : 'Click to run Boss Audit for this Tower'"
+          @click="openTowerBossAudit(qc.id)"
+          @keydown.enter.prevent="openTowerBossAudit(qc.id)"
+          @keydown.space.prevent="openTowerBossAudit(qc.id)"
         >
           <div style="display: flex; align-items: flex-start; gap: 9px;">
             <PalAvatar
@@ -571,35 +926,59 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
                   {{ shortTowerTitle(qc) }}
                 </strong>
               </span>
-              <span
-                style="display: inline-flex; align-items: center; gap: 4px; font-size: 11px;"
-                :style="{
-                  color:
-                    player.questProgress[qc.id]?.status === 'completed'
-                      ? 'var(--wb-emerald)'
-                      : player.questProgress[qc.id]?.status === 'in_progress'
-                        ? 'var(--wb-gold)'
-                        : 'var(--wb-muted)',
-                }"
-              >
+              <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
                 <span
-                  class="wb-status-dot"
-                  :class="
+                  style="display: inline-flex; align-items: center; gap: 4px; font-size: 11px;"
+                  :style="{
+                    color:
+                      player.questProgress[qc.id]?.status === 'completed'
+                        ? 'var(--wb-emerald)'
+                        : player.questProgress[qc.id]?.status === 'in_progress'
+                          ? 'var(--wb-gold)'
+                          : 'var(--wb-muted)',
+                  }"
+                >
+                  <span
+                    class="wb-status-dot"
+                    :class="
+                      player.questProgress[qc.id]?.status === 'completed'
+                        ? 'is-ok'
+                        : player.questProgress[qc.id]?.status === 'in_progress'
+                          ? 'is-warn'
+                          : 'is-idle'
+                    "
+                  />
+                  {{
                     player.questProgress[qc.id]?.status === 'completed'
-                      ? 'is-ok'
+                      ? (isZh ? '已完成' : 'Completed')
                       : player.questProgress[qc.id]?.status === 'in_progress'
-                        ? 'is-warn'
-                        : 'is-idle'
-                  "
-                />
-                {{
-                  player.questProgress[qc.id]?.status === 'completed'
-                    ? (isZh ? '已完成' : 'Completed')
-                    : player.questProgress[qc.id]?.status === 'in_progress'
-                      ? (isZh ? '推进中' : 'In Progress')
-                      : (isZh ? '未触发' : 'Not Started')
-                }}
-              </span>
+                        ? (isZh ? '推进中' : 'In Progress')
+                        : (isZh ? '未触发' : 'Not Started')
+                  }}
+                </span>
+                <template v-if="getTowerMeta(qc.id)">
+                  <span class="wb-muted tabular-nums" style="font-size: 10.5px;">
+                    {{ isZh ? `普通 Lv.${getTowerMeta(qc.id)!.normalLv}` : `N Lv.${getTowerMeta(qc.id)!.normalLv}` }}
+                    /
+                    {{ isZh ? `高难 ${getTowerMeta(qc.id)!.hardLv}` : `H ${getTowerMeta(qc.id)!.hardLv}` }}
+                  </span>
+                  <span
+                    v-if="!isTowerCleared(qc.id)"
+                    class="wb-lv-pill tabular-nums"
+                    :style="{
+                      color: evaluateCombatLevelTier(player.level, getTowerMeta(qc.id)!.normalLv).color,
+                      background: evaluateCombatLevelTier(player.level, getTowerMeta(qc.id)!.normalLv).bg,
+                      borderColor: evaluateCombatLevelTier(player.level, getTowerMeta(qc.id)!.normalLv).border,
+                    }"
+                  >
+                    {{
+                      isZh
+                        ? evaluateCombatLevelTier(player.level, getTowerMeta(qc.id)!.normalLv).shortZh
+                        : evaluateCombatLevelTier(player.level, getTowerMeta(qc.id)!.normalLv).shortEn
+                    }}
+                  </span>
+                </template>
+              </div>
             </div>
           </div>
 
@@ -625,9 +1004,18 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
 
     <!-- 12 捕经验缺口 -->
     <div class="wb-card">
-      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
-        <strong style="font-size: 15px;">{{ isZh ? '临门一脚 · 差几只拿满 12 捕经验加成' : 'Near 12-Capture EXP Bonus' }}</strong>
-        <span class="wb-muted">{{ isZh ? `仅统计已抓 1–11 只 · 共 ${nearTwelveSpecies.length} 种` : `1–11 captures · ${nearTwelveSpecies.length} remaining` }}</span>
+      <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 12px;">
+        <div style="display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap;">
+          <strong style="font-size: 15px;">{{ isZh ? '临门一脚 · 差几只拿满 12 捕经验加成' : 'Near 12-Capture EXP Bonus' }}</strong>
+          <span class="wb-muted" style="font-size: 12px;">{{ isZh ? `已抓 1–11 只 · 共 ${nearTwelveSpecies.length} 种` : `1–11 captures · ${nearTwelveSpecies.length} remaining` }}</span>
+        </div>
+        <label
+          style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer; user-select: none;"
+          @click="nearTwelveCatchableOnly = !nearTwelveCatchableOnly"
+        >
+          <n-switch :value="nearTwelveCatchableOnly" size="small" @update:value="(v) => { nearTwelveCatchableOnly = v; }" @click.stop />
+          <span class="wb-muted" style="font-size: 12px;">{{ isZh ? `仅 Lv.${player.level} 可抓` : `Catchable at Lv.${player.level}` }}</span>
+        </label>
       </div>
       <div v-if="nearTwelveSpecies.length === 0" class="wb-muted">{{ isZh ? '当前可见图鉴均已抓满 12 只或尚未开抓。' : 'All visible species have hit 12 captures or none captured yet.' }}</div>
       <div v-else class="wb-grid-6">
@@ -663,8 +1051,10 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
               />
             </div>
             <div style="margin-top: 4px; display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 11.5px;">
-              <span class="wb-muted" style="font-size: 11.5px;">{{ isZh ? `还差 ${12 - item.count} 只满额经验` : `${12 - item.count} left for bonus` }}</span>
-              <span style="color: #5eead4; font-size: 11px; flex-shrink: 0;">{{ isZh ? '图鉴 ↗' : 'Codex ↗' }}</span>
+              <span class="tabular-nums" style="font-size: 11px;" :style="{ color: item.catchInfo.color }">
+                {{ isZh ? item.catchInfo.compactLvZh : item.catchInfo.compactLvEn }}
+              </span>
+              <span class="wb-muted" style="font-size: 11px; flex-shrink: 0;">{{ isZh ? `差 ${12 - item.count} 只` : `${12 - item.count} left` }}</span>
             </div>
           </div>
         </div>

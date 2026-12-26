@@ -40,6 +40,12 @@ import {
 } from '@/i18n/data-en';
 import { useToast } from '@/utils/toast';
 import { matchesLocalizedSearch } from '@/utils/search-match';
+import {
+  evaluateCatchStatus,
+  evaluateUnlockStatus,
+  matchesPalLevelBand,
+  type PalLevelBandFilter,
+} from '@/utils/level-progression';
 import PalAvatar from '@/components/PalAvatar.vue';
 import PalElementIcons from '@/components/PalElementIcons.vue';
 import PassiveBadge from '@/components/PassiveBadge.vue';
@@ -62,6 +68,7 @@ const props = defineProps<{
   initialSpeciesId?: string;
   initialItemId?: string;
   initialSubTab?: 'paldex' | 'items' | 'passive' | 'active';
+  initialLevelBand?: PalLevelBandFilter;
   navigationTick?: number;
   activeOverlay?: NavOverlayState | null;
   canStepBack?: boolean;
@@ -262,8 +269,44 @@ const toast = useToast();
 const palSearch = ref('');
 const palElementFilters = ref<PalElementType[]>([]);
 const palWorkFilters = ref<WorkSuitabilityType[]>([]);
+const palLevelBand = ref<PalLevelBandFilter>(props.initialLevelBand ?? 'all');
 const palIncompleteTwelveOnly = ref(false);
-const palSortBy = ref<'dex_asc' | 'dex_desc' | 'rank_asc' | 'work_desc' | 'owned_desc' | 'capture_near' | 'atk_desc' | 'hp_desc'>('dex_asc');
+const palSortBy = ref<'dex_asc' | 'dex_desc' | 'wild_asc' | 'wild_desc' | 'rank_asc' | 'work_desc' | 'owned_desc' | 'capture_near' | 'atk_desc' | 'hp_desc'>('dex_asc');
+const paldexPage = ref(1);
+const PALDEX_PAGE_SIZE = 36;
+
+const catchableCountAtLevel = computed(
+  () => props.gameData.species.filter((sp) => evaluateCatchStatus(sp, props.player.level).canCatchAtLevel).length
+);
+
+const PAL_LEVEL_BAND_OPTIONS = computed<Array<{ key: PalLevelBandFilter; labelZh: string; labelEn: string }>>(() => [
+  { key: 'all', labelZh: '全部', labelEn: 'All' },
+  {
+    key: 'catchable',
+    labelZh: `Lv.${props.player.level} 可抓 (${catchableCountAtLevel.value})`,
+    labelEn: `Catchable ≤Lv.${props.player.level + 4} (${catchableCountAtLevel.value})`,
+  },
+  { key: '1-15', labelZh: 'Lv.1–15', labelEn: 'Lv.1–15' },
+  { key: '16-30', labelZh: 'Lv.16–30', labelEn: 'Lv.16–30' },
+  { key: '31-45', labelZh: 'Lv.31–45', labelEn: 'Lv.31–45' },
+  { key: '46-60', labelZh: 'Lv.46–60', labelEn: 'Lv.46–60' },
+  { key: '61-80', labelZh: 'Lv.61–80', labelEn: 'Lv.61–80' },
+  { key: 'special', labelZh: '头目/禁猎/限定', labelEn: 'Alpha / Special' },
+]);
+
+const selectedSpeciesCatchInfo = computed(() =>
+  selectedSpecies.value ? evaluateCatchStatus(selectedSpecies.value, props.player.level) : null
+);
+
+const selectedSpeciesSaddleStatus = computed(() =>
+  selectedSpecies.value?.saddleTechLevel
+    ? evaluateUnlockStatus(
+        selectedSpecies.value.saddleTechLevel,
+        props.player.level,
+        Boolean(selectedSpecies.value.saddleIsAncient)
+      )
+    : null
+);
 
 function togglePalElement(el: PalElementType) {
   if (palElementFilters.value.includes(el)) {
@@ -333,12 +376,16 @@ watch(
 );
 
 watch(
-  () => [props.initialSpeciesId, props.initialItemId, props.initialSubTab, props.navigationTick] as const,
-  ([id, itemId, nextTab]) => {
+  () => [props.initialSpeciesId, props.initialItemId, props.initialSubTab, props.initialLevelBand, props.navigationTick] as const,
+  ([id, itemId, nextTab, nextBand]) => {
     syncingSubTabProp = true;
     try {
       if (nextTab === 'paldex' || nextTab === 'items' || nextTab === 'passive' || nextTab === 'active') {
         subTab.value = nextTab;
+      }
+      if (nextBand) {
+        palLevelBand.value = nextBand;
+        paldexPage.value = 1;
       }
       if (itemId && typeof itemId === 'string') {
         subTab.value = 'items';
@@ -371,9 +418,6 @@ watch(
   }
 );
 
-const paldexPage = ref(1);
-const PALDEX_PAGE_SIZE = 36;
-
 const ELEMENT_KEYS = Object.keys(ELEMENT_META) as PalElementType[];
 const WORK_KEYS = (Object.keys(WORK_META) as WorkSuitabilityType[]).filter((w) => w !== 'OilExtraction');
 
@@ -382,6 +426,8 @@ const palSortOptions = computed(() =>
     ? [
         { label: '图鉴编号（升序）', value: 'dex_asc' },
         { label: '图鉴编号（降序）', value: 'dex_desc' },
+        { label: '野生等级从低到高', value: 'wild_asc' },
+        { label: '野生等级从高到低', value: 'wild_desc' },
         { label: '配种力高阶在前', value: 'rank_asc' },
         {
           label:
@@ -400,6 +446,8 @@ const palSortOptions = computed(() =>
     : [
         { label: 'Paldeck # Asc', value: 'dex_asc' },
         { label: 'Paldeck # Desc', value: 'dex_desc' },
+        { label: 'Wild Level Asc', value: 'wild_asc' },
+        { label: 'Wild Level Desc', value: 'wild_desc' },
         { label: 'Breeding Rank Asc', value: 'rank_asc' },
         {
           label:
@@ -433,6 +481,9 @@ const filteredSpecies = computed(() => {
   const elSel = palElementFilters.value;
   const wkSel = palWorkFilters.value;
   const rows = props.gameData.species.filter((sp) => {
+    if (!matchesPalLevelBand(sp, palLevelBand.value, props.player.level)) {
+      return false;
+    }
     if (elSel.length > 0 && !elSel.every((el) => sp.elements.includes(el))) {
       return false;
     }
@@ -455,6 +506,16 @@ const filteredSpecies = computed(() => {
   return [...rows].sort((a, b) => {
     if (palSortBy.value === 'dex_desc') {
       return parseZukanSortKey(b.zukanIndex, b.indexOrder) - parseZukanSortKey(a.zukanIndex, a.indexOrder);
+    }
+    if (palSortBy.value === 'wild_asc') {
+      const la = a.catchableMinLevel ?? 999;
+      const lb = b.catchableMinLevel ?? 999;
+      return la - lb || parseZukanSortKey(a.zukanIndex, a.indexOrder) - parseZukanSortKey(b.zukanIndex, b.indexOrder);
+    }
+    if (palSortBy.value === 'wild_desc') {
+      const la = a.catchableMinLevel ?? -1;
+      const lb = b.catchableMinLevel ?? -1;
+      return lb - la || parseZukanSortKey(a.zukanIndex, a.indexOrder) - parseZukanSortKey(b.zukanIndex, b.indexOrder);
     }
     if (palSortBy.value === 'rank_asc') {
       return a.combiRank - b.combiRank || a.indexOrder - b.indexOrder;
@@ -487,7 +548,7 @@ const filteredSpecies = computed(() => {
   });
 });
 
-watch([palSearch, palElementFilters, palWorkFilters, palIncompleteTwelveOnly, palSortBy], () => {
+watch([palSearch, palElementFilters, palWorkFilters, palLevelBand, palIncompleteTwelveOnly, palSortBy], () => {
   paldexPage.value = 1;
 });
 
@@ -838,15 +899,33 @@ const learnersOfSelectedSkill = computed(() => {
               <span class="wb-muted" style="font-size: 12px;">{{ isZh ? '仅未满 12 捕' : 'Under 12 captures' }}</span>
             </label>
             <n-button
-              v-if="palElementFilters.length > 0 || palWorkFilters.length > 0 || palSearch || palIncompleteTwelveOnly || palSortBy !== 'dex_asc'"
+              v-if="palElementFilters.length > 0 || palWorkFilters.length > 0 || palLevelBand !== 'all' || palSearch || palIncompleteTwelveOnly || palSortBy !== 'dex_asc'"
               size="tiny"
               quaternary
               type="info"
-              @click="palElementFilters = []; palWorkFilters = []; palSearch = ''; palIncompleteTwelveOnly = false; palSortBy = 'dex_asc'; paldexPage = 1;"
+              @click="palElementFilters = []; palWorkFilters = []; palLevelBand = 'all'; palSearch = ''; palIncompleteTwelveOnly = false; palSortBy = 'dex_asc'; paldexPage = 1;"
             >
               <template #icon><RotateCcw :size="12" /></template>
               {{ isZh ? '重置' : 'Reset' }}
             </n-button>
+          </div>
+        </div>
+
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <span class="wb-muted" style="font-size: 11.5px; min-width: 30px; flex-shrink: 0;">{{ isZh ? '等级' : 'Lv' }}</span>
+          <div class="wb-chip-strip" style="display: flex; flex-wrap: wrap; align-items: center; gap: 5px; flex: 1; min-width: 0;">
+            <button
+              v-for="opt in PAL_LEVEL_BAND_OPTIONS"
+              :key="opt.key"
+              type="button"
+              class="wb-layer-chip tabular-nums"
+              :class="{ 'is-active': palLevelBand === opt.key }"
+              style="padding: 3px 8px; font-size: 11.5px;"
+              :style="opt.key === 'catchable' && palLevelBand !== 'catchable' ? 'border-color: rgba(45, 212, 191, 0.34); color: #99f6e4;' : ''"
+              @click="palLevelBand = opt.key; paldexPage = 1"
+            >
+              {{ isZh ? opt.labelZh : opt.labelEn }}
+            </button>
           </div>
         </div>
 
@@ -918,7 +997,7 @@ const learnersOfSelectedSkill = computed(() => {
           size="tiny"
           quaternary
           type="info"
-          @click="palElementFilters = []; palWorkFilters = []; palSearch = ''; palIncompleteTwelveOnly = false; paldexPage = 1;"
+          @click="palElementFilters = []; palWorkFilters = []; palLevelBand = 'all'; palSearch = ''; palIncompleteTwelveOnly = false; paldexPage = 1;"
         >
           <template #icon><RotateCcw :size="12" /></template>
           {{ isZh ? '重置筛选' : 'Reset Filters' }}
@@ -974,7 +1053,22 @@ const learnersOfSelectedSkill = computed(() => {
                   <span class="tabular-nums">{{ lv }}</span>
                 </span>
               </div>
-              <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 6px; font-size: 11px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-top: 5px; font-size: 11px;">
+                <span
+                  class="wb-lv-pill tabular-nums"
+                  :style="{
+                    color: evaluateCatchStatus(sp, player.level).color,
+                    background: evaluateCatchStatus(sp, player.level).bg,
+                    borderColor: evaluateCatchStatus(sp, player.level).border,
+                  }"
+                >
+                  {{ isZh ? evaluateCatchStatus(sp, player.level).compactLvZh : evaluateCatchStatus(sp, player.level).compactLvEn }}
+                </span>
+                <span v-if="sp.saddleTechLevel" class="wb-muted tabular-nums" style="font-size: 10.5px; flex-shrink: 0;">
+                  {{ isZh ? `鞍 Lv.${sp.saddleTechLevel}` : `Gear ${sp.saddleTechLevel}` }}
+                </span>
+              </div>
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 5px; font-size: 11px;">
                 <span
                   class="tabular-nums"
                   :style="{ color: getCaptureCount(sp.id) >= 12 ? '#34d399' : '#f5b942' }"
@@ -1443,7 +1537,49 @@ const learnersOfSelectedSkill = computed(() => {
           </div>
         </div>
 
-        <!-- 1.1 官方栖息区域分布云图（昼/夜切换 + 主岛/世界树双图 + 头目坐标） -->
+        <!-- 1.1 实机野生等级、捕获难度、推荐帕鲁球与鞍具解锁状态 -->
+        <div
+          v-if="selectedSpeciesCatchInfo"
+          class="wb-level-strip"
+        >
+          <div class="wb-level-strip-item">
+            <span
+              class="wb-lv-pill tabular-nums"
+              :style="{
+                color: selectedSpeciesCatchInfo.color,
+                background: selectedSpeciesCatchInfo.bg,
+                borderColor: selectedSpeciesCatchInfo.border,
+              }"
+            >
+              {{ isZh ? selectedSpeciesCatchInfo.badgeZh : selectedSpeciesCatchInfo.badgeEn }}
+            </span>
+            <span class="tabular-nums" style="font-size: 12.5px; color: #e2e8f0;">
+              {{ isZh ? selectedSpeciesCatchInfo.rangeTextZh : selectedSpeciesCatchInfo.rangeTextEn }}
+            </span>
+          </div>
+          <div class="wb-level-strip-meta">
+            <span
+              v-if="selectedSpeciesCatchInfo.recommendedSphere"
+              class="wb-sphere-chip tabular-nums"
+            >
+              <img :src="selectedSpeciesCatchInfo.recommendedSphere.iconPath" alt="" style="width: 15px; height: 15px; object-fit: contain;" />
+              <span>{{ isZh ? `推荐 ${selectedSpeciesCatchInfo.recommendedSphere.nameZh}` : `Rec. ${selectedSpeciesCatchInfo.recommendedSphere.nameEn}` }}</span>
+            </span>
+            <span
+              v-if="selectedSpeciesSaddleStatus"
+              class="wb-lv-pill tabular-nums"
+              :style="
+                selectedSpeciesSaddleStatus.unlocked
+                  ? { color: '#6ee7b7', background: 'rgba(16,185,129,0.12)', borderColor: 'rgba(52,211,153,0.32)' }
+                  : { color: '#fcd34d', background: 'rgba(245,185,66,0.12)', borderColor: 'rgba(245,185,66,0.34)' }
+              "
+            >
+              {{ isZh ? `鞍具/装备 · ${selectedSpeciesSaddleStatus.labelZh}` : `Gear · ${selectedSpeciesSaddleStatus.labelEn}` }}
+            </span>
+          </div>
+        </div>
+
+        <!-- 1.1 官方栖息区域分布云图（昼/夜切换 + 主岛/世界树双图 + 头目坐标 + 分区野生等级） -->
         <PalHabitatMap
           :species-id="selectedSpecies.id"
           :species-name="isZh ? selectedSpecies.nameZh : selectedSpecies.nameEn"
@@ -1451,6 +1587,7 @@ const learnersOfSelectedSkill = computed(() => {
           :habitat="selectedSpeciesHabitat"
           :loading="habitatLoading"
           :has-field-boss="bossSpeciesSet.has(selectedSpecies.id.toLowerCase())"
+          :player-level="player.level"
           :lang="lang"
           @locate-boss="showPalDetailModal = false; emit('locate-boss', selectedSpecies.id)"
           @breed-lookup="showPalDetailModal = false; emit('lookup-species', selectedSpecies.id)"

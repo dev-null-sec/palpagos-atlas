@@ -47,6 +47,22 @@ export interface PalSpecies {
   /** 1.0/1.1 觉醒最高阶支持与推荐定位 */
   canAwaken?: boolean;
   unlockTechLevel?: number;
+  /** 1.1 实机解包：大世界常规野生刷怪最低/最高等级（不含世界树 Lv.80 泛光环池） */
+  wildLevelMin?: number;
+  wildLevelMax?: number;
+  /** 1.1 实机解包：固定野外头目最低等级 */
+  fieldBossLevel?: number;
+  /** 1.1 实机解包：地下城刷新最低/最高等级 */
+  dungeonLevelMin?: number;
+  dungeonLevelMax?: number;
+  /** 1.1 实机解包：玩家实际可遭遇/捕获的最低等级（综合野生/头目/地下城/团本） */
+  catchableMinLevel?: number;
+  /** 1.1 实机解包：核心获取类型 */
+  acquisitionKind?: 'wild' | 'sanctuary' | 'boss_only' | 'dungeon_only' | 'raid_or_special' | 'breed_only';
+  /** 1.1 实机解包：对应鞍具/伙伴技装备科技解锁等级（源自 DT_TechnologyRecipeUnlock） */
+  saddleTechLevel?: number;
+  /** 鞍具/伙伴技是否属于古代科技栏 */
+  saddleIsAncient?: boolean;
   iconPath: string;
   partnerSkillNameZh?: string;
   partnerSkillDescZh?: string;
