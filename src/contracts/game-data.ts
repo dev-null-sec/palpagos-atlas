@@ -50,6 +50,9 @@ export interface PalSpecies {
   /** 1.1 实机解包：大世界常规野生刷怪最低/最高等级（不含世界树 Lv.80 泛光环池） */
   wildLevelMin?: number;
   wildLevelMax?: number;
+  /** 1.1 实机解包：野外水域垂钓点（DT_PalFishingSpotLotteryDataTable）最低/最高等级 */
+  fishingLevelMin?: number;
+  fishingLevelMax?: number;
   /** 1.1 实机解包：固定野外头目最低等级 */
   fieldBossLevel?: number;
   /** 1.1 实机解包：地下城刷新最低/最高等级 */

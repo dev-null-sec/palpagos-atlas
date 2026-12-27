@@ -13,6 +13,7 @@ import {
 } from 'lucide-vue-next';
 import type { ActiveSkillDef, GameDataBundle, PalElementType, PalSpecies, PassiveRankTier, WorkSuitabilityType } from '@/contracts/game-data';
 import type { GuildSummary, ParsedPalInstance, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
+import { getLocalWorldPals } from '@/services/save-scoping';
 import { buildSpeciesLookup } from '@/workers/base-audit.core';
 import {
   createBreedingIndex,
@@ -224,9 +225,11 @@ const speciesMap = computed(() => buildSpeciesLookup(props.gameData.species));
 const passiveMap = computed(() => new Map(props.gameData.passives.map((p) => [p.id, p])));
 const activeSkillMap = computed(() => new Map((props.gameData.activeSkills ?? []).map((s) => [s.id, s])));
 
+const localPals = computed(() => getLocalWorldPals(props.save.pals));
+
 const ownedBySpecies = computed(() => {
   const map = new Map<string, ParsedPalInstance[]>();
-  for (const p of props.save.pals) {
+  for (const p of localPals.value) {
     const canon = speciesMap.value.get(p.speciesId)?.id ?? p.speciesId;
     const arr = map.get(canon);
     if (arr) arr.push(p);
@@ -646,7 +649,7 @@ const PASSIVE_TIER_ORDER: Record<PassiveRankTier, number> = {
 
 const ownedPassiveCountMap = computed(() => {
   const map = new Map<string, number>();
-  for (const p of props.save.pals) {
+  for (const p of localPals.value) {
     for (const pid of new Set(p.passiveIds)) {
       map.set(pid, (map.get(pid) ?? 0) + 1);
     }
@@ -707,7 +710,7 @@ watch(
 
 const palsWithFocusedPassive = computed(() => {
   if (!focusedPassiveId.value) return [];
-  return props.save.pals.filter((p) => p.passiveIds.includes(focusedPassiveId.value)).slice(0, 60);
+  return localPals.value.filter((p) => p.passiveIds.includes(focusedPassiveId.value)).slice(0, 60);
 });
 
 const activeSearch = ref('');

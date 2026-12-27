@@ -13,7 +13,7 @@ import {
 import type { GameDataBundle } from '@/contracts/game-data';
 import type { GuildSummary, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
 import type { EndgameDifficultyKey } from '@/data/endgame-bosses';
-import { inspectSaveModStats } from '@/services/save-scoping';
+import { getGlobalStoragePals, getLocalWorldPals, inspectSaveModStats } from '@/services/save-scoping';
 import { formatPlayerNickname } from '@/utils/display-names';
 import { localizeSaveHealthAlertEn } from '@/i18n/engine-en';
 import {
@@ -293,7 +293,8 @@ const ownedSchematicCount = computed(
   () => props.gameData.schematics.filter((s) => ownedSchematicSet.value.has(s.itemId)).length
 );
 
-const globalBoxCount = computed(() => props.save.pals.filter((p) => p.location.kind === 'global_storage').length);
+const localPals = computed(() => getLocalWorldPals(props.save.pals));
+const globalBoxCount = computed(() => getGlobalStoragePals(props.save.pals).length);
 
 const effigyPct = computed(() =>
   relicMarkers.value.length ? Math.min(100, Math.round((matchedRelicCount.value / relicMarkers.value.length) * 100)) : 0
@@ -306,7 +307,7 @@ const schematicPct = computed(() =>
 const ownedUniqueSpeciesCount = computed(() => {
   const set = new Set<string>();
   const valid = speciesLowerSet.value;
-  for (const p of props.save.pals) {
+  for (const p of localPals.value) {
     const low = p.speciesId.toLowerCase();
     if (valid.has(low)) set.add(low);
   }
@@ -589,7 +590,7 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
         <div class="wb-stat-body">
           <div class="wb-stat-body-row">
             <div class="wb-stat-value">
-              <span class="wb-stat-num">{{ save.pals.length }}</span>
+              <span class="wb-stat-num">{{ localPals.length }}</span>
               <span class="wb-stat-denom">{{ isZh ? '只持宠' : 'Pals' }}</span>
             </div>
             <div class="wb-stat-emblem" aria-hidden="true">
@@ -597,15 +598,15 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
             </div>
           </div>
           <div class="wb-stat-track">
-            <div class="wb-stat-fill" :style="{ width: `${Math.max(speciesCoveragePct, save.pals.length > 0 ? 4 : 0)}%` }" />
+            <div class="wb-stat-fill" :style="{ width: `${Math.max(speciesCoveragePct, localPals.length > 0 ? 4 : 0)}%` }" />
           </div>
         </div>
         <div class="wb-stat-foot">
           <span class="wb-stat-meta">
             {{
               isZh
-                ? (globalBoxCount > 0 ? `全局箱 ${globalBoxCount} · 覆盖 ${speciesCoveragePct}%` : `图鉴覆盖率 ${speciesCoveragePct}%`)
-                : (globalBoxCount > 0 ? `${globalBoxCount} global · ${speciesCoveragePct}% dex` : `${speciesCoveragePct}% Paldeck`)
+                ? (globalBoxCount > 0 ? `图鉴覆盖 ${speciesCoveragePct}% · 终端另有 ${globalBoxCount}` : `图鉴覆盖率 ${speciesCoveragePct}%`)
+                : (globalBoxCount > 0 ? `${speciesCoveragePct}% dex · ${globalBoxCount} in Global` : `${speciesCoveragePct}% Paldeck`)
             }}
           </span>
           <span class="wb-stat-action">{{ isZh ? '去配种' : 'Breed' }} <ArrowUpRight :size="13" /></span>

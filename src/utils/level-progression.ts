@@ -345,10 +345,12 @@ export function evaluateCatchStatus(species: PalSpecies, playerLevel: number): P
   const kind = species.acquisitionKind ?? (species.wildLevelMin != null ? 'wild' : 'breed_only');
   const wMin = species.wildLevelMin ?? null;
   const wMax = species.wildLevelMax ?? wMin;
+  const fMin = species.fishingLevelMin ?? null;
+  const fMax = species.fishingLevelMax ?? fMin;
   const bLv = species.fieldBossLevel ?? null;
   const dMin = species.dungeonLevelMin ?? null;
   const dMax = species.dungeonLevelMax ?? dMin;
-  const minCatchLv = species.catchableMinLevel ?? wMin ?? bLv ?? dMin ?? null;
+  const minCatchLv = species.catchableMinLevel ?? wMin ?? fMin ?? bLv ?? dMin ?? null;
 
   let compactLvZh = '固定配种';
   let compactLvEn = 'Breeding';
@@ -376,21 +378,32 @@ export function evaluateCatchStatus(species: PalSpecies, playerLevel: number): P
 
   if (kind === 'wild' && wMin !== null) {
     const wSpan = formatLvSpan(wMin, wMax ?? wMin);
-    if (bLv !== null && bLv < wMin) {
+    const fSpan = fMin !== null ? formatLvSpan(fMin, fMax ?? fMin) : null;
+    if (fMin !== null && fMin < wMin && (bLv === null || fMin <= bLv)) {
+      compactLvZh = `垂钓 Lv.${fMin} / 野 ${wSpan}`;
+      compactLvEn = `Fish ${fMin} / ${wSpan}`;
+      rangeTextZh = `水域垂钓 ${fSpan} · 陆地野生 ${wSpan}${bLv !== null ? `（头目 Lv.${bLv}）` : ''}`;
+      rangeTextEn = `Fishing ${fSpan} · Wild ${wSpan}${bLv !== null ? ` (Alpha Lv.${bLv})` : ''}`;
+    } else if (bLv !== null && bLv < wMin) {
       compactLvZh = `头目 Lv.${bLv} / 野 ${wSpan}`;
       compactLvEn = `Alpha ${bLv} / ${wSpan}`;
-      rangeTextZh = `固定头目 Lv.${bLv} · 野生群体 ${wSpan}`;
-      rangeTextEn = `Alpha Boss Lv.${bLv} · Wild ${wSpan}`;
+      rangeTextZh = `固定头目 Lv.${bLv} · 野生群体 ${wSpan}${fSpan ? ` · 垂钓 ${fSpan}` : ''}`;
+      rangeTextEn = `Alpha Boss Lv.${bLv} · Wild ${wSpan}${fSpan ? ` · Fish ${fSpan}` : ''}`;
     } else if (dMin !== null && dMin < wMin) {
       compactLvZh = `洞窟 Lv.${dMin} / 野 ${wSpan}`;
       compactLvEn = `Cave ${dMin} / ${wSpan}`;
-      rangeTextZh = `地下城 Lv.${dMin} · 野生群体 ${wSpan}`;
-      rangeTextEn = `Dungeon Lv.${dMin} · Wild ${wSpan}`;
+      rangeTextZh = `地下城 Lv.${dMin} · 野生群体 ${wSpan}${fSpan ? ` · 垂钓 ${fSpan}` : ''}`;
+      rangeTextEn = `Dungeon Lv.${dMin} · Wild ${wSpan}${fSpan ? ` · Fish ${fSpan}` : ''}`;
     } else if (bLv !== null) {
       compactLvZh = `野 ${wSpan}`;
       compactLvEn = `Wild ${wSpan}`;
-      rangeTextZh = `野生群体 ${wSpan}（另有固定头目 Lv.${bLv}）`;
-      rangeTextEn = `Wild ${wSpan} (Alpha Boss Lv.${bLv})`;
+      rangeTextZh = `野生群体 ${wSpan}${fSpan ? ` · 垂钓 ${fSpan}` : ''}（另有固定头目 Lv.${bLv}）`;
+      rangeTextEn = `Wild ${wSpan}${fSpan ? ` · Fish ${fSpan}` : ''} (Alpha Boss Lv.${bLv})`;
+    } else if (fSpan) {
+      compactLvZh = `野 ${wSpan}`;
+      compactLvEn = `Wild ${wSpan}`;
+      rangeTextZh = `野生群体 ${wSpan} · 水域垂钓 ${fSpan}`;
+      rangeTextEn = `Wild ${wSpan} · Fishing ${fSpan}`;
     } else {
       compactLvZh = `野 ${wSpan}`;
       compactLvEn = `Wild ${wSpan}`;

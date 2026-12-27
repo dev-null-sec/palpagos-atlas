@@ -1,21 +1,27 @@
 {
-  "version": "1.1.1",
-  "tag": "v1.1.1",
-  "releasedAt": "2026-12-27",
+  "version": "1.1.2",
+  "tag": "v1.1.2",
+  "releasedAt": "2026-12-28",
   "minCliVersion": "1.0.8",
-  "title": "全量 290 物种获取途径零模糊核查、世界树头目实机补全与 8K 精准栖息分布图重构",
+  "title": "全量 290 物种野生/垂钓群落复核补全、默认排除未取出基因终端宠物与帕鲁箱直点筛选升级",
   "highlights": [
-    "全量 290 种帕鲁 1.1 实机 .pak 逐一核查，彻底清零模糊「配种/特殊」：补全 #3B 皮皮鸡（黄金变体）的真实获取机制（「闪耀的突变帕鲁蛋」极低概率变异孵化，双黄金皮皮鸡互配仅产普通种）；从 1.1 实机垂钓表与钓场表纠正 #17B 闪丸丸、#18B 闪丸王、#88B 粉粉布偶鲨、#97B 炙灯鱼的野外垂钓点等级与区域；校准 #27B 冰丝特雪原野生群落（Lv.30–34）、#83 云海鹿早期 Lv.25 头目、#202 空涡龙 1.1 迁移天屿浮岛 Lv.70、#145/#146 陨石事件真实等级区间与全部 5 位石板团本碎片产区。",
-    "补全全部世界树中/终局头目与双生头目实机标点并自动切图：从 1.1 任务定位表精准提取并上线 #194 夜蔓爵（世界树「腐蚀雾的源头」Lv.78）、#193 暮尘蛾（世界树「燐光孢子的源头」Lv.78）、#204 枯星龙（世界树「封印之室」Lv.80）、#203 奥沧鲸（忘却孤岛 Lv.70）与 #199 混沌骑士（干燥沙漠双生 Lv.60）的实机地图标点与大地图跳转；修复 26 处头目等级与旧版未放置数据冲突、消除净世鹿误挂世界树假标及百合/黑月女王 Lv.0 标点。",
-    "图鉴栖息分布图全面升级为 8K 矢量精准分布图（1600% 缩放 + 传送点地标）：全面取代旧版模糊点云雾团与 420% 缩放上限，重构为 2048 矢量 SVG 引擎 + 放大自动叠加 8K 超清瓦片 + 最高 1600% 滚轮/双指缩放与大图展开；以锐利通透轮廓区 + 精确刷怪节点取代糊雾，新增附近传送点地标开关、最近传送点导航提示与实时游戏坐标读数，小禁猎区岛屿与世界树点位开窗即看清具体方位。"
+    "290 物种 1.1 实机刷怪蓝图与水域垂钓全量复核：补齐此前未接入常规 WildSpawner 表的 7 个 1.1 实机刷怪蓝图（38 处点位），一次性修复 27 个物种的野生等级区间——包括 #122 朱雀（干燥沙漠 Lv.40–44，原误落 Lv.80）、#129 熔岩兽（黑曜火山 Lv.34–48）、#35/#36 毛掸儿/毛老爹（Lv.10–34 / Lv.15–40）、#132 冰棘兽（Lv.36–49）、#117 噬魂兽（Lv.36–59）、#134 白绒雪怪（Lv.41–52）、#31 遁地鼠（Lv.24–38）、#93/#93B 火/邪麒麟与 #112B 狱阎王等；并接入全部 39 种水域垂钓点数据，为 #41 碧海龙（垂钓 Lv.10 / 野 Lv.35–38）、#41B 碧月龙（垂钓 Lv.28）、#46 海月灵（垂钓 Lv.1）、#9B 极道蛙（垂钓 Lv.40）等 19 种水陆两栖帕鲁标明前置垂钓等级；同时核实 #91 炎魔羊 1.1 实机野生群落位于黑曜火山 Lv.30–40，并在图鉴内补充初期台地西侧 (-8, -492) 固定 Lv.10 驯兽师捷径。",
+    "全站默认排除未取出的基因终端（全局箱）宠物：跨世界基因终端（GlobalPalStorage）中尚未取出到当前世界的帕鲁不再混入「帕鲁箱 · 本存档全部」、浓缩狗粮台账、牧场总览持宠数、图鉴「箱内已有」标记、备战审计、据点替补推荐、配种默认库存及一图流名人堂；帕鲁箱保留独立的「基因终端 (N)」位置标签按需单独查看，配种计算器新增默认关闭的「含基因终端」开关按需勾选。",
+    "帕鲁箱筛选栏升级为图鉴同款直点图标条：淘汰原下拉框隐藏式的属性/工种/性别选择，改为「位置（带实时计数）」「属性（9 系直点图标·最多 2 项）」「工种（12 项直点图标多选）」「筛选（性别直点 + 新增含虹词条 / 含金词条 + 高 IV / 满 4 星 / 闪光 / 觉醒）」五行直点筛选栏，桌面与移动端均单手一步直达。"
   ],
-  "githubReleaseUrl": "https://github.com/dev-null-sec/palpagos-atlas/releases/tag/v1.1.1",
-  "cnbReleaseUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/releases/tag/v1.1.1",
-  "githubZipUrl": "https://github.com/dev-null-sec/palpagos-atlas/releases/download/v1.1.1/palpagos-atlas-v1.1.1-windows-x64.zip",
-  "cnbZipUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/releases/download/v1.1.1/palpagos-atlas-v1.1.1-windows-x64.zip",
+  "githubReleaseUrl": "https://github.com/dev-null-sec/palpagos-atlas/releases/tag/v1.1.2",
+  "cnbReleaseUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/releases/tag/v1.1.2",
+  "githubZipUrl": "https://github.com/dev-null-sec/palpagos-atlas/releases/download/v1.1.2/palpagos-atlas-v1.1.2-windows-x64.zip",
+  "cnbZipUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/releases/download/v1.1.2/palpagos-atlas-v1.1.2-windows-x64.zip",
   "cnbUpdateManifestUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/git/raw/update-feed/latest/update-manifest.json",
   "githubUpdateManifestUrl": "https://raw.githubusercontent.com/dev-null-sec/palpagos-atlas/update-feed/latest/update-manifest.json",
   "history": [
+    {
+      "version": "1.1.2",
+      "date": "2026-12-28",
+      "title": "全量 290 物种野生/垂钓群落复核补全、默认排除未取出基因终端宠物与帕鲁箱直点筛选升级",
+      "summary": "补齐 7 个 1.1 实机刷怪蓝图并修复 27 种帕鲁野生等级（如朱雀 Lv.40–44、熔岩兽 Lv.34–48、毛掸儿/毛老爹/冰棘兽/噬魂兽等），接入全部 39 种水域垂钓前置等级并补全炎魔羊 1.1 火山群落与初期 Lv.10 驯兽师说明；全站默认排除未取出的基因终端（全局箱）宠物（帕鲁箱独立标签可查、配种可选开启）；将帕鲁箱筛选条全面升级为图鉴同款属性/工种/词条品质直点图标栏。"
+    },
     {
       "version": "1.1.1",
       "date": "2026-12-27",

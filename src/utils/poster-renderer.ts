@@ -11,6 +11,7 @@ import type {
   ParsedSaveContract,
   PlayerProgressSummary,
 } from '../contracts/save-schema';
+import { getLocalWorldPals } from '../services/save-scoping';
 import { auditBaseCampCore, buildSpeciesLookup, dedupeBaseWorkers, type SpeciesLookup } from '../workers/base-audit.core';
 import { evaluateGuildLabResearch } from '../data/lab-research';
 import {
@@ -531,8 +532,9 @@ function buildRanchContext(opts: RanchPosterOptions): ComputedRanchContext {
 
   const labSummary = evaluateGuildLabResearch(guild);
 
-  // Pal asset counters (去重跨世界全局箱重复 instanceId，避免持宠/4★/满300被重复翻倍统计)
-  const uniquePals = dedupeSavePalsByInstance(save.pals);
+  // Pal asset counters (仅统计本存档已持有帕鲁，排除未取出的跨世界基因终端/全局箱副本；全局箱数量单独展示)
+  const localPals = getLocalWorldPals(save.pals);
+  const uniquePals = dedupeSavePalsByInstance(localPals);
   const totalPals = uniquePals.length;
   const fourStarCount = uniquePals.filter((p) => p.condensationStar >= 4).length;
   const perfectIvCount = uniquePals.filter(
@@ -586,7 +588,7 @@ function buildRanchContext(opts: RanchPosterOptions): ComputedRanchContext {
       .flatMap((c) => c.workerPalIds);
     const audit = auditBaseCampCore({
       baseCamp: camp,
-      candidatePals: save.pals,
+      candidatePals: localPals,
       lockedOtherBasePalIds,
       gameData,
       focus: 'balanced',

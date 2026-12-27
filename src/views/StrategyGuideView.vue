@@ -13,6 +13,7 @@ import { ArrowRight, CheckCircle2, Compass, Factory, GitFork, Swords } from 'luc
 import type { GameDataBundle, MapMarkerType } from '@/contracts/game-data';
 import type { GuildSummary, ParsedPalInstance, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
 import type { WorkbenchTab } from '@/views/OverviewView.vue';
+import { getLocalWorldPals } from '@/services/save-scoping';
 import { buildSpeciesLookup } from '@/workers/base-audit.core';
 import { formatSpeciesDisplayName } from '@/utils/display-names';
 import { getElementIcon, getElementLabel, getWorkIcon } from '@/utils/work-icons';
@@ -138,7 +139,7 @@ const activeStage = computed<GuideStagePlan>(
 
 const ownedBySpecies = computed(() => {
   const map = new Map<string, ParsedPalInstance[]>();
-  for (const p of props.save.pals) {
+  for (const p of getLocalWorldPals(props.save.pals)) {
     const canon = speciesMap.value.get(p.speciesId)?.id ?? p.speciesId;
     const arr = map.get(canon);
     if (arr) arr.push(p);

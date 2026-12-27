@@ -11,7 +11,12 @@ import {
   DEFAULT_NODE_BUDGET,
 } from '../../src/workers/breeding-solver.core.ts';
 import { auditBaseCampCore, buildSpeciesLookup, dedupeBaseWorkers } from '../../src/workers/base-audit.core.ts';
-import { inspectSaveModStats, scopeSaveForPlayer } from '../../src/services/save-scoping.ts';
+import {
+  getGlobalStoragePals,
+  getLocalWorldPals,
+  inspectSaveModStats,
+  scopeSaveForPlayer,
+} from '../../src/services/save-scoping.ts';
 import { LAB_RESEARCH_CATALOG, evaluateGuildLabResearch } from '../../src/data/lab-research.ts';
 import { buildInventoryCountsMap, getCakeBreakdown } from '../../src/utils/save-inventory.ts';
 import { matchesLocalizedSearch, startsWithLocalizedSearch } from '../../src/utils/search-match.ts';
@@ -2291,4 +2296,66 @@ test('v1.1.1 全量 290 物种明确获取途径、世界树头目、垂钓物�
   assert.equal(verJson.version, pkgJson.version, 'public/version.json 必须与 package.json 版本一致');
   assert.equal(cargoVer, pkgJson.version, 'Cargo.toml workspace.package.version 必须与 package.json 版本一致');
   assert.equal(appVer, pkgJson.version, 'src/App.vue APP_VERSION 必须与 package.json 版本一致（防止顶栏旧版本号与假更新横幅）');
+});
+
+test('v1.1.2 全量 290 物种蓝图/垂钓群落复核、炎魔羊 1.1 说明与基因终端默认排除防线', () => {
+  const __dirname = path.dirname(fileURLToPath(import.meta.url));
+  const repoRoot = path.resolve(__dirname, '../..');
+  const gameData = JSON.parse(fs.readFileSync(path.resolve(repoRoot, 'public/data/game/game_data.json'), 'utf-8'));
+  const habitatsJson = JSON.parse(fs.readFileSync(path.resolve(repoRoot, 'public/data/game/habitats.json'), 'utf-8'));
+  const spById = new Map(gameData.species.map((s) => [s.id, s]));
+
+  // 1) 7 个此前漏解的 1.1 Blueprint 刷怪蓝图全部校准到位（朱雀不再误落 Lv.80、熔岩兽/毛掸儿/毛老爹/冰棘兽/噬魂兽/白绒雪怪/遁地鼠等全部生效）
+  assert.equal(spById.get('Suzaku').wildLevelMin, 40, '#122 朱雀应在干燥沙漠 Lv.40-44，不再误落世界树光环 Lv.80');
+  assert.equal(spById.get('Suzaku').wildLevelMax, 44);
+  assert.equal(spById.get('Volcanicmonster').wildLevelMin, 34, '#129 熔岩兽应含 3_1_volcano_1 的 Lv.34-37');
+  assert.equal(spById.get('Volcanicmonster').wildLevelMax, 48);
+  assert.equal(spById.get('MopBaby').wildLevelMin, 10, '#35 毛掸儿应含 1_15_plain_mopking 的 Lv.10-14');
+  assert.equal(spById.get('MopKing').wildLevelMin, 15, '#36 毛老爹应含 1_15_plain_mopking 的 Lv.15-18');
+  assert.equal(spById.get('WhiteTiger').wildLevelMin, 36, '#132 冰棘兽应含 snow_5_1_snow_1 的 Lv.36-40');
+  assert.equal(spById.get('GhostBeast').wildLevelMin, 36, '#117 噬魂兽应含 snow_5_1_snow_1 的 Lv.36-40');
+  assert.equal(spById.get('Yeti').wildLevelMin, 41, '#134 白绒雪怪应含 snow_5_1_snow_1 的 Lv.41-43');
+  assert.equal(spById.get('CuteMole').wildLevelMin, 24, '#31 遁地鼠应含 4_2_dessert_1 的 Lv.24-30');
+  assert.equal(spById.get('FireKirin').wildLevelMin, 28, '#93 火麒麟应含 3_1_volcano_1 的 Lv.28-32');
+  assert.equal(spById.get('FireKirin_Dark').wildLevelMin, 30, '#93B 邪麒麟应含 3_1_volcano_1 的 Lv.30-34');
+  assert.equal(spById.get('Penguin').wildLevelMax, 35, '#17 企丸丸应规范化雪山原表 35/34 倒挂为 35');
+
+  // 2) 全部 39 种水域垂钓物种补全 fishingLevelMin/Max 与早期垂钓可抓评估
+  const fishingSpecies = gameData.species.filter((s) => typeof s.fishingLevelMin === 'number');
+  assert.equal(fishingSpecies.length, 39, '应完整覆盖 1.1 实机 39 种真实水域垂钓点物种');
+  const azurobe = spById.get('BlueDragon');
+  assert.equal(azurobe.wildLevelMin, 35);
+  assert.equal(azurobe.fishingLevelMin, 10);
+  assert.equal(azurobe.catchableMinLevel, 10, '#41 碧海龙可通过翠竹溪谷 Lv.10 垂钓前置获取');
+  assert.equal(evaluateCatchStatus(azurobe, 15).canCatchAtLevel, true);
+  assert.ok(evaluateCatchStatus(azurobe, 15).compactLvZh.startsWith('垂钓 Lv.10 / 野 '));
+  assert.equal(spById.get('BlueDragon_Ice').fishingLevelMin, 28);
+  assert.equal(spById.get('JellyfishGhost').fishingLevelMin, 1);
+  assert.equal(spById.get('KendoFrog_Dark').fishingLevelMin, 40);
+  assert.equal(spById.get('KingSunfish_Thunder').fishingLevelMin, 65);
+  assert.ok(
+    (habitatsJson.species.BlueDragon?.regionLevels ?? []).some((r) => r.kind === 'fishing' && r.minLv === 10),
+    '碧海龙栖息分区应列出 Lv.10 垂钓区域'
+  );
+
+  // 3) #91 炎魔羊 1.1 实机火山群落与初始台地 (-8, -492) Lv.10 驯兽师说明
+  const baph = spById.get('Baphomet');
+  assert.equal(baph.wildLevelMin, 30);
+  assert.equal(baph.wildLevelMax, 40);
+  assert.ok(baph.acquisitionSummaryZh.includes('-8, -492') && baph.acquisitionSummaryZh.includes('Lv.10'));
+  assert.ok(baph.acquisitionSummaryEn.includes('-8, -492') && baph.acquisitionSummaryEn.includes('Lv.10'));
+
+  // 4) 未取出基因终端（global_storage）隔离防线
+  const mixedPals = [
+    makePal({ instanceId: 'LOCAL_1', speciesId: 'SheepBall', location: { kind: 'palbox', boxPage: 1, boxSlot: 1 } }),
+    makePal({ instanceId: 'LOCAL_2', speciesId: 'Anubis', location: { kind: 'base', baseCampId: 'B1' } }),
+    makePal({ instanceId: 'LOCAL_3', speciesId: 'Galeclaw', location: { kind: 'party' } }),
+    makePal({ instanceId: 'GLOBAL_1', speciesId: 'JetDragon', location: { kind: 'global_storage', boxPage: 1, boxSlot: 1 } }),
+    makePal({ instanceId: 'GLOBAL_2', speciesId: 'FengyunDeeper', location: { kind: 'global_storage', boxPage: 1, boxSlot: 2 } }),
+  ];
+  const locals = getLocalWorldPals(mixedPals);
+  const globals = getGlobalStoragePals(mixedPals);
+  assert.equal(locals.length, 3, 'getLocalWorldPals 必须排除全部未取出的 global_storage 帕鲁');
+  assert.equal(locals.some((p) => p.location.kind === 'global_storage'), false);
+  assert.equal(globals.length, 2, 'getGlobalStoragePals 应单独保留基因终端帕鲁供按需查看');
 });

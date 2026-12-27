@@ -5,6 +5,7 @@ import { ArrowLeftRight, ArrowRight, ArrowUpDown, ChevronDown, Filter, GitFork, 
 import type { GameDataBundle, PalSpecies, WorkSuitabilityType } from '@/contracts/game-data';
 import type { GuildSummary, ParsedPalInstance, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
 import type { BreedingSolveResult, BreedingStepNode } from '@/contracts/workers';
+import { getGlobalStoragePals, getLocalWorldPals } from '@/services/save-scoping';
 import { solveBreedingPath } from '@/services/workbench-engine';
 import { buildSpeciesLookup } from '@/workers/base-audit.core';
 import {
@@ -114,6 +115,7 @@ watch(
 const targetSpeciesId = ref(props.initialTargetSpeciesId || 'Anubis');
 const requiredPassiveIds = ref<string[]>(['CraftSpeed_up2', 'CraftSpeed_up3']);
 const inventoryOnly = ref(true);
+const includeGlobalBox = ref(false);
 const prioritizeHighIv = ref(false);
 const maxGenerations = ref<2 | 3 | 4>(3);
 const showPalPicker = ref(false);
@@ -290,9 +292,13 @@ const targetSaddleStatus = computed(() =>
 
 const filteredSpeciesList = computed(() => props.gameData.species);
 
+const localPals = computed(() => getLocalWorldPals(props.save.pals));
+const globalBoxCount = computed(() => getGlobalStoragePals(props.save.pals).length);
+const breedingPoolPals = computed(() => (includeGlobalBox.value ? props.save.pals : localPals.value));
+
 const ownedSpeciesCounts = computed(() => {
   const map: Record<string, number> = {};
-  for (const pal of props.save.pals) {
+  for (const pal of breedingPoolPals.value) {
     const key = speciesMap.value.get(pal.speciesId)?.id ?? pal.speciesId;
     map[key] = (map[key] ?? 0) + 1;
   }
@@ -301,7 +307,7 @@ const ownedSpeciesCounts = computed(() => {
 
 const ownedPassiveCounts = computed(() => {
   const map: Record<string, number> = {};
-  for (const pal of props.save.pals) {
+  for (const pal of breedingPoolPals.value) {
     const uniq = new Set(pal.passiveIds);
     for (const pid of uniq) {
       map[pid] = (map[pid] ?? 0) + 1;
@@ -631,7 +637,7 @@ async function runSolve() {
         inventoryOnly: inventoryOnly.value,
         maxGenerations: maxGenerations.value,
         prioritizeHighIv: prioritizeHighIv.value,
-        ownedPals: props.save.pals,
+        ownedPals: breedingPoolPals.value,
         speciesList: props.gameData.species,
         uniqueCombos: props.gameData.uniqueCombos,
       },
@@ -652,6 +658,7 @@ watch(
     targetSpeciesId.value,
     requiredPassiveIds.value.join(','),
     inventoryOnly.value,
+    includeGlobalBox.value,
     prioritizeHighIv.value,
     maxGenerations.value,
     props.save.pals,
@@ -735,7 +742,7 @@ const isPartialPassiveResult = computed(() =>
     <div class="wb-page-header" style="margin-bottom: 0;">
       <h1 class="wb-page-title">{{ isZh ? '配种计算器' : 'Breeding Calculator' }}</h1>
       <div class="wb-inline-metrics">
-        <span>{{ isZh ? '仓库' : 'Box' }} <b>{{ save.pals.length }}</b> {{ isZh ? '只可配' : 'Pals' }}</span>
+        <span>{{ isZh ? '仓库' : 'Box' }} <b>{{ breedingPoolPals.length }}</b> {{ isZh ? '只可配' : 'Pals' }}</span>
         <template v-if="inventoryIndex.hasAnyInventory">
           <span class="wb-sep">·</span>
           <span :title="cakeBreakdownDetail || undefined">
@@ -1042,6 +1049,11 @@ const isPartialPassiveResult = computed(() =>
               <span class="wb-switch-row" @click="inventoryOnly = !inventoryOnly">
                 <n-switch :value="inventoryOnly" size="small" @update:value="(v) => (inventoryOnly = v)" @click.stop />
                 <span class="wb-muted" style="font-size: 12px;">{{ isZh ? '仅用已有库存' : 'Inventory only' }}</span>
+              </span>
+
+              <span v-if="globalBoxCount > 0" class="wb-switch-row" @click="includeGlobalBox = !includeGlobalBox">
+                <n-switch :value="includeGlobalBox" size="small" @update:value="(v) => (includeGlobalBox = v)" @click.stop />
+                <span class="wb-muted" style="font-size: 12px;">{{ isZh ? `含基因终端 (${globalBoxCount})` : `Include Global (${globalBoxCount})` }}</span>
               </span>
 
               <span class="wb-switch-row" @click="prioritizeHighIv = !prioritizeHighIv">

@@ -33,6 +33,7 @@ import {
   type ItemCodexEntry,
   type PalExtraInfo,
 } from '@/contracts/encyclopedia';
+import { getLocalWorldPals } from '@/services/save-scoping';
 import { buildSpeciesLookup } from '@/workers/base-audit.core';
 import { formatPalContainerLabel, stripUeRichText } from '@/utils/display-names';
 import { getWorkIcon, getWorkLabel } from '@/utils/work-icons';
@@ -165,7 +166,7 @@ const ownedInstances = computed(() => {
   const sp = species.value;
   if (!sp) return [];
   const low = sp.id.toLowerCase();
-  return props.save.pals
+  return getLocalWorldPals(props.save.pals)
     .filter((p) => p.speciesId.toLowerCase() === low)
     .sort(
       (a, b) =>
@@ -173,6 +174,13 @@ const ownedInstances = computed(() => {
         b.ivs.hp + Math.max(b.ivs.shot, b.ivs.melee) + b.ivs.defense - (a.ivs.hp + Math.max(a.ivs.shot, a.ivs.melee) + a.ivs.defense) ||
         b.level - a.level
     );
+});
+
+const globalOnlyCount = computed(() => {
+  const sp = species.value;
+  if (!sp) return 0;
+  const low = sp.id.toLowerCase();
+  return props.save.pals.filter((p) => p.location.kind === 'global_storage' && p.speciesId.toLowerCase() === low).length;
 });
 
 watch(
@@ -496,6 +504,9 @@ function formatLoc(pal: ParsedPalInstance): string {
 
         <div v-if="ownedInstances.length === 0" class="wb-muted" style="font-size: 12px;">
           {{ isZh ? '当前存档仓库暂未拥有该物种。' : 'Not yet owned in this save.' }}
+          <span v-if="globalOnlyCount > 0" style="color: #7dd3fc;">
+            {{ isZh ? `（基因终端另存有 ${globalOnlyCount} 只未取出）` : ` (${globalOnlyCount} stored un-withdrawn in Global Box)` }}
+          </span>
         </div>
         <div v-else style="display: flex; flex-direction: column; gap: 6px;">
           <div

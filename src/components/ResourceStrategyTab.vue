@@ -6,6 +6,7 @@ import type { GameDataBundle, MapMarkerType } from '@/contracts/game-data';
 import type { GuildSummary, ParsedPalInstance, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
 import type { WorkbenchTab } from '@/views/OverviewView.vue';
 import type { SpeciesLookup } from '@/workers/base-audit.core';
+import { getLocalWorldPals } from '@/services/save-scoping';
 import {
   CORE_STOCK_METRICS,
   buildInventoryCountsMap,
@@ -98,7 +99,7 @@ const builtStationSummary = computed(() => {
 
 const ownedBySpecies = computed(() => {
   const map = new Map<string, ParsedPalInstance[]>();
-  for (const p of props.save.pals) {
+  for (const p of getLocalWorldPals(props.save.pals)) {
     const canon = props.speciesMap.get(p.speciesId)?.id ?? p.speciesId;
     const arr = map.get(canon);
     if (arr) arr.push(p);

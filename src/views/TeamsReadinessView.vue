@@ -4,6 +4,7 @@ import { NButton, NProgress, NSpace, NTag, NTooltip } from 'naive-ui';
 import { ArrowRight, CheckCircle2, Compass, ShieldAlert, Swords, Users } from 'lucide-vue-next';
 import type { GameDataBundle } from '@/contracts/game-data';
 import type { ParsedPalInstance, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
+import { getLocalWorldPals } from '@/services/save-scoping';
 import { buildSpeciesLookup } from '@/workers/base-audit.core';
 import { formatSpeciesDisplayName } from '@/utils/display-names';
 import { getElementIcon, getElementLabel } from '@/utils/work-icons';
@@ -328,9 +329,11 @@ const activeExternalChecklist = computed(() => {
   return (ckKey && EXTERNAL_CHECK_EN[ckKey]) ? EXTERNAL_CHECK_EN[ckKey] : r.tier.externalChecklistZh;
 });
 
+const localPals = computed(() => getLocalWorldPals(props.save.pals));
+
 const ownedPalsByCanonical = computed(() => {
   const map = new Map<string, ParsedPalInstance[]>();
-  for (const p of props.save.pals) {
+  for (const p of localPals.value) {
     const canon = speciesMap.value.get(p.speciesId)?.id ?? p.speciesId;
     const arr = map.get(canon);
     if (arr) arr.push(p);
@@ -481,7 +484,7 @@ const activeEndgameBoss = computed(
 );
 
 const endgameReport = computed(() =>
-  auditEndgameBoss(activeEndgameBoss.value, selectedTierKey.value, props.save.pals, {
+  auditEndgameBoss(activeEndgameBoss.value, selectedTierKey.value, localPals.value, {
     species: props.gameData.species,
     passives: props.gameData.passives,
     activeSkills: props.gameData.activeSkills,

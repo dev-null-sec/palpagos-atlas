@@ -16,6 +16,7 @@ import {
 import type { GameDataBundle, WorkSuitabilityType } from '@/contracts/game-data';
 import type { BaseCampSummary, GuildSummary, ParsedPalInstance, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
 import type { BaseAuditFocus, BaseAuditResult, BaseBuffFacility, BaseWorkGear } from '@/contracts/workers';
+import { getLocalWorldPals } from '@/services/save-scoping';
 import { auditBaseCamp } from '@/services/workbench-engine';
 import { buildSpeciesLookup, dedupeBaseWorkers } from '@/workers/base-audit.core';
 import { formatPalContainerLabel, formatSpeciesDisplayName } from '@/utils/display-names';
@@ -664,7 +665,7 @@ watch(
       guild: props.guild,
       focus: focus.value,
       workGear: workGear.value,
-      candidatePals: props.save.pals,
+      candidatePals: getLocalWorldPals(props.save.pals),
       lockedOtherBasePalIds: lockedIds,
       gameData: {
         species: props.gameData.species,

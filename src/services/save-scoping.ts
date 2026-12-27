@@ -177,3 +177,13 @@ export function scopeSaveForPlayer(
     baseCamps: scopedBaseCamps,
   };
 }
+
+/** 返回本存档已实际持有的帕鲁（排除跨世界基因终端/全局箱中尚未取出的副本）。 */
+export function getLocalWorldPals(pals: ParsedPalInstance[]): ParsedPalInstance[] {
+  return pals.filter((p) => p.location.kind !== 'global_storage');
+}
+
+/** 返回仅存于跨世界基因终端/全局箱中的帕鲁副本。 */
+export function getGlobalStoragePals(pals: ParsedPalInstance[]): ParsedPalInstance[] {
+  return pals.filter((p) => p.location.kind === 'global_storage');
+}
