@@ -17,6 +17,15 @@ import {
   inspectSaveModStats,
   scopeSaveForPlayer,
 } from '../../src/services/save-scoping.ts';
+import {
+  getPalEffectiveWorkEntries,
+  getPalEffectiveWorkLevel,
+  getPalWorkBookBonusTotal,
+  getPalWorkRankScore,
+  getPalWorkSpeedBonusPct,
+  hasPalNegativePassive,
+  isPalNocturnalWorker,
+} from '../../src/utils/pal-work-metrics.ts';
 import { LAB_RESEARCH_CATALOG, evaluateGuildLabResearch } from '../../src/data/lab-research.ts';
 import { buildInventoryCountsMap, getCakeBreakdown } from '../../src/utils/save-inventory.ts';
 import { matchesLocalizedSearch, startsWithLocalizedSearch } from '../../src/utils/search-match.ts';
@@ -89,12 +98,13 @@ function makePal(overrides) {
     gender: overrides.gender ?? 'Male',
     condensationStar: overrides.condensationStar ?? 0,
     awakeningTier: overrides.awakeningTier ?? 0,
-    isMutated: false,
-    isLucky: false,
-    isBoss: false,
+    isMutated: overrides.isMutated ?? false,
+    isLucky: overrides.isLucky ?? false,
+    isBoss: overrides.isBoss ?? false,
     ivs: overrides.ivs ?? { hp: 70, shot: 70, melee: 70, defense: 70 },
     equippedActiveSkills: overrides.equippedActiveSkills ?? [],
     passiveIds: overrides.passiveIds ?? [],
+    workSuitabilityBonus: overrides.workSuitabilityBonus,
     ownerPlayerUid: overrides.ownerPlayerUid,
     guildId: overrides.guildId,
     location: overrides.location ?? { kind: 'palbox', boxPage: 1, boxSlot: 1 },
@@ -2358,4 +2368,79 @@ test('v1.1.2 全量 290 物种蓝图/垂钓群落复核、炎魔羊 1.1 说明�
   assert.equal(locals.length, 3, 'getLocalWorldPals 必须排除全部未取出的 global_storage 帕鲁');
   assert.equal(locals.some((p) => p.location.kind === 'global_storage'), false);
   assert.equal(globals.length, 2, 'getGlobalStoragePals 应单独保留基因终端帕鲁供按需查看');
+});
+
+test('v1.1.3 帕鲁箱有效工种等级（4★/技能书/牧场）、夜行/工速判定与工种智能排序回归', () => {
+  const __dirname = path.dirname(fileURLToPath(import.meta.url));
+  const repoRoot = path.resolve(__dirname, '../..');
+  const gameData = JSON.parse(fs.readFileSync(path.resolve(repoRoot, 'public/data/game/game_data.json'), 'utf-8'));
+  const spById = new Map(gameData.species.map((s) => [s.id, s]));
+  const passiveMap = new Map(gameData.passives.map((p) => [p.id, p]));
+
+  const baphSp = spById.get('Baphomet'); // EmitFlame Lv.3, innate nocturnal
+  const deerFireSp = spById.get('FlameBambi'); // EmitFlame Lv.1, diurnal
+  const artisanId = gameData.passives.find((p) => p.nameZh === '工匠精神')?.id;
+  const slackerId = gameData.passives.find((p) => p.nameZh === '偷懒成瘾')?.id;
+  const nocturnalId = gameData.passives.find((p) => p.id === 'Nocturnal' || p.effects?.grantsNocturnal)?.id;
+  const cheerleaderId = gameData.passives.find((p) => /^Trainer/i.test(p.id) && p.effects?.workSpeedPct > 0)?.id;
+  assert.ok(baphSp && deerFireSp && artisanId && slackerId && nocturnalId, '基础物种与词条必须存在于 game_data.json');
+
+  // 1) 有效工种等级计算：基础 + 满4星(+1) + 应用技能书(+N)
+  const normalBaph = makePal({ instanceId: 'B1', speciesId: 'Baphomet', condensationStar: 0, passiveIds: [] });
+  const boostedBaph = makePal({
+    instanceId: 'B2',
+    speciesId: 'Baphomet',
+    condensationStar: 4,
+    workSuitabilityBonus: { EmitFlame: 2 },
+    passiveIds: [artisanId],
+  });
+  const slackerBaph = makePal({ instanceId: 'B3', speciesId: 'Baphomet', condensationStar: 0, passiveIds: [slackerId] });
+  const perfectIvDeer = makePal({
+    instanceId: 'D1',
+    speciesId: 'FlameBambi',
+    level: 50,
+    ivs: { hp: 100, shot: 100, melee: 100, defense: 100 },
+    passiveIds: cheerleaderId ? [cheerleaderId] : [],
+  });
+  const nocturnalDeer = makePal({ instanceId: 'D2', speciesId: 'FlameBambi', passiveIds: [nocturnalId] });
+
+  assert.equal(getPalEffectiveWorkLevel(normalBaph, baphSp, 'EmitFlame'), baphSp.workSuitability.EmitFlame);
+  assert.equal(
+    getPalEffectiveWorkLevel(boostedBaph, baphSp, 'EmitFlame'),
+    baphSp.workSuitability.EmitFlame + 3,
+    '满 4 星 (+1) + 生火应用书 (+2) 应累计 +3 有效生火等级'
+  );
+  assert.equal(getPalWorkBookBonusTotal(boostedBaph), 2);
+
+  // 2) 命中工种置顶排序（选生火时 EmitFlame 排第一位）
+  const entries = getPalEffectiveWorkEntries(boostedBaph, baphSp, ['EmitFlame']);
+  assert.equal(entries[0].work, 'EmitFlame');
+  assert.equal(entries[0].condenseBonus, 1);
+  assert.equal(entries[0].bookBonus, 2);
+
+  // 3) 夜行判定、工速净加成（屏蔽玩家向啦啦队词条）与红词条判定
+  assert.equal(isPalNocturnalWorker(normalBaph, baphSp, passiveMap), true, '暗系炎魔羊先天夜行');
+  assert.equal(isPalNocturnalWorker(perfectIvDeer, deerFireSp, passiveMap), false);
+  assert.equal(isPalNocturnalWorker(nocturnalDeer, deerFireSp, passiveMap), true, '携带夜行性词条应判定为夜行');
+  assert.ok(getPalWorkSpeedBonusPct(boostedBaph, passiveMap) >= 50, '工匠精神应计入 >= +50% 工速');
+  assert.ok(getPalWorkSpeedBonusPct(slackerBaph, passiveMap) < 0, '偷懒成瘾应计入负工速');
+  assert.equal(getPalWorkSpeedBonusPct(perfectIvDeer, passiveMap), 0, '玩家向啦啦队词条不得计入帕鲁自身打工工速');
+  assert.equal(hasPalNegativePassive(slackerBaph, passiveMap), true);
+  assert.equal(hasPalNegativePassive(boostedBaph, passiveMap), false);
+
+  // 4) 选「生火」后的智能排序：生火 Lv.6 强化炎魔羊 > 生火 Lv.3 普通炎魔羊 > 生火 Lv.3 偷懒炎魔羊 > 生火 Lv.1 满IV燎火鹿
+  const pool = [perfectIvDeer, slackerBaph, normalBaph, boostedBaph];
+  const sorted = [...pool].sort((a, b) => {
+    const sa = spById.get(a.speciesId);
+    const sb = spById.get(b.speciesId);
+    const wa = getPalWorkRankScore(a, sa, ['EmitFlame']);
+    const wb = getPalWorkRankScore(b, sb, ['EmitFlame']);
+    if (wb !== wa) return wb - wa;
+    return getPalWorkSpeedBonusPct(b, passiveMap) - getPalWorkSpeedBonusPct(a, passiveMap);
+  });
+  assert.deepEqual(
+    sorted.map((p) => p.instanceId),
+    ['B2', 'B1', 'B3', 'D1'],
+    '按生火筛选排序应将高有效等级 + 高工速个体排在最前，绝不让 1 级生火满 IV 宠压过 3 级生火炎魔羊'
+  );
 });

@@ -1,21 +1,27 @@
 {
-  "version": "1.1.2",
-  "tag": "v1.1.2",
+  "version": "1.1.3",
+  "tag": "v1.1.3",
   "releasedAt": "2026-12-28",
   "minCliVersion": "1.0.8",
-  "title": "全量 290 物种野生/垂钓群落复核补全、默认排除未取出基因终端宠物与帕鲁箱直点筛选升级",
+  "title": "帕鲁箱有效工种等级显示、工种筛选自动联动排序与打工/设计图体验全面改造",
   "highlights": [
-    "290 物种 1.1 实机刷怪蓝图与水域垂钓全量复核：补齐此前未接入常规 WildSpawner 表的 7 个 1.1 实机刷怪蓝图（38 处点位），一次性修复 27 个物种的野生等级区间——包括 #122 朱雀（干燥沙漠 Lv.40–44，原误落 Lv.80）、#129 熔岩兽（黑曜火山 Lv.34–48）、#35/#36 毛掸儿/毛老爹（Lv.10–34 / Lv.15–40）、#132 冰棘兽（Lv.36–49）、#117 噬魂兽（Lv.36–59）、#134 白绒雪怪（Lv.41–52）、#31 遁地鼠（Lv.24–38）、#93/#93B 火/邪麒麟与 #112B 狱阎王等；并接入全部 39 种水域垂钓点数据，为 #41 碧海龙（垂钓 Lv.10 / 野 Lv.35–38）、#41B 碧月龙（垂钓 Lv.28）、#46 海月灵（垂钓 Lv.1）、#9B 极道蛙（垂钓 Lv.40）等 19 种水陆两栖帕鲁标明前置垂钓等级；同时核实 #91 炎魔羊 1.1 实机野生群落位于黑曜火山 Lv.30–40，并在图鉴内补充初期台地西侧 (-8, -492) 固定 Lv.10 驯兽师捷径。",
-    "全站默认排除未取出的基因终端（全局箱）宠物：跨世界基因终端（GlobalPalStorage）中尚未取出到当前世界的帕鲁不再混入「帕鲁箱 · 本存档全部」、浓缩狗粮台账、牧场总览持宠数、图鉴「箱内已有」标记、备战审计、据点替补推荐、配种默认库存及一图流名人堂；帕鲁箱保留独立的「基因终端 (N)」位置标签按需单独查看，配种计算器新增默认关闭的「含基因终端」开关按需勾选。",
-    "帕鲁箱筛选栏升级为图鉴同款直点图标条：淘汰原下拉框隐藏式的属性/工种/性别选择，改为「位置（带实时计数）」「属性（9 系直点图标·最多 2 项）」「工种（12 项直点图标多选）」「筛选（性别直点 + 新增含虹词条 / 含金词条 + 高 IV / 满 4 星 / 闪光 / 觉醒）」五行直点筛选栏，桌面与移动端均单手一步直达。"
+    "帕鲁箱卡片新增「实机有效工作适应性行」与打工核心信号：每张帕鲁卡片现直接展示全部工种图标与真实有效等级（自动计入物种基础 + 满 4 星 +1 + 应用技能书 + 牧场之子/主，强化项带金色 +N 标识与明细悬停提示），同时展示「夜行不断工」徽标、「工速 +X% / -X%」净加成提醒与此前遗漏的「α 头目」标记；右上角位置标签按语义着色（据点翡翠绿 / 队伍琥珀金 / 帕鲁箱中性灰 / 基因终端冰蓝），一眼分辨谁已上岗、谁闲置待命。",
+    "选工种自动联动「有效等级 → 工速 → 夜行」智能排序：在帕鲁箱点选任意工种（如「生火」）后，排序与图鉴一样自动切为「按「生火」等级与工速最高」（取消所有工种自动还原），新增「按打工工速加成降序」排序项，并在列表顶部常驻显示筛选总数与当前自动排序说明；高有效等级 + 高工速个体立刻排在最前，不再被低级生火的高 IV 白板压在下面。",
+    "补齐高频找宠快捷筛选并统一「设计图」子分页交互：帕鲁箱筛选行新增「夜行不断工」「工速词条」「无负面词条」「α 头目」直点标签；同页「传奇与史诗设计图」子分页同步淘汰下拉框，升级为状态/品质/部位/掉落区四排直点标签栏与一键重置；图鉴快捷弹窗内的实档持宠列表同步展示 α 头目、应用技能书加成、夜行与工速明细。"
   ],
-  "githubReleaseUrl": "https://github.com/dev-null-sec/palpagos-atlas/releases/tag/v1.1.2",
-  "cnbReleaseUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/releases/tag/v1.1.2",
-  "githubZipUrl": "https://github.com/dev-null-sec/palpagos-atlas/releases/download/v1.1.2/palpagos-atlas-v1.1.2-windows-x64.zip",
-  "cnbZipUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/releases/download/v1.1.2/palpagos-atlas-v1.1.2-windows-x64.zip",
+  "githubReleaseUrl": "https://github.com/dev-null-sec/palpagos-atlas/releases/tag/v1.1.3",
+  "cnbReleaseUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/releases/tag/v1.1.3",
+  "githubZipUrl": "https://github.com/dev-null-sec/palpagos-atlas/releases/download/v1.1.3/palpagos-atlas-v1.1.3-windows-x64.zip",
+  "cnbZipUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/releases/download/v1.1.3/palpagos-atlas-v1.1.3-windows-x64.zip",
   "cnbUpdateManifestUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/git/raw/update-feed/latest/update-manifest.json",
   "githubUpdateManifestUrl": "https://raw.githubusercontent.com/dev-null-sec/palpagos-atlas/update-feed/latest/update-manifest.json",
   "history": [
+    {
+      "version": "1.1.3",
+      "date": "2026-12-28",
+      "title": "帕鲁箱有效工种等级显示、工种筛选自动联动排序与打工/设计图体验全面改造",
+      "summary": "为帕鲁箱卡片新增含 4★/应用技能书加成的真实有效工作适应性行、夜行不断工/工速净加成/α头目与语义位置徽标；选工种时自动联动「按所选工种有效等级 → 工速 → 夜行」排序并常驻排序提示；新增夜行/工速词条/无负面词条/α头目直筛，并把设计图子分页同步升级为直点标签栏。"
+    },
     {
       "version": "1.1.2",
       "date": "2026-12-28",

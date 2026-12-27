@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue';
-import { NButton, NCollapse, NCollapseItem, NEmpty, NInput, NPagination, NRadioButton, NRadioGroup, NSelect, NSwitch, NTag, NSpace } from 'naive-ui';
-import { ArrowUpDown, BookOpen, Compass, GitFork, Image as ImageIcon, RotateCcw, Search, Sparkles } from 'lucide-vue-next';
+import { NButton, NCollapse, NCollapseItem, NEmpty, NInput, NPagination, NSelect, NSwitch, NTag, NSpace } from 'naive-ui';
+import { ArrowUpDown, BookOpen, Compass, GitFork, Image as ImageIcon, Moon, RotateCcw, Search, Sparkles } from 'lucide-vue-next';
 import type { GameDataBundle, PalElementType, SchematicDef, WorkSuitabilityType } from '@/contracts/game-data';
 import type { GuildSummary, ParsedPalInstance, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
 import { getGlobalStoragePals, getLocalWorldPals } from '@/services/save-scoping';
@@ -10,6 +10,14 @@ import { parseZukanSortKey } from '@/utils/breeding-lookup';
 import { matchesLocalizedSearch } from '@/utils/search-match';
 import { formatSpeciesDisplayName } from '@/utils/display-names';
 import { ELEMENT_META, WORK_META, getElementIcon, getElementLabel, getWorkIcon, getWorkLabel } from '@/utils/work-icons';
+import {
+  getPalEffectiveWorkEntries,
+  getPalWorkRankScore,
+  getPalWorkSpeedBonusPct,
+  hasPalNegativePassive,
+  isPalNocturnalWorker,
+  type PalEffectiveWorkEntry,
+} from '@/utils/pal-work-metrics';
 import { evaluateUnlockStatus } from '@/utils/level-progression';
 import { useToast } from '@/utils/toast';
 import PassiveBadge from '@/components/PassiveBadge.vue';
@@ -60,6 +68,8 @@ watch(
   { flush: 'sync' }
 );
 
+type PalSortMode = 'iv' | 'work_desc' | 'work_speed_desc' | 'slot' | 'level' | 'awakening' | 'star' | 'dex';
+
 const toast = useToast();
 const keyword = ref('');
 const locationFilter = ref<'local' | 'palbox' | 'base' | 'party' | 'global_storage'>('local');
@@ -67,11 +77,16 @@ const genderFilter = ref<'all' | 'Male' | 'Female'>('all');
 const passiveTierFilter = ref<'all' | 'rainbow' | 'gold'>('all');
 const elementFilters = ref<PalElementType[]>([]);
 const workFilters = ref<WorkSuitabilityType[]>([]);
+const nocturnalOnly = ref(false);
+const workSpeedOnly = ref(false);
+const noNegativeOnly = ref(false);
+const bossOnly = ref(false);
 const endgameOnly = ref(false);
 const luckyOnly = ref(false);
 const fourStarOnly = ref(false);
 const highIvOnly = ref(false);
-const palSortBy = ref<'iv' | 'slot' | 'level' | 'awakening' | 'star' | 'dex'>('iv');
+const palSortBy = ref<PalSortMode>('iv');
+const sortBeforeWorkAuto = ref<PalSortMode>('iv');
 
 const schematicKeyword = ref('');
 const schematicFilter = ref<'all' | 'missing' | 'owned'>('all');
@@ -80,6 +95,27 @@ const schematicSlot = ref<'all' | 'weapon' | 'armor' | 'helm' | 'shield' | 'acce
 const schematicSourceGroup = ref<'all' | 'oilrig' | 'worldtree' | 'boss' | 'chest'>('all');
 const schematicUsableOnly = ref(false);
 const schematicSortBy = ref<'missing_first' | 'level_fit' | 'rarity_desc' | 'stat_desc' | 'tech_desc' | 'name_asc'>('missing_first');
+
+const hasSchematicFilters = computed(
+  () =>
+    schematicKeyword.value.trim().length > 0 ||
+    schematicFilter.value !== 'all' ||
+    schematicRarity.value !== 'all' ||
+    schematicSlot.value !== 'all' ||
+    schematicSourceGroup.value !== 'all' ||
+    schematicUsableOnly.value ||
+    schematicSortBy.value !== 'missing_first'
+);
+
+function resetSchematicFilters() {
+  schematicKeyword.value = '';
+  schematicFilter.value = 'all';
+  schematicRarity.value = 'all';
+  schematicSlot.value = 'all';
+  schematicSourceGroup.value = 'all';
+  schematicUsableOnly.value = false;
+  schematicSortBy.value = 'missing_first';
+}
 
 const ELEMENT_KEYS = Object.keys(ELEMENT_META) as PalElementType[];
 const WORK_KEYS = (Object.keys(WORK_META) as WorkSuitabilityType[]).filter((k) => k !== 'OilExtraction');
@@ -104,6 +140,57 @@ function toggleWork(wk: WorkSuitabilityType) {
   workFilters.value = [...workFilters.value, wk];
 }
 
+// 选工种时自动切到「按所选工种有效等级 + 工速」排序，清空工种时还原（与图鉴交互逻辑一致且更贴合实档打工需求）
+watch(
+  () => workFilters.value.length,
+  (len, prevLen) => {
+    if (len > 0 && (prevLen ?? 0) === 0) {
+      if (palSortBy.value !== 'work_desc') {
+        sortBeforeWorkAuto.value = palSortBy.value;
+        palSortBy.value = 'work_desc';
+      }
+    } else if (len === 0 && palSortBy.value === 'work_desc') {
+      palSortBy.value = sortBeforeWorkAuto.value === 'work_desc' ? 'iv' : sortBeforeWorkAuto.value;
+    }
+  }
+);
+
+const palSortOptions = computed(() => {
+  const workLabelZh =
+    workFilters.value.length === 1
+      ? `按「${getWorkLabel(workFilters.value[0], 'zh')}」等级与工速最高`
+      : workFilters.value.length > 1
+        ? '按所选工种合计等级与工速'
+        : '按最高单项工种与工速';
+  const workLabelEn =
+    workFilters.value.length === 1
+      ? `Best ${getWorkLabel(workFilters.value[0], 'en')} (Lv + Speed)`
+      : workFilters.value.length > 1
+        ? 'Best Selected Work (Lv + Speed)'
+        : 'Highest Work Lv + Speed';
+  return isZh.value
+    ? [
+        { label: '按总 IV 降序', value: 'iv' },
+        { label: workLabelZh, value: 'work_desc' },
+        { label: '按打工工速加成降序', value: 'work_speed_desc' },
+        { label: '按箱子页格顺序', value: 'slot' },
+        { label: '按等级降序', value: 'level' },
+        { label: '按浓缩星级降序', value: 'star' },
+        { label: '按觉醒阶数降序', value: 'awakening' },
+        { label: '按图鉴编号升序', value: 'dex' },
+      ]
+    : [
+        { label: 'Total IV Desc', value: 'iv' },
+        { label: workLabelEn, value: 'work_desc' },
+        { label: 'Work Speed Bonus Desc', value: 'work_speed_desc' },
+        { label: 'Box Slot Order', value: 'slot' },
+        { label: 'Level Desc', value: 'level' },
+        { label: 'Condense Stars Desc', value: 'star' },
+        { label: 'Awakening Tier Desc', value: 'awakening' },
+        { label: 'Paldeck # Asc', value: 'dex' },
+      ];
+});
+
 const hasPalFilters = computed(
   () =>
     keyword.value.trim().length > 0 ||
@@ -112,6 +199,10 @@ const hasPalFilters = computed(
     passiveTierFilter.value !== 'all' ||
     elementFilters.value.length > 0 ||
     workFilters.value.length > 0 ||
+    nocturnalOnly.value ||
+    workSpeedOnly.value ||
+    noNegativeOnly.value ||
+    bossOnly.value ||
     endgameOnly.value ||
     luckyOnly.value ||
     fourStarOnly.value ||
@@ -126,12 +217,49 @@ function resetPalFilters() {
   passiveTierFilter.value = 'all';
   elementFilters.value = [];
   workFilters.value = [];
+  nocturnalOnly.value = false;
+  workSpeedOnly.value = false;
+  noNegativeOnly.value = false;
+  bossOnly.value = false;
   endgameOnly.value = false;
   luckyOnly.value = false;
   fourStarOnly.value = false;
   highIvOnly.value = false;
+  sortBeforeWorkAuto.value = 'iv';
   palSortBy.value = 'iv';
 }
+
+const isWorkFocusedView = computed(
+  () =>
+    workFilters.value.length > 0 ||
+    palSortBy.value === 'work_desc' ||
+    palSortBy.value === 'work_speed_desc' ||
+    workSpeedOnly.value ||
+    nocturnalOnly.value
+);
+
+const activeWorkSortBanner = computed(() => {
+  if (palSortBy.value === 'work_desc') {
+    if (workFilters.value.length === 1) {
+      const lbl = getWorkLabel(workFilters.value[0], props.lang);
+      return isZh.value
+        ? `已按「${lbl}」有效等级 → 工速 → 夜行自动排序`
+        : `Sorted by ${lbl} effective Lv → Work Speed → Nocturnal`;
+    }
+    if (workFilters.value.length > 1) {
+      return isZh.value
+        ? '已按所选工种合计有效等级 → 工速 → 夜行自动排序'
+        : 'Sorted by selected work total Lv → Work Speed → Nocturnal';
+    }
+    return isZh.value
+      ? '按最高单项有效工种等级 → 工速排序'
+      : 'Sorted by highest effective Work Lv → Work Speed';
+  }
+  if (palSortBy.value === 'work_speed_desc') {
+    return isZh.value ? '按被动词条净工速加成降序' : 'Sorted by net Work Speed passive bonus';
+  }
+  return '';
+});
 
 const speciesMap = computed(() => buildSpeciesLookup(props.gameData.species));
 const passiveMap = computed(() => new Map(props.gameData.passives.map((p) => [p.id, p])));
@@ -164,8 +292,13 @@ function slotSortRank(p: ParsedPalInstance): number {
   return ko * 100000 + pg * 100 + sl;
 }
 
+function palTotalIv(p: ParsedPalInstance): number {
+  return p.ivs.hp + Math.max(p.ivs.shot, p.ivs.melee) + p.ivs.defense;
+}
+
 const filteredPals = computed(() => {
   const kw = keyword.value.trim();
+  const pMap = passiveMap.value;
   const sourcePool = locationFilter.value === 'global_storage' ? globalPals.value : localPals.value;
   const rows = sourcePool.filter((p) => {
     if (
@@ -178,16 +311,20 @@ const filteredPals = computed(() => {
     if (genderFilter.value !== 'all' && p.gender !== genderFilter.value) return false;
     if (passiveTierFilter.value !== 'all') {
       const want = passiveTierFilter.value;
-      if (!p.passiveIds.some((pid) => passiveMap.value.get(pid)?.tier === want)) return false;
+      if (!p.passiveIds.some((pid) => pMap.get(pid)?.tier === want)) return false;
     }
+    if (bossOnly.value && !p.isBoss) return false;
     if (endgameOnly.value && p.awakeningTier === 0 && !p.isMutated) return false;
     if (luckyOnly.value && !p.isLucky) return false;
     if (fourStarOnly.value && p.condensationStar < 4) return false;
     if (highIvOnly.value) {
-      const avgIv = (p.ivs.hp + Math.max(p.ivs.shot, p.ivs.melee) + p.ivs.defense) / 3;
+      const avgIv = palTotalIv(p) / 3;
       if (avgIv < 90 && p.ivs.hp < 95 && Math.max(p.ivs.shot, p.ivs.melee) < 95 && p.ivs.defense < 95) return false;
     }
+    if (workSpeedOnly.value && getPalWorkSpeedBonusPct(p, pMap) <= 0) return false;
+    if (noNegativeOnly.value && hasPalNegativePassive(p, pMap)) return false;
     const sp = speciesMap.value.get(p.speciesId);
+    if (nocturnalOnly.value && !isPalNocturnalWorker(p, sp, pMap)) return false;
     if (elementFilters.value.length > 0) {
       if (!sp || !elementFilters.value.every((el) => sp.elements.includes(el))) return false;
     }
@@ -195,8 +332,8 @@ const filteredPals = computed(() => {
       if (!sp || !workFilters.value.every((wk) => (sp.workSuitability[wk] ?? 0) > 0)) return false;
     }
     if (!kw) return true;
-    const passiveZh = p.passiveIds.map((pid) => passiveMap.value.get(pid)?.nameZh);
-    const passiveEn = p.passiveIds.map((pid) => passiveMap.value.get(pid)?.nameEn);
+    const passiveZh = p.passiveIds.map((pid) => pMap.get(pid)?.nameZh);
+    const passiveEn = p.passiveIds.map((pid) => pMap.get(pid)?.nameEn);
     const locStr = formatLoc(p);
     const slotCode =
       p.location.boxPage != null && p.location.boxSlot != null
@@ -212,7 +349,37 @@ const filteredPals = computed(() => {
       props.lang
     );
   });
+  const selectedWorks = workFilters.value;
   return [...rows].sort((a, b) => {
+    if (palSortBy.value === 'work_desc') {
+      const sa = speciesMap.value.get(a.speciesId);
+      const sb = speciesMap.value.get(b.speciesId);
+      const wa = getPalWorkRankScore(a, sa, selectedWorks);
+      const wb = getPalWorkRankScore(b, sb, selectedWorks);
+      if (wb !== wa) return wb - wa;
+      const spdA = getPalWorkSpeedBonusPct(a, pMap);
+      const spdB = getPalWorkSpeedBonusPct(b, pMap);
+      if (spdB !== spdA) return spdB - spdA;
+      const nocA = isPalNocturnalWorker(a, sa, pMap) ? 1 : 0;
+      const nocB = isPalNocturnalWorker(b, sb, pMap) ? 1 : 0;
+      if (nocB !== nocA) return nocB - nocA;
+      if (b.level !== a.level) return b.level - a.level;
+      return palTotalIv(b) - palTotalIv(a);
+    }
+    if (palSortBy.value === 'work_speed_desc') {
+      const sa = speciesMap.value.get(a.speciesId);
+      const sb = speciesMap.value.get(b.speciesId);
+      const spdA = getPalWorkSpeedBonusPct(a, pMap);
+      const spdB = getPalWorkSpeedBonusPct(b, pMap);
+      if (spdB !== spdA) return spdB - spdA;
+      const wa = getPalWorkRankScore(a, sa, selectedWorks);
+      const wb = getPalWorkRankScore(b, sb, selectedWorks);
+      if (wb !== wa) return wb - wa;
+      const nocA = isPalNocturnalWorker(a, sa, pMap) ? 1 : 0;
+      const nocB = isPalNocturnalWorker(b, sb, pMap) ? 1 : 0;
+      if (nocB !== nocA) return nocB - nocA;
+      return b.level - a.level;
+    }
     if (palSortBy.value === 'slot') return slotSortRank(a) - slotSortRank(b);
     if (palSortBy.value === 'level') return b.level - a.level;
     if (palSortBy.value === 'awakening') return b.awakeningTier - a.awakeningTier || b.level - a.level;
@@ -225,12 +392,38 @@ const filteredPals = computed(() => {
         parseZukanSortKey(sb?.zukanIndex, sb?.indexOrder ?? 9999)
       );
     }
-    return (
-      (b.ivs.hp + Math.max(b.ivs.shot, b.ivs.melee) + b.ivs.defense) -
-      (a.ivs.hp + Math.max(a.ivs.shot, a.ivs.melee) + a.ivs.defense)
-    );
+    return palTotalIv(b) - palTotalIv(a);
   });
 });
+
+function palWorkEntries(pal: ParsedPalInstance): PalEffectiveWorkEntry[] {
+  return getPalEffectiveWorkEntries(pal, speciesMap.value.get(pal.speciesId), workFilters.value);
+}
+
+function formatWorkEntryTooltip(entry: PalEffectiveWorkEntry): string {
+  const lbl = getWorkLabel(entry.work, props.lang);
+  const parts: string[] = [isZh.value ? `基础 Lv.${entry.baseLv}` : `Base Lv.${entry.baseLv}`];
+  if (entry.condenseBonus > 0) parts.push(isZh.value ? `满4星 +${entry.condenseBonus}` : `4★ +${entry.condenseBonus}`);
+  if (entry.bookBonus > 0) parts.push(isZh.value ? `应用书 +${entry.bookBonus}` : `Work Book +${entry.bookBonus}`);
+  if (entry.passiveBonus > 0) parts.push(isZh.value ? `词条 +${entry.passiveBonus}` : `Passive +${entry.passiveBonus}`);
+  if (parts.length === 1) return `${lbl} Lv.${entry.effectiveLv}`;
+  return `${lbl} Lv.${entry.effectiveLv} (${parts.join(' · ')})`;
+}
+
+function palNocturnal(pal: ParsedPalInstance): boolean {
+  return isPalNocturnalWorker(pal, speciesMap.value.get(pal.speciesId), passiveMap.value);
+}
+
+function palWorkSpeedPct(pal: ParsedPalInstance): number {
+  return getPalWorkSpeedBonusPct(pal, passiveMap.value);
+}
+
+function locBadgeClass(kind: ParsedPalInstance['location']['kind']): string {
+  if (kind === 'base') return 'is-base';
+  if (kind === 'party') return 'is-party';
+  if (kind === 'global_storage') return 'is-global';
+  return 'is-box';
+}
 
 const displayedPals = computed(() => {
   const start = (palPage.value - 1) * palPageSize;
@@ -238,7 +431,24 @@ const displayedPals = computed(() => {
 });
 
 watch(
-  [keyword, locationFilter, genderFilter, passiveTierFilter, elementFilters, workFilters, endgameOnly, luckyOnly, fourStarOnly, highIvOnly, palSortBy, () => props.save.pals],
+  [
+    keyword,
+    locationFilter,
+    genderFilter,
+    passiveTierFilter,
+    elementFilters,
+    workFilters,
+    nocturnalOnly,
+    workSpeedOnly,
+    noNegativeOnly,
+    bossOnly,
+    endgameOnly,
+    luckyOnly,
+    fourStarOnly,
+    highIvOnly,
+    palSortBy,
+    () => props.save.pals,
+  ],
   () => {
     palPage.value = 1;
   }
@@ -513,22 +723,8 @@ const condensationSummary = computed(() => {
               <n-select
                 v-model:value="palSortBy"
                 size="small"
-                style="width: 164px;"
-                :options="isZh ? [
-                  { label: '按总 IV 降序', value: 'iv' },
-                  { label: '按箱子页格顺序', value: 'slot' },
-                  { label: '按等级降序', value: 'level' },
-                  { label: '按浓缩星级降序', value: 'star' },
-                  { label: '按觉醒阶数降序', value: 'awakening' },
-                  { label: '按图鉴编号升序', value: 'dex' },
-                ] : [
-                  { label: 'Total IV Desc', value: 'iv' },
-                  { label: 'Box Slot Order', value: 'slot' },
-                  { label: 'Level Desc', value: 'level' },
-                  { label: 'Condense Stars Desc', value: 'star' },
-                  { label: 'Awakening Tier Desc', value: 'awakening' },
-                  { label: 'Paldeck # Asc', value: 'dex' },
-                ]"
+                style="width: 214px;"
+                :options="palSortOptions"
               />
             </div>
             <n-button v-if="hasPalFilters" size="tiny" quaternary type="info" @click="resetPalFilters">
@@ -652,10 +848,13 @@ const condensationSummary = computed(() => {
               <img :src="getWorkIcon(wk)" alt="" style="width: 13px; height: 13px;" />
               <span>{{ getWorkLabel(wk, lang) }}</span>
             </button>
+            <span v-if="workFilters.length >= 1" class="wb-muted" style="font-size: 11px; white-space: nowrap;">
+              {{ isZh ? '同时具备 · 自动按该工种排序' : 'Match all · Auto-sorted by work' }}
+            </span>
           </div>
         </div>
 
-        <!-- Row 5: 性别 + 词条品质 + 育成特性直点筛选 -->
+        <!-- Row 5: 性别 + 打工特性 + 词条品质 + 育成特性直点筛选 -->
         <div style="display: flex; align-items: center; gap: 8px;">
           <span class="wb-muted" style="font-size: 11.5px; min-width: 30px; flex-shrink: 0;">{{ isZh ? '筛选' : 'Filter' }}</span>
           <div class="wb-chip-strip" style="display: flex; flex-wrap: wrap; align-items: center; gap: 5px; flex: 1; min-width: 0;">
@@ -685,6 +884,39 @@ const condensationSummary = computed(() => {
               @click="genderFilter = genderFilter === 'Female' ? 'all' : 'Female'"
             >
               {{ isZh ? '♀ 雌性' : '♀ Female' }}
+            </button>
+            <span class="wb-sep" style="margin: 0 2px;">|</span>
+            <button
+              type="button"
+              class="wb-layer-chip"
+              :class="{ 'is-active': nocturnalOnly }"
+              style="padding: 3px 8px; font-size: 11.5px;"
+              :style="!nocturnalOnly ? 'border-color: rgba(129, 140, 248, 0.3); color: #c7d2fe;' : ''"
+              :title="isZh ? '筛选先天夜行或携带不眠/吸血鬼的 24h 不断工帕鲁' : 'Naturally nocturnal or Nocturnal/Vampiric 24h workers'"
+              @click="nocturnalOnly = !nocturnalOnly"
+            >
+              <Moon :size="11" /> {{ isZh ? '夜行不断工' : 'Nocturnal' }}
+            </button>
+            <button
+              type="button"
+              class="wb-layer-chip"
+              :class="{ 'is-active': workSpeedOnly }"
+              style="padding: 3px 8px; font-size: 11.5px;"
+              :style="!workSpeedOnly ? 'border-color: rgba(52, 211, 153, 0.3); color: #6ee7b7;' : ''"
+              :title="isZh ? '筛选净工速加成 > 0% 的打工词条帕鲁' : 'Net Work Speed passive bonus > 0%'"
+              @click="workSpeedOnly = !workSpeedOnly"
+            >
+              {{ isZh ? '工速词条' : 'Work Speed+' }}
+            </button>
+            <button
+              type="button"
+              class="wb-layer-chip"
+              :class="{ 'is-active': noNegativeOnly }"
+              style="padding: 3px 8px; font-size: 11.5px;"
+              :title="isZh ? '排除任何带红色负面词条的帕鲁' : 'Exclude Pals with any red negative passive'"
+              @click="noNegativeOnly = !noNegativeOnly"
+            >
+              {{ isZh ? '无负面词条' : 'No Negatives' }}
             </button>
             <span class="wb-sep" style="margin: 0 2px;">|</span>
             <button
@@ -728,6 +960,15 @@ const condensationSummary = computed(() => {
             <button
               type="button"
               class="wb-layer-chip"
+              :class="{ 'is-active': bossOnly }"
+              style="padding: 3px 8px; font-size: 11.5px;"
+              @click="bossOnly = !bossOnly"
+            >
+              {{ isZh ? 'α 头目' : 'α Alpha' }}
+            </button>
+            <button
+              type="button"
+              class="wb-layer-chip"
               :class="{ 'is-active': luckyOnly }"
               style="padding: 3px 8px; font-size: 11.5px;"
               @click="luckyOnly = !luckyOnly"
@@ -764,14 +1005,26 @@ const condensationSummary = computed(() => {
       </div>
 
       <div
-        v-if="filteredPals.length > palPageSize"
+        v-if="filteredPals.length > 0"
         style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;"
       >
-        <span class="wb-muted" style="font-size: 12px;">
-          <template v-if="isZh">筛选 <b class="tabular-nums" style="color: var(--wb-text);">{{ filteredPals.length }}</b> 只 · 第 {{ (palPage - 1) * palPageSize + 1 }}–{{ Math.min(palPage * palPageSize, filteredPals.length) }} 只</template>
-          <template v-else>Showing {{ (palPage - 1) * palPageSize + 1 }}–{{ Math.min(palPage * palPageSize, filteredPals.length) }} of <b class="tabular-nums" style="color: var(--wb-text);">{{ filteredPals.length }}</b></template>
-        </span>
+        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+          <span class="wb-muted" style="font-size: 12px;">
+            <template v-if="isZh">
+              筛选 <b class="tabular-nums" style="color: var(--wb-text);">{{ filteredPals.length }}</b> 只
+              <template v-if="filteredPals.length > palPageSize"> · 第 {{ (palPage - 1) * palPageSize + 1 }}–{{ Math.min(palPage * palPageSize, filteredPals.length) }} 只</template>
+            </template>
+            <template v-else>
+              <template v-if="filteredPals.length > palPageSize">Showing {{ (palPage - 1) * palPageSize + 1 }}–{{ Math.min(palPage * palPageSize, filteredPals.length) }} of </template>
+              <b class="tabular-nums" style="color: var(--wb-text);">{{ filteredPals.length }}</b>{{ filteredPals.length <= palPageSize ? ' Pals' : '' }}
+            </template>
+          </span>
+          <span v-if="activeWorkSortBanner" class="wb-pal-sort-hint">
+            {{ activeWorkSortBanner }}
+          </span>
+        </div>
         <n-pagination
+          v-if="filteredPals.length > palPageSize"
           v-model:page="palPage"
           :page-size="palPageSize"
           :item-count="filteredPals.length"
@@ -799,7 +1052,7 @@ const condensationSummary = computed(() => {
           :class="{ 'is-highlighted': highlightedPalId === pal.instanceId }"
           style="padding: 13px 14px;"
         >
-          <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 10px; gap: 8px;">
+          <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 8px; gap: 8px;">
             <div style="display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1;">
               <PalAvatar
                 :species="speciesMap.get(pal.speciesId)"
@@ -825,10 +1078,57 @@ const condensationSummary = computed(() => {
                 </div>
               </div>
             </div>
-            <span class="wb-muted tabular-nums" style="font-size: 11px; flex-shrink: 0;">{{ formatLoc(pal) }}</span>
+            <span class="wb-pal-loc-pill tabular-nums" :class="locBadgeClass(pal.location.kind)">
+              {{ formatLoc(pal) }}
+            </span>
           </div>
 
-          <div v-if="pal.awakeningTier > 0 || pal.isMutated || pal.isLucky" style="display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px;">
+          <!-- 实机有效工作适应性行（自动计入 4★ +1 / 应用技能书 / 牧场词条，选工种时高亮置顶）+ 夜行/工速信号 -->
+          <div
+            v-if="palWorkEntries(pal).length > 0 || palNocturnal(pal) || palWorkSpeedPct(pal) !== 0"
+            class="wb-pal-work-strip"
+            :class="{ 'is-focused': isWorkFocusedView }"
+          >
+            <span
+              v-for="entry in palWorkEntries(pal)"
+              :key="entry.work"
+              class="wb-pal-work-item tabular-nums"
+              :class="{
+                'is-matched': workFilters.includes(entry.work),
+                'is-boosted': entry.effectiveLv > entry.baseLv,
+              }"
+              :title="formatWorkEntryTooltip(entry)"
+            >
+              <img :src="getWorkIcon(entry.work)" alt="" style="width: 12px; height: 12px;" />
+              <span>{{ entry.effectiveLv }}</span>
+              <span v-if="entry.effectiveLv > entry.baseLv" class="wb-pal-work-plus">+{{ entry.effectiveLv - entry.baseLv }}</span>
+            </span>
+            <span
+              v-if="palNocturnal(pal)"
+              class="wb-pal-work-sig is-nocturnal"
+              :title="isZh ? '24h 夜行不断工（先天暗系/夜行或携带不眠/吸血鬼）' : '24h Nocturnal worker (innate or Nocturnal/Vampiric)'"
+            >
+              <Moon :size="10" />
+              <span>{{ isZh ? '夜行' : 'Noct' }}</span>
+            </span>
+            <span
+              v-if="palWorkSpeedPct(pal) > 0"
+              class="wb-pal-work-sig is-speed-up tabular-nums"
+              :title="isZh ? '被动词条合计工速加成' : 'Total passive Work Speed bonus'"
+            >
+              {{ isZh ? `工速+${palWorkSpeedPct(pal)}%` : `Work +${palWorkSpeedPct(pal)}%` }}
+            </span>
+            <span
+              v-else-if="palWorkSpeedPct(pal) < 0"
+              class="wb-pal-work-sig is-speed-down tabular-nums"
+              :title="isZh ? '负面词条导致工速下降' : 'Negative Work Speed penalty'"
+            >
+              {{ isZh ? `工速${palWorkSpeedPct(pal)}%` : `Work ${palWorkSpeedPct(pal)}%` }}
+            </span>
+          </div>
+
+          <div v-if="pal.isBoss || pal.awakeningTier > 0 || pal.isMutated || pal.isLucky" style="display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px;">
+            <n-tag v-if="pal.isBoss" size="tiny" type="error" :bordered="false">{{ isZh ? 'α 头目' : 'α Alpha' }}</n-tag>
             <n-tag v-if="pal.awakeningTier > 0" size="tiny" type="warning" :bordered="false">{{ isZh ? `觉醒 +${pal.awakeningTier}` : `Awaken +${pal.awakeningTier}` }}</n-tag>
             <n-tag v-if="pal.isMutated" size="tiny" type="success" :bordered="false">{{ isZh ? '突变' : 'Mutated' }}{{ formatMutationTag(pal.mutationTag) }}</n-tag>
             <n-tag v-if="pal.isLucky" size="tiny" type="warning" :bordered="false">{{ isZh ? '✨闪光' : '✨ Lucky' }}</n-tag>
@@ -915,94 +1215,145 @@ const condensationSummary = computed(() => {
             <span class="wb-sep">·</span>
             <span>{{ isZh ? '命中' : 'Matched' }} <b>{{ filteredSchematics.length }}</b>{{ isZh ? ' 张' : '' }}</span>
           </div>
-          <div style="display: inline-flex; align-items: center; gap: 6px;">
-            <ArrowUpDown :size="13" style="color: var(--wb-muted);" />
-            <n-select
-              v-model:value="schematicSortBy"
-              size="small"
-              style="width: 162px;"
-              :options="isZh ? [
-                { label: '未获得优先', value: 'missing_first' },
-                { label: '当前等级可用优先', value: 'level_fit' },
-                { label: '传奇品质优先', value: 'rarity_desc' },
-                { label: '攻防数值从高到低', value: 'stat_desc' },
-                { label: '科技等级从高到低', value: 'tech_desc' },
-                { label: '按图纸名称排序', value: 'name_asc' },
-              ] : [
-                { label: 'Missing First', value: 'missing_first' },
-                { label: 'Usable at Lv First', value: 'level_fit' },
-                { label: 'Legendary First', value: 'rarity_desc' },
-                { label: 'ATK/DEF Desc', value: 'stat_desc' },
-                { label: 'Tech Level Desc', value: 'tech_desc' },
-                { label: 'Name A–Z', value: 'name_asc' },
-              ]"
-            />
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px;">
+            <label
+              style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer; user-select: none; white-space: nowrap;"
+              @click="schematicUsableOnly = !schematicUsableOnly"
+            >
+              <n-switch :value="schematicUsableOnly" size="small" @update:value="(v) => (schematicUsableOnly = v)" @click.stop />
+              <span class="wb-muted tabular-nums" style="font-size: 12px;" :style="schematicUsableOnly ? 'color: #5eead4;' : ''">
+                {{ isZh ? `仅 Lv.${player.level} 可用` : `Usable ≤Lv.${player.level}` }}
+              </span>
+            </label>
+            <div style="display: inline-flex; align-items: center; gap: 6px;">
+              <ArrowUpDown :size="13" style="color: var(--wb-muted);" />
+              <n-select
+                v-model:value="schematicSortBy"
+                size="small"
+                style="width: 162px;"
+                :options="isZh ? [
+                  { label: '未获得优先', value: 'missing_first' },
+                  { label: '当前等级可用优先', value: 'level_fit' },
+                  { label: '传奇品质优先', value: 'rarity_desc' },
+                  { label: '攻防数值从高到低', value: 'stat_desc' },
+                  { label: '科技等级从高到低', value: 'tech_desc' },
+                  { label: '按图纸名称排序', value: 'name_asc' },
+                ] : [
+                  { label: 'Missing First', value: 'missing_first' },
+                  { label: 'Usable at Lv First', value: 'level_fit' },
+                  { label: 'Legendary First', value: 'rarity_desc' },
+                  { label: 'ATK/DEF Desc', value: 'stat_desc' },
+                  { label: 'Tech Level Desc', value: 'tech_desc' },
+                  { label: 'Name A–Z', value: 'name_asc' },
+                ]"
+              />
+            </div>
+            <n-button v-if="hasSchematicFilters" size="tiny" quaternary type="info" @click="resetSchematicFilters">
+              <template #icon><RotateCcw :size="12" /></template>
+              {{ isZh ? '重置' : 'Reset' }}
+            </n-button>
           </div>
         </div>
 
-        <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
-          <n-input v-model:value="schematicKeyword" size="small" :placeholder="isZh ? '搜图纸名 / 掉落来源' : 'Search schematic / drop…'" clearable style="width: 196px;">
+        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px;">
+          <n-input v-model:value="schematicKeyword" size="small" :placeholder="isZh ? '搜图纸名 / 掉落来源…' : 'Search schematic / drop…'" clearable style="width: min(260px, 100%);">
             <template #prefix><Search :size="13" /></template>
           </n-input>
-          <n-radio-group v-model:value="schematicFilter" size="small">
-            <n-radio-button value="all">{{ isZh ? '全部' : 'All' }}</n-radio-button>
-            <n-radio-button value="missing">{{ isZh ? '未获得' : 'Missing' }}</n-radio-button>
-            <n-radio-button value="owned">{{ isZh ? '已持有' : 'Owned' }}</n-radio-button>
-          </n-radio-group>
-          <n-radio-group v-model:value="schematicRarity" size="small">
-            <n-radio-button value="all">{{ isZh ? '全品质' : 'All Tiers' }}</n-radio-button>
-            <n-radio-button value="legendary">{{ isZh ? '传奇' : 'Legendary' }}</n-radio-button>
-            <n-radio-button value="epic">{{ isZh ? '史诗' : 'Epic' }}</n-radio-button>
-          </n-radio-group>
-          <n-select
-            v-model:value="schematicSlot"
-            size="small"
-            style="width: 112px;"
-            :options="isZh ? [
-              { label: '全部部位', value: 'all' },
-              { label: '武器', value: 'weapon' },
-              { label: '防具', value: 'armor' },
-              { label: '头盔', value: 'helm' },
-              { label: '护盾', value: 'shield' },
-              { label: '饰品', value: 'accessory' },
-              { label: '杂项', value: 'other' },
-            ] : [
-              { label: 'All Slots', value: 'all' },
-              { label: 'Weapon', value: 'weapon' },
-              { label: 'Armor', value: 'armor' },
-              { label: 'Headgear', value: 'helm' },
-              { label: 'Shield', value: 'shield' },
-              { label: 'Accessory', value: 'accessory' },
-              { label: 'Misc', value: 'other' },
-            ]"
-          />
-          <n-select
-            v-model:value="schematicSourceGroup"
-            size="small"
-            style="width: 158px;"
-            :options="isZh ? [
-              { label: '全部掉落区', value: 'all' },
-              { label: '石油钻井平台', value: 'oilrig' },
-              { label: '世界树 / 天坠', value: 'worldtree' },
-              { label: '头目 / 高塔', value: 'boss' },
-              { label: '宝箱 / 地下城', value: 'chest' },
-            ] : [
-              { label: 'All Drop Sources', value: 'all' },
-              { label: 'Oil Rigs', value: 'oilrig' },
-              { label: 'World Tree / Feybreak', value: 'worldtree' },
-              { label: 'Alpha / Tower Bosses', value: 'boss' },
-              { label: 'Chests / Dungeons', value: 'chest' },
-            ]"
-          />
-          <label
-            style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer; user-select: none; white-space: nowrap;"
-            @click="schematicUsableOnly = !schematicUsableOnly"
-          >
-            <n-switch :value="schematicUsableOnly" size="small" @update:value="(v) => (schematicUsableOnly = v)" @click.stop />
-            <span class="wb-muted tabular-nums" style="font-size: 12px;" :style="schematicUsableOnly ? 'color: #5eead4;' : ''">
-              {{ isZh ? `仅 Lv.${player.level} 可用` : `Usable ≤Lv.${player.level}` }}
-            </span>
-          </label>
+        </div>
+
+        <!-- 设计图状态与品质直点栏 -->
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <span class="wb-muted" style="font-size: 11.5px; min-width: 30px; flex-shrink: 0;">{{ isZh ? '状态' : 'State' }}</span>
+          <div class="wb-chip-strip" style="display: flex; flex-wrap: wrap; align-items: center; gap: 5px; flex: 1; min-width: 0;">
+            <button
+              v-for="st in ([
+                { value: 'all', zh: '全部', en: 'All' },
+                { value: 'missing', zh: '未获得', en: 'Missing' },
+                { value: 'owned', zh: '已持有', en: 'Owned' },
+              ] as const)"
+              :key="st.value"
+              type="button"
+              class="wb-layer-chip"
+              :class="{ 'is-active': schematicFilter === st.value }"
+              style="padding: 3px 9px; font-size: 11.5px;"
+              @click="schematicFilter = st.value"
+            >
+              {{ isZh ? st.zh : st.en }}
+            </button>
+            <span class="wb-sep" style="margin: 0 2px;">|</span>
+            <button
+              v-for="rar in ([
+                { value: 'all', zh: '全品质', en: 'All Tiers' },
+                { value: 'legendary', zh: '传奇', en: 'Legendary' },
+                { value: 'epic', zh: '史诗', en: 'Epic' },
+              ] as const)"
+              :key="rar.value"
+              type="button"
+              class="wb-layer-chip"
+              :class="{ 'is-active': schematicRarity === rar.value }"
+              style="padding: 3px 9px; font-size: 11.5px;"
+              :style="
+                schematicRarity !== rar.value && rar.value === 'legendary'
+                  ? 'border-color: rgba(245, 185, 66, 0.3); color: #fde68a;'
+                  : schematicRarity !== rar.value && rar.value === 'epic'
+                    ? 'border-color: rgba(167, 139, 250, 0.3); color: #ddd6fe;'
+                    : ''
+              "
+              @click="schematicRarity = rar.value"
+            >
+              {{ isZh ? rar.zh : rar.en }}
+            </button>
+          </div>
+        </div>
+
+        <!-- 设计图部位直点栏 -->
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <span class="wb-muted" style="font-size: 11.5px; min-width: 30px; flex-shrink: 0;">{{ isZh ? '部位' : 'Slot' }}</span>
+          <div class="wb-chip-strip" style="display: flex; flex-wrap: wrap; align-items: center; gap: 5px; flex: 1; min-width: 0;">
+            <button
+              v-for="sl in ([
+                { value: 'all', zh: '全部部位', en: 'All Slots' },
+                { value: 'weapon', zh: '武器', en: 'Weapon' },
+                { value: 'armor', zh: '防具', en: 'Armor' },
+                { value: 'helm', zh: '头盔', en: 'Headgear' },
+                { value: 'shield', zh: '护盾', en: 'Shield' },
+                { value: 'accessory', zh: '饰品', en: 'Accessory' },
+                { value: 'other', zh: '杂项', en: 'Misc' },
+              ] as const)"
+              :key="sl.value"
+              type="button"
+              class="wb-layer-chip"
+              :class="{ 'is-active': schematicSlot === sl.value }"
+              style="padding: 3px 9px; font-size: 11.5px;"
+              @click="schematicSlot = sl.value"
+            >
+              {{ isZh ? sl.zh : sl.en }}
+            </button>
+          </div>
+        </div>
+
+        <!-- 设计图掉落区直点栏 -->
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <span class="wb-muted" style="font-size: 11.5px; min-width: 30px; flex-shrink: 0;">{{ isZh ? '来源' : 'Drop' }}</span>
+          <div class="wb-chip-strip" style="display: flex; flex-wrap: wrap; align-items: center; gap: 5px; flex: 1; min-width: 0;">
+            <button
+              v-for="src in ([
+                { value: 'all', zh: '全部掉落区', en: 'All Sources' },
+                { value: 'oilrig', zh: '石油钻井平台', en: 'Oil Rigs' },
+                { value: 'worldtree', zh: '世界树 / 天坠', en: 'World Tree / Feybreak' },
+                { value: 'boss', zh: '头目 / 高塔', en: 'Alpha / Tower Bosses' },
+                { value: 'chest', zh: '宝箱 / 地下城', en: 'Chests / Dungeons' },
+              ] as const)"
+              :key="src.value"
+              type="button"
+              class="wb-layer-chip"
+              :class="{ 'is-active': schematicSourceGroup === src.value }"
+              style="padding: 3px 9px; font-size: 11.5px;"
+              @click="schematicSourceGroup = src.value"
+            >
+              {{ isZh ? src.zh : src.en }}
+            </button>
+          </div>
         </div>
       </div>
 
@@ -1166,3 +1517,130 @@ const condensationSummary = computed(() => {
     </template>
   </div>
 </template>
+
+<style scoped>
+.wb-pal-sort-hint {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  color: #5eead4;
+  background: rgba(45, 212, 191, 0.1);
+  border: 1px solid rgba(45, 212, 191, 0.28);
+}
+
+.wb-pal-loc-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 10.5px;
+  font-weight: 600;
+  flex-shrink: 0;
+  line-height: 1.35;
+}
+
+.wb-pal-loc-pill.is-box {
+  color: var(--wb-muted);
+  background: rgba(148, 163, 184, 0.08);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+.wb-pal-loc-pill.is-base {
+  color: #6ee7b7;
+  background: rgba(16, 185, 129, 0.13);
+  border: 1px solid rgba(52, 211, 153, 0.34);
+}
+
+.wb-pal-loc-pill.is-party {
+  color: #fcd34d;
+  background: rgba(245, 185, 66, 0.13);
+  border: 1px solid rgba(245, 185, 66, 0.34);
+}
+
+.wb-pal-loc-pill.is-global {
+  color: #7dd3fc;
+  background: rgba(56, 189, 248, 0.13);
+  border: 1px solid rgba(56, 189, 248, 0.34);
+}
+
+.wb-pal-work-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 9px;
+  padding: 5px 7px;
+  border-radius: 8px;
+  background: rgba(10, 20, 24, 0.55);
+  border: 1px solid rgba(148, 179, 174, 0.12);
+}
+
+.wb-pal-work-strip.is-focused {
+  background: rgba(13, 32, 34, 0.72);
+  border-color: rgba(45, 212, 191, 0.28);
+}
+
+.wb-pal-work-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 5px;
+  border-radius: 5px;
+  font-size: 11px;
+  color: var(--wb-text-soft);
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid transparent;
+}
+
+.wb-pal-work-item.is-matched {
+  color: #5eead4;
+  font-weight: 700;
+  background: rgba(45, 212, 191, 0.15);
+  border-color: rgba(45, 212, 191, 0.45);
+}
+
+.wb-pal-work-item.is-boosted:not(.is-matched) {
+  color: #fde68a;
+  font-weight: 600;
+  border-color: rgba(245, 185, 66, 0.26);
+}
+
+.wb-pal-work-plus {
+  font-size: 9.5px;
+  color: #fcd34d;
+  font-weight: 700;
+  margin-left: -1px;
+}
+
+.wb-pal-work-sig {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.wb-pal-work-sig.is-nocturnal {
+  color: #c7d2fe;
+  background: rgba(99, 102, 241, 0.16);
+  border: 1px solid rgba(129, 140, 248, 0.34);
+}
+
+.wb-pal-work-sig.is-speed-up {
+  color: #6ee7b7;
+  background: rgba(16, 185, 129, 0.15);
+  border: 1px solid rgba(52, 211, 153, 0.34);
+}
+
+.wb-pal-work-sig.is-speed-down {
+  color: #fda4af;
+  background: rgba(244, 63, 94, 0.14);
+  border: 1px solid rgba(251, 113, 133, 0.34);
+}
+</style>

@@ -1067,6 +1067,91 @@ export function localizeEndgameVerdictEn(
 }
 
 export function getEnglishVersionManifest(appVersion: string, base: VersionManifest): VersionManifest {
+  if (base.version === '1.1.3') {
+    return {
+      ...base,
+      title: 'Effective Work Levels on Palbox Cards, Work-Aware Auto-Sorting & Unified Schematics Filters',
+      highlights: [
+        'Effective Work Suitability & Worker Signals on Every Palbox Card: Displays every Pal’s live effective work levels (Base + 4★ +1 + Applied Work Books + Ranch passives, with gold +N boost tags and breakdown tooltips), 24h Nocturnal indicator, net Work Speed passive bonus/penalty badge, missing α Alpha tag, and color-coded location pills (Base green / Party gold / Palbox neutral / Global Box cyan) so you can spot idle top workers at a glance.',
+        'Work-Filter Auto-Sorting Matching & Beyond Codex: Selecting any Work chip (e.g. Kindling) automatically switches sorting to "Best <Work> (Effective Lv → Work Speed → Nocturnal)" and restores your prior sort when cleared; added a dedicated Work Speed Bonus sort plus an always-visible filtered count & active sort pill above the grid.',
+        'High-Frequency Worker Chips & Unified Schematics Filter Bar: Added one-click Nocturnal, Work Speed+, No Negatives, and α Alpha filters in Palbox; upgraded the Schematics sub-tab from dropdowns to the same one-click chip strips (State/Tier, Slot, Drop Source + Reset); surfaced α Alpha, Work Book, Nocturnal & Work Speed indicators inside Codex owned-Pal lists.',
+      ],
+      history: [
+        {
+          version: '1.1.3',
+          date: base.releasedAt || '2026-12-28',
+          title: 'Effective Work Levels on Palbox Cards, Work-Aware Auto-Sorting & Unified Schematics Filters',
+          summary: 'Added live effective work levels (with 4★/Work Book boosts), Nocturnal, net Work Speed, α Alpha, and semantic location pills to every Palbox card; auto-linked Work filters to Effective Work Lv → Work Speed → Nocturnal sorting with an always-visible summary banner; added Nocturnal / Work Speed+ / No Negatives / α Alpha chips and unified Schematics filters into one-click chip strips.',
+        },
+        {
+          version: '1.1.2',
+          date: '2026-12-28',
+          title: '290-Species Wild/Fishing Spawner Audit, Global Palbox Exclusion & Codex-Style Palbox Filters',
+          summary: 'Decoded 7 skipped 1.1 Blueprint spawners fixing wild levels for 27 species (Suzaku Lv.40–44, Blazamut Lv.34–48, Swee/Sweepa, Cryolinx, Maraith, Wumpo, etc.), merged all 39 Fishing Spot ranges for earlier catches, and documented Incineram’s 1.1 Mt. Obsidian packs + early Lv.10 Tamer at (-8, -492); excluded un-withdrawn Global Palbox Pals across all current-save views with dedicated Global Box access; upgraded Palbox filters to Codex-style one-click icon strips with Rainbow/Gold passive filters.',
+        },
+        {
+          version: '1.1.1',
+          date: '2026-12-27',
+          title: '290/290 Verified Acquisition Audit, World Tree Boss Pins & 8K 16× Tactical Habitat Map',
+          summary: 'Audited all 290 species against live 1.1 .pak files (zero vague Breed/Event labels, exact Radiant Mutated Egg rules, 4 rescued Fishing species, 26 fixed boss levels, plus World Tree pins for Dandilord, Silvance, Zenara, Panthalus & Necromus); rebuilt the Habitat Map with 8K tiles, 1600% zoom, crisp vector contours/pips, Fast Travel landmarks, and live game coordinates.',
+        },
+        {
+          version: '1.1.0',
+          date: '2026-12-27',
+          title: 'Lv.1–80 Level-Aware Progression Overhaul & Full 1.1 Pak Level Calibration',
+          summary: 'Unpacked real 1.1 wild/per-region levels for 290 species, 29 Predator Boss levels, 124 Saddle/Gear unlocks, and 15 Base Buff unlocks; added Overview Lv.X Action Co-Pilot, Codex Catchable-at-Lv/band filters & habitat region levels, Map On-Level filter & Lv badges, auto-targeted Boss Readiness, locked/unlocked Base & Schematic splits, Breeding saddle warnings, and a read-only Lv.1–80 preview slider.',
+        },
+        {
+          version: '1.0.8',
+          date: '2026-12-25',
+          title: 'Full-Stack Bug Sweep, Engine Accuracy Fixes & Desktop/Mobile UX Polish',
+          summary: 'Fixed 3–4 gen gender-flip breeding pruning, same-species count scoring, farm watering/gathering audits, high-tier mining scaling, endgame alt-species & awakening checks, solo Global Palbox isolation, and Rust/WASM GVAS parsing + updater/tray hardening; resolved 11 broken switch labels, stuck HD tile toast, Atlas-to-Base jump targeting, EN CJK leaks, 390px horizontal overflow, and overflowing Codex modals.',
+        },
+        {
+          version: '1.0.7',
+          date: '2026-12-24',
+          title: 'In-App Save Folder Config (Solo / PalServer Live Sync) & Modern Windows Picker',
+          summary: 'Added an in-app Local Save Folder & Live Sync dialog (manual path input with instant diagnostics, native Win32 Explorer folder picker with address bar, and one-click Solo/PalServer candidate switching); opens straight into the web setup guide instead of blocking console dialogs when 0 worlds are found; auto-syncs browser tabs on tray folder switches and masks usernames/SteamIDs.',
+        },
+        {
+          version: '1.0.6',
+          date: '2026-12-24',
+          title: 'Windows System Tray, Embedded Updater & Smoother Re-Launch',
+          summary: 'Added a zero-dependency Win32 system tray icon (left-click opens workbench; right-click switches save folder live, opens app folder, or exits cleanly; auto-hides standalone console windows); embedded update-workbench.ps1 inside the executable and fixed misleading missing-script notices; moved port-in-use detection ahead of folder picking and polished duplicate --dir launches.',
+        },
+        {
+          version: '1.0.5',
+          date: '2026-12-24',
+          title: 'Dedicated Server (PalServer) Auto-Detect, Folder Picker & Forgiving --dir CLI',
+          summary: 'Added Steam PalServer auto-discovery via libraryfolders.vdf and adjacent folders (preferring roots with Level.sav, depth 5 scan), topmost Windows folder picker + console drag-in remembered in save-root.txt, forgiving --dir CLI routing (auto-opens browser without serve/--open, full-width dash & Level.sav normalization), and zero-world polling guard.',
+        },
+        {
+          version: '1.0.4',
+          date: '2026-12-23',
+          title: '1.1 Pak Boss HP Calibration, Dual-Track Supreme Audits & Expanded Team Catalog',
+          summary: 'Calibrated Tower & Raid Boss solo HP, defense, attack multipliers and co-op scaling directly from 1.1 .pak tables; upgraded Supreme readiness to Dual-Track Arena (15-Pal Raid Army + 5-Pal Survival Party) and expanded the team library to 10 verified 1.1 compositions plus T0 skill fruit highlights.',
+        },
+        {
+          version: '1.0.3',
+          date: '2026-12-22',
+          title: 'True Incremental Hot-Update Fix, Restart Protection & Modal Polish',
+          summary: 'Fixed the one-click updater accidentally forcing full 27 MB downloads, hardened Windows Job Object detachment during hot restarts, and fixed bottom button clipping in the changelog dialog.',
+        },
+        {
+          version: '1.0.2',
+          date: '2026-12-22',
+          title: 'Zoe Quest Fix, Astralym Neutral Typing, World Tree Map Jump & Deep-Links',
+          summary: 'Fixed Zoe quest steps 2/3, Astralym neutral typing, World Tree base camp pins, crafting/fishing work requirements, unfinished schematic filtering, and hash deep-link persistence.',
+        },
+        {
+          version: '1.0.1',
+          date: '2026-12-22',
+          title: '1.1 Live Data Calibration, Multiplayer Isolation & Updater Hardening',
+          summary: 'Calibrated 1.1 skill stats, Astralym food count, and 9 slab fragment icons; isolated multiplayer save data per player/guild; added session-token, SHA-256 verification and rollback protection to the updater.',
+        },
+      ],
+    };
+  }
   if (base.version === '1.1.2') {
     return {
       ...base,

@@ -37,6 +37,7 @@ import { getLocalWorldPals } from '@/services/save-scoping';
 import { buildSpeciesLookup } from '@/workers/base-audit.core';
 import { formatPalContainerLabel, stripUeRichText } from '@/utils/display-names';
 import { getWorkIcon, getWorkLabel } from '@/utils/work-icons';
+import { getPalWorkBookBonusTotal, getPalWorkSpeedBonusPct, isPalNocturnalWorker } from '@/utils/pal-work-metrics';
 import { evaluateCatchStatus, evaluateUnlockStatus } from '@/utils/level-progression';
 import PalAvatar from '@/components/PalAvatar.vue';
 import PalElementIcons from '@/components/PalElementIcons.vue';
@@ -518,8 +519,37 @@ function formatLoc(pal: ParsedPalInstance): string {
               <span class="tabular-nums" style="font-size: 12px; color: #f1f5f9; font-weight: 600;">
                 {{ pal.gender === 'Male' ? '♂' : pal.gender === 'Female' ? '♀' : '' }} Lv.{{ pal.level }}
               </span>
+              <n-tag v-if="pal.isBoss" size="tiny" type="error" :bordered="false">{{ isZh ? 'α头目' : 'α' }}</n-tag>
               <span style="font-size: 11px; color: var(--wb-gold);">
                 {{ '★'.repeat(pal.condensationStar) }}{{ '☆'.repeat(4 - pal.condensationStar) }}
+              </span>
+              <span
+                v-if="getPalWorkBookBonusTotal(pal) > 0"
+                class="tabular-nums"
+                style="font-size: 10.5px; color: #fcd34d; font-weight: 600;"
+              >
+                {{ isZh ? `技能书+${getPalWorkBookBonusTotal(pal)}` : `Book +${getPalWorkBookBonusTotal(pal)}` }}
+              </span>
+              <span
+                v-if="species && isPalNocturnalWorker(pal, species, passiveMap)"
+                style="font-size: 10.5px; color: #c7d2fe;"
+              >
+                {{ isZh ? '夜行' : 'Noct' }}
+              </span>
+              <span
+                v-if="getPalWorkSpeedBonusPct(pal, passiveMap) !== 0"
+                class="tabular-nums"
+                :style="{
+                  fontSize: '10.5px',
+                  fontWeight: 600,
+                  color: getPalWorkSpeedBonusPct(pal, passiveMap) > 0 ? '#6ee7b7' : '#fda4af',
+                }"
+              >
+                {{
+                  getPalWorkSpeedBonusPct(pal, passiveMap) > 0
+                    ? (isZh ? `工速+${getPalWorkSpeedBonusPct(pal, passiveMap)}%` : `Work +${getPalWorkSpeedBonusPct(pal, passiveMap)}%`)
+                    : (isZh ? `工速${getPalWorkSpeedBonusPct(pal, passiveMap)}%` : `Work ${getPalWorkSpeedBonusPct(pal, passiveMap)}%`)
+                }}
               </span>
               <span class="wb-muted tabular-nums" style="font-size: 11px;">
                 IV {{ pal.ivs.hp }}/{{ Math.max(pal.ivs.shot, pal.ivs.melee) }}/{{ pal.ivs.defense }}
