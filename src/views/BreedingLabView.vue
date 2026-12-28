@@ -805,11 +805,7 @@ const isPartialPassiveResult = computed(() =>
                 </div>
               </div>
               <span class="wb-muted tabular-nums" style="font-size: 11.5px;">
-                {{
-                  player.level < 55
-                    ? (isZh ? `共 ${BREEDING_PRESETS.length} 套后期毕业预设 · 当前 Lv.${player.level} 可直接下方自选任意目标` : `${BREEDING_PRESETS.length} late-game presets · pick any species below for Lv.${player.level}`)
-                    : (isZh ? `共 ${BREEDING_PRESETS.length} 套 1.1 实机毕业方案 · 悬停看配招思路` : `${BREEDING_PRESETS.length} 1.1 builds · hover for details`)
-                }}
+                {{ isZh ? `${BREEDING_PRESETS.length} 套预设` : `${BREEDING_PRESETS.length} presets` }}
               </span>
             </div>
 
@@ -827,12 +823,11 @@ const isPartialPassiveResult = computed(() =>
                 <PalAvatar
                   :species="speciesMap.get(preset.speciesId)"
                   :species-id="preset.speciesId"
-                  :size="22"
+                  :size="20"
                   :show-element="false"
                   :lang="lang"
                 />
                 <span class="wb-preset-chip-name">{{ presetLabel(preset) }}</span>
-                <span class="wb-preset-chip-tag">{{ presetRoleTag(preset) }}</span>
               </button>
             </div>
 
@@ -843,9 +838,9 @@ const isPartialPassiveResult = computed(() =>
                 role="tooltip"
                 :style="{ left: `${hoveredPresetPos.left}px`, top: `${hoveredPresetPos.top}px` }"
               >
-                <strong style="color: #f8fafc;">{{ presetLabel(hoveredPreset) }} ({{ presetRoleTag(hoveredPreset) }})</strong>
-                <div style="color: #cbd5e1;">{{ presetTip(hoveredPreset) }}</div>
-                <div style="color: #5eead4;">
+                <strong style="color: var(--wb-text-strong);">{{ presetLabel(hoveredPreset) }} ({{ presetRoleTag(hoveredPreset) }})</strong>
+                <div style="color: var(--wb-text-soft);">{{ presetTip(hoveredPreset) }}</div>
+                <div style="color: var(--wb-accent-soft);">
                   {{ isZh ? '词条：' : 'Passives: ' }}{{ hoveredPreset.passiveIds.map((pid) => (isZh ? passiveMap.get(pid)?.nameZh : passiveMap.get(pid)?.nameEn) ?? pid).join(' · ') }}
                 </div>
               </div>
@@ -868,7 +863,7 @@ const isPartialPassiveResult = computed(() =>
                     <div style="display: flex; align-items: center; gap: 6px;">
                       <span class="wb-pal-name-row">
                         <PalElementIcons :elements="targetSpeciesObj?.elements" :size="14" :lang="lang" />
-                        <strong style="font-size: 14.5px; color: #f8fafc;">
+                        <strong style="font-size: 14.5px; color: var(--wb-text-strong);">
                           {{ formatSpeciesDisplayName(targetSpeciesId, speciesMap, lang) }}
                         </strong>
                       </span>
@@ -948,8 +943,8 @@ const isPartialPassiveResult = computed(() =>
                 class="wb-lv-pill tabular-nums"
                 :style="
                   targetSaddleStatus.unlocked
-                    ? { color: '#6ee7b7', background: 'rgba(16,185,129,0.12)', borderColor: 'rgba(52,211,153,0.32)' }
-                    : { color: '#fcd34d', background: 'rgba(245,185,66,0.14)', borderColor: 'rgba(245,185,66,0.38)' }
+                    ? { color: 'var(--wb-emerald-soft)', background: 'var(--wb-emerald-bg)', borderColor: 'var(--wb-emerald-border)' }
+                    : { color: 'var(--wb-gold-soft)', background: 'var(--wb-gold-bg)', borderColor: 'var(--wb-gold-border)' }
                 "
               >
                 {{
@@ -958,7 +953,7 @@ const isPartialPassiveResult = computed(() =>
                     : (isZh ? `鞍具需 Lv.${targetSaddleStatus.requiredLevel}（差 ${targetSaddleStatus.diff} 级）` : `Gear Lv.${targetSaddleStatus.requiredLevel} (-${targetSaddleStatus.diff} Lv)`)
                 }}
               </span>
-              <span v-if="targetSaddleStatus && !targetSaddleStatus.unlocked" style="font-size: 12px; color: #fde68a;">
+              <span v-if="targetSaddleStatus && !targetSaddleStatus.unlocked" style="font-size: 12px; color: var(--wb-gold-soft);">
                 {{
                   isZh
                     ? `当前参考等级 Lv.${player.level}，配出「${targetSpeciesObj.nameZh}」后暂无法解锁其骑乘鞍具或伙伴装备。`
@@ -977,7 +972,7 @@ const isPartialPassiveResult = computed(() =>
           <!-- 不可配种物种实机说明（枯星龙 / 奥沧鲸 / 黄金皮皮鸡 / 花朵叶泥泥） -->
           <div
             v-if="isTargetUnbreedable"
-            style="padding: 10px 14px; border-radius: 10px; background: rgba(234, 182, 77, 0.1); border: 1px solid rgba(234, 182, 77, 0.3); font-size: 12.5px; color: #fde68a; line-height: 1.55;"
+            style="padding: 10px 14px; border-radius: var(--wb-r-md); background: var(--wb-gold-bg); border: 1px solid var(--wb-gold-border); font-size: 12.5px; color: var(--wb-gold-soft); line-height: 1.55;"
           >
             {{
               isZh
@@ -988,13 +983,13 @@ const isPartialPassiveResult = computed(() =>
 
           <!-- 帕鲁手术台省蛋糕智能提示：自动识别可手术台直打词条 -->
           <div v-if="surgeryDirectSelected.length > 0" class="wb-surgery-tip-bar">
-            <div style="flex: 1; min-width: min(260px, 100%); font-size: 12px; line-height: 1.55; color: #cbd5e1;">
-              <strong style="color: #5eead4;">{{ isZh ? '帕鲁手术台省蛋糕提示：' : 'Surgery Table Cake-Saver Tip:' }}</strong>
+            <div style="flex: 1; min-width: min(260px, 100%); font-size: 12px; line-height: 1.55; color: var(--wb-text-soft);">
+              <strong style="color: var(--wb-accent-soft);">{{ isZh ? '帕鲁手术台省蛋糕提示：' : 'Surgery Table Cake-Saver Tip:' }}</strong>
               <span v-if="isZh">
                 <b
                   v-for="(item, idx) in surgeryDirectSelected"
                   :key="item.id"
-                  style="color: #eef2f4; font-weight: 600;"
+                  style="color: var(--wb-text); font-weight: 600;"
                 >{{ item.name }}<span v-if="item.note" class="wb-muted" style="font-weight: 400;"> · {{ item.note }}</span>{{ idx < surgeryDirectSelected.length - 1 ? '、' : '' }}</b>
                 可在 Lv.38 帕鲁手术台直接植入。
                 <template v-if="nonSurgerySelectedCount > 0">
@@ -1008,7 +1003,7 @@ const isPartialPassiveResult = computed(() =>
                 <b
                   v-for="(item, idx) in surgeryDirectSelected"
                   :key="item.id"
-                  style="color: #eef2f4; font-weight: 600;"
+                  style="color: var(--wb-text); font-weight: 600;"
                 >{{ item.name }}<span v-if="item.note" class="wb-muted" style="font-weight: 400;"> · {{ item.note }}</span>{{ idx < surgeryDirectSelected.length - 1 ? ', ' : '' }}</b>
                 can be implanted directly at the Lv.38 Surgery Table.
                 <template v-if="nonSurgerySelectedCount > 0">
@@ -1149,7 +1144,7 @@ const isPartialPassiveResult = computed(() =>
                 <span>{{ isZh ? '综合评分' : 'Score' }} <b style="color: var(--wb-emerald);">{{ route.overallScore }}</b></span>
                 <template v-if="route.missingWildSpeciesIds.length > 0">
                   <span class="wb-sep">·</span>
-                  <span style="color: #fca5a5;">{{ isZh ? `需野外补抓 ${route.missingWildSpeciesIds.length} 种` : `Catch ${route.missingWildSpeciesIds.length} wild` }}</span>
+                  <span style="color: var(--wb-danger);">{{ isZh ? `需野外补抓 ${route.missingWildSpeciesIds.length} 种` : `Catch ${route.missingWildSpeciesIds.length} wild` }}</span>
                 </template>
               </div>
             </div>
@@ -1213,8 +1208,8 @@ const isPartialPassiveResult = computed(() =>
                     </n-space>
 
                     <div v-if="node.sourcePal" style="display: flex; justify-content: flex-end;">
-                      <n-button size="tiny" secondary type="info" @click="emit('locate-pal', node.sourcePal)">
-                        {{ isZh ? '在帕鲁箱定位 ↗' : 'Locate in Box ↗' }}
+                      <n-button size="tiny" quaternary type="info" @click="emit('locate-pal', node.sourcePal)">
+                        {{ isZh ? '箱内定位' : 'Locate in Box' }}
                       </n-button>
                     </div>
                     <div v-else-if="node.generation === 0" class="wb-muted" style="font-size: 11.5px;">
@@ -1236,8 +1231,8 @@ const isPartialPassiveResult = computed(() =>
                   style="display: flex; align-items: center; justify-content: center; flex-shrink: 0;"
                 >
                   <svg width="22" height="20" viewBox="0 0 22 20" fill="none" aria-hidden="true">
-                    <path d="M1 10H18" stroke="rgba(45, 212, 191, 0.58)" stroke-width="1.8" stroke-linecap="round" stroke-dasharray="3 3" />
-                    <path d="M13 5L19 10L13 15" stroke="#2dd4bf" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+                    <path d="M1 10H18" stroke="var(--wb-accent-border)" stroke-width="1.8" stroke-linecap="round" stroke-dasharray="3 3" />
+                    <path d="M13 5L19 10L13 15" stroke="var(--wb-accent)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
                   </svg>
                 </div>
               </template>
@@ -1305,7 +1300,7 @@ const isPartialPassiveResult = computed(() =>
                   <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
                     <span class="wb-pal-name-row">
                       <PalElementIcons :elements="comboTargetObj?.elements" :size="15" :lang="lang" />
-                      <strong style="font-size: 15.5px; color: #f8fafc;">
+                      <strong style="font-size: 15.5px; color: var(--wb-text-strong);">
                         {{ formatSpeciesDisplayName(comboTarget, speciesMap, lang) }}
                       </strong>
                     </span>
@@ -1317,7 +1312,7 @@ const isPartialPassiveResult = computed(() =>
                     <span
                       v-for="wk in topSpeciesWorks(comboTargetObj)"
                       :key="wk.type"
-                      style="display: inline-flex; align-items: center; gap: 2px; color: #cbd5e1;"
+                      style="display: inline-flex; align-items: center; gap: 2px; color: var(--wb-text-soft);"
                     >
                       <img :src="wk.icon" alt="" style="width: 12px; height: 12px;" />{{ wk.level }}
                     </span>
@@ -1331,7 +1326,7 @@ const isPartialPassiveResult = computed(() =>
               <!-- 目标统计与一键直达词条路线 -->
               <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px;">
                 <span class="wb-pill-stat">{{ isZh ? '全量可行双亲' : 'Total pairs' }} <b class="tabular-nums">{{ allReverseRecipes.length }}</b>{{ isZh ? ' 组' : '' }}</span>
-                <span class="wb-pill-stat" style="border-color: rgba(52, 211, 153, 0.32); color: #6ee7b7;">
+                <span class="wb-pill-stat" style="border-color: var(--wb-emerald-border); color: var(--wb-emerald-soft);">
                   {{ isZh ? '双亲仓库都有' : 'Both owned' }} <b class="tabular-nums">{{ reverseOwnedBothCount }}</b>{{ isZh ? ' 组' : '' }}
                 </span>
                 <n-button
@@ -1419,8 +1414,8 @@ const isPartialPassiveResult = computed(() =>
           <!-- 顶部计数与分页 -->
           <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
             <span class="wb-muted" style="font-size: 12px;">
-              <template v-if="isZh">当前匹配 <b class="tabular-nums" style="color: var(--wb-text);">{{ filteredReverseRecipes.length }}</b> 组双亲（点击任一亲代可继续反查，点击「试配」可带入正向推演）</template>
-              <template v-else><b class="tabular-nums" style="color: var(--wb-text);">{{ filteredReverseRecipes.length }}</b> pair(s) matched — click a parent to inspect or Try Pair to simulate</template>
+              <template v-if="isZh">匹配 <b class="tabular-nums" style="color: var(--wb-text);">{{ filteredReverseRecipes.length }}</b> 组双亲</template>
+              <template v-else><b class="tabular-nums" style="color: var(--wb-text);">{{ filteredReverseRecipes.length }}</b> pair(s) matched</template>
             </span>
             <n-pagination
               v-if="filteredReverseRecipes.length > REVERSE_PAGE_SIZE"
@@ -1493,7 +1488,7 @@ const isPartialPassiveResult = computed(() =>
                   </span>
                 </div>
                 <n-button size="tiny" quaternary type="info" @click="loadPairIntoForward(row.a.id, row.b.id)">
-                  {{ isZh ? '试配 ↗' : 'Try Pair ↗' }}
+                  {{ isZh ? '试配' : 'Try Pair' }}
                 </n-button>
               </div>
             </div>
@@ -1528,7 +1523,7 @@ const isPartialPassiveResult = computed(() =>
                   <div style="flex: 1; min-width: 0; text-align: left;">
                     <span class="wb-pal-name-row">
                       <PalElementIcons :elements="comboParentAObj?.elements" :size="14" :lang="lang" />
-                      <strong style="font-size: 14.5px; color: #f8fafc; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                      <strong style="font-size: 14.5px; color: var(--wb-text-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
                         {{ formatSpeciesDisplayName(comboParentA, speciesMap, lang) }}
                       </strong>
                     </span>
@@ -1563,7 +1558,7 @@ const isPartialPassiveResult = computed(() =>
                   <div style="flex: 1; min-width: 0; text-align: left;">
                     <span class="wb-pal-name-row">
                       <PalElementIcons :elements="comboParentBObj?.elements" :size="14" :lang="lang" />
-                      <strong style="font-size: 14.5px; color: #f8fafc; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                      <strong style="font-size: 14.5px; color: var(--wb-text-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
                         {{ formatSpeciesDisplayName(comboParentB, speciesMap, lang) }}
                       </strong>
                     </span>
@@ -1600,13 +1595,13 @@ const isPartialPassiveResult = computed(() =>
                   <div style="flex: 1; min-width: 0;">
                     <span class="wb-pal-name-row">
                       <PalElementIcons :elements="forwardBreedingResult.child.elements" :size="15" :lang="lang" />
-                      <strong style="font-size: 15.5px; color: #f8fafc;">{{ isZh ? forwardBreedingResult.child.nameZh : forwardBreedingResult.child.nameEn }}</strong>
+                      <strong style="font-size: 15.5px; color: var(--wb-text-strong);">{{ isZh ? forwardBreedingResult.child.nameZh : forwardBreedingResult.child.nameEn }}</strong>
                     </span>
                     <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 4px;">
                       <span
                         v-for="wk in topSpeciesWorks(forwardBreedingResult.child)"
                         :key="wk.type"
-                        style="display: inline-flex; align-items: center; gap: 2px; font-size: 11px; color: #cbd5e1;"
+                        style="display: inline-flex; align-items: center; gap: 2px; font-size: 11px; color: var(--wb-text-soft);"
                       >
                         <img :src="wk.icon" alt="" style="width: 12px; height: 12px;" />{{ wk.level }}
                       </span>
@@ -1615,7 +1610,7 @@ const isPartialPassiveResult = computed(() =>
                 </div>
                 <div
                   v-if="forwardBreedingResult.genderSpecificOutcomes?.length"
-                  style="margin-top: 8px; padding: 6px 8px; border-radius: 6px; background: rgba(234, 182, 77, 0.1); border: 1px solid rgba(234, 182, 77, 0.25); font-size: 11.5px; color: #fde68a; line-height: 1.5;"
+                  style="margin-top: 8px; padding: 6px 8px; border-radius: var(--wb-r-sm); background: var(--wb-gold-bg); border: 1px solid var(--wb-gold-border); font-size: 11.5px; color: var(--wb-gold-soft); line-height: 1.5;"
                 >
                   <div style="font-weight: 600; margin-bottom: 2px;">
                     {{ isZh ? '性别限定双分支配方：' : 'Gender-specific outcomes:' }}
@@ -1723,7 +1718,7 @@ const isPartialPassiveResult = computed(() =>
                   <PalAvatar :species="row.partner" :species-id="row.partner.id" :size="26" :lang="lang" />
                   <span class="wb-pal-name-row" style="min-width: 0;">
                     <PalElementIcons :elements="row.partner.elements" :size="11" :gap="1" :lang="lang" />
-                    <span style="font-size: 12.5px; color: #e2edea; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                    <span style="font-size: 12.5px; color: var(--wb-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
                       {{ row.parentBGender === 'Male' ? '♂ ' : row.parentBGender === 'Female' ? '♀ ' : '' }}{{ isZh ? row.partner.nameZh : row.partner.nameEn }}
                     </span>
                   </span>
@@ -1735,7 +1730,7 @@ const isPartialPassiveResult = computed(() =>
                   <div style="text-align: right;">
                     <span class="wb-pal-name-row">
                       <PalElementIcons :elements="row.child.elements" :size="11" :gap="1" :lang="lang" />
-                      <span style="font-size: 12.5px; font-weight: 600; color: #f8fafc;">{{ isZh ? row.child.nameZh : row.child.nameEn }}</span>
+                      <span style="font-size: 12.5px; font-weight: 600; color: var(--wb-text-strong);">{{ isZh ? row.child.nameZh : row.child.nameEn }}</span>
                     </span>
                     <div v-if="row.isUnique" style="font-size: 10px; color: var(--wb-gold);">{{ isZh ? '固定配方' : 'Unique' }}</div>
                     <div v-else class="wb-muted tabular-nums" style="font-size: 10px;">#{{ row.child.zukanIndex }}</div>
@@ -1770,7 +1765,7 @@ const isPartialPassiveResult = computed(() =>
                   <div style="text-align: left;">
                     <span class="wb-pal-name-row">
                       <PalElementIcons :elements="chainSourceObj?.elements" :size="14" :lang="lang" />
-                      <strong style="font-size: 14.5px; color: #f8fafc;">{{ formatSpeciesDisplayName(chainSourceId, speciesMap, lang) }}</strong>
+                      <strong style="font-size: 14.5px; color: var(--wb-text-strong);">{{ formatSpeciesDisplayName(chainSourceId, speciesMap, lang) }}</strong>
                     </span>
                     <div class="wb-muted tabular-nums" style="font-size: 11.5px;">
                       {{ isZh ? `配种值 ${chainSourceObj?.combiRank ?? '--'} · 库存 ${ownedSpeciesCounts[chainSourceObj?.id ?? chainSourceId] ?? 0} 只` : `Rank ${chainSourceObj?.combiRank ?? '--'} · ${ownedSpeciesCounts[chainSourceObj?.id ?? chainSourceId] ?? 0} owned` }}
@@ -1798,7 +1793,7 @@ const isPartialPassiveResult = computed(() =>
                   <div style="text-align: left;">
                     <span class="wb-pal-name-row">
                       <PalElementIcons :elements="chainTargetObj?.elements" :size="14" :lang="lang" />
-                      <strong style="font-size: 14.5px; color: #f8fafc;">{{ formatSpeciesDisplayName(chainTargetId, speciesMap, lang) }}</strong>
+                      <strong style="font-size: 14.5px; color: var(--wb-text-strong);">{{ formatSpeciesDisplayName(chainTargetId, speciesMap, lang) }}</strong>
                     </span>
                     <div class="wb-muted tabular-nums" style="font-size: 11.5px;">
                       {{ isZh ? `配种值 ${chainTargetObj?.combiRank ?? '--'} · 库存 ${ownedSpeciesCounts[chainTargetObj?.id ?? chainTargetId] ?? 0} 只` : `Rank ${chainTargetObj?.combiRank ?? '--'} · ${ownedSpeciesCounts[chainTargetObj?.id ?? chainTargetId] ?? 0} owned` }}
@@ -1891,7 +1886,7 @@ const isPartialPassiveResult = computed(() =>
                       <span style="display: inline-flex; align-items: center; gap: 5px;">
                         <PalAvatar :species="step.child" :species-id="step.child.id" :size="28" :lang="lang" />
                         <PalElementIcons :elements="step.child.elements" :size="11" :gap="1" :lang="lang" />
-                        <strong style="font-size: 13px; color: #5eead4;">{{ isZh ? step.child.nameZh : step.child.nameEn }}</strong>
+                        <strong style="font-size: 13px; color: var(--wb-accent-soft);">{{ isZh ? step.child.nameZh : step.child.nameEn }}</strong>
                       </span>
                     </div>
                   </div>

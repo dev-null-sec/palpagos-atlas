@@ -270,14 +270,14 @@ async function switchToCandidate(cand: LocalBridgeSaveRootCandidate) {
     :mask-closable="!busy"
     :close-on-esc="!busy"
     :closable="!busy"
-    style="width: min(630px, 94vw); background: #0e1619; border: 1px solid rgba(148,179,174,0.24);"
+    style="width: min(630px, 94vw); background: var(--wb-surface); border: 1px solid var(--wb-border-strong);"
     :bordered="false"
     @update:show="emit('update:show', $event)"
   >
     <template #header>
       <div style="display: flex; align-items: center; gap: 8px;">
-        <FolderSearch :size="17" style="color: #2dd4bf; flex-shrink: 0;" />
-        <span style="font-weight: 700; font-size: 16px; color: #f2f8f6; letter-spacing: -0.01em;">
+        <FolderSearch :size="17" style="color: var(--wb-accent); flex-shrink: 0;" />
+        <span style="font-weight: 700; font-size: 16px; color: var(--wb-text-strong); letter-spacing: -0.01em;">
           {{ isZh ? '本机存档目录与自动跟进' : 'Local Save Folder & Live Sync' }}
         </span>
       </div>
@@ -289,7 +289,7 @@ async function switchToCandidate(cand: LocalBridgeSaveRootCandidate) {
         <div class="wb-sr-card-head">
           <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
             <span class="wb-sr-dot" :class="(info?.worldCount ?? 0) > 0 ? 'is-ok' : 'is-warn'" />
-            <strong style="font-size: 13.5px; color: #f2f8f6;">
+            <strong style="font-size: 13.5px; color: var(--wb-text-strong);">
               {{
                 (info?.worldCount ?? 0) > 0
                   ? (isZh ? `已挂载 · 发现 ${info?.worldCount} 个世界` : `Mounted · ${info?.worldCount} world(s)`)
@@ -347,7 +347,7 @@ async function switchToCandidate(cand: LocalBridgeSaveRootCandidate) {
 
       <!-- 2. 手动填入地址框 + 现代浏览文件夹 -->
       <div v-else class="wb-sr-card">
-        <div style="font-size: 13px; font-weight: 600; color: #e6f2ef;">
+        <div style="font-size: 13px; font-weight: 600; color: var(--wb-text);">
           {{ isZh ? '手动填入 / 粘贴存档目录地址' : 'Enter or Paste Save Folder Path' }}
         </div>
         <div class="wb-sr-input-row">
@@ -421,7 +421,7 @@ async function switchToCandidate(cand: LocalBridgeSaveRootCandidate) {
       <!-- 3. 本机已探测到的候选目录一键切换 -->
       <div v-if="bridgeSupportsSaveRootConfig && (info?.candidates.length ?? 0) > 0" class="wb-sr-card">
         <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px;">
-          <span style="font-size: 13px; font-weight: 600; color: #e6f2ef; text-wrap: balance;">
+          <span style="font-size: 13px; font-weight: 600; color: var(--wb-text); text-wrap: balance;">
             {{ isZh ? '本机已自动发现的存档目录（点击一键切换）' : 'Detected Save Folders on This PC (One-Click Switch)' }}
           </span>
           <span class="wb-muted tabular-nums" style="font-size: 11.5px;">
@@ -440,11 +440,11 @@ async function switchToCandidate(cand: LocalBridgeSaveRootCandidate) {
             @click="switchToCandidate(cand)"
           >
             <div class="wb-sr-cand-left">
-              <Server v-if="cand.source === 'pal_server'" :size="15" style="color: #5eead4; flex-shrink: 0;" />
-              <HardDrive v-else :size="15" style="color: #94a3b8; flex-shrink: 0;" />
+              <Server v-if="cand.source === 'pal_server'" :size="15" style="color: var(--wb-accent-soft); flex-shrink: 0;" />
+              <HardDrive v-else :size="15" style="color: var(--wb-muted); flex-shrink: 0;" />
               <div style="min-width: 0; text-align: left;">
                 <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-                  <span style="font-size: 12.5px; font-weight: 600; color: #f2f8f6;">{{ formatSourceLabel(cand.source) }}</span>
+                  <span style="font-size: 12.5px; font-weight: 600; color: var(--wb-text-strong);">{{ formatSourceLabel(cand.source) }}</span>
                   <span class="wb-muted tabular-nums" style="font-size: 11.5px;">
                     {{ isZh ? `${cand.worldCount} 个世界` : `${cand.worldCount} world(s)` }}
                   </span>
@@ -502,8 +502,8 @@ async function switchToCandidate(cand: LocalBridgeSaveRootCandidate) {
 .wb-sr-card {
   padding: 13px 15px;
   border-radius: 11px;
-  background: #131e21;
-  border: 1px solid rgba(148, 179, 174, 0.18);
+  background: var(--wb-surface-2);
+  border: 1px solid var(--wb-border);
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -525,22 +525,20 @@ async function switchToCandidate(cand: LocalBridgeSaveRootCandidate) {
 }
 
 .wb-sr-dot.is-ok {
-  background: #34d399;
-  box-shadow: 0 0 8px rgba(52, 211, 153, 0.65);
+  background: var(--wb-emerald);
 }
 
 .wb-sr-dot.is-warn {
-  background: #eab64d;
-  box-shadow: 0 0 8px rgba(234, 182, 77, 0.55);
+  background: var(--wb-gold);
 }
 
 .wb-sr-path-pill {
   padding: 7px 10px;
-  border-radius: 8px;
-  background: rgba(9, 13, 16, 0.72);
-  border: 1px solid rgba(148, 179, 174, 0.14);
-  font-size: 12px;
-  color: #cbd5e1;
+  border-radius: var(--wb-r-md);
+  background: var(--wb-surface-inset);
+  border: 1px solid var(--wb-border);
+  font-size: var(--wb-fs-sm);
+  color: var(--wb-text-soft);
   word-break: break-all;
 }
 
@@ -562,32 +560,32 @@ async function switchToCandidate(cand: LocalBridgeSaveRootCandidate) {
   gap: 6px;
   height: 34px;
   padding: 0 13px;
-  border-radius: 8px;
-  border: 1px solid rgba(148, 179, 174, 0.24);
-  background: rgba(255, 255, 255, 0.04);
-  color: #e2ece9;
+  border-radius: var(--wb-r-md);
+  border: 1px solid var(--wb-border-strong);
+  background: var(--wb-control-fill);
+  color: var(--wb-text);
   font-size: 12.5px;
   font-weight: 500;
   cursor: pointer;
-  transition: all 0.14s ease;
+  transition: background-color var(--motion-fast) var(--motion-ease), border-color var(--motion-fast) var(--motion-ease), color var(--motion-fast) var(--motion-ease);
 }
 
 .wb-sr-btn:hover:not(:disabled) {
-  border-color: rgba(45, 212, 191, 0.48);
-  background: rgba(255, 255, 255, 0.08);
-  color: #ffffff;
+  border-color: var(--wb-accent-border);
+  background: var(--wb-control-hover);
+  color: var(--wb-text-strong);
 }
 
 .wb-sr-btn.is-primary {
-  border-color: rgba(45, 212, 191, 0.48);
-  background: rgba(45, 212, 191, 0.16);
-  color: #ccfbf1;
+  border-color: var(--wb-accent-border);
+  background: var(--wb-accent-bg);
+  color: var(--wb-accent-soft);
 }
 
 .wb-sr-btn.is-primary:hover:not(:disabled) {
-  border-color: rgba(45, 212, 191, 0.75);
-  background: rgba(45, 212, 191, 0.25);
-  color: #f0fdfa;
+  border-color: var(--wb-accent);
+  background: rgba(45, 212, 191, 0.2);
+  color: var(--wb-text-strong);
 }
 
 .wb-sr-btn:disabled {
@@ -601,18 +599,18 @@ async function switchToCandidate(cand: LocalBridgeSaveRootCandidate) {
   gap: 5px;
   height: 26px;
   padding: 0 9px;
-  border-radius: 7px;
-  border: 1px solid rgba(148, 179, 174, 0.2);
-  background: rgba(255, 255, 255, 0.03);
-  color: #9fb2b0;
+  border-radius: var(--wb-r-sm);
+  border: 1px solid var(--wb-border-strong);
+  background: var(--wb-control-fill);
+  color: var(--wb-muted);
   font-size: 11.5px;
   cursor: pointer;
-  transition: all 0.14s ease;
+  transition: border-color var(--motion-fast) var(--motion-ease), color var(--motion-fast) var(--motion-ease);
 }
 
 .wb-sr-mini-btn:hover:not(:disabled) {
-  border-color: rgba(45, 212, 191, 0.45);
-  color: #f2f8f6;
+  border-color: var(--wb-accent-border);
+  color: var(--wb-text-strong);
 }
 
 .wb-sr-error {
@@ -620,17 +618,17 @@ async function switchToCandidate(cand: LocalBridgeSaveRootCandidate) {
   align-items: flex-start;
   gap: 8px;
   padding: 9px 11px;
-  border-radius: 8px;
-  background: rgba(234, 182, 77, 0.11);
-  border: 1px solid rgba(234, 182, 77, 0.36);
-  color: #fde68a;
-  font-size: 12px;
+  border-radius: var(--wb-r-md);
+  background: var(--wb-gold-bg);
+  border: 1px solid var(--wb-gold-border);
+  color: var(--wb-gold-soft);
+  font-size: var(--wb-fs-sm);
   line-height: 1.55;
 }
 
 .wb-sr-error-path {
   font-size: 11.5px;
-  color: #f5d07a;
+  color: var(--wb-gold);
   word-break: break-all;
 }
 
@@ -642,8 +640,8 @@ async function switchToCandidate(cand: LocalBridgeSaveRootCandidate) {
 }
 
 .wb-sr-hints code {
-  color: #cbd5e1;
-  background: rgba(255, 255, 255, 0.06);
+  color: var(--wb-text-soft);
+  background: var(--wb-control-hover);
   padding: 1px 5px;
   border-radius: 4px;
   font-size: 11px;
@@ -662,21 +660,21 @@ async function switchToCandidate(cand: LocalBridgeSaveRootCandidate) {
   gap: 10px;
   width: 100%;
   padding: 9px 11px;
-  border-radius: 9px;
-  border: 1px solid rgba(148, 179, 174, 0.18);
-  background: rgba(9, 13, 16, 0.55);
+  border-radius: var(--wb-r-md);
+  border: 1px solid var(--wb-border);
+  background: var(--wb-surface-inset);
   cursor: pointer;
-  transition: all 0.14s ease;
+  transition: background-color var(--motion-fast) var(--motion-ease), border-color var(--motion-fast) var(--motion-ease);
 }
 
 .wb-sr-cand-item:hover:not(:disabled) {
-  border-color: rgba(45, 212, 191, 0.52);
-  background: rgba(45, 212, 191, 0.08);
+  border-color: var(--wb-accent-border);
+  background: var(--wb-accent-bg);
 }
 
 .wb-sr-cand-item.is-active {
-  border-color: rgba(52, 211, 153, 0.42);
-  background: rgba(16, 125, 92, 0.16);
+  border-color: var(--wb-emerald-border);
+  background: var(--wb-emerald-bg);
   cursor: default;
 }
 
@@ -690,7 +688,7 @@ async function switchToCandidate(cand: LocalBridgeSaveRootCandidate) {
 
 .wb-sr-cand-path {
   font-size: 11.5px;
-  color: #94a3b8;
+  color: var(--wb-muted);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -704,18 +702,18 @@ async function switchToCandidate(cand: LocalBridgeSaveRootCandidate) {
   justify-content: center;
   flex-shrink: 0;
   padding: 3px 9px;
-  border-radius: 6px;
+  border-radius: var(--wb-r-sm);
   font-size: 11.5px;
   font-weight: 600;
-  border: 1px solid rgba(45, 212, 191, 0.36);
-  background: rgba(45, 212, 191, 0.12);
-  color: #5eead4;
+  border: 1px solid var(--wb-accent-border);
+  background: var(--wb-accent-bg);
+  color: var(--wb-accent-soft);
 }
 
 .wb-sr-cand-badge.is-active {
-  border-color: rgba(52, 211, 153, 0.4);
-  background: rgba(52, 211, 153, 0.15);
-  color: #6ee7b7;
+  border-color: var(--wb-emerald-border);
+  background: var(--wb-emerald-bg);
+  color: var(--wb-emerald-soft);
 }
 
 .wb-sr-foot-note {

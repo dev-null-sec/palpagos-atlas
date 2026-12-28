@@ -831,7 +831,7 @@ watch(
                   : `Buffs ${buffWallSummary.built}/${buffWallSummary.total} · Auras ${auraSummary.active}${labSummary?.completedCount ? ` · Lab ${labSummary.completedCount}/${labSummary.totalCount}` : ''}`
               }}
             </span>
-            <span class="wb-stat-action">{{ isZh ? '增益 ↗' : 'Buffs ↗' }}</span>
+            <span class="wb-stat-action">{{ isZh ? '增益' : 'Buffs' }}</span>
           </div>
         </div>
 
@@ -885,12 +885,12 @@ watch(
         >
           <div class="wb-stat-head">
             <span class="wb-stat-label">{{ isZh ? '工种与告警' : 'Work & Alerts' }}</span>
-            <span class="wb-stat-pct">{{ issueCount === 0 ? (isZh ? '正常' : 'OK') : (isZh ? `${issueCount} 项待处理` : `${issueCount} issue(s)`) }}</span>
+            <span class="wb-stat-pct">{{ issueCount === 0 ? (isZh ? '达标' : 'OK') : (isZh ? `${issueCount} 项待处理` : `${issueCount} issue(s)`) }}</span>
           </div>
           <div class="wb-stat-body">
             <div class="wb-stat-body-row">
               <div class="wb-stat-value">
-                <span class="wb-stat-num" :style="issueCount > 0 ? 'color: #fca5a5;' : ''">{{ issueCount }}</span>
+                <span class="wb-stat-num" :style="issueCount > 0 ? 'color: var(--wb-danger);' : ''">{{ issueCount === 0 ? displayResult.workBreakdown.length : issueCount }}</span>
                 <span class="wb-stat-denom">/ {{ displayResult.workBreakdown.length }} {{ isZh ? '工种' : 'types' }}</span>
               </div>
               <div class="wb-stat-emblem" aria-hidden="true">
@@ -901,14 +901,18 @@ watch(
               <div
                 class="wb-stat-fill"
                 :style="{
-                  width: `${displayResult.workBreakdown.length === 0 ? 100 : Math.min(100, Math.round(((displayResult.workBreakdown.length - issueCount) / displayResult.workBreakdown.length) * 100))}%`,
+                  width: `${
+                    displayResult.workBreakdown.length === 0 || issueCount === 0
+                      ? 100
+                      : Math.max(8, Math.min(100, Math.round((issueCount / displayResult.workBreakdown.length) * 100)))
+                  }%`,
                 }"
               />
             </div>
           </div>
           <div class="wb-stat-foot">
-            <span class="wb-stat-meta">{{ issueCount === 0 ? (isZh ? '所有设施工种均已覆盖' : 'All work types covered') : (isZh ? '去查看缺口与帕鲁箱替补' : 'Check gaps & subs') }}</span>
-            <span class="wb-stat-action">{{ isZh ? '在岗 ↗' : 'Roster ↗' }}</span>
+            <span class="wb-stat-meta">{{ issueCount === 0 ? (isZh ? '所有设施工种均已覆盖' : 'All work types covered') : (isZh ? '查看缺口与帕鲁箱替补' : 'Check gaps & subs') }}</span>
+            <span class="wb-stat-action">{{ isZh ? '在岗' : 'Roster' }}</span>
           </div>
         </div>
       </div>
@@ -927,10 +931,10 @@ watch(
           <div style="display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1;">
             <span class="wb-score-equation">
               <span class="wb-muted">100</span>
-              <span v-if="totalScoreDelta < 0" style="color: #fca5a5; font-weight: 600;">{{ totalScoreDelta }}</span>
-              <span v-else style="color: #34d399; font-weight: 600;">-0</span>
+              <span v-if="totalScoreDelta < 0" style="color: var(--wb-danger); font-weight: 600;">{{ totalScoreDelta }}</span>
+              <span v-else style="color: var(--wb-emerald); font-weight: 600;">-0</span>
               <span class="wb-muted">=</span>
-              <strong :style="{ color: displayResult.healthScore >= 80 ? '#34d399' : displayResult.healthScore >= 55 ? '#e5b34e' : '#fca5a5' }">
+              <strong :style="{ color: displayResult.healthScore >= 80 ? 'var(--wb-emerald)' : displayResult.healthScore >= 55 ? 'var(--wb-gold)' : 'var(--wb-danger)' }">
                 {{ displayResult.healthScore }}{{ isZh ? ' 分' : ' pts' }}
               </strong>
             </span>
@@ -954,7 +958,7 @@ watch(
           >
             <span class="wb-ledger-delta">{{ item.delta }}{{ isZh ? ' 分' : ' pt' }}</span>
             <div style="min-width: 0; flex: 1;">
-              <strong style="font-size: 12.5px; color: #eef2f4;">{{ item.labelZh }}</strong>
+              <strong style="font-size: 12.5px; color: var(--wb-text);">{{ item.labelZh }}</strong>
               <div class="wb-muted" style="font-size: 11.5px; margin-top: 2px;">{{ item.reasonZh }}</div>
             </div>
           </div>
@@ -997,7 +1001,7 @@ watch(
             @click="activeSubTab = 'roster'"
           >
             <span>{{ isZh ? '在岗与替补' : 'Roster & Swaps' }}</span>
-            <span class="wb-subtab-count" :style="issueCount > 0 ? 'color: #fca5a5;' : ''">
+            <span class="wb-subtab-count" :style="issueCount > 0 ? 'color: var(--wb-danger);' : ''">
               {{ issueCount > 0 ? (isZh ? `${issueCount} 告警 · ` : `${issueCount} ! · `) : '' }}{{ currentCampWorkers.length }}{{ isZh ? ' 只' : '' }}
             </span>
           </button>
@@ -1026,7 +1030,7 @@ watch(
         <div v-if="displayResult.sustainability" style="display: flex; flex-direction: column; gap: 10px;">
           <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap;">
             <div style="display: flex; align-items: center; gap: 8px;">
-              <strong style="font-size: 14px; color: #eef2f4;">{{ isZh ? '24h 挂机底线' : '24h Idle Sustainability' }}</strong>
+              <strong style="font-size: 14px; color: var(--wb-text);">{{ isZh ? '24h 挂机底线' : '24h Idle Sustainability' }}</strong>
               <span
                 style="font-size: 12px; font-weight: 500;"
                 :style="{
@@ -1041,7 +1045,6 @@ watch(
                 · {{ displayResult.sustainability.verdictZh }}
               </span>
             </div>
-            <span class="wb-muted" style="font-size: 12px;">{{ displayResult.sustainability.summaryZh }}</span>
           </div>
 
           <div class="wb-pillars-grid">
@@ -1056,7 +1059,7 @@ watch(
                   <div class="wb-pillar-icon-wrap">
                     <img :src="p.iconPath" alt="" decoding="sync" />
                   </div>
-                  <span style="font-size: 13px; font-weight: 600; color: #e2e8ec;">{{ p.labelZh }}</span>
+                  <span style="font-size: 13px; font-weight: 600; color: var(--wb-text);">{{ p.labelZh }}</span>
                 </div>
                 <span style="display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 500;" :style="{ color: p.status === 'ok' ? 'var(--wb-emerald)' : p.status === 'warn' ? 'var(--wb-gold)' : 'var(--wb-danger)' }">
                   <span class="wb-status-dot" :class="`is-${p.status}`" />
@@ -1065,7 +1068,7 @@ watch(
               </div>
 
               <div>
-                <div style="font-size: 13px; font-weight: 600; color: #f8fafc;">{{ p.headlineZh }}</div>
+                <div style="font-size: 13px; font-weight: 600; color: var(--wb-text-strong);">{{ p.headlineZh }}</div>
                 <div class="tabular-nums" style="font-size: 12px; color: var(--wb-muted); margin-top: 2px;">
                   {{ p.metricText }}
                 </div>
@@ -1086,7 +1089,7 @@ watch(
                 />
               </div>
 
-              <div class="wb-muted" style="font-size: 11.5px; line-height: 1.5;">{{ p.detailZh }}</div>
+              <div v-if="p.status !== 'ok'" class="wb-muted" style="font-size: 11.5px; line-height: 1.5;">{{ p.detailZh }}</div>
 
               <div v-if="p.jumpWorkType" style="display: flex;">
                 <button type="button" class="wb-pillar-jump-btn" @click="jumpToWorkGap(p.jumpWorkType)">
@@ -1106,7 +1109,7 @@ watch(
         <div style="display: flex; flex-direction: column; gap: 10px;">
           <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
             <div style="display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap;">
-              <strong style="font-size: 14px; color: #eef2f4;">{{ isZh ? '预估每小时产能' : 'Est. Hourly Output' }}</strong>
+              <strong style="font-size: 14px; color: var(--wb-text);">{{ isZh ? '预估每小时产能' : 'Est. Hourly Output' }}</strong>
               <span class="wb-muted" style="font-size: 12px;">
                 {{
                   isZh
@@ -1120,7 +1123,7 @@ watch(
                 class="wb-res-link-chip tabular-nums"
                 @click="activeSubTab = 'buffs'"
               >
-                {{ isZh ? `研究所 ${labSummary.completedCount}/${labSummary.totalCount}` : `Lab ${labSummary.completedCount}/${labSummary.totalCount}` }} ↗
+                {{ isZh ? `研究所 ${labSummary.completedCount}/${labSummary.totalCount}` : `Lab ${labSummary.completedCount}/${labSummary.totalCount}` }}
               </button>
             </div>
             <n-button size="tiny" quaternary @click="showFormulas = !showFormulas">
@@ -1152,7 +1155,7 @@ watch(
                     </div>
                     <div style="min-width: 0; flex: 1;">
                       <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-                        <strong style="font-size: 13.5px; color: #f4f7f9;">{{ est.labelZh }}</strong>
+                        <strong style="font-size: 13.5px; color: var(--wb-text-strong);">{{ est.labelZh }}</strong>
                         <span class="wb-muted tabular-nums" style="font-size: 11.5px;">×{{ est.facilityCount }}</span>
                         <span
                           v-if="est.status !== 'optimal'"
@@ -1169,7 +1172,7 @@ watch(
                     <b
                       class="tabular-nums"
                       style="font-size: 20px; letter-spacing: -0.02em;"
-                      :style="{ color: est.status === 'stalled' ? 'var(--wb-danger)' : est.status === 'limited' ? 'var(--wb-gold)' : '#f8fafc' }"
+                      :style="{ color: est.status === 'stalled' ? 'var(--wb-danger)' : est.status === 'limited' ? 'var(--wb-gold)' : 'var(--wb-text-strong)' }"
                     >
                       ~{{ est.estimatedPerHour }}
                     </b>
@@ -1218,14 +1221,14 @@ watch(
                       </div>
                       <div style="min-width: 0; flex: 1;">
                         <div style="display: flex; align-items: center; gap: 6px;">
-                          <strong style="font-size: 13.5px; color: #f4f7f9;">{{ est.labelZh }}</strong>
+                          <strong style="font-size: 13.5px; color: var(--wb-text-strong);">{{ est.labelZh }}</strong>
                           <span class="wb-muted tabular-nums" style="font-size: 11.5px;">×{{ est.facilityCount }}</span>
                         </div>
                         <div class="wb-muted" style="font-size: 11.5px; margin-top: 2px;">{{ est.noteZh }}</div>
                       </div>
                     </div>
                     <div style="text-align: right; flex-shrink: 0;">
-                      <b class="tabular-nums" style="font-size: 20px; color: #f8fafc;">~{{ est.estimatedPerHour }}</b>
+                      <b class="tabular-nums" style="font-size: 20px; color: var(--wb-text-strong);">~{{ est.estimatedPerHour }}</b>
                       <div class="wb-muted" style="font-size: 11px;">{{ est.unitZh }}</div>
                     </div>
                   </div>
@@ -1271,7 +1274,7 @@ watch(
           <div style="display: flex; flex-direction: column; gap: 10px;">
             <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap;">
               <div class="wb-inline-metrics">
-                <strong style="font-size: 14px; color: #eef2f4;">{{ isZh ? '全据点增益设施' : 'Base-Wide Buff Structures' }}</strong>
+                <strong style="font-size: 14px; color: var(--wb-text);">{{ isZh ? '全据点增益设施' : 'Base-Wide Buff Structures' }}</strong>
                 <span>{{ isZh ? '已生效' : 'Active' }} <b>{{ buffWallSummary.built }}</b> / {{ buffWallSummary.total }}</span>
                 <span v-if="buffWallSummary.recommendedMissing > 0" style="color: var(--wb-gold);">
                   {{ isZh ? `已解锁建议补建 ${buffWallSummary.recommendedMissing} 座` : `Unlocked & recommended: ${buffWallSummary.recommendedMissing}` }}
@@ -1301,7 +1304,7 @@ watch(
                 </div>
                 <div style="min-width: 0; flex: 1;">
                   <div style="display: flex; align-items: center; justify-content: space-between; gap: 4px;">
-                    <strong style="font-size: 12px; color: #eef2f4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                    <strong style="font-size: 12px; color: var(--wb-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
                       {{ b.labelZh }}
                     </strong>
                     <span
@@ -1312,11 +1315,11 @@ watch(
                           getBuffTileState(b) === 'built'
                             ? 'var(--wb-emerald)'
                             : getBuffTileState(b) === 'guild_shared'
-                              ? '#38bdf8'
+                              ? 'var(--wb-sky)'
                               : getBuffTileState(b) === 'recommended'
                                 ? 'var(--wb-gold)'
                                 : getBuffTileState(b) === 'locked'
-                                  ? '#94a3b8'
+                                  ? 'var(--wb-muted)'
                                   : 'var(--wb-dim)',
                       }"
                     >
@@ -1350,7 +1353,7 @@ watch(
             <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
               <div class="wb-inline-metrics" style="align-items: center;">
                 <img :src="'./icons/base/buff_lab.webp'" alt="" style="width: 20px; height: 20px; object-fit: contain;" />
-                <strong style="font-size: 14px; color: #eef2f4;">
+                <strong style="font-size: 14px; color: var(--wb-text);">
                   {{ isZh ? '帕鲁工作研究所进度（全公会永久加成）' : 'Pal Labor Research Lab (Guild Permanent Bonuses)' }}
                 </strong>
                 <span class="tabular-nums">
@@ -1395,7 +1398,7 @@ watch(
                 <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px;">
                   <span style="display: inline-flex; align-items: center; gap: 6px; min-width: 0;">
                     <img :src="getWorkIcon(br.workType)" alt="" style="width: 16px; height: 16px; object-fit: contain; flex-shrink: 0;" />
-                    <strong style="font-size: 12.5px; color: #f4f7f9;">{{ getWorkLabel(br.workType, lang) }}</strong>
+                    <strong style="font-size: 12.5px; color: var(--wb-text-strong);">{{ getWorkLabel(br.workType, lang) }}</strong>
                   </span>
                   <span class="tabular-nums" style="font-size: 11.5px;" :style="{ color: br.completedCount > 0 ? 'var(--wb-emerald)' : 'var(--wb-dim)' }">
                     {{ br.completedCount }}/{{ br.totalCount }}
@@ -1413,13 +1416,13 @@ watch(
                 </div>
 
                 <div class="tabular-nums" style="display: flex; flex-wrap: wrap; gap: 5px; font-size: 11px;">
-                  <span :style="{ color: br.workSpeedBonusPct > 0 ? '#5eead4' : 'var(--wb-dim)' }">
+                  <span :style="{ color: br.workSpeedBonusPct > 0 ? 'var(--wb-accent-soft)' : 'var(--wb-dim)' }">
                     {{ isZh ? `工速 +${br.workSpeedBonusPct}%/${br.maxWorkSpeedBonusPct}%` : `Speed +${br.workSpeedBonusPct}%/${br.maxWorkSpeedBonusPct}%` }}
                   </span>
                   <span
                     v-for="eb in (isZh ? br.extraBonusesZh : br.extraBonusesEn).slice(0, 2)"
                     :key="eb"
-                    style="color: #fcd34d;"
+                    style="color: var(--wb-gold-soft);"
                   >
                     · {{ eb }}
                   </span>
@@ -1427,7 +1430,7 @@ watch(
 
                 <div v-if="br.nextRecommended" class="wb-muted" style="font-size: 10.5px; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;" :title="isZh ? `${br.nextRecommended.nameZh}：${br.nextRecommended.effectZh}` : `${br.nextRecommended.nameEn}: ${br.nextRecommended.effectEn}`">
                   <span style="color: var(--wb-dim);">{{ isZh ? '优先：' : 'Next: ' }}</span>
-                  <span style="color: #cbd5e1;">{{ isZh ? br.nextRecommended.nameZh : br.nextRecommended.nameEn }}</span>
+                  <span style="color: var(--wb-text-soft);">{{ isZh ? br.nextRecommended.nameZh : br.nextRecommended.nameEn }}</span>
                   <span class="wb-muted"> · {{ isZh ? br.nextRecommended.effectZh : br.nextRecommended.effectEn }}</span>
                 </div>
                 <div v-else style="font-size: 10.5px; color: var(--wb-emerald);">
@@ -1441,7 +1444,7 @@ watch(
           <div style="display: flex; flex-direction: column; gap: 10px; padding-top: 6px; border-top: 1px solid var(--wb-border);">
             <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
               <div class="wb-inline-metrics">
-                <strong style="font-size: 14px; color: #eef2f4;">{{ isZh ? '全据点光环帕鲁 & 「育婴师」词条' : 'Base Aura Pals & Babysitter' }}</strong>
+                <strong style="font-size: 14px; color: var(--wb-text);">{{ isZh ? '全据点光环帕鲁 & 「育婴师」词条' : 'Base Aura Pals & Babysitter' }}</strong>
                 <span>{{ isZh ? '在岗生效' : 'Active' }} <b>{{ auraSummary.active }}</b></span>
                 <span v-if="auraSummary.idleReady > 0" style="color: var(--wb-gold);">
                   {{ isZh ? `箱内闲置可调入 ${auraSummary.idleReady} 项` : `Idle in box: ${auraSummary.idleReady}` }}
@@ -1483,7 +1486,7 @@ watch(
                     <div style="display: flex; align-items: center; justify-content: space-between; gap: 4px;">
                       <span class="wb-pal-name-row" style="min-width: 0;">
                         <PalElementIcons v-if="aura.speciesId" :elements="speciesMap.get(aura.speciesId)?.elements" :size="12" :gap="1" :lang="lang" />
-                        <strong style="font-size: 12px; color: #f4f7f9; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                        <strong style="font-size: 12px; color: var(--wb-text-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
                           {{ aura.labelZh }}
                         </strong>
                       </span>
@@ -1538,8 +1541,8 @@ watch(
           <!-- 工种缺口与箱内替补 -->
           <div style="display: flex; flex-direction: column; gap: 10px;">
             <div class="wb-inline-metrics">
-              <strong style="font-size: 14px; color: #eef2f4;">{{ isZh ? '工种供需诊断与箱内替补' : 'Work Suitability Gaps & Idle Subs' }}</strong>
-              <span>{{ isZh ? '异常' : 'Alerts' }} <b :style="issueWorkGaps.length > 0 ? 'color: #fca5a5;' : ''">{{ issueWorkGaps.length }}</b></span>
+              <strong style="font-size: 14px; color: var(--wb-text);">{{ isZh ? '工种供需诊断与箱内替补' : 'Work Suitability Gaps & Idle Subs' }}</strong>
+              <span>{{ isZh ? '异常' : 'Alerts' }} <b :style="issueWorkGaps.length > 0 ? 'color: var(--wb-danger);' : ''">{{ issueWorkGaps.length }}</b></span>
               <span>{{ isZh ? '已达标' : 'OK' }} <b>{{ healthyWorkGaps.length }}</b></span>
             </div>
 
@@ -1648,7 +1651,7 @@ watch(
           <!-- 当前驻扎在岗帕鲁 -->
           <div ref="rosterSectionEl" style="display: flex; flex-direction: column; gap: 10px; padding-top: 6px; border-top: 1px solid var(--wb-border);">
             <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;">
-              <strong style="font-size: 14px; color: #eef2f4;">
+              <strong style="font-size: 14px; color: var(--wb-text);">
                 {{ isZh ? `在岗帕鲁（${displayedCampWorkers.length}/${currentCampWorkers.length} 只）` : `Stationed Pals (${displayedCampWorkers.length}/${currentCampWorkers.length})` }}
               </strong>
               <div v-if="currentCampWorkers.length > 0" style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
@@ -1718,7 +1721,7 @@ watch(
                       <span
                         v-for="wk in w.works"
                         :key="wk.work"
-                        style="display: inline-flex; align-items: center; gap: 2px; font-size: 11px; color: #cbd5e1;"
+                        style="display: inline-flex; align-items: center; gap: 2px; font-size: 11px; color: var(--wb-text-soft);"
                       >
                         <img :src="getWorkIcon(wk.work)" alt="" :title="getWorkLabel(wk.work, lang)" style="width: 12px; height: 12px;" />
                         {{ wk.level }}

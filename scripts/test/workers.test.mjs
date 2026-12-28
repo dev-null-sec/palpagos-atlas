@@ -2444,3 +2444,58 @@ test('v1.1.3 帕鲁箱有效工种等级（4★/技能书/牧场）、夜行/工
     '按生火筛选排序应将高有效等级 + 高工速个体排在最前，绝不让 1 级生火满 IV 宠压过 3 级生火炎魔羊'
   );
 });
+
+test('v1.1.4 设计体系单一真源与去 AI 味机械门禁（零硬编码色值 / 零 transition:all / 降噪动效 / 告警条防倒置）', () => {
+  const __dirname = path.dirname(fileURLToPath(import.meta.url));
+  const repoRoot = path.resolve(__dirname, '../..');
+  const srcRoot = path.resolve(repoRoot, 'src');
+
+  // 1) 单一真源 Token 文件必须存在且包含 prefers-reduced-motion
+  const tokensCss = fs.readFileSync(path.resolve(srcRoot, 'styles/tokens.css'), 'utf-8');
+  assert.ok(tokensCss.includes('--wb-surface:') && tokensCss.includes('--motion-ease:'), 'src/styles/tokens.css 必须定义核心表面与动效语义变量');
+  assert.ok(/prefers-reduced-motion\s*:\s*reduce/i.test(tokensCss), 'src/styles/tokens.css 必须提供 prefers-reduced-motion: reduce 兜底');
+
+  // 2) 全量扫描 src/**/*.vue 与 src/style.css：严禁硬编码 hex 色值与 transition: all
+  const hexRe = /#[0-9a-fA-F]{3,8}\b/;
+  const transAllRe = /transition\s*:\s*all\b/i;
+  const hexHits = [];
+  const transAllHits = [];
+
+  function walk(dir) {
+    for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, ent.name);
+      if (ent.isDirectory()) {
+        walk(full);
+        continue;
+      }
+      if (!/\.(vue|css)$/.test(ent.name)) continue;
+      const rel = path.relative(srcRoot, full).replace(/\\/g, '/');
+      const isTokenFile = /(?:^|[._-])(?:globals?|tokens?|theme|variables|palette)\./i.test(ent.name);
+      const lines = fs.readFileSync(full, 'utf-8').split(/\r?\n/);
+      lines.forEach((line, idx) => {
+        if (!isTokenFile && hexRe.test(line)) {
+          hexHits.push(`${rel}:${idx + 1} ${line.trim().slice(0, 80)}`);
+        }
+        if (transAllRe.test(line)) {
+          transAllHits.push(`${rel}:${idx + 1} ${line.trim().slice(0, 80)}`);
+        }
+      });
+    }
+  }
+  walk(srcRoot);
+
+  assert.deepEqual(hexHits, [], `组件/样式层不得出现硬编码十六进制色值，命中:\n${hexHits.join('\n')}`);
+  assert.deepEqual(transAllHits, [], `全站不得出现 transition: all，命中:\n${transAllHits.join('\n')}`);
+
+  // 3) 据点 KPI #4「工种与告警」防语义倒置校验（红条应对应告警占比 issueCount / total，不得用 (total - issueCount) 涂红）
+  const baseOpsVue = fs.readFileSync(path.resolve(srcRoot, 'views/BaseOpsView.vue'), 'utf-8');
+  assert.equal(
+    baseOpsVue.includes('(displayResult.workBreakdown.length - issueCount) / displayResult.workBreakdown.length'),
+    false,
+    'BaseOpsView 工种与告警红条不得再出现 (total - issueCount)/total 反向填充'
+  );
+  assert.ok(
+    baseOpsVue.includes('issueCount / displayResult.workBreakdown.length'),
+    'BaseOpsView 工种与告警红条应按 issueCount / total 正向表达异常占比'
+  );
+});

@@ -146,7 +146,7 @@ function handleScarceJump(item: ScarceBottleneckGuide) {
       <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
         <div style="display: flex; align-items: center; gap: 7px;">
           <Package :size="16" style="color: var(--wb-accent);" />
-          <strong style="font-size: 13.5px; color: #f8fafc;">
+          <strong style="font-size: 13.5px; color: var(--wb-text-strong);">
             {{ isZh ? '当前存档核心材料库存速览' : 'Live Save Core Stock Overview' }}
           </strong>
           <span class="wb-muted tabular-nums" style="font-size: 11.5px;">
@@ -192,7 +192,7 @@ function handleScarceJump(item: ScarceBottleneckGuide) {
         <div style="display: flex; align-items: center; gap: 9px;">
           <img :src="'./icons/base/mat_hexolite.webp'" alt="" style="width: 26px; height: 26px; object-fit: contain;" />
           <div>
-            <strong style="font-size: 14.5px; color: #f8fafc;">
+            <strong style="font-size: 14.5px; color: var(--wb-text-strong);">
               {{ isZh ? '一、据点矿场可无限挂机的资源（解锁即拆野外矿点）' : '1. Unlimited Base Quarries & Endgame Stations' }}
             </strong>
             <div class="wb-muted" style="font-size: 11.5px;">
@@ -221,7 +221,7 @@ function handleScarceJump(item: ScarceBottleneckGuide) {
             <img :src="st.iconPath" alt="" style="width: 28px; height: 28px; object-fit: contain; flex-shrink: 0;" />
             <div style="flex: 1; min-width: 0;">
               <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px;">
-                <strong style="font-size: 13px; color: #f8fafc; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                <strong style="font-size: 13px; color: var(--wb-text-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
                   {{ isZh ? st.nameZh : st.nameEn }}
                 </strong>
                 <n-tag
@@ -254,9 +254,8 @@ function handleScarceJump(item: ScarceBottleneckGuide) {
                 >
                   {{ isZh ? st.outputZh : st.outputEn }}
                   <span v-if="stockBadge(st.outputItemId)" class="wb-inline-stock tabular-nums">{{ stockBadge(st.outputItemId) }}</span>
-                  ↗
                 </button>
-                <span v-else style="font-size: 11px; color: #5eead4;">{{ isZh ? st.outputZh : st.outputEn }}</span>
+                <span v-else style="font-size: 11px; color: var(--wb-accent-soft);">{{ isZh ? st.outputZh : st.outputEn }}</span>
               </div>
             </div>
           </div>
@@ -272,7 +271,7 @@ function handleScarceJump(item: ScarceBottleneckGuide) {
       <div style="display: flex; align-items: center; gap: 8px;">
         <img :src="'./icons/base/monster_farm.webp'" alt="" style="width: 24px; height: 24px;" />
         <div>
-          <strong style="font-size: 14.5px; color: #f8fafc;">
+          <strong style="font-size: 14.5px; color: var(--wb-text-strong);">
             {{ isZh ? '二、家畜牧场永动机 vs 商人金币直买（别把牧场槽浪费在便宜货上）' : '2. Ranch Essentials vs. Buy With Gold' }}
           </strong>
           <div class="wb-muted" style="font-size: 11.5px;">
@@ -302,7 +301,7 @@ function handleScarceJump(item: ScarceBottleneckGuide) {
               >
                 <PalAvatar :species="speciesMap.get(r.speciesId)" :species-id="r.speciesId" :size="30" :lang="lang" />
                 <div style="min-width: 0; text-align: left;">
-                  <strong style="font-size: 12.5px; color: #f8fafc;">{{ formatSpeciesDisplayName(r.speciesId, speciesMap, lang) }}</strong>
+                  <strong style="font-size: 12.5px; color: var(--wb-text-strong);">{{ formatSpeciesDisplayName(r.speciesId, speciesMap, lang) }}</strong>
                   <div class="wb-muted" style="font-size: 11px; margin-top: 2px;">{{ isZh ? r.noteZh : r.noteEn }}</div>
                 </div>
               </button>
@@ -327,8 +326,8 @@ function handleScarceJump(item: ScarceBottleneckGuide) {
           <div style="display: flex; flex-direction: column; gap: 8px; margin-top: 8px;">
             <div v-for="m in TIER2_BUY_INSTEAD" :key="m.nameEn" class="wb-res-buy-row">
               <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap;">
-                <strong style="font-size: 12.5px; color: #f8fafc;">{{ isZh ? m.nameZh : m.nameEn }}</strong>
-                <span style="font-size: 11px; color: #fcd34d;">{{ isZh ? m.merchantZh : m.merchantEn }}</span>
+                <strong style="font-size: 12.5px; color: var(--wb-text-strong);">{{ isZh ? m.nameZh : m.nameEn }}</strong>
+                <span style="font-size: 11px; color: var(--wb-gold-soft);">{{ isZh ? m.merchantZh : m.merchantEn }}</span>
               </div>
               <div class="wb-muted" style="font-size: 11.5px; line-height: 1.48; margin-top: 3px;">
                 {{ isZh ? m.reasonZh : m.reasonEn }}
@@ -343,9 +342,9 @@ function handleScarceJump(item: ScarceBottleneckGuide) {
     <section class="wb-card" style="display: flex; flex-direction: column; gap: 12px;">
       <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
         <div style="display: flex; align-items: center; gap: 9px;">
-          <Flame :size="22" style="color: #fb7185; flex-shrink: 0;" />
+          <Flame :size="22" style="color: var(--wb-danger); flex-shrink: 0;" />
           <div>
-            <strong style="font-size: 14.5px; color: #f8fafc;">
+            <strong style="font-size: 14.5px; color: var(--wb-text-strong);">
               {{ isZh ? '三、批量繁育 + 解体传送带「肉猪」流水线（1.1 核心资源无限印钞）' : '3. 1.1 Mass-Breeding & Butcher Conveyor ("Meat Pig") Pipelines' }}
             </strong>
             <div class="wb-muted" style="font-size: 11.5px;">
@@ -382,17 +381,17 @@ function handleScarceJump(item: ScarceBottleneckGuide) {
       <!-- 1.1 肉猪标准配置条 -->
       <div class="wb-butcher-setup-bar">
         <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-          <strong style="font-size: 12.5px; color: #5eead4;">
+          <strong style="font-size: 12.5px; color: var(--wb-accent-soft);">
             {{ isZh ? '肉猪亲代 4 词条公式：' : 'Standard Butcher Parent Passives:' }}
           </strong>
           <PassiveBadge v-for="pid in BUTCHER_PARENT_PASSIVES" :key="pid" :skill-id="pid" :skill-map="passiveMap" :lang="lang" />
         </div>
         <div class="wb-muted" style="font-size: 11.5px; line-height: 1.55;">
           <template v-if="isZh">
-            <b style="color: #eef2f4;">关键机制：</b>「慷慨就义 (+100%)」与「奉献精神 (+50%)」只对<b style="color: #fcd34d;">被解体的目标帕鲁自身</b>生效，叠满后单只基础掉落 ×2.5！亲代带齐 4 词条配合「蔬菜蛋糕 + 4★ 笑魇猫 + 育婴师梁叶龙」24 小时批量产蛋，大批量直接丢 <b style="color: #eef2f4;">Lv.56 帕鲁解体传送带</b> 全自动解体；极稀缺单只可带 4★ <button type="button" class="wb-inline-text-btn" @click="emit('open-codex', 'GrimGirl')">幽恋娜</button> 手动切肉刀（再 +200%）。
+            <b style="color: var(--wb-text);">关键机制：</b>「慷慨就义 (+100%)」与「奉献精神 (+50%)」只对<b style="color: var(--wb-gold-soft);">被解体的目标帕鲁自身</b>生效，叠满后单只基础掉落 ×2.5！亲代带齐 4 词条配合「蔬菜蛋糕 + 4★ 笑魇猫 + 育婴师梁叶龙」24 小时批量产蛋，大批量直接丢 <b style="color: var(--wb-text);">Lv.56 帕鲁解体传送带</b> 全自动解体；极稀缺单只可带 4★ <button type="button" class="wb-inline-text-btn" @click="emit('open-codex', 'GrimGirl')">幽恋娜</button> 手动切肉刀（再 +200%）。
           </template>
           <template v-else>
-            <b style="color: #eef2f4;">Key rule:</b> Lavish Hospitality (+100%) and Service-Minded (+50%) apply to the <b style="color: #fcd34d;">butchered offspring itself</b> (2.5× base yield!). Breed parents with all 4 passives + Vegetable Cake + 4★ Grintale + Babysitter Plesiosaur, then feed hatches into the <b style="color: #eef2f4;">Lv.56 Pal Disassembly Conveyor</b> — or manually butcher ultra-rare hatches with 4★ <button type="button" class="wb-inline-text-btn" @click="emit('open-codex', 'GrimGirl')">Splatterina</button> (+200%).
+            <b style="color: var(--wb-text);">Key rule:</b> Lavish Hospitality (+100%) and Service-Minded (+50%) apply to the <b style="color: var(--wb-gold-soft);">butchered offspring itself</b> (2.5× base yield!). Breed parents with all 4 passives + Vegetable Cake + 4★ Grintale + Babysitter Plesiosaur, then feed hatches into the <b style="color: var(--wb-text);">Lv.56 Pal Disassembly Conveyor</b> — or manually butcher ultra-rare hatches with 4★ <button type="button" class="wb-inline-text-btn" @click="emit('open-codex', 'GrimGirl')">Splatterina</button> (+200%).
           </template>
         </div>
       </div>
@@ -412,7 +411,7 @@ function handleScarceJump(item: ScarceBottleneckGuide) {
             <div style="flex: 1; min-width: 0;">
               <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
                 <PalElementIcons :elements="speciesMap.get(pig.speciesId)?.elements" :size="13" :gap="1" :lang="lang" />
-                <strong style="font-size: 13.5px; color: #f8fafc;">{{ formatSpeciesDisplayName(pig.speciesId, speciesMap, lang) }}</strong>
+                <strong style="font-size: 13.5px; color: var(--wb-text-strong);">{{ formatSpeciesDisplayName(pig.speciesId, speciesMap, lang) }}</strong>
                 <span v-if="pig.altSpeciesId" class="wb-muted" style="font-size: 11.5px;">
                   / <button type="button" class="wb-inline-text-btn" @click="emit('open-codex', pig.altSpeciesId)">{{ formatSpeciesDisplayName(pig.altSpeciesId, speciesMap, lang) }}</button>
                 </span>
@@ -440,7 +439,7 @@ function handleScarceJump(item: ScarceBottleneckGuide) {
               @click="emit('open-codex-item', d.itemId)"
             >
               <span>{{ isZh ? d.labelZh : d.labelEn }}</span>
-              <b class="tabular-nums" :style="{ color: d.rate >= 100 ? '#34d399' : '#fcd34d' }">
+              <b class="tabular-nums" :style="{ color: d.rate >= 100 ? 'var(--wb-emerald)' : 'var(--wb-gold-soft)' }">
                 {{ d.qtyText }} · {{ d.rate }}%
               </b>
               <span v-if="stockBadge(d.itemId)" class="wb-inline-stock tabular-nums">{{ stockBadge(d.itemId) }}</span>
@@ -465,9 +464,9 @@ function handleScarceJump(item: ScarceBottleneckGuide) {
     <!-- ==================== 四、无法自动化、需长期手刷/远征的真正稀缺资源 ==================== -->
     <section class="wb-card" style="display: flex; flex-direction: column; gap: 12px;">
       <div style="display: flex; align-items: center; gap: 8px;">
-        <Package :size="20" style="color: #fcd34d; flex-shrink: 0;" />
+        <Package :size="20" style="color: var(--wb-gold-soft); flex-shrink: 0;" />
         <div>
-          <strong style="font-size: 14.5px; color: #f8fafc;">
+          <strong style="font-size: 14.5px; color: var(--wb-text-strong);">
             {{ isZh ? '四、矿场与肉猪都替代不了的 6 类硬瓶颈（中后期趁早攒）' : '4. 6 True Scarce Bottlenecks (Farm & Expedition Early)' }}
           </strong>
           <div class="wb-muted" style="font-size: 11.5px;">
@@ -482,24 +481,24 @@ function handleScarceJump(item: ScarceBottleneckGuide) {
             <img :src="sc.iconPath" alt="" style="width: 30px; height: 30px; border-radius: 7px; object-fit: contain; flex-shrink: 0;" />
             <div style="flex: 1; min-width: 0;">
               <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px;">
-                <strong style="font-size: 13px; color: #f8fafc;">{{ isZh ? sc.titleZh : sc.titleEn }}</strong>
+                <strong style="font-size: 13px; color: var(--wb-text-strong);">{{ isZh ? sc.titleZh : sc.titleEn }}</strong>
                 <span v-if="sc.itemId && inventoryIndex.hasAnyInventory" class="wb-inline-stock tabular-nums" :class="{ 'is-empty': stockCount(sc.itemId) === 0 }">
                   {{ isZh ? `库 ${formatCompactStock(stockCount(sc.itemId), 'zh')}` : `Stock ${formatCompactStock(stockCount(sc.itemId), 'en')}` }}
                 </span>
               </div>
-              <div style="font-size: 11px; color: #fcd34d; margin-top: 1px;">{{ isZh ? sc.tagZh : sc.tagEn }}</div>
+              <div style="font-size: 11px; color: var(--wb-gold-soft); margin-top: 1px;">{{ isZh ? sc.tagZh : sc.tagEn }}</div>
             </div>
           </div>
           <div class="wb-muted" style="font-size: 11.5px; line-height: 1.5;">
             {{ isZh ? sc.sourceZh : sc.sourceEn }}
           </div>
-          <div style="font-size: 11.5px; color: #a7f3d0; line-height: 1.48; flex: 1;">
+          <div style="font-size: 11.5px; color: var(--wb-emerald-soft); line-height: 1.48; flex: 1;">
             {{ isZh ? '建议：' : 'Tip: ' }}{{ isZh ? sc.tipZh : sc.tipEn }}
           </div>
           <div v-if="sc.jumpLabelZh" style="display: flex; justify-content: flex-end; padding-top: 4px;">
             <n-button size="tiny" quaternary type="info" @click="handleScarceJump(sc)">
               <template #icon><Compass :size="12" /></template>
-              {{ isZh ? sc.jumpLabelZh : sc.jumpLabelEn }} ↗
+              {{ isZh ? sc.jumpLabelZh : sc.jumpLabelEn }}
             </n-button>
           </div>
         </div>

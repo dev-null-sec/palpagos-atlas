@@ -33,6 +33,7 @@ import {
   evaluateCombatLevelTier,
   getRecommendedSphereForTarget,
 } from '@/utils/level-progression';
+import { WB_MAP_SVG_COLORS } from '@/styles/theme-tokens';
 
 const props = defineProps<{
   save: ParsedSaveContract;
@@ -58,14 +59,14 @@ const LAYER_CONFIG: Array<{
   color: string;
   icon: string;
 }> = [
-  { type: 'lifmunk_effigy', label: '翠叶鼠雕像', labelEn: 'Effigies', color: '#34d399', icon: './icons/map/lifmunk_effigy.webp' },
-  { type: 'skill_fruit_tree', label: '技能果实树', labelEn: 'Skill Trees', color: '#a855f7', icon: './icons/map/skill_fruit.webp' },
-  { type: 'schematic_drop', label: '传奇图纸点', labelEn: 'Chests/Rigs', color: '#f5b942', icon: './icons/map/treasure_chest.webp' },
-  { type: 'fast_travel', label: '传送点', labelEn: 'Fast Travel', color: '#38bdf8', icon: './icons/map/fast_travel.webp' },
-  { type: 'field_boss', label: '野外头目', labelEn: 'Field Bosses', color: '#fb7185', icon: './icons/pals/T_Anubis_icon_normal.webp' },
-  { type: 'predator_boss', label: '捕食者', labelEn: 'Predators', color: '#f97316', icon: './icons/pals/T_SifuDog_icon_normal.webp' },
-  { type: 'bounty_target', label: '通缉犯', labelEn: 'Bounties', color: '#eab308', icon: './icons/map/tower_boss.webp' },
-  { type: 'note', label: '探索手记', labelEn: 'Journals', color: '#2dd4bf', icon: './icons/map/note_journal.webp' },
+  { type: 'lifmunk_effigy', label: '翠叶鼠雕像', labelEn: 'Effigies', color: WB_MAP_SVG_COLORS.relicColor, icon: './icons/map/lifmunk_effigy.webp' },
+  { type: 'skill_fruit_tree', label: '技能果实树', labelEn: 'Skill Trees', color: WB_MAP_SVG_COLORS.fruitColor, icon: './icons/map/skill_fruit.webp' },
+  { type: 'schematic_drop', label: '传奇图纸点', labelEn: 'Chests/Rigs', color: WB_MAP_SVG_COLORS.schematicColor, icon: './icons/map/treasure_chest.webp' },
+  { type: 'fast_travel', label: '传送点', labelEn: 'Fast Travel', color: WB_MAP_SVG_COLORS.travelColor, icon: './icons/map/fast_travel.webp' },
+  { type: 'field_boss', label: '野外头目', labelEn: 'Field Bosses', color: WB_MAP_SVG_COLORS.fieldBossColor, icon: './icons/pals/T_Anubis_icon_normal.webp' },
+  { type: 'predator_boss', label: '捕食者', labelEn: 'Predators', color: WB_MAP_SVG_COLORS.predatorColor, icon: './icons/pals/T_SifuDog_icon_normal.webp' },
+  { type: 'bounty_target', label: '通缉犯', labelEn: 'Bounties', color: WB_MAP_SVG_COLORS.bountyColor, icon: './icons/map/tower_boss.webp' },
+  { type: 'note', label: '探索手记', labelEn: 'Journals', color: WB_MAP_SVG_COLORS.baseColor, icon: './icons/map/note_journal.webp' },
 ];
 
 const WORLD_REGIONS: Array<{
@@ -1006,7 +1007,7 @@ const groupedStops = computed(() => {
 });
 
 function markerColor(t: MapMarkerType): string {
-  return LAYER_CONFIG.find((c) => c.type === t)?.color ?? '#cbd5e1';
+  return LAYER_CONFIG.find((c) => c.type === t)?.color ?? WB_MAP_SVG_COLORS.noteColor;
 }
 
 function markerIconSrc(m: MapMarker): string {
@@ -1075,11 +1076,11 @@ const clusteredRenderData = computed<{ singles: MapMarker[]; clusters: MapCluste
       sy += m.pixelY;
       typeFreq.set(m.type, (typeFreq.get(m.type) ?? 0) + 1);
     }
-    let dominantColor = '#2dd4bf';
+    let dominantColor: string = WB_MAP_SVG_COLORS.baseColor;
     if (typeFreq.size === 1) {
       dominantColor = markerColor(list[0].type);
     } else if (typeFreq.has('field_boss')) {
-      dominantColor = '#fb7185';
+      dominantColor = WB_MAP_SVG_COLORS.fieldBossColor;
     }
     clusters.push({
       key,
@@ -1165,12 +1166,12 @@ function markerTypeLabel(t: MapMarkerType): string {
 
 function markerStatusInfo(m: MapMarker): { text: string; color: string; hint?: string } {
   if (!isSaveCollected(m) && isManuallyCollected(m)) {
-    return { text: isZh.value ? '已手动打勾' : 'Checked manually', color: '#34d399' };
+    return { text: isZh.value ? '已手动打勾' : 'Checked manually', color: 'var(--wb-emerald)' };
   }
   if (m.type === 'fast_travel') {
     return isSaveCollected(m)
       ? { text: isZh.value ? '已解锁' : 'Unlocked', color: 'var(--wb-muted)' }
-      : { text: isZh.value ? '未解锁' : 'Locked', color: '#fbbf24' };
+      : { text: isZh.value ? '未解锁' : 'Locked', color: 'var(--wb-gold)' };
   }
   if (m.type === 'lifmunk_effigy' || m.type === 'note') {
     return isSaveCollected(m)
@@ -1179,7 +1180,7 @@ function markerStatusInfo(m: MapMarker): { text: string; color: string; hint?: s
   }
   if (m.type === 'field_boss') {
     if (isSaveCollected(m)) {
-      return { text: isZh.value ? '已击败（可重复挑战）' : 'Defeated (Repeatable)', color: '#5eead4' };
+      return { text: isZh.value ? '已击败（可重复挑战）' : 'Defeated (Repeatable)', color: 'var(--wb-accent-soft)' };
     }
     const capLower = m.speciesId ? m.speciesId.toLowerCase() : '';
     let captured = m.speciesId ? (props.player.palCaptureCounts[m.speciesId] ?? 0) : 0;
@@ -1196,7 +1197,7 @@ function markerStatusInfo(m: MapMarker): { text: string; color: string; hint?: s
         : (isZh.value ? `可重复挑战${m.recommendedLevel ? ` · Lv.${m.recommendedLevel}` : ''}` : `Repeatable${m.recommendedLevel ? ` · Lv.${m.recommendedLevel}` : ''}`);
     return {
       text,
-      color: '#fda4af',
+      color: 'var(--wb-danger)',
       hint: isZh.value
         ? '1.0/1.1 存档不再单独写入单个野外头目击败状态，挑战后不会自动隐藏。'
         : '1.0/1.1 saves no longer flag individual field boss clears, so pins stay visible.',
@@ -1207,7 +1208,7 @@ function markerStatusInfo(m: MapMarker): { text: string; color: string; hint?: s
       text: isZh.value
         ? `不可捕获 · 掉捕食者核心${m.recommendedLevel ? ` · Lv.${m.recommendedLevel}` : ''}`
         : `Uncatchable · Predator Core${m.recommendedLevel ? ` · Lv.${m.recommendedLevel}` : ''}`,
-      color: '#fb923c',
+      color: 'var(--wb-orange)',
       hint: isZh.value
         ? '捕食者帕鲁不可捕获，击败后必定掉落捕食者核心（用于制作大容量背包袋等高阶配件）。'
         : 'Predator Pals cannot be captured; defeat to obtain Predator Cores for large inventory pouches.',
@@ -1218,21 +1219,21 @@ function markerStatusInfo(m: MapMarker): { text: string; color: string; hint?: s
       text: isZh.value
         ? `掉落通缉犯讨伐证明${m.recommendedLevel ? ` · Lv.${m.recommendedLevel}` : ''}`
         : `Drops Bounty Token${m.recommendedLevel ? ` · Lv.${m.recommendedLevel}` : ''}`,
-      color: '#facc15',
+      color: 'var(--wb-gold-soft)',
       hint: isZh.value
         ? '击败或捕获后获得通缉犯讨伐证明，可交给小型聚落/渔村悬赏官兑换手术台永久词条芯片。'
         : 'Defeat or capture for Bounty Tokens; exchange with Vigilante Bounty Officers for permanent Surgery Implants.',
     };
   }
   if (m.type === 'skill_fruit_tree') {
-    return { text: isZh.value ? '可周期采集' : 'Respawns periodically', color: '#c4b5fd' };
+    return { text: isZh.value ? '可周期采集' : 'Respawns periodically', color: 'var(--wb-violet-soft)' };
   }
   if (m.type === 'schematic_drop') {
     return {
       text: isZh.value
         ? `可周期刷取${m.recommendedLevel ? ` · 推荐 Lv.${m.recommendedLevel}` : ''}`
         : `Farmable${m.recommendedLevel ? ` · Rec Lv.${m.recommendedLevel}` : ''}`,
-      color: '#fcd34d',
+      color: 'var(--wb-gold-soft)',
     };
   }
   return { text: isZh.value ? '已标记' : 'Marked', color: 'var(--wb-muted)' };
@@ -1403,7 +1404,7 @@ const nearestFastTravelForSelected = computed(() => {
                 style="width: 20px; height: 20px; border-radius: 50%; object-fit: contain; flex-shrink: 0;"
               />
               <div style="flex: 1; min-width: 0; text-align: left;">
-                <div style="font-size: 12.5px; font-weight: 600; color: #f1f5f9; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                <div style="font-size: 12.5px; font-weight: 600; color: var(--wb-text-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
                   {{ markerName(m) }}
                 </div>
                 <div class="wb-muted tabular-nums" style="font-size: 11px;">
@@ -1432,7 +1433,7 @@ const nearestFastTravelForSelected = computed(() => {
           @click="levelSuitableOnly = !levelSuitableOnly"
         >
           <n-switch :value="levelSuitableOnly" size="small" @update:value="(v) => (levelSuitableOnly = v)" @click.stop />
-          <span class="wb-muted tabular-nums" style="font-size: 12px;" :style="levelSuitableOnly ? 'color: #5eead4;' : ''">
+          <span class="wb-muted tabular-nums" style="font-size: 12px;" :style="levelSuitableOnly ? 'color: var(--wb-accent-soft);' : ''">
             {{ isZh ? `适级 ≤Lv.${player.level + 5}` : `≤Lv.${player.level + 5}` }}
           </span>
         </label>
@@ -1480,7 +1481,7 @@ const nearestFastTravelForSelected = computed(() => {
               <span
                 v-if="reg.levelText"
                 class="wb-region-lv tabular-nums"
-                :style="isRegionInPlayerBand(reg.levelText) ? 'color: #5eead4; font-weight: 600;' : ''"
+                :style="isRegionInPlayerBand(reg.levelText) ? 'color: var(--wb-accent-soft); font-weight: 600;' : ''"
               >{{ reg.levelText }}</span>
             </button>
           </div>
@@ -1495,7 +1496,7 @@ const nearestFastTravelForSelected = computed(() => {
             <n-button size="tiny" quaternary :aria-label="isZh ? '缩小地图' : 'Zoom out'" @click.stop="setZoom(zoom / 1.5)">
               <template #icon><Minus :size="14" /></template>
             </n-button>
-            <span class="tabular-nums" style="font-size: 12px; min-width: 42px; text-align: center; color: #e2e8f0;">
+            <span class="tabular-nums" style="font-size: 12px; min-width: 42px; text-align: center; color: var(--wb-text);">
               {{ Math.round(zoom * 100) }}%
             </span>
             <n-button size="tiny" quaternary :aria-label="isZh ? '放大地图' : 'Zoom in'" @click.stop="setZoom(zoom * 1.5)">
@@ -1539,7 +1540,7 @@ const nearestFastTravelForSelected = computed(() => {
                 type="line"
                 :percentage="mapLoadPercent"
                 :height="8"
-                color="#2dd4bf"
+                :color="WB_MAP_SVG_COLORS.baseColor"
                 rail-color="rgba(148, 179, 174, 0.18)"
                 indicator-placement="inside"
                 style="width: 100%;"
@@ -1608,7 +1609,7 @@ const nearestFastTravelForSelected = computed(() => {
                 :cy="camp.pixelY"
                 :r="baseCampPinRadius()"
                 fill="rgba(45,212,191,0.2)"
-                :stroke="selectedBaseCamp?.camp.baseCampId === camp.baseCampId ? '#ffffff' : '#2dd4bf'"
+                :stroke="selectedBaseCamp?.camp.baseCampId === camp.baseCampId ? WB_MAP_SVG_COLORS.markerWhite : WB_MAP_SVG_COLORS.baseColor"
                 :stroke-width="(selectedBaseCamp?.camp.baseCampId === camp.baseCampId ? 2.8 : 2) * svgUnitsPerCssPx"
               />
               <image
@@ -1634,7 +1635,7 @@ const nearestFastTravelForSelected = computed(() => {
                 <circle
                   r="11.5"
                   fill="rgba(7, 13, 24, 0.74)"
-                  :stroke="selectedMarker === m ? '#ffffff' : isCollected(m) ? 'rgba(45,212,191,0.72)' : 'rgba(234,182,77,0.85)'"
+                  :stroke="selectedMarker === m ? WB_MAP_SVG_COLORS.markerWhite : isCollected(m) ? 'rgba(45,212,191,0.72)' : 'rgba(234,182,77,0.85)'"
                   :stroke-width="selectedMarker === m ? 2.4 : 1.5"
                 />
                 <image
@@ -1651,7 +1652,7 @@ const nearestFastTravelForSelected = computed(() => {
                 <circle
                   r="13"
                   fill="rgba(8, 13, 24, 0.88)"
-                  :stroke="selectedMarker === m ? '#ffffff' : markerColor(m.type)"
+                  :stroke="selectedMarker === m ? WB_MAP_SVG_COLORS.markerWhite : markerColor(m.type)"
                   :stroke-width="selectedMarker === m ? 2.6 : 1.8"
                 />
                 <image
@@ -1679,14 +1680,14 @@ const nearestFastTravelForSelected = computed(() => {
                 v-if="m.type === 'predator_boss'"
                 r="17.5"
                 fill="rgba(249, 115, 22, 0.24)"
-                stroke="#f97316"
+                :stroke="WB_MAP_SVG_COLORS.predatorColor"
                 stroke-width="1.4"
                 stroke-dasharray="4 2.5"
               />
               <circle
                 r="14"
-                fill="#0b1315"
-                :stroke="selectedMarker === m ? '#ffffff' : (markerCombatTier(m)?.color ?? (m.type === 'predator_boss' ? '#ef4444' : '#fb7185'))"
+                :fill="WB_MAP_SVG_COLORS.bossBg"
+                :stroke="selectedMarker === m ? WB_MAP_SVG_COLORS.markerWhite : (markerCombatTier(m)?.color ?? (m.type === 'predator_boss' ? WB_MAP_SVG_COLORS.predatorColor : WB_MAP_SVG_COLORS.fieldBossColor))"
                 :stroke-width="selectedMarker === m ? 2.8 : 2.1"
               />
               <image
@@ -1698,7 +1699,7 @@ const nearestFastTravelForSelected = computed(() => {
                 height="24"
                 clip-path="url(#atlas-boss-avatar-clip)"
               />
-              <circle v-else r="8" :fill="m.type === 'predator_boss' ? '#f97316' : '#fb7185'" />
+              <circle v-else r="8" :fill="m.type === 'predator_boss' ? WB_MAP_SVG_COLORS.predatorColor : WB_MAP_SVG_COLORS.fieldBossColor" />
               <g v-if="m.recommendedLevel && zoom >= 1.8" transform="translate(0, 14)">
                 <rect
                   x="-15"
@@ -1707,7 +1708,7 @@ const nearestFastTravelForSelected = computed(() => {
                   height="11"
                   rx="4"
                   fill="rgba(7, 13, 18, 0.92)"
-                  :stroke="markerCombatTier(m)?.color ?? '#94a3b8'"
+                  :stroke="markerCombatTier(m)?.color ?? WB_MAP_SVG_COLORS.noteColor"
                   stroke-width="0.9"
                 />
                 <text
@@ -1715,7 +1716,7 @@ const nearestFastTravelForSelected = computed(() => {
                   y="0.5"
                   text-anchor="middle"
                   dominant-baseline="central"
-                  :fill="markerCombatTier(m)?.color ?? '#f8fafc'"
+                  :fill="markerCombatTier(m)?.color ?? WB_MAP_SVG_COLORS.markerWhite"
                   font-size="7.5"
                   font-weight="700"
                   style="pointer-events: none; font-variant-numeric: tabular-nums;"
@@ -1753,7 +1754,7 @@ const nearestFastTravelForSelected = computed(() => {
                 :y="cluster.y"
                 text-anchor="middle"
                 dominant-baseline="central"
-                fill="#f4faf8"
+                :fill="WB_MAP_SVG_COLORS.markerWhite"
                 :font-size="11.5 * svgUnitsPerCssPx"
                 font-weight="700"
                 style="pointer-events: none; font-variant-numeric: tabular-nums;"
@@ -1769,7 +1770,7 @@ const nearestFastTravelForSelected = computed(() => {
               :cy="selectionRingProps(selectedMarker).cy"
               :r="selectionRingProps(selectedMarker).r"
               fill="none"
-              stroke="#ffffff"
+              :stroke="WB_MAP_SVG_COLORS.markerWhite"
               :stroke-width="selectionRingProps(selectedMarker).sw"
               :stroke-dasharray="`${6 * svgUnitsPerCssPx} ${4 * svgUnitsPerCssPx}`"
               opacity="0.94"
@@ -1788,11 +1789,11 @@ const nearestFastTravelForSelected = computed(() => {
               <img
                 :src="'./icons/map/base_camp.webp'"
                 alt=""
-                style="width: 38px; height: 38px; border-radius: 50%; background: #0c1517; border: 1.5px solid #2dd4bf; flex-shrink: 0; padding: 3px;"
+                style="width: 38px; height: 38px; border-radius: 50%; background: var(--wb-surface-2); border: 1.5px solid var(--wb-accent); flex-shrink: 0; padding: 3px;"
               />
               <div style="flex: 1; min-width: 0;">
                 <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
-                  <strong style="font-size: 13.5px; color: #f8fafc;">
+                  <strong style="font-size: 13.5px; color: var(--wb-text-strong);">
                     {{ formatBaseCampName(selectedBaseCamp.camp.name, selectedBaseCamp.idx, lang) }}
                   </strong>
                   <button
@@ -1828,12 +1829,12 @@ const nearestFastTravelForSelected = computed(() => {
                 :src="markerIconSrc(selectedMarker)"
                 alt=""
                 decoding="sync"
-                style="width: 38px; height: 38px; border-radius: 50%; background: #0c1517; flex-shrink: 0; object-fit: contain; padding: 2px;"
+                style="width: 38px; height: 38px; border-radius: 50%; background: var(--wb-surface-2); flex-shrink: 0; object-fit: contain; padding: 2px;"
                 :style="{ border: `1.5px solid ${markerColor(selectedMarker.type)}` }"
               />
               <div style="flex: 1; min-width: 0;">
                 <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
-                  <strong style="font-size: 13.5px; color: #f8fafc;">{{ markerName(selectedMarker) }}</strong>
+                  <strong style="font-size: 13.5px; color: var(--wb-text-strong);">{{ markerName(selectedMarker) }}</strong>
                   <button
                     type="button"
                     class="wb-icon-close-btn"
@@ -1961,20 +1962,23 @@ const nearestFastTravelForSelected = computed(() => {
           <div
             v-for="(grp, gIdx) in groupedStops.groups"
             :key="gIdx"
-            style="padding: 10px 11px; border-radius: 10px; background: var(--wb-surface-2); border: 1px solid var(--wb-border);"
+            style="padding: 8px 0; border-bottom: 1px solid var(--wb-border);"
           >
-            <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px;">
               <span style="display: inline-flex; align-items: center; gap: 6px; min-width: 0;">
                 <Navigation :size="13" style="color: var(--wb-accent); flex-shrink: 0;" />
-                <strong style="font-size: 12.5px; color: #f1f5f9; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                <strong style="font-size: 12.5px; color: var(--wb-text-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
                   {{ grp.anchorFastTravel ? markerName(grp.anchorFastTravel) : (isZh ? '未绑定传送点' : 'Unlinked Waypoint') }}
                 </strong>
               </span>
-              <n-tag size="tiny" :bordered="false" style="flex-shrink: 0;" :type="grp.anchorUnlocked ? 'info' : 'warning'">
+              <span
+                style="font-size: 11px; font-weight: 500; flex-shrink: 0;"
+                :style="{ color: grp.anchorUnlocked ? 'var(--wb-accent-soft)' : 'var(--wb-gold)' }"
+              >
                 {{ grp.anchorUnlocked ? (isZh ? '已开' : 'Open') : (isZh ? '未开' : 'Locked') }}
-              </n-tag>
+              </span>
             </div>
-            <div style="display: flex; flex-direction: column; gap: 3px;">
+            <div style="display: flex; flex-direction: column; gap: 2px;">
               <button
                 v-for="(stop, sIdx) in grp.stops"
                 :key="stop.marker.guid ?? sIdx"
@@ -1984,33 +1988,36 @@ const nearestFastTravelForSelected = computed(() => {
                 :title="`${markerName(stop.marker)} (${stop.marker.gameX}, ${stop.marker.gameY})`"
                 @click="focusMarker(stop.marker)"
               >
-                <span style="display: inline-flex; align-items: flex-start; gap: 6px; min-width: 0; flex: 1; text-align: left;">
-                  <img
-                    :src="markerIconSrc(stop.marker)"
-                    alt=""
-                    style="width: 17px; height: 17px; border-radius: 50%; object-fit: contain; flex-shrink: 0; margin-top: 1px;"
-                  />
-                  <span style="line-height: 1.35; word-break: break-word;">
-                    {{ markerName(stop.marker) }}
-                  </span>
-                </span>
-                <span style="display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0; align-self: flex-start; margin-top: 1px;">
-                  <span
-                    v-if="markerCombatTier(stop.marker)"
-                    class="wb-lv-pill tabular-nums"
-                    style="padding: 0 5px; font-size: 10px;"
-                    :style="{
-                      color: markerCombatTier(stop.marker)!.color,
-                      background: markerCombatTier(stop.marker)!.bg,
-                      borderColor: markerCombatTier(stop.marker)!.border,
-                    }"
-                  >
-                    Lv.{{ stop.marker.recommendedLevel }} · {{ isZh ? markerCombatTier(stop.marker)!.shortZh : markerCombatTier(stop.marker)!.shortEn }}
-                  </span>
-                  <span class="wb-muted tabular-nums" style="font-size: 11px;">
+                <img
+                  :src="markerIconSrc(stop.marker)"
+                  alt=""
+                  style="width: 17px; height: 17px; border-radius: 50%; object-fit: contain; flex-shrink: 0;"
+                />
+                <div style="min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; text-align: left;">
+                  <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0;">
+                    <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; font-size: 12px; color: var(--wb-text);">
+                      {{ markerName(stop.marker) }}
+                    </span>
+                    <span
+                      v-if="markerCombatTier(stop.marker)"
+                      class="wb-lv-pill tabular-nums"
+                      style="padding: 0 5px; font-size: 10px; flex-shrink: 0;"
+                      :style="{
+                        color: markerCombatTier(stop.marker)!.color,
+                        background: markerCombatTier(stop.marker)!.bg,
+                        borderColor: markerCombatTier(stop.marker)!.border,
+                      }"
+                    >
+                      Lv.{{ stop.marker.recommendedLevel }} · {{ isZh ? markerCombatTier(stop.marker)!.shortZh : markerCombatTier(stop.marker)!.shortEn }}
+                    </span>
+                    <span v-else class="wb-muted tabular-nums" style="font-size: 11px; flex-shrink: 0;">
+                      ({{ stop.marker.gameX }}, {{ stop.marker.gameY }})
+                    </span>
+                  </div>
+                  <div v-if="markerCombatTier(stop.marker)" class="wb-muted tabular-nums" style="font-size: 10.5px;">
                     ({{ stop.marker.gameX }}, {{ stop.marker.gameY }})
-                  </span>
-                </span>
+                  </div>
+                </div>
               </button>
             </div>
           </div>

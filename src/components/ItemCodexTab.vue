@@ -90,18 +90,18 @@ const QUICK_FILTERS = computed<Array<{ id: typeof quickFilter.value; zh: string;
 });
 
 const RARITY_META: Record<number, { zh: string; en: string; color: string; bg: string; border: string }> = {
-  0: { zh: '普通', en: 'Common', color: '#cbd5e1', bg: 'rgba(148,163,184,0.12)', border: 'rgba(148,163,184,0.25)' },
-  1: { zh: '罕见', en: 'Uncommon', color: '#6ee7b7', bg: 'rgba(52,211,153,0.12)', border: 'rgba(52,211,153,0.32)' },
-  2: { zh: '稀有', en: 'Rare', color: '#7dd3fc', bg: 'rgba(56,189,248,0.12)', border: 'rgba(56,189,248,0.34)' },
-  3: { zh: '史诗', en: 'Epic', color: '#d8b4fe', bg: 'rgba(168,85,247,0.14)', border: 'rgba(168,85,247,0.36)' },
-  4: { zh: '传奇', en: 'Legendary', color: '#fcd34d', bg: 'rgba(245,185,66,0.16)', border: 'rgba(245,185,66,0.42)' },
+  0: { zh: '普通', en: 'Common', color: 'var(--wb-text-soft)', bg: 'var(--wb-surface-2)', border: 'var(--wb-border)' },
+  1: { zh: '罕见', en: 'Uncommon', color: 'var(--wb-emerald-soft)', bg: 'var(--wb-emerald-bg)', border: 'var(--wb-emerald-border)' },
+  2: { zh: '稀有', en: 'Rare', color: 'var(--wb-sky-soft)', bg: 'var(--wb-sky-bg)', border: 'var(--wb-sky-border)' },
+  3: { zh: '史诗', en: 'Epic', color: 'var(--wb-violet-soft)', bg: 'var(--wb-violet-bg)', border: 'var(--wb-violet-border)' },
+  4: { zh: '传奇', en: 'Legendary', color: 'var(--wb-gold-soft)', bg: 'var(--wb-gold-bg)', border: 'var(--wb-gold-border)' },
 };
 
 const MERCHANT_META: Record<MerchantSourceType, { zh: string; en: string; color: string }> = {
-  wandering: { zh: '流浪商人', en: 'Wandering Merchant', color: '#5eead4' },
-  caravan: { zh: '商队 / 渔村商人', en: 'Caravan Merchant', color: '#7dd3fc' },
-  bounty: { zh: '悬赏官（悬赏令牌）', en: 'Vigilante Bounty Officer', color: '#fcd34d' },
-  medal: { zh: '奖牌商人（汪汪币）', en: 'Medal Merchant (Dog Coin)', color: '#d8b4fe' },
+  wandering: { zh: '流浪商人', en: 'Wandering Merchant', color: 'var(--wb-accent-soft)' },
+  caravan: { zh: '商队 / 渔村商人', en: 'Caravan Merchant', color: 'var(--wb-sky-soft)' },
+  bounty: { zh: '悬赏官（悬赏令牌）', en: 'Vigilante Bounty Officer', color: 'var(--wb-gold-soft)' },
+  medal: { zh: '奖牌商人（汪汪币）', en: 'Medal Merchant (Dog Coin)', color: 'var(--wb-violet-soft)' },
 };
 
 function formatBuffEffect(type: string, value: number): string {
@@ -496,7 +496,7 @@ function resetFilters() {
 
               <div style="flex: 1; min-width: 0;">
                 <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px;">
-                  <strong style="font-size: 13px; color: #f8fafc; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                  <strong style="font-size: 13px; color: var(--wb-text-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
                     {{ isZh ? it.nameZh : it.nameEn }}
                   </strong>
                   <div style="display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0;">
@@ -556,7 +556,7 @@ function resetFilters() {
               </div>
               <div style="flex: 1; min-width: 0;">
                 <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-                  <strong style="font-size: 16px; color: #f8fafc;">{{ isZh ? focusedItem.nameZh : focusedItem.nameEn }}</strong>
+                  <strong style="font-size: 16px; color: var(--wb-text-strong);">{{ isZh ? focusedItem.nameZh : focusedItem.nameEn }}</strong>
                   <span
                     class="wb-rarity-pill"
                     :style="{ color: rarityInfo(focusedItem.rarity).color, background: rarityInfo(focusedItem.rarity).bg, borderColor: rarityInfo(focusedItem.rarity).border }"
@@ -580,7 +580,7 @@ function resetFilters() {
                   {{ focusedItem.nameEn }}
                 </div>
                 <div class="wb-muted tabular-nums" style="display: flex; gap: 10px; flex-wrap: wrap; font-size: 12px; margin-top: 6px;">
-                  <span>{{ isZh ? '售价' : 'Price' }} <b style="color: #fcd34d;">{{ focusedItem.price.toLocaleString() }}</b> G</span>
+                  <span>{{ isZh ? '售价' : 'Price' }} <b style="color: var(--wb-gold-soft);">{{ focusedItem.price.toLocaleString() }}</b> G</span>
                   <span>{{ isZh ? '负重' : 'Weight' }} <b style="color: var(--wb-text);">{{ focusedItem.weight }}</b></span>
                   <span>{{ isZh ? '堆叠上限' : 'Stack' }} <b style="color: var(--wb-text);">{{ focusedItem.stack }}</b></span>
                 </div>
@@ -609,7 +609,7 @@ function resetFilters() {
               class="wb-item-section-box is-food"
             >
               <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
-                <strong style="font-size: 12.5px; color: #6ee7b7; display: inline-flex; align-items: center; gap: 5px;">
+                <strong style="font-size: 12.5px; color: var(--wb-emerald-soft); display: inline-flex; align-items: center; gap: 5px;">
                   <Utensils :size="13" />
                   {{ isZh ? '饱食、SAN 与料理增益' : 'Nutrition, SAN & Buffs' }}
                 </strong>
@@ -618,9 +618,9 @@ function resetFilters() {
                 </span>
               </div>
               <div class="wb-muted tabular-nums" style="display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; margin-top: 6px;">
-                <span v-if="focusedItem.nutrition">{{ isZh ? '饱食度' : 'Nutrition' }} <b style="color: #f8fafc;">+{{ focusedItem.nutrition }}</b></span>
-                <span v-if="focusedItem.sanity">SAN <b style="color: #5eead4;">+{{ focusedItem.sanity }}</b></span>
-                <span v-if="focusedItem.healHp">{{ isZh ? '回复生命' : 'Heal HP' }} <b style="color: #6ee7b7;">+{{ focusedItem.healHp }}</b></span>
+                <span v-if="focusedItem.nutrition">{{ isZh ? '饱食度' : 'Nutrition' }} <b style="color: var(--wb-text-strong);">+{{ focusedItem.nutrition }}</b></span>
+                <span v-if="focusedItem.sanity">SAN <b style="color: var(--wb-accent-soft);">+{{ focusedItem.sanity }}</b></span>
+                <span v-if="focusedItem.healHp">{{ isZh ? '回复生命' : 'Heal HP' }} <b style="color: var(--wb-emerald-soft);">+{{ focusedItem.healHp }}</b></span>
               </div>
               <div v-if="focusedItem.buffEffects?.length" style="display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px;">
                 <span v-for="(ef, i) in focusedItem.buffEffects" :key="i" class="wb-buff-chip">
@@ -632,8 +632,8 @@ function resetFilters() {
 
             <!-- 4. 商人购买渠道 -->
             <div v-if="focusedItem.merchants?.length" class="wb-item-section-box">
-              <div style="font-size: 12.5px; font-weight: 600; color: #eef2f4; display: flex; align-items: center; gap: 6px; margin-bottom: 6px;">
-                <Store :size="13" style="color: #fcd34d;" />
+              <div style="font-size: 12.5px; font-weight: 600; color: var(--wb-text); display: flex; align-items: center; gap: 6px; margin-bottom: 6px;">
+                <Store :size="13" style="color: var(--wb-gold-soft);" />
                 {{ isZh ? '商人直买渠道' : 'Available from Merchants' }}
               </div>
               <div style="display: flex; gap: 6px; flex-wrap: wrap;">
@@ -641,7 +641,7 @@ function resetFilters() {
                   v-for="m in focusedItem.merchants"
                   :key="m"
                   class="wb-pill-stat"
-                  :style="{ color: MERCHANT_META[m]?.color ?? '#e2e8f0' }"
+                  :style="{ color: MERCHANT_META[m]?.color ?? 'var(--wb-text)' }"
                 >
                   <Coins :size="11" />
                   {{ isZh ? MERCHANT_META[m]?.zh : MERCHANT_META[m]?.en }}
@@ -651,15 +651,15 @@ function resetFilters() {
 
             <!-- 5. 合成配方（点击原料直接下钻） -->
             <div v-if="focusedItem.recipes?.length" class="wb-item-section-box">
-              <div style="font-size: 12.5px; font-weight: 600; color: #eef2f4; display: flex; align-items: center; gap: 6px; margin-bottom: 8px;">
-                <Hammer :size="13" style="color: #5eead4;" />
+              <div style="font-size: 12.5px; font-weight: 600; color: var(--wb-text); display: flex; align-items: center; gap: 6px; margin-bottom: 8px;">
+                <Hammer :size="13" style="color: var(--wb-accent-soft);" />
                 {{ isZh ? '合成配方（点原料直接跳转）' : 'Crafting Recipes (Click ingredient to inspect)' }}
               </div>
               <div style="display: flex; flex-direction: column; gap: 8px;">
                 <div v-for="(rec, rIdx) in focusedItem.recipes" :key="rIdx" class="wb-recipe-block">
                   <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 11.5px;">
-                    <span class="wb-muted">{{ isZh ? '设施：' : 'Station: ' }}<b style="color: #cbd5e1;">{{ isZh ? rec.stationZh : rec.stationEn }}</b></span>
-                    <span class="tabular-nums" style="color: #5eead4; font-weight: 600;">{{ isZh ? `产出 ×${rec.count}` : `Yield ×${rec.count}` }}</span>
+                    <span class="wb-muted">{{ isZh ? '设施：' : 'Station: ' }}<b style="color: var(--wb-text-soft);">{{ isZh ? rec.stationZh : rec.stationEn }}</b></span>
+                    <span class="tabular-nums" style="color: var(--wb-accent-soft); font-weight: 600;">{{ isZh ? `产出 ×${rec.count}` : `Yield ×${rec.count}` }}</span>
                   </div>
                   <div style="display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px;">
                     <template v-for="mat in rec.materials" :key="mat.itemId">
@@ -676,7 +676,7 @@ function resetFilters() {
                           style="width: 16px; height: 16px; object-fit: contain; flex-shrink: 0;"
                         />
                         <span>{{ materialDisplayName(mat.itemId) }}</span>
-                        <b class="tabular-nums" style="color: #5eead4;">×{{ mat.count }}</b>
+                        <b class="tabular-nums" style="color: var(--wb-accent-soft);">×{{ mat.count }}</b>
                         <span v-if="itemStock(mat.itemId) > 0" class="wb-inline-stock tabular-nums">
                           {{ isZh ? `库 ${formatCompactStock(itemStock(mat.itemId), 'zh')}` : `×${formatCompactStock(itemStock(mat.itemId), 'en')}` }}
                         </span>
@@ -687,7 +687,7 @@ function resetFilters() {
                         style="cursor: default; opacity: 0.78;"
                       >
                         <span>{{ materialDisplayName(mat.itemId) }}</span>
-                        <b class="tabular-nums" style="color: #5eead4;">×{{ mat.count }}</b>
+                        <b class="tabular-nums" style="color: var(--wb-accent-soft);">×{{ mat.count }}</b>
                         <span v-if="itemStock(mat.itemId) > 0" class="wb-inline-stock tabular-nums">
                           {{ isZh ? `库 ${formatCompactStock(itemStock(mat.itemId), 'zh')}` : `×${formatCompactStock(itemStock(mat.itemId), 'en')}` }}
                         </span>
@@ -700,8 +700,8 @@ function resetFilters() {
 
             <!-- 6. 牧场产出帕鲁 -->
             <div v-if="focusedRanchPals.length > 0" class="wb-item-section-box">
-              <div style="font-size: 12.5px; font-weight: 600; color: #eef2f4; display: flex; align-items: center; gap: 6px; margin-bottom: 8px;">
-                <Sparkles :size="13" style="color: #34d399;" />
+              <div style="font-size: 12.5px; font-weight: 600; color: var(--wb-text); display: flex; align-items: center; gap: 6px; margin-bottom: 8px;">
+                <Sparkles :size="13" style="color: var(--wb-emerald);" />
                 {{ isZh ? `家畜牧场产出帕鲁 (${focusedRanchPals.length} 种)` : `Ranch Producing Pals (${focusedRanchPals.length})` }}
               </div>
               <div style="display: flex; flex-wrap: wrap; gap: 6px;">
@@ -714,7 +714,7 @@ function resetFilters() {
                 >
                   <PalAvatar :species="sp" :species-id="sp.id" :size="24" :lang="lang" />
                   <PalElementIcons :elements="sp.elements" :size="11" :gap="1" :lang="lang" />
-                  <strong style="font-size: 12px; color: #f8fafc;">{{ isZh ? sp.nameZh : sp.nameEn }}</strong>
+                  <strong style="font-size: 12px; color: var(--wb-text-strong);">{{ isZh ? sp.nameZh : sp.nameEn }}</strong>
                 </button>
               </div>
             </div>
@@ -722,8 +722,8 @@ function resetFilters() {
             <!-- 7. 常规击杀 / 捕获 / 解体掉落帕鲁（按期望产量降序） -->
             <div v-if="focusedNormalDrops.length > 0" class="wb-item-section-box">
               <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 8px; flex-wrap: wrap;">
-                <strong style="font-size: 12.5px; color: #eef2f4; display: inline-flex; align-items: center; gap: 6px;">
-                  <Flame :size="13" style="color: #fb7185;" />
+                <strong style="font-size: 12.5px; color: var(--wb-text); display: inline-flex; align-items: center; gap: 6px;">
+                  <Flame :size="13" style="color: var(--wb-danger);" />
                   {{ isZh ? `击杀 / 捕获 / 解体掉落帕鲁（共 ${focusedNormalDrops.length} 种 · 按产量排序）` : `Drop / Butcher Pals (${focusedNormalDrops.length} · Highest Yield First)` }}
                 </strong>
               </div>
@@ -736,11 +736,11 @@ function resetFilters() {
                   <button type="button" class="wb-drop-pal-main" @click="emit('open-pal', row.sp.id)">
                     <PalAvatar :species="row.sp" :species-id="row.sp.id" :size="28" :lang="lang" />
                     <PalElementIcons :elements="row.sp.elements" :size="12" :gap="1" :lang="lang" />
-                    <strong style="font-size: 12.5px; color: #f8fafc;">{{ isZh ? row.sp.nameZh : row.sp.nameEn }}</strong>
+                    <strong style="font-size: 12.5px; color: var(--wb-text-strong);">{{ isZh ? row.sp.nameZh : row.sp.nameEn }}</strong>
                     <span class="wb-muted tabular-nums" style="font-size: 11px;">#{{ row.sp.zukanIndex }}</span>
                   </button>
                   <div style="display: flex; align-items: center; gap: 8px; flex-shrink: 0;">
-                    <span class="tabular-nums" style="font-size: 12px; font-weight: 600;" :style="{ color: row.rate >= 100 ? '#34d399' : '#fcd34d' }">
+                    <span class="tabular-nums" style="font-size: 12px; font-weight: 600;" :style="{ color: row.rate >= 100 ? 'var(--wb-emerald)' : 'var(--wb-gold-soft)' }">
                       {{ formatQty(row.minQty, row.maxQty) }} · {{ row.rate }}%
                     </span>
                     <n-button size="tiny" quaternary type="info" @click="emit('breed-target', row.sp.id)">
@@ -755,7 +755,7 @@ function resetFilters() {
             <!-- 8. 头目 / 觉醒 / 世界树 Lv.70+ 特殊掉落来源 -->
             <div v-if="focusedSpecialDrops.length > 0" class="wb-item-section-box">
               <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
-                <strong style="font-size: 12px; color: #cbd5e1;">
+                <strong style="font-size: 12px; color: var(--wb-text-soft);">
                   {{ isZh ? `头目 / 觉醒 / 世界树 Lv.70+ 特殊掉落 (${focusedSpecialDrops.length} 条)` : `Alpha / Awakening / World Tree 70+ Drops (${focusedSpecialDrops.length})` }}
                 </strong>
                 <n-button size="tiny" quaternary type="info" @click="showSpecialSources = !showSpecialSources">
@@ -770,10 +770,10 @@ function resetFilters() {
                 >
                   <button type="button" class="wb-drop-pal-main" @click="emit('open-pal', row.sp.id)">
                     <PalAvatar :species="row.sp" :species-id="row.sp.id" :size="24" :lang="lang" />
-                    <strong style="font-size: 12px; color: #f8fafc;">{{ isZh ? row.sp.nameZh : row.sp.nameEn }}</strong>
+                    <strong style="font-size: 12px; color: var(--wb-text-strong);">{{ isZh ? row.sp.nameZh : row.sp.nameEn }}</strong>
                     <n-tag size="tiny" :bordered="false" type="warning">{{ conditionLabel(row.condition) }}</n-tag>
                   </button>
-                  <span class="tabular-nums" style="font-size: 11.5px; color: #fcd34d; flex-shrink: 0;">
+                  <span class="tabular-nums" style="font-size: 11.5px; color: var(--wb-gold-soft); flex-shrink: 0;">
                     {{ formatQty(row.minQty, row.maxQty) }} · {{ row.rate }}%
                   </span>
                 </div>
@@ -782,7 +782,7 @@ function resetFilters() {
 
             <!-- 9. 作为原料可用于合成（反向用途） -->
             <div v-if="focusedUsedIn.length > 0" class="wb-item-section-box">
-              <div style="font-size: 12px; font-weight: 600; color: #cbd5e1; margin-bottom: 6px;">
+              <div style="font-size: 12px; font-weight: 600; color: var(--wb-text-soft); margin-bottom: 6px;">
                 {{ isZh ? `可作为原料用于合成（共 ${focusedUsedIn.length} 项）` : `Used to Craft (${focusedUsedIn.length} recipes)` }}
               </div>
               <div style="display: flex; flex-wrap: wrap; gap: 6px;">

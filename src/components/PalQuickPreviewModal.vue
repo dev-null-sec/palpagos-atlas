@@ -226,7 +226,7 @@ function formatLoc(pal: ParsedPalInstance): string {
     preset="card"
     transform-origin="center"
     :bordered="false"
-    style="width: min(760px, 95vw); background: #0d1518; border: 1px solid rgba(148,179,174,0.25);"
+    style="width: min(760px, 95vw); background: var(--wb-surface); border: 1px solid var(--wb-border-strong);"
     @update:show="(v) => { if (!v) emit('close'); }"
   >
     <template #header>
@@ -251,7 +251,7 @@ function formatLoc(pal: ParsedPalInstance): string {
             >
               {{ isZh ? '无元素' : 'Typeless' }}
             </span>
-            <strong style="font-size: 16px; color: #f8fafc;">
+            <strong style="font-size: 16px; color: var(--wb-text-strong);">
               {{ isZh ? species.nameZh : species.nameEn }}
             </strong>
             <span class="wb-muted tabular-nums" style="font-size: 12px;">#{{ species.zukanIndex }}</span>
@@ -271,7 +271,7 @@ function formatLoc(pal: ParsedPalInstance): string {
           <template #icon><ArrowLeft :size="12" /></template>
           {{ backLabel || (isZh ? '返回上一项' : 'Back') }}
         </n-button>
-        <strong style="font-size: 15px; color: #f8fafc;">{{ isZh ? '帕鲁快速预览' : 'Pal Quick Preview' }}</strong>
+        <strong style="font-size: 15px; color: var(--wb-text-strong);">{{ isZh ? '帕鲁快速预览' : 'Pal Quick Preview' }}</strong>
       </div>
     </template>
 
@@ -287,18 +287,18 @@ function formatLoc(pal: ParsedPalInstance): string {
           <span class="wb-muted" style="font-size: 11.5px; font-weight: 600;">
             {{ isZh ? '种族面板与机动' : 'Base Stats & Mobility' }}
           </span>
-          <div class="tabular-nums" style="display: flex; gap: 12px; flex-wrap: wrap; font-size: 12.5px; color: #e2e8f0;">
+          <div class="tabular-nums" style="display: flex; gap: 12px; flex-wrap: wrap; font-size: 12.5px; color: var(--wb-text);">
             <span>HP <b>{{ species.baseHp ?? '-' }}</b></span>
             <span>{{ isZh ? '攻' : 'ATK' }} <b>{{ species.baseAttack ?? '-' }}</b></span>
             <span>{{ isZh ? '防' : 'DEF' }} <b>{{ species.baseDefense ?? '-' }}</b></span>
             <span v-if="palExtra?.rideSprintSpeed">
-              {{ isZh ? '冲刺' : 'Sprint' }} <b style="color: #7dd3fc;">{{ palExtra.rideSprintSpeed }}</b>
+              {{ isZh ? '冲刺' : 'Sprint' }} <b style="color: var(--wb-sky-soft);">{{ palExtra.rideSprintSpeed }}</b>
             </span>
             <span v-else-if="palExtra?.runSpeed">
-              {{ isZh ? '跑速' : 'Run' }} <b style="color: #7dd3fc;">{{ palExtra.runSpeed }}</b>
+              {{ isZh ? '跑速' : 'Run' }} <b style="color: var(--wb-sky-soft);">{{ palExtra.runSpeed }}</b>
             </span>
             <span v-if="palExtra?.stamina">
-              {{ isZh ? '耐力' : 'Stamina' }} <b style="color: #6ee7b7;">{{ palExtra.stamina }}</b>
+              {{ isZh ? '耐力' : 'Stamina' }} <b style="color: var(--wb-emerald-soft);">{{ palExtra.stamina }}</b>
             </span>
           </div>
         </div>
@@ -316,7 +316,7 @@ function formatLoc(pal: ParsedPalInstance): string {
             >
               <img :src="getWorkIcon(w.work)" alt="" style="width: 15px; height: 15px; object-fit: contain;" />
               <span>{{ getWorkLabel(w.work, lang) }}</span>
-              <b class="tabular-nums" style="color: #5eead4;">Lv.{{ w.lv }}</b>
+              <b class="tabular-nums" style="color: var(--wb-accent-soft);">Lv.{{ w.lv }}</b>
             </span>
           </div>
         </div>
@@ -334,7 +334,7 @@ function formatLoc(pal: ParsedPalInstance): string {
           >
             {{ isZh ? catchStatus.badgeZh : catchStatus.badgeEn }}
           </span>
-          <span class="tabular-nums" style="font-size: 12px; color: #e2e8f0;">
+          <span class="tabular-nums" style="font-size: 12px; color: var(--wb-text);">
             {{ isZh ? catchStatus.rangeTextZh : catchStatus.rangeTextEn }}
           </span>
         </div>
@@ -356,8 +356,8 @@ function formatLoc(pal: ParsedPalInstance): string {
             class="wb-lv-pill tabular-nums"
             :style="
               saddleUnlockStatus.unlocked
-                ? { color: '#6ee7b7', background: 'rgba(16,185,129,0.12)', borderColor: 'rgba(52,211,153,0.32)' }
-                : { color: '#fcd34d', background: 'rgba(245,185,66,0.12)', borderColor: 'rgba(245,185,66,0.34)' }
+                ? { color: 'var(--wb-emerald-soft)', background: 'var(--wb-emerald-bg)', borderColor: 'var(--wb-emerald-border)' }
+                : { color: 'var(--wb-gold-soft)', background: 'var(--wb-gold-bg)', borderColor: 'var(--wb-gold-border)' }
             "
           >
             {{ isZh ? `鞍具/装备 · ${saddleUnlockStatus.labelZh}` : `Gear · ${saddleUnlockStatus.labelEn}` }}
@@ -368,9 +368,9 @@ function formatLoc(pal: ParsedPalInstance): string {
       <!-- 2. 伙伴技能 -->
       <div
         v-if="species.partnerSkillNameZh || species.partnerSkillDescZh"
-        style="padding: 10px 12px; border-radius: 10px; background: rgba(234, 182, 77, 0.06); border: 1px solid rgba(234, 182, 77, 0.22);"
+        style="padding: 10px 12px; border-radius: var(--wb-r-lg); background: var(--wb-gold-bg); border: 1px solid var(--wb-gold-border);"
       >
-        <div style="font-size: 12.5px; font-weight: 600; color: #fcd34d; margin-bottom: 4px;">
+        <div style="font-size: 12.5px; font-weight: 600; color: var(--wb-gold-soft); margin-bottom: 4px;">
           {{ isZh ? '伙伴技能' : 'Partner Skill' }} ·
           {{ isZh ? species.partnerSkillNameZh : (species.partnerSkillNameEn || species.partnerSkillNameZh) }}
         </div>
@@ -382,10 +382,10 @@ function formatLoc(pal: ParsedPalInstance): string {
       <!-- 3. 掉落 / 解体 / 牧场（带实机雪碧图，点击原地切换至物品快查） -->
       <div
         v-if="palExtra && ((palExtra.drops?.length ?? 0) > 0 || (palExtra.ranchDrops?.length ?? 0) > 0 || (palExtra.specialDrops?.length ?? 0) > 0)"
-        style="padding: 10px 12px; border-radius: 10px; background: var(--wb-surface-2); border: 1px solid var(--wb-border); display: flex; flex-direction: column; gap: 8px;"
+        style="padding: 10px 12px; border-radius: var(--wb-r-lg); background: var(--wb-surface-2); border: 1px solid var(--wb-border); display: flex; flex-direction: column; gap: 8px;"
       >
         <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
-          <strong style="font-size: 12.5px; color: #eef2f4;">
+          <strong style="font-size: 12.5px; color: var(--wb-text);">
             {{ isZh ? '击杀 / 解体掉落与牧场产出' : 'Drops, Butcher Yields & Ranch' }}
           </strong>
           <span class="wb-muted" style="font-size: 11px;">
@@ -408,7 +408,7 @@ function formatLoc(pal: ParsedPalInstance): string {
               style="width: 16px; height: 16px; object-fit: contain; flex-shrink: 0;"
             />
             <span>{{ extraItemMap.get(d.itemId) ? (isZh ? extraItemMap.get(d.itemId)!.nameZh : extraItemMap.get(d.itemId)!.nameEn) : d.itemId }}</span>
-            <b class="tabular-nums" :style="{ color: d.rate >= 100 ? '#34d399' : '#fcd34d' }">
+            <b class="tabular-nums" :style="{ color: d.rate >= 100 ? 'var(--wb-emerald)' : 'var(--wb-gold-soft)' }">
               {{ formatDropQty(d.minQty, d.maxQty) }} · {{ d.rate }}%
             </b>
           </button>
@@ -466,7 +466,7 @@ function formatLoc(pal: ParsedPalInstance): string {
               />
               <span class="wb-muted" style="font-size: 10.5px;">[{{ formatDropCond(d.condition) }}]</span>
               <span>{{ extraItemMap.get(d.itemId) ? (isZh ? extraItemMap.get(d.itemId)!.nameZh : extraItemMap.get(d.itemId)!.nameEn) : d.itemId }}</span>
-              <b class="tabular-nums" style="color: #fcd34d;">{{ formatDropQty(d.minQty, d.maxQty) }} · {{ d.rate }}%</b>
+              <b class="tabular-nums" style="color: var(--wb-gold-soft);">{{ formatDropQty(d.minQty, d.maxQty) }} · {{ d.rate }}%</b>
             </button>
           </div>
         </div>
@@ -495,7 +495,7 @@ function formatLoc(pal: ParsedPalInstance): string {
         style="padding: 10px 12px; border-radius: 10px; background: var(--wb-surface-2); border: 1px solid var(--wb-border);"
       >
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-          <strong style="font-size: 12.5px; color: #eef2f4;">
+          <strong style="font-size: 12.5px; color: var(--wb-text);">
             {{ isZh ? `当前存档已有（${ownedInstances.length} 只）` : `Owned in Current Save (${ownedInstances.length})` }}
           </strong>
           <span v-if="ownedInstances.length > 6" class="wb-muted" style="font-size: 11px;">
@@ -505,7 +505,7 @@ function formatLoc(pal: ParsedPalInstance): string {
 
         <div v-if="ownedInstances.length === 0" class="wb-muted" style="font-size: 12px;">
           {{ isZh ? '当前存档仓库暂未拥有该物种。' : 'Not yet owned in this save.' }}
-          <span v-if="globalOnlyCount > 0" style="color: #7dd3fc;">
+          <span v-if="globalOnlyCount > 0" style="color: var(--wb-sky-soft);">
             {{ isZh ? `（基因终端另存有 ${globalOnlyCount} 只未取出）` : ` (${globalOnlyCount} stored un-withdrawn in Global Box)` }}
           </span>
         </div>
@@ -513,10 +513,10 @@ function formatLoc(pal: ParsedPalInstance): string {
           <div
             v-for="pal in ownedInstances.slice(0, 6)"
             :key="pal.instanceId"
-            style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding: 7px 9px; border-radius: 8px; background: rgba(7, 15, 18, 0.72); border: 1px solid rgba(148,179,174,0.14);"
+            style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding: 7px 9px; border-radius: var(--wb-r-md); background: var(--wb-surface); border: 1px solid var(--wb-border);"
           >
             <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-              <span class="tabular-nums" style="font-size: 12px; color: #f1f5f9; font-weight: 600;">
+              <span class="tabular-nums" style="font-size: 12px; color: var(--wb-text-strong); font-weight: 600;">
                 {{ pal.gender === 'Male' ? '♂' : pal.gender === 'Female' ? '♀' : '' }} Lv.{{ pal.level }}
               </span>
               <n-tag v-if="pal.isBoss" size="tiny" type="error" :bordered="false">{{ isZh ? 'α头目' : 'α' }}</n-tag>
@@ -526,13 +526,13 @@ function formatLoc(pal: ParsedPalInstance): string {
               <span
                 v-if="getPalWorkBookBonusTotal(pal) > 0"
                 class="tabular-nums"
-                style="font-size: 10.5px; color: #fcd34d; font-weight: 600;"
+                style="font-size: 10.5px; color: var(--wb-gold-soft); font-weight: 600;"
               >
                 {{ isZh ? `技能书+${getPalWorkBookBonusTotal(pal)}` : `Book +${getPalWorkBookBonusTotal(pal)}` }}
               </span>
               <span
                 v-if="species && isPalNocturnalWorker(pal, species, passiveMap)"
-                style="font-size: 10.5px; color: #c7d2fe;"
+                style="font-size: 10.5px; color: var(--wb-violet-soft);"
               >
                 {{ isZh ? '夜行' : 'Noct' }}
               </span>
@@ -542,7 +542,7 @@ function formatLoc(pal: ParsedPalInstance): string {
                 :style="{
                   fontSize: '10.5px',
                   fontWeight: 600,
-                  color: getPalWorkSpeedBonusPct(pal, passiveMap) > 0 ? '#6ee7b7' : '#fda4af',
+                  color: getPalWorkSpeedBonusPct(pal, passiveMap) > 0 ? 'var(--wb-emerald-soft)' : 'var(--wb-danger)',
                 }"
               >
                 {{

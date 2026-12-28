@@ -269,7 +269,7 @@ function topWorks(sp: PalSpecies): Array<{ type: WorkSuitabilityType; level: num
     :show="show"
     preset="card"
     :bordered="false"
-    style="width: min(1060px, 95vw); background: #0e1619; border: 1px solid rgba(148, 179, 174, 0.22);"
+    style="width: min(1060px, 95vw); background: var(--wb-surface); border: 1px solid var(--wb-border-strong);"
     :title="resolvedTitle"
     @update:show="(v) => emit('update:show', v)"
   >
@@ -423,7 +423,7 @@ function topWorks(sp: PalSpecies): Array<{ type: WorkSuitabilityType; level: num
               <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px;">
                 <span class="wb-pal-name-row" style="flex: 1; min-width: 0;">
                   <PalElementIcons :elements="sp.elements" :size="14" :lang="lang" />
-                  <strong style="font-size: 13.5px; color: #f8fafc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+                  <strong style="font-size: 13.5px; color: var(--wb-text-strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
                     {{ lang === 'zh' ? sp.nameZh : sp.nameEn }}
                   </strong>
                 </span>
@@ -444,8 +444,8 @@ function topWorks(sp: PalSpecies): Array<{ type: WorkSuitabilityType; level: num
                 v-for="wk in topWorks(sp)"
                 :key="wk.type"
                 :title="`${wk.label} Lv.${wk.level}`"
-                style="display: inline-flex; align-items: center; gap: 2px; font-size: 11px; color: #cbd5e1;"
-                :style="workFilters.includes(wk.type) ? 'color: #5eead4; font-weight: 700;' : ''"
+                style="display: inline-flex; align-items: center; gap: 2px; font-size: 11px; color: var(--wb-text-soft);"
+                :style="workFilters.includes(wk.type) ? 'color: var(--wb-accent-soft); font-weight: 700;' : ''"
               >
                 <img :src="wk.icon" alt="" style="width: 13px; height: 13px; object-fit: contain;" />
                 <span class="tabular-nums">{{ wk.level }}</span>

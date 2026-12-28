@@ -1,0 +1,163 @@
+/*
+ * Palpagos Atlas Design System — Semantic Tokens & Motion Discipline
+ * Single Source of Truth (Route B + C):
+ *   Base Visual Grammar : Linear / Radix Dark desktop workbench (two-voice foreground, hairline dividers, flat elevation)
+ *   Brand Identity      : Obsidian Slate (#090c0e / #101519) + Muted Jade (#2dd4bf) & Warm Gold (#e5b34e)
+ *   UI Library Injection: Mirrored 1:1 into Naive UI via src/styles/theme-tokens.ts
+ */
+
+:root {
+  color-scheme: dark;
+
+  /* ===== Layer 1: Surface & Border Semantic Roles ===== */
+  --wb-bg: #090c0e;
+  --wb-surface: #0f1418;
+  --wb-surface-2: #141b20;
+  --wb-surface-3: #1a232a;
+  --wb-surface-overlay: rgba(13, 18, 22, 0.94);
+  --wb-surface-scrim: rgba(7, 11, 14, 0.78);
+  --wb-surface-inset: rgba(9, 14, 17, 0.62);
+
+  --wb-border: rgba(255, 255, 255, 0.075);
+  --wb-border-subtle: rgba(255, 255, 255, 0.055);
+  --wb-border-strong: rgba(255, 255, 255, 0.14);
+  --wb-divider: rgba(255, 255, 255, 0.065);
+  --wb-highlight: rgba(255, 255, 255, 0.035);
+
+  --wb-control-fill: rgba(255, 255, 255, 0.035);
+  --wb-control-hover: rgba(255, 255, 255, 0.075);
+  --wb-control-active: rgba(255, 255, 255, 0.11);
+  --wb-selected-fill: rgba(45, 212, 191, 0.12);
+  --wb-selected-border: rgba(45, 212, 191, 0.42);
+  --wb-track: rgba(255, 255, 255, 0.08);
+
+  /* ===== Layer 2: Foreground Two-Voice Hierarchy ===== */
+  --wb-text-strong: #f5f7f9;
+  --wb-text: #e6ecef;
+  --wb-text-soft: #c1ccd2;
+  --wb-muted: #85949e;
+  --wb-dim: #5c6a73;
+  --wb-ink-inverse: #071014;
+
+  /* ===== Layer 3: Semantic Accent Roles (fg / soft / bg / border) ===== */
+  --wb-accent: #2dd4bf;
+  --wb-accent-soft: #5eead4;
+  --wb-accent-strong: #0d9488;
+  --wb-accent-bg: rgba(45, 212, 191, 0.11);
+  --wb-accent-border: rgba(45, 212, 191, 0.36);
+
+  --wb-emerald: #34d399;
+  --wb-emerald-soft: #6ee7b7;
+  --wb-emerald-strong: #059669;
+  --wb-emerald-bg: rgba(16, 185, 129, 0.12);
+  --wb-emerald-border: rgba(52, 211, 153, 0.34);
+
+  --wb-gold: #e5b34e;
+  --wb-gold-soft: #fcd34d;
+  --wb-gold-bg: rgba(229, 179, 78, 0.12);
+  --wb-gold-border: rgba(229, 179, 78, 0.36);
+
+  --wb-orange: #fb923c;
+  --wb-orange-soft: #fdba74;
+  --wb-orange-bg: rgba(251, 146, 60, 0.12);
+  --wb-orange-border: rgba(251, 146, 60, 0.36);
+
+  --wb-danger: #f87171;
+  --wb-danger-soft: #fca5a5;
+  --wb-danger-bg: rgba(248, 113, 113, 0.12);
+  --wb-danger-border: rgba(248, 113, 113, 0.36);
+
+  --wb-sky: #38bdf8;
+  --wb-sky-soft: #7dd3fc;
+  --wb-sky-bg: rgba(56, 189, 248, 0.12);
+  --wb-sky-border: rgba(56, 189, 248, 0.34);
+
+  --wb-violet: #a78bfa;
+  --wb-violet-soft: #c7d2fe;
+  --wb-violet-bg: rgba(139, 92, 246, 0.13);
+  --wb-violet-border: rgba(167, 139, 250, 0.34);
+
+  --wb-pink: #f472b6;
+  --wb-pink-soft: #f9a8d4;
+
+  /* Map & Game-Authentic Tier Surfaces */
+  --wb-map-bg: #060a0d;
+  --wb-map-ocean-inner: #0b1824;
+  --wb-map-ocean-outer: #050c12;
+  --wb-badge-rainbow-accent: #68ffd8;
+  --wb-badge-rainbow-text: #80ffe6;
+  --wb-badge-gold-accent: #ffd83f;
+  --wb-badge-gold-bg: #16140d;
+  --wb-badge-gold-text: #ffe169;
+  --wb-badge-neg-bg: #1a1012;
+
+  /* Map & Elevation Neutrals (zero neon glow) */
+  --wb-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);
+  --wb-shadow-popover: 0 12px 32px rgba(0, 0, 0, 0.48);
+  --wb-icon-plate: rgba(255, 255, 255, 0.045);
+
+  /* ===== Layer 4: Strict Radii, Typography & Motion Scales ===== */
+  /* 3 Core Radii + Pill */
+  --wb-r-sm: 6px;
+  --wb-r-md: 8px;
+  --wb-r-lg: 10px;
+  --wb-r-pill: 999px;
+
+  /* 5-Step CJK Type Scale with Explicit Line-Heights */
+  --wb-fs-xs: 11px;
+  --wb-lh-xs: 16px;
+  --wb-fs-sm: 12px;
+  --wb-lh-sm: 18px;
+  --wb-fs-base: 13px;
+  --wb-lh-base: 20px;
+  --wb-fs-md: 15px;
+  --wb-lh-md: 22px;
+  --wb-fs-lg: 18px;
+  --wb-lh-lg: 26px;
+  --wb-fs-kpi: 24px;
+  --wb-lh-kpi: 28px;
+
+  /* Single Global Easing Curve & Fixed Duration Tiers */
+  --motion-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --motion-fast: 110ms;
+  --motion-base: 160ms;
+  --motion-slow: 220ms;
+
+  /* Tactile Press Scales */
+  --press-card: 0.99;
+  --press-btn: 0.97;
+  --press-icon: 0.95;
+}
+
+/* Reduced Motion Accessibility Fallback (Zero Transitions / Animations) */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Reduced Transparency Accessibility Fallback */
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --wb-surface-overlay: #0f1418;
+    --wb-surface-scrim: #090c0e;
+  }
+  .wb-header,
+  .wb-toast-pill {
+    backdrop-filter: none !important;
+  }
+}
+
+/* High Contrast Accessibility Enhancement */
+@media (prefers-contrast: more) {
+  :root {
+    --wb-border: rgba(255, 255, 255, 0.22);
+    --wb-border-strong: rgba(255, 255, 255, 0.36);
+    --wb-muted: #aebbc3;
+  }
+}

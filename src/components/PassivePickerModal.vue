@@ -167,7 +167,7 @@ function tierMeta(tier: PassiveRankTier): { label: string; type: 'info' | 'warni
     :show="show"
     preset="card"
     :bordered="false"
-    style="width: min(940px, 94vw); background: #0e1619; border: 1px solid rgba(148, 179, 174, 0.22);"
+    style="width: min(940px, 94vw); background: var(--wb-surface); border: 1px solid var(--wb-border-strong);"
     :title="isZh ? `选择期望必带词条（严格上限 ${maxCount} 个）` : `Select Required Passives (Max ${maxCount})`"
     @update:show="(v) => emit('update:show', v)"
   >
@@ -188,7 +188,7 @@ function tierMeta(tier: PassiveRankTier): { label: string; type: 'info' | 'warni
             <PassiveBadge :skill-id="pid" :skill-map="passiveMap" :lang="lang" />
             <button
               type="button"
-              style="border: none; background: transparent; color: #94a3b8; cursor: pointer; padding: 2px; display: inline-flex;"
+              style="border: none; background: transparent; color: var(--wb-muted); cursor: pointer; padding: 2px; display: inline-flex;"
               :title="isZh ? '移除词条' : 'Remove passive'"
               @click="removePassive(pid)"
             >
@@ -345,7 +345,7 @@ function tierMeta(tier: PassiveRankTier): { label: string; type: 'info' | 'warni
           <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px;">
             <div style="display: flex; align-items: center; gap: 6px; min-width: 0;">
               <img v-if="p.iconPath" :src="p.iconPath" alt="" style="width: 14px; height: 14px; object-fit: contain; flex-shrink: 0;" />
-              <strong style="font-size: 13.5px; color: #f8fafc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+              <strong style="font-size: 13.5px; color: var(--wb-text-strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
                 {{ lang === 'zh' ? p.nameZh : p.nameEn }}
               </strong>
             </div>

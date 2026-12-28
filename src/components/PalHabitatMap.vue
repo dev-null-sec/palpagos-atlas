@@ -20,6 +20,7 @@ import {
 import type { MapMarker } from '@/contracts/game-data';
 import { HABITAT_REGION_EN, HABITAT_SPECIAL_NOTE_EN } from '@/i18n/engine-en';
 import { evaluateCombatLevelTier, formatLvSpan } from '@/utils/level-progression';
+import { WB_MAP_SVG_COLORS } from '@/styles/theme-tokens';
 
 export interface SpeciesRegionLevel {
   regionZh: string;
@@ -689,9 +690,9 @@ onBeforeUnmount(() => {
     <!-- 顶部栏：标题 + 世界树标识 + 昼/夜切换 + 主岛/世界树切换 + 传送点开关 -->
     <div class="wb-habitat-head">
       <div style="display: flex; align-items: center; gap: 7px; flex-wrap: wrap;">
-        <Trees v-if="hasAnyMapData && activeLayer === 'tree'" :size="14" style="color: #34d399;" />
+        <Trees v-if="hasAnyMapData && activeLayer === 'tree'" :size="14" style="color: var(--wb-emerald);" />
         <MapPin v-else :size="14" style="color: var(--wb-gold);" />
-        <strong style="font-size: 13px; color: #f4faf8;">
+        <strong style="font-size: 13px; color: var(--wb-text-strong);">
           {{
             hasAnyMapData
               ? activeLayer === 'tree'
@@ -796,8 +797,8 @@ onBeforeUnmount(() => {
       <div style="display: flex; align-items: flex-start; gap: 10px; flex-wrap: wrap;">
         <Sparkles :size="16" style="color: var(--wb-gold); flex-shrink: 0; margin-top: 2px;" />
         <div style="flex: 1; min-width: 220px;">
-          <div style="font-size: 13px; font-weight: 600; color: #f8fafc;">{{ emptyCardTitle }}</div>
-          <div style="font-size: 12.2px; color: #cbd5e1; margin-top: 4px; line-height: 1.6;">
+          <div style="font-size: 13px; font-weight: 600; color: var(--wb-text-strong);">{{ emptyCardTitle }}</div>
+          <div style="font-size: 12.2px; color: var(--wb-text-soft); margin-top: 4px; line-height: 1.6;">
             {{
               acquisitionSummaryText ||
               (isZh
@@ -813,7 +814,7 @@ onBeforeUnmount(() => {
           secondary
           @click="emit('breed-lookup')"
         >
-          {{ isZh ? '查双亲公式 ↗' : 'Breeding Pairs ↗' }}
+          {{ isZh ? '查双亲公式' : 'Breeding Pairs' }}
         </n-button>
       </div>
     </div>
@@ -890,10 +891,10 @@ onBeforeUnmount(() => {
                 :cx="pt.cx"
                 :cy="pt.cy"
                 :r="zoneRadiusFor(pt.w)"
-                fill="#38bdf8"
+                :fill="WB_MAP_SVG_COLORS.nightFill"
               />
             </g>
-            <g fill="none" stroke="#7dd3fc" stroke-opacity="0.62" :stroke-width="Math.max(0.8, 1.35 * unitsPerPx)">
+            <g fill="none" :stroke="WB_MAP_SVG_COLORS.nightStroke" stroke-opacity="0.62" :stroke-width="Math.max(0.8, 1.35 * unitsPerPx)">
               <circle
                 v-for="(pt, idx) in renderedSpawnPoints.nightList"
                 :key="`ns-${idx}`"
@@ -912,8 +913,8 @@ onBeforeUnmount(() => {
                 :width="(zoom >= 3 ? 7.6 : 5.8) * unitsPerPx"
                 :height="(zoom >= 3 ? 7.6 : 5.8) * unitsPerPx"
                 :transform="`rotate(45 ${pt.cx} ${pt.cy})`"
-                fill="#38bdf8"
-                stroke="#05131c"
+                :fill="WB_MAP_SVG_COLORS.nightFill"
+                :stroke="WB_MAP_SVG_COLORS.nightDotStroke"
                 :stroke-width="1.2 * unitsPerPx"
               />
             </g>
@@ -928,10 +929,10 @@ onBeforeUnmount(() => {
                 :cx="pt.cx"
                 :cy="pt.cy"
                 :r="zoneRadiusFor(pt.w)"
-                fill="#f59e0b"
+                :fill="WB_MAP_SVG_COLORS.dayFill"
               />
             </g>
-            <g fill="none" stroke="#fcd34d" stroke-opacity="0.68" :stroke-width="Math.max(0.8, 1.35 * unitsPerPx)">
+            <g fill="none" :stroke="WB_MAP_SVG_COLORS.dayStroke" stroke-opacity="0.68" :stroke-width="Math.max(0.8, 1.35 * unitsPerPx)">
               <circle
                 v-for="(pt, idx) in renderedSpawnPoints.dayList"
                 :key="`ds-${idx}`"
@@ -947,8 +948,8 @@ onBeforeUnmount(() => {
                 :cx="pt.cx"
                 :cy="pt.cy"
                 :r="(zoom >= 3 ? 4.2 : 3.2) * unitsPerPx"
-                fill="#fde047"
-                stroke="#0a1216"
+                :fill="WB_MAP_SVG_COLORS.dayDotFill"
+                :stroke="WB_MAP_SVG_COLORS.dayDotStroke"
                 :stroke-width="1.3 * unitsPerPx"
               />
             </g>
@@ -972,24 +973,24 @@ onBeforeUnmount(() => {
                 cy="0"
                 r="10"
                 fill="rgba(56, 189, 248, 0.22)"
-                stroke="#38bdf8"
+                :stroke="WB_MAP_SVG_COLORS.wpNear"
                 stroke-width="1.2"
               />
               <polygon
                 points="0,-6.5 5.5,0 0,6.5 -5.5,0"
-                :fill="item.isNearest ? '#38bdf8' : '#0ea5e9'"
-                stroke="#041017"
+                :fill="item.isNearest ? WB_MAP_SVG_COLORS.wpNear : WB_MAP_SVG_COLORS.wpBase"
+                :stroke="WB_MAP_SVG_COLORS.wpStroke"
                 stroke-width="1.6"
               />
-              <circle cx="0" cy="0" r="1.8" fill="#f0f9ff" />
+              <circle cx="0" cy="0" r="1.8" :fill="WB_MAP_SVG_COLORS.wpCenter" />
               <g v-if="item.showLabel" transform="translate(11, 4)">
                 <text
                   x="0"
                   y="0"
                   font-size="10.5"
                   font-weight="600"
-                  fill="#041017"
-                  stroke="#041017"
+                  :fill="WB_MAP_SVG_COLORS.wpStroke"
+                  :stroke="WB_MAP_SVG_COLORS.wpStroke"
                   stroke-width="4.4"
                   stroke-linejoin="round"
                 >
@@ -1000,7 +1001,7 @@ onBeforeUnmount(() => {
                   y="0"
                   font-size="10.5"
                   font-weight="600"
-                  :fill="item.isNearest ? '#bae6fd' : '#e0f2fe'"
+                  :fill="item.isNearest ? WB_MAP_SVG_COLORS.wpTextNear : WB_MAP_SVG_COLORS.wpTextBase"
                 >
                   {{ isZh ? item.marker.nameZh : (item.marker.nameEn || item.marker.nameZh) }}
                 </text>
@@ -1021,7 +1022,7 @@ onBeforeUnmount(() => {
               @click.stop="hasFieldBoss ? emit('locate-boss') : (hoveredBoss = bp)"
             >
               <circle cx="0" cy="0" r="22" fill="rgba(251, 113, 133, 0.22)" />
-              <circle cx="0" cy="0" r="16.5" fill="#0b1315" stroke="#fb7185" stroke-width="2.2" />
+              <circle cx="0" cy="0" r="16.5" :fill="WB_MAP_SVG_COLORS.bossBg" :stroke="WB_MAP_SVG_COLORS.bossStroke" stroke-width="2.2" />
               <image
                 v-if="speciesIcon"
                 :href="speciesIcon"
@@ -1039,7 +1040,7 @@ onBeforeUnmount(() => {
                 text-anchor="middle"
                 font-size="11"
                 font-weight="800"
-                fill="#fff1f2"
+                :fill="WB_MAP_SVG_COLORS.bossFallback"
               >
                 B
               </text>
@@ -1060,7 +1061,7 @@ onBeforeUnmount(() => {
                   text-anchor="middle"
                   font-size="9.5"
                   font-weight="700"
-                  fill="#ffe4e6"
+                  :fill="WB_MAP_SVG_COLORS.bossText"
                 >
                   Lv.{{ bp[4] }}
                 </text>
@@ -1100,7 +1101,7 @@ onBeforeUnmount(() => {
           >
             <Minus :size="12" />
           </button>
-          <span class="tabular-nums" style="font-size: 11px; min-width: 38px; text-align: center; color: #dbe7e4;">
+          <span class="tabular-nums" style="font-size: 11px; min-width: 38px; text-align: center; color: var(--wb-text);">
             {{ Math.round(zoom * 100) }}%
           </span>
           <button
@@ -1202,7 +1203,7 @@ onBeforeUnmount(() => {
           @click="emit('locate-boss')"
         >
           <template #icon><Compass :size="12" /></template>
-          {{ activeLayer === 'tree' ? (isZh ? '在世界树大地图定位 ↗' : 'Locate on Tree Map ↗') : (isZh ? '在大地图定位头目 ↗' : 'Locate on Map ↗') }}
+          {{ activeLayer === 'tree' ? (isZh ? '在世界树大地图定位' : 'Locate on Tree Map') : (isZh ? '在大地图定位头目' : 'Locate on Map') }}
         </n-button>
       </div>
     </template>

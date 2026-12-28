@@ -252,7 +252,7 @@ const COMBAT_ARCHETYPES = [
     id: 'human',
     titleZh: '人形枪械转属流',
     badgeZh: '通用 / 高难塔主 / 单刷',
-    accentColor: '#5eead4',
+    accentColor: 'var(--wb-accent-soft)',
     palIds: ['MonochromeQueen', 'SharkKid', 'SharkKid_Fire', 'ScorpionMan_Electric', 'Kirin'],
     points: [
       '底座：墨罗娜(+80%) + 蓝/红小鲨(+40%) = +120% 玩家攻',
@@ -264,7 +264,7 @@ const COMBAT_ARCHETYPES = [
     id: 'poison',
     titleZh: '毒流贝菈 / 唤冬兽冰域多段',
     badgeZh: '高难枯星龙 / 龙系大体型',
-    accentColor: '#d8b4fe',
+    accentColor: 'var(--wb-violet-soft)',
     palIds: ['NightLady_Dark', 'IceHorse', 'ScorpionMan', 'OniGhostGirl', 'SleeveRabbit'],
     points: [
       '毒箭挂毒 + 吓丝妮令 Boss 攻击 -80% + 蛊刺妖 +65% + 兔绣袖冷却 -50%',
@@ -276,7 +276,7 @@ const COMBAT_ARCHETYPES = [
     id: 'iron',
     titleZh: '默世鹿军团 / 枯星龙 /【霸】双轨保命',
     badgeZh: '终端15帕轮换 + 随身5帕保命',
-    accentColor: '#fcd34d',
+    accentColor: 'var(--wb-gold-soft)',
     palIds: ['LegendDeer', 'WorldTreeDragon', 'WhiteShieldDragon', 'LeafMomonga', 'WindChimes_Ice'],
     points: [
       '双【霸】竞技场终端双批 15 帕轮换，统一吃「启示录 / 沙尘暴 / 缠根牢狱 / 光之雨」',
@@ -361,13 +361,10 @@ const COMBAT_ARCHETYPES = [
       <div class="wb-stage-board">
         <!-- 左列：本阶段行动清单 + 必抓帕鲁 -->
         <aside class="wb-card wb-stage-left">
-          <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
-            <span class="wb-guide-stage-badge" :class="{ 'is-post': activeStage.era === 'post_world_tree' }">
-              {{ activeStage.era === 'post_world_tree' ? (isZh ? '世界树后' : 'World Tree') : (isZh ? '世界树前' : 'Pre-Tree') }} · {{ isZh ? activeStage.stageCode : (stageEn(activeStage.id)?.stageCode ?? activeStage.stageCode) }}
-            </span>
-            <span class="wb-muted tabular-nums" style="font-size: 12px;">{{ isZh ? activeStage.levelRange : (stageEn(activeStage.id)?.levelRange ?? activeStage.levelRange) }}</span>
+          <div style="display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
+            <h2 style="margin: 0; font-size: 15px; color: var(--wb-text-strong); line-height: 1.35;">{{ isZh ? activeStage.titleZh : (stageEn(activeStage.id)?.title ?? activeStage.titleZh) }}</h2>
+            <span class="wb-muted tabular-nums" style="font-size: 12px; flex-shrink: 0;">{{ isZh ? activeStage.levelRange : (stageEn(activeStage.id)?.levelRange ?? activeStage.levelRange) }}</span>
           </div>
-          <h2 style="margin: 8px 0 0; font-size: 15px; color: #f8fafc; line-height: 1.35;">{{ isZh ? activeStage.titleZh : (stageEn(activeStage.id)?.title ?? activeStage.titleZh) }}</h2>
 
           <!-- 4 步极简行动流（细线分隔，配真游戏图标） -->
           <div class="wb-action-list">
@@ -377,7 +374,7 @@ const COMBAT_ARCHETYPES = [
                 <span class="wb-action-no tabular-nums">{{ act.stepNo }}</span>
               </div>
               <div style="flex: 1; min-width: 0;">
-                <div style="font-size: 13px; font-weight: 600; color: #eef2f4; line-height: 1.35;">{{ isZh ? act.titleZh : (stageEn(activeStage.id)?.actions[actIdx]?.title ?? act.titleZh) }}</div>
+                <div style="font-size: 13px; font-weight: 600; color: var(--wb-text); line-height: 1.35;">{{ isZh ? act.titleZh : (stageEn(activeStage.id)?.actions[actIdx]?.title ?? act.titleZh) }}</div>
                 <div class="wb-muted" style="font-size: 11.5px; margin-top: 2px; line-height: 1.45;">{{ isZh ? act.cueZh : (stageEn(activeStage.id)?.actions[actIdx]?.cue ?? act.cueZh) }}</div>
               </div>
               <button
@@ -386,7 +383,7 @@ const COMBAT_ARCHETYPES = [
                 class="wb-action-jump"
                 @click="emit('navigate', act.jumpTab)"
               >
-                {{ isZh ? act.jumpLabel : (stageEn(activeStage.id)?.actions[actIdx]?.jumpLabel ?? act.jumpLabel) }} ↗
+                {{ isZh ? act.jumpLabel : (stageEn(activeStage.id)?.actions[actIdx]?.jumpLabel ?? act.jumpLabel) }}
               </button>
             </div>
           </div>
@@ -394,8 +391,7 @@ const COMBAT_ARCHETYPES = [
           <!-- 本阶段必抓 / 必配帕鲁 -->
           <div class="wb-stage-subblock">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-              <strong style="font-size: 12.5px; color: #cbd5e1;">{{ isZh ? '本阶段必抓 / 必配帕鲁' : 'Key Pals This Stage' }}</strong>
-              <span class="wb-muted" style="font-size: 11px;">{{ isZh ? '点击直跳' : 'Click to jump' }}</span>
+              <strong style="font-size: 12.5px; color: var(--wb-text-soft);">{{ isZh ? '本阶段必抓 / 必配帕鲁' : 'Key Pals This Stage' }}</strong>
             </div>
             <div style="display: flex; flex-direction: column; gap: 6px;">
               <button
@@ -409,7 +405,7 @@ const COMBAT_ARCHETYPES = [
                 <div style="flex: 1; min-width: 0; text-align: left;">
                   <div style="display: flex; align-items: center; gap: 5px;">
                     <PalElementIcons :elements="speciesMap.get(kp.speciesId)?.elements" :size="12" :lang="lang" />
-                    <strong style="font-size: 12.5px; color: #f8fafc;">{{ formatSpeciesDisplayName(kp.speciesId, speciesMap, lang) }}</strong>
+                    <strong style="font-size: 12.5px; color: var(--wb-text-strong);">{{ formatSpeciesDisplayName(kp.speciesId, speciesMap, lang) }}</strong>
                     <span v-if="getOwnedBest(kp.speciesId).count > 0" class="tabular-nums" style="font-size: 10.5px; color: var(--wb-gold);">
                       {{ getOwnedBest(kp.speciesId).maxStar }}★
                     </span>
@@ -428,15 +424,14 @@ const COMBAT_ARCHETYPES = [
           <div class="wb-stage-goal-foot">{{ isZh ? activeStage.goalLineZh : (stageEn(activeStage.id)?.goalLine ?? activeStage.goalLineZh) }}</div>
         </aside>
 
-        <!-- 右列：本阶段必打 Boss 视觉备战区（无嵌套灰框，全真实图标芯片） -->
+        <!-- 右列：本阶段必打 Boss 视觉备战区 -->
         <section style="display: flex; flex-direction: column; gap: 12px; min-width: 0;">
           <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding: 0 2px;">
-            <strong style="font-size: 14px; color: #f8fafc;">
+            <strong style="font-size: 14px; color: var(--wb-text-strong);">
               {{ isZh
                 ? `本阶段必打 Boss 备战（${stageBossProgress(activeStage).cleared}/${stageBossProgress(activeStage).total} 已达成）`
                 : `Key Boss Prep (${stageBossProgress(activeStage).cleared}/${stageBossProgress(activeStage).total} cleared)` }}
             </strong>
-            <span class="wb-muted" style="font-size: 11.5px;">{{ isZh ? '配队帕鲁头像可点击直看栖息地 · 绿点代表仓库已有' : 'Click any Pal for habitat · green dot = owned' }}</span>
           </div>
 
           <article
@@ -450,7 +445,7 @@ const COMBAT_ARCHETYPES = [
               <PalAvatar :species="speciesMap.get(boss.bossSpeciesId)" :species-id="boss.bossSpeciesId" :size="50" :lang="lang" />
               <div style="flex: 1; min-width: 0;">
                 <div style="display: flex; align-items: center; gap: 7px; flex-wrap: wrap;">
-                  <strong style="font-size: 15px; color: #f8fafc;">{{ isZh ? boss.nameZh : (bossEn(activeStage.id, boss.id)?.name ?? boss.nameZh) }}</strong>
+                  <strong style="font-size: 15px; color: var(--wb-text-strong);">{{ isZh ? boss.nameZh : (bossEn(activeStage.id, boss.id)?.name ?? boss.nameZh) }}</strong>
                   <span class="wb-pill-stat tabular-nums" style="padding: 1px 7px; font-size: 11px;">{{ isZh ? boss.levelLabel : (bossEn(activeStage.id, boss.id)?.levelLabel ?? boss.levelLabel) }}</span>
                   <span class="wb-muted" style="font-size: 11.5px;">{{ isZh ? boss.locationZh : (bossEn(activeStage.id, boss.id)?.location ?? boss.locationZh) }}</span>
                 </div>
@@ -462,9 +457,9 @@ const COMBAT_ARCHETYPES = [
                   <span v-if="boss.bossElements.length === 0" class="wb-el-chip">
                     {{ isZh ? '无元素' : 'Typeless' }}
                   </span>
-                  <ArrowRight :size="12" style="color: #5eead4;" />
+                  <ArrowRight :size="12" style="color: var(--wb-accent-soft);" />
                   <template v-if="boss.weakElements.length > 0">
-                    <span style="font-size: 11.5px; color: #6ee7b7; font-weight: 600;">{{ isZh ? '弱 2×' : 'Weak 2×' }}</span>
+                    <span style="font-size: 11.5px; color: var(--wb-emerald-soft); font-weight: 600;">{{ isZh ? '弱 2×' : 'Weak 2×' }}</span>
                     <span v-for="el in boss.weakElements" :key="`w-${el}`" class="wb-el-chip is-counter">
                       <img :src="getElementIcon(el)" alt="" style="width: 13px; height: 13px;" />
                       {{ getElementLabel(el, lang) }}
@@ -482,8 +477,8 @@ const COMBAT_ARCHETYPES = [
                     style="display: inline-flex; align-items: center; gap: 3px; padding: 1px 6px; border-radius: 5px; font-size: 11px; border: 1px solid;"
                     :style="
                       sub.cleared
-                        ? 'background: rgba(52, 211, 153, 0.12); border-color: rgba(52, 211, 153, 0.35); color: #6ee7b7;'
-                        : 'background: rgba(148, 163, 184, 0.08); border-color: rgba(148, 163, 184, 0.22); color: #94a3b8;'
+                        ? 'background: var(--wb-emerald-bg); border-color: var(--wb-emerald-border); color: var(--wb-emerald-soft);'
+                        : 'background: transparent; border-color: var(--wb-border); color: var(--wb-muted);'
                     "
                   >
                     {{ sub.cleared ? '✓' : '○' }} {{ sub.label }}
@@ -530,7 +525,7 @@ const COMBAT_ARCHETYPES = [
                   @click="emit('open-codex', rp.speciesId)"
                 >
                   <PalAvatar :species="speciesMap.get(rp.speciesId)" :species-id="rp.speciesId" :size="22" :lang="lang" />
-                  <strong style="font-size: 12px; color: #f8fafc;">{{ formatSpeciesDisplayName(rp.speciesId, speciesMap, lang) }}</strong>
+                  <strong style="font-size: 12px; color: var(--wb-text-strong);">{{ formatSpeciesDisplayName(rp.speciesId, speciesMap, lang) }}</strong>
                   <span class="wb-boss-pal-role">{{ isZh ? rp.roleTagZh : (bossEn(activeStage.id, boss.id)?.palTags[rp.speciesId] ?? rp.roleTagZh) }}</span>
                   <span v-if="getOwnedBest(rp.speciesId).count > 0" class="wb-flex-owned-dot" :title="isZh ? '仓库已持有' : 'Owned in box'" />
                 </button>
@@ -547,7 +542,7 @@ const COMBAT_ARCHETYPES = [
 
             <div class="wb-boss-reward-bar">
               <img :src="'./icons/items/T_itemicon_Material_Blueprint.webp'" alt="" style="width: 15px; height: 15px;" />
-              <strong style="color: #fcd34d;">{{ isZh ? '收益：' : 'Reward: ' }}</strong>
+              <strong style="color: var(--wb-gold-soft);">{{ isZh ? '收益：' : 'Reward: ' }}</strong>
               <span style="flex: 1; min-width: 0;">{{ isZh ? boss.rewardZh : (bossEn(activeStage.id, boss.id)?.reward ?? boss.rewardZh) }}</span>
               <button
                 v-if="boss.auditBossId"
@@ -555,7 +550,7 @@ const COMBAT_ARCHETYPES = [
                 class="wb-action-jump"
                 @click="emit('open-boss-audit', { bossId: boss.auditBossId, tierKey: boss.auditTierKey })"
               >
-                {{ isZh ? '备战体检 ↗' : 'Audit Squad ↗' }}
+                {{ isZh ? '备战体检' : 'Audit Squad' }}
               </button>
             </div>
           </article>
@@ -587,7 +582,7 @@ const COMBAT_ARCHETYPES = [
           <div style="display: flex; align-items: center; gap: 9px;">
             <img :src="'./icons/base/breed_farm.webp'" alt="" style="width: 28px; height: 28px;" />
             <div>
-              <strong style="font-size: 15px; color: #f8fafc;">{{ isZh ? '1.0 / 1.1 配种提速四件套：基地加速 + 随身双蛋 + 蛋糕产粮' : '1.0 / 1.1 Breeding Engine: Base Auras + Double Eggs + Ranch' }}</strong>
+              <strong style="font-size: 15px; color: var(--wb-text-strong);">{{ isZh ? '1.0 / 1.1 配种提速四件套：基地加速 + 随身双蛋 + 蛋糕产粮' : '1.0 / 1.1 Breeding Engine: Base Auras + Double Eggs + Ranch' }}</strong>
               <div class="wb-muted" style="font-size: 11.5px;">{{ isZh ? '配齐这 7 只基础宠，后面洗任何终局神宠效率翻倍、蛋糕省一半' : 'Set up these 7 Pals first to double breeding speed and halve cake costs' }}</div>
             </div>
           </div>
@@ -609,23 +604,23 @@ const COMBAT_ARCHETYPES = [
               <PalAvatar :species="speciesMap.get('Plesiosaur')" species-id="Plesiosaur" :size="38" :lang="lang" />
               <div style="flex: 1; min-width: 0;">
                 <div style="display: flex; align-items: center; gap: 6px;">
-                  <strong style="color: #f8fafc; font-size: 13px;">{{ formatSpeciesDisplayName('Plesiosaur', speciesMap, lang) }}</strong>
+                  <strong style="color: var(--wb-text-strong); font-size: 13px;">{{ formatSpeciesDisplayName('Plesiosaur', speciesMap, lang) }}</strong>
                   <span class="wb-pipe-stat">{{ isZh ? '产蛋 +50%' : 'Eggs +50%' }}</span>
                 </div>
                 <div class="wb-muted" style="font-size: 11px;">{{ isZh ? '叠「育婴师」再加全基地 +30% 产蛋/孵化' : 'Stacks with Babysitter for +30% egg/hatch' }}</div>
               </div>
-              <span class="wb-action-jump">{{ isZh ? '配种 ↗' : 'Breed ↗' }}</span>
+              <span class="wb-action-jump">{{ isZh ? '配种' : 'Breed' }}</span>
             </div>
             <div role="button" tabindex="0" class="wb-pipe-item" @click="jumpPreset('breed_thunder_fluffy_hatch', 'ThunderFluffyBird')" @keydown.enter.prevent="jumpPreset('breed_thunder_fluffy_hatch', 'ThunderFluffyBird')" @keydown.space.prevent="jumpPreset('breed_thunder_fluffy_hatch', 'ThunderFluffyBird')">
               <PalAvatar :species="speciesMap.get('ThunderFluffyBird')" species-id="ThunderFluffyBird" :size="38" :lang="lang" />
               <div style="flex: 1; min-width: 0;">
                 <div style="display: flex; align-items: center; gap: 6px;">
-                  <strong style="color: #f8fafc; font-size: 13px;">{{ formatSpeciesDisplayName('ThunderFluffyBird', speciesMap, lang) }}</strong>
+                  <strong style="color: var(--wb-text-strong); font-size: 13px;">{{ formatSpeciesDisplayName('ThunderFluffyBird', speciesMap, lang) }}</strong>
                   <span class="wb-pipe-stat">{{ isZh ? '孵化 +40%' : 'Hatch +40%' }}</span>
                 </div>
                 <div class="wb-muted" style="font-size: 11px;">{{ isZh ? '联机/非 0 秒孵蛋服必放，叠育婴师+吸血鬼' : 'Essential on timed-hatch servers' }}</div>
               </div>
-              <span class="wb-action-jump">{{ isZh ? '配种 ↗' : 'Breed ↗' }}</span>
+              <span class="wb-action-jump">{{ isZh ? '配种' : 'Breed' }}</span>
             </div>
           </div>
 
@@ -640,23 +635,23 @@ const COMBAT_ARCHETYPES = [
               <PalAvatar :species="speciesMap.get('NaughtyCat')" species-id="NaughtyCat" :size="38" :lang="lang" />
               <div style="flex: 1; min-width: 0;">
                 <div style="display: flex; align-items: center; gap: 6px;">
-                  <strong style="color: #f8fafc; font-size: 13px;">{{ formatSpeciesDisplayName('NaughtyCat', speciesMap, lang) }}</strong>
+                  <strong style="color: var(--wb-text-strong); font-size: 13px;">{{ formatSpeciesDisplayName('NaughtyCat', speciesMap, lang) }}</strong>
                   <span class="wb-pipe-stat is-gold">{{ isZh ? '75% 双蛋' : '75% 2× Egg' }}</span>
                 </div>
                 <div class="wb-muted" style="font-size: 11px;">{{ isZh ? '做鞍放队里捡蛋 1 变 2，手术台打博爱速满 4★' : '75% chance for double egg pickup in party' }}</div>
               </div>
-              <span class="wb-action-jump">{{ isZh ? '栖息 ↗' : 'Habitat ↗' }}</span>
+              <span class="wb-action-jump">{{ isZh ? '栖息' : 'Habitat' }}</span>
             </div>
             <div role="button" tabindex="0" class="wb-pipe-item" @click="emit('open-codex', 'SakuraSaurus_Water')" @keydown.enter.prevent="emit('open-codex', 'SakuraSaurus_Water')" @keydown.space.prevent="emit('open-codex', 'SakuraSaurus_Water')">
               <PalAvatar :species="speciesMap.get('SakuraSaurus_Water')" species-id="SakuraSaurus_Water" :size="38" :lang="lang" />
               <div style="flex: 1; min-width: 0;">
                 <div style="display: flex; align-items: center; gap: 6px;">
-                  <strong style="color: #f8fafc; font-size: 13px;">{{ formatSpeciesDisplayName('SakuraSaurus_Water', speciesMap, lang) }}</strong>
+                  <strong style="color: var(--wb-text-strong); font-size: 13px;">{{ formatSpeciesDisplayName('SakuraSaurus_Water', speciesMap, lang) }}</strong>
                   <span class="wb-pipe-stat is-purple">{{ isZh ? '55% 头目蛋' : '55% Alpha Egg' }}</span>
                 </div>
                 <div class="wb-muted" style="font-size: 11px;">{{ isZh ? '做鞍放队里捡蛋变 Alpha 蛋，与笑魇猫同带' : 'Pair with Grintale to roll Alpha eggs' }}</div>
               </div>
-              <span class="wb-action-jump">{{ isZh ? '栖息 ↗' : 'Habitat ↗' }}</span>
+              <span class="wb-action-jump">{{ isZh ? '栖息' : 'Habitat' }}</span>
             </div>
           </div>
 
@@ -669,32 +664,32 @@ const COMBAT_ARCHETYPES = [
             </div>
             <div role="button" tabindex="0" class="wb-pipe-item" @click="jumpPreset('breed_cowpal_ranch', 'Cowpal')" @keydown.enter.prevent="jumpPreset('breed_cowpal_ranch', 'Cowpal')" @keydown.space.prevent="jumpPreset('breed_cowpal_ranch', 'Cowpal')">
               <PalAvatar :species="speciesMap.get('Cowpal')" species-id="Cowpal" :size="32" :lang="lang" />
-              <strong style="color: #f8fafc; font-size: 12.5px; flex: 1;">{{ isZh ? '波霸牛 · 产奶' : `${formatSpeciesDisplayName('Cowpal', speciesMap, lang)} · Milk` }}</strong>
-              <span class="wb-action-jump">{{ isZh ? '配种 ↗' : 'Breed ↗' }}</span>
+              <strong style="color: var(--wb-text-strong); font-size: 12.5px; flex: 1;">{{ isZh ? '波霸牛 · 产奶' : `${formatSpeciesDisplayName('Cowpal', speciesMap, lang)} · Milk` }}</strong>
+              <span class="wb-action-jump">{{ isZh ? '配种' : 'Breed' }}</span>
             </div>
             <div role="button" tabindex="0" class="wb-pipe-item" @click="jumpPreset('breed_chicken_ranch', 'ChickenPal')" @keydown.enter.prevent="jumpPreset('breed_chicken_ranch', 'ChickenPal')" @keydown.space.prevent="jumpPreset('breed_chicken_ranch', 'ChickenPal')">
               <PalAvatar :species="speciesMap.get('ChickenPal')" species-id="ChickenPal" :size="32" :lang="lang" />
-              <strong style="color: #f8fafc; font-size: 12.5px; flex: 1;">{{ isZh ? '皮皮鸡 · 产蛋' : `${formatSpeciesDisplayName('ChickenPal', speciesMap, lang)} · Eggs` }}</strong>
-              <span class="wb-action-jump">{{ isZh ? '配种 ↗' : 'Breed ↗' }}</span>
+              <strong style="color: var(--wb-text-strong); font-size: 12.5px; flex: 1;">{{ isZh ? '皮皮鸡 · 产蛋' : `${formatSpeciesDisplayName('ChickenPal', speciesMap, lang)} · Eggs` }}</strong>
+              <span class="wb-action-jump">{{ isZh ? '配种' : 'Breed' }}</span>
             </div>
             <div role="button" tabindex="0" class="wb-pipe-item" @click="jumpPreset('breed_soldier_bee_ranch', 'SoldierBee')" @keydown.enter.prevent="jumpPreset('breed_soldier_bee_ranch', 'SoldierBee')" @keydown.space.prevent="jumpPreset('breed_soldier_bee_ranch', 'SoldierBee')">
               <PalAvatar :species="speciesMap.get('SoldierBee')" species-id="SoldierBee" :size="32" :lang="lang" />
-              <strong style="color: #f8fafc; font-size: 12.5px; flex: 1;">{{ isZh ? '骑士蜂 · 蜂蜜' : `${formatSpeciesDisplayName('SoldierBee', speciesMap, lang)} · Honey` }}</strong>
-              <span class="wb-action-jump">{{ isZh ? '配种 ↗' : 'Breed ↗' }}</span>
+              <strong style="color: var(--wb-text-strong); font-size: 12.5px; flex: 1;">{{ isZh ? '骑士蜂 · 蜂蜜' : `${formatSpeciesDisplayName('SoldierBee', speciesMap, lang)} · Honey` }}</strong>
+              <span class="wb-action-jump">{{ isZh ? '配种' : 'Breed' }}</span>
             </div>
           </div>
         </div>
 
         <!-- 5 种蛋糕横向速查 -->
         <div style="padding-top: 12px; border-top: 1px solid var(--wb-border);">
-          <div style="font-size: 12.5px; font-weight: 700; color: #cbd5e1; margin-bottom: 8px;">{{ isZh ? '1.0 / 1.1 五种配种蛋糕怎么选' : '5 Cake Types in 1.0 / 1.1' }}</div>
+          <div style="font-size: 12.5px; font-weight: 700; color: var(--wb-text-soft); margin-bottom: 8px;">{{ isZh ? '1.0 / 1.1 五种配种蛋糕怎么选' : '5 Cake Types in 1.0 / 1.1' }}</div>
           <div class="wb-cake-grid">
             <div v-for="ck in CAKE_TYPES_1_1" :key="ck.nameZh" class="wb-cake-tile">
               <div style="display: flex; align-items: center; gap: 6px;">
                 <img :src="ck.iconPath" alt="" style="width: 20px; height: 20px; object-fit: contain;" />
-                <strong style="font-size: 12.5px; color: #f8fafc;">{{ isZh ? ck.nameZh : (GUIDE_CAKE_EN[ck.nameZh]?.name ?? ck.nameZh) }}</strong>
+                <strong style="font-size: 12.5px; color: var(--wb-text-strong);">{{ isZh ? ck.nameZh : (GUIDE_CAKE_EN[ck.nameZh]?.name ?? ck.nameZh) }}</strong>
               </div>
-              <div style="font-size: 11.5px; color: #5eead4; font-weight: 600; margin-top: 4px;">{{ isZh ? ck.effectTagZh : (GUIDE_CAKE_EN[ck.nameZh]?.effect ?? ck.effectTagZh) }}</div>
+              <div style="font-size: 11.5px; color: var(--wb-accent-soft); font-weight: 600; margin-top: 4px;">{{ isZh ? ck.effectTagZh : (GUIDE_CAKE_EN[ck.nameZh]?.effect ?? ck.effectTagZh) }}</div>
               <div class="wb-muted" style="font-size: 11px; margin-top: 2px;">{{ isZh ? ck.useCaseZh : (GUIDE_CAKE_EN[ck.nameZh]?.useCase ?? ck.useCaseZh) }}</div>
             </div>
           </div>
@@ -704,7 +699,7 @@ const COMBAT_ARCHETYPES = [
         <div style="padding-top: 12px; border-top: 1px solid var(--wb-border);">
           <div style="display: flex; align-items: center; gap: 7px; margin-bottom: 8px;">
             <img :src="'./icons/ui/T_icon_buildup.webp'" alt="" style="width: 18px; height: 18px;" />
-            <strong style="font-size: 12.5px; color: #cbd5e1;">{{ isZh ? 'Lv.38 帕鲁手术台分工（配种只锁右栏，前两栏直接上手术台打！）' : 'Lv.38 Surgery Table Split (Breed only the right column!)' }}</strong>
+            <strong style="font-size: 12.5px; color: var(--wb-text-soft);">{{ isZh ? 'Lv.38 帕鲁手术台分工（配种只锁右栏，前两栏直接上手术台打！）' : 'Lv.38 Surgery Table Split (Breed only the right column!)' }}</strong>
           </div>
           <div class="wb-card-grid-3">
             <div class="wb-surgery-col">
@@ -735,13 +730,13 @@ const COMBAT_ARCHETYPES = [
       <!-- 九属性克制极简图标矩阵 -->
       <section class="wb-card" style="display: flex; flex-direction: column; gap: 10px;">
         <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px;">
-          <strong style="font-size: 14px; color: #f8fafc;">{{ isZh ? '一、九属性克制速查（克制 2× · 被克 0.5× · 同属技 +20%）' : '1. Element Chart (2× Strong · 0.5× Resisted · +20% STAB)' }}</strong>
+          <strong style="font-size: 14px; color: var(--wb-text-strong);">{{ isZh ? '一、九属性克制速查（克制 2× · 被克 0.5× · 同属技 +20%）' : '1. Element Chart (2× Strong · 0.5× Resisted · +20% STAB)' }}</strong>
         </div>
         <div class="wb-el-matrix">
           <div v-for="rule in ELEMENT_COUNTER_RULES" :key="rule.attacker" class="wb-el-matrix-item">
             <span style="display: inline-flex; align-items: center; gap: 4px;">
               <img :src="getElementIcon(rule.attacker)" alt="" style="width: 16px; height: 16px;" />
-              <strong style="font-size: 12.5px; color: #f8fafc;">{{ getElementLabel(rule.attacker, lang) }}</strong>
+              <strong style="font-size: 12.5px; color: var(--wb-text-strong);">{{ getElementLabel(rule.attacker, lang) }}</strong>
             </span>
             <ArrowRight :size="12" class="wb-muted" />
             <span v-if="rule.strongAgainst.length > 0" style="display: inline-flex; gap: 4px;">
@@ -759,7 +754,7 @@ const COMBAT_ARCHETYPES = [
       <!-- 三大实战流派并排对比 -->
       <section class="wb-card" style="display: flex; flex-direction: column; gap: 12px;">
         <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
-          <strong style="font-size: 14px; color: #f8fafc;">{{ isZh ? '二、1.1 三大主流毕业流派对比（切忌混搭）' : '2. Top 3 Meta Archetypes (Do Not Mix)' }}</strong>
+          <strong style="font-size: 14px; color: var(--wb-text-strong);">{{ isZh ? '二、1.1 三大主流毕业流派对比（切忌混搭）' : '2. Top 3 Meta Archetypes (Do Not Mix)' }}</strong>
           <n-button size="tiny" secondary type="primary" @click="emit('navigate', 'teams')">
             <template #icon><Swords :size="13" /></template>
             {{ isZh ? '去「配队与备战」照抄完整 5 槽方案' : 'View Full 5-Slot Teams' }}
@@ -793,7 +788,7 @@ const COMBAT_ARCHETYPES = [
       <!-- T0 果实 vs 陷阱技 -->
       <section class="wb-card" style="display: flex; flex-direction: column; gap: 10px;">
         <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
-          <strong style="font-size: 14px; color: #f8fafc;">{{ isZh ? '三、主动技取舍：T0 必刷 5 果实 vs 7 大陷阱技' : '3. Skill Fruit Priority: T0 Fruits vs Trap Skills' }}</strong>
+          <strong style="font-size: 14px; color: var(--wb-text-strong);">{{ isZh ? '三、主动技取舍：T0 必刷 5 果实 vs 7 大陷阱技' : '3. Skill Fruit Priority: T0 Fruits vs Trap Skills' }}</strong>
           <n-button size="tiny" quaternary type="info" @click="emit('open-skill-guide')">
             {{ isZh ? '查看全部技能与农园获取' : 'All Skills & Orchards' }} <template #icon><ArrowRight :size="12" /></template>
           </n-button>
@@ -809,7 +804,7 @@ const COMBAT_ARCHETYPES = [
                   alt=""
                   style="width: 14px; height: 14px; flex-shrink: 0;"
                 />
-                <strong style="color: #eef2f4; flex-shrink: 0;">{{ isZh ? activeSkillMap.get(m.id)?.nameZh : (activeSkillMap.get(m.id)?.nameEn ?? m.id) }}</strong>
+                <strong style="color: var(--wb-text); flex-shrink: 0;">{{ isZh ? activeSkillMap.get(m.id)?.nameZh : (activeSkillMap.get(m.id)?.nameEn ?? m.id) }}</strong>
                 <span class="wb-muted" style="font-size: 11.5px;">{{ isZh ? m.verdictZh : (SKILL_META_EN[m.id]?.verdict ?? m.verdictZh) }}</span>
               </div>
             </div>
@@ -833,7 +828,7 @@ const COMBAT_ARCHETYPES = [
           <div style="display: flex; align-items: center; gap: 8px;">
             <img :src="'./icons/base/factory.webp'" alt="" style="width: 24px; height: 24px;" />
             <div>
-              <strong style="font-size: 14px; color: #f8fafc;">{{ isZh ? '一、暗系夜行满书 9 工种毕业表（省吸血鬼格，4 槽工速 +245%）' : '1. Nocturnal Applied-Book Workers (All 9 Jobs, +245% Speed)' }}</strong>
+              <strong style="font-size: 14px; color: var(--wb-text-strong);">{{ isZh ? '一、暗系夜行满书 9 工种毕业表（省吸血鬼格，4 槽工速 +245%）' : '1. Nocturnal Applied-Book Workers (All 9 Jobs, +245% Speed)' }}</strong>
               <div class="wb-muted" style="font-size: 11.5px;">{{ isZh ? '配种只锁「恶魔之手 + 卓绝技艺」，「工匠精神 + 社畜」直接上手术台打！' : 'Breed only Demon Hand + Remarkable Craftsmanship; implant Artisan + Work Slave at Surgery Table!' }}</div>
             </div>
           </div>
@@ -858,18 +853,18 @@ const COMBAT_ARCHETYPES = [
             <div style="flex: 1; min-width: 0;">
               <div style="display: flex; align-items: center; gap: 5px;">
                 <img v-if="WORK_PRESET_ICONS[preset.id]" :src="WORK_PRESET_ICONS[preset.id]" alt="" style="width: 14px; height: 14px;" />
-                <strong style="font-size: 12.5px; color: #f8fafc;">{{ isZh ? preset.label : (BREEDING_PRESET_EN[preset.id]?.label ?? preset.label) }}</strong>
+                <strong style="font-size: 12.5px; color: var(--wb-text-strong);">{{ isZh ? preset.label : (BREEDING_PRESET_EN[preset.id]?.label ?? preset.label) }}</strong>
               </div>
-              <div style="font-size: 11px; color: #5eead4; margin-top: 2px;">{{ isZh ? preset.roleTag : (BREEDING_PRESET_EN[preset.id]?.roleTag ?? preset.roleTag) }}</div>
+              <div style="font-size: 11px; color: var(--wb-accent-soft); margin-top: 2px;">{{ isZh ? preset.roleTag : (BREEDING_PRESET_EN[preset.id]?.roleTag ?? preset.roleTag) }}</div>
             </div>
-            <span class="wb-action-jump">{{ isZh ? '配种 ↗' : 'Breed ↗' }}</span>
+            <span class="wb-action-jump">{{ isZh ? '配种' : 'Breed' }}</span>
           </div>
         </div>
       </section>
 
       <section class="wb-card" style="display: flex; flex-direction: column; gap: 10px;">
         <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
-          <strong style="font-size: 14px; color: #f8fafc;">{{ isZh ? '二、应用技能书（工作适应性 +1）五大刷法' : '2. Top 5 Ways to Farm Applied Work Books (+1)' }}</strong>
+          <strong style="font-size: 14px; color: var(--wb-text-strong);">{{ isZh ? '二、应用技能书（工作适应性 +1）五大刷法' : '2. Top 5 Ways to Farm Applied Work Books (+1)' }}</strong>
           <n-button size="tiny" quaternary type="info" @click="emit('navigate', 'atlas')">
             <template #icon><Compass :size="12" /></template>
             {{ isZh ? '去地图看点位' : 'Open Map' }}
@@ -880,24 +875,24 @@ const COMBAT_ARCHETYPES = [
             <div style="display: flex; align-items: center; gap: 8px;">
               <img :src="WORK_BOOK_CHANNEL_ICONS[idx] || './icons/map/treasure_chest.webp'" alt="" style="width: 24px; height: 24px; object-fit: contain;" />
               <div style="flex: 1; min-width: 0;">
-                <strong style="font-size: 12.5px; color: #f8fafc;">{{ isZh ? ch.titleZh : (WORK_BOOK_CHANNEL_EN[idx]?.title ?? ch.titleZh) }}</strong>
-                <div style="font-size: 10.5px; color: #5eead4;">{{ isZh ? ch.tagZh : (WORK_BOOK_CHANNEL_EN[idx]?.tag ?? ch.tagZh) }}</div>
+                <strong style="font-size: 12.5px; color: var(--wb-text-strong);">{{ isZh ? ch.titleZh : (WORK_BOOK_CHANNEL_EN[idx]?.title ?? ch.titleZh) }}</strong>
+                <div style="font-size: 10.5px; color: var(--wb-accent-soft);">{{ isZh ? ch.tagZh : (WORK_BOOK_CHANNEL_EN[idx]?.tag ?? ch.tagZh) }}</div>
               </div>
             </div>
             <div class="wb-muted" style="font-size: 11.5px; line-height: 1.45; margin-top: 6px;">{{ isZh ? ch.summaryZh : (WORK_BOOK_CHANNEL_EN[idx]?.summary ?? ch.summaryZh) }}</div>
-            <div style="font-size: 11px; color: #6ee7b7; margin-top: 4px;">{{ isZh ? '技巧：' : 'Tip: ' }}{{ isZh ? ch.tipZh : (WORK_BOOK_CHANNEL_EN[idx]?.tip ?? ch.tipZh) }}</div>
+            <div style="font-size: 11px; color: var(--wb-emerald-soft); margin-top: 4px;">{{ isZh ? '技巧：' : 'Tip: ' }}{{ isZh ? ch.tipZh : (WORK_BOOK_CHANNEL_EN[idx]?.tip ?? ch.tipZh) }}</div>
           </div>
         </div>
       </section>
 
       <section class="wb-card" style="display: flex; flex-direction: column; gap: 8px;">
-        <strong style="font-size: 14px; color: #f8fafc;">{{ isZh ? '三、技能果实农园 · 第 3 槽同系突变速查' : '3. Skill Fruit Orchard 3rd-Slot Mutations' }}</strong>
+        <strong style="font-size: 14px; color: var(--wb-text-strong);">{{ isZh ? '三、技能果实农园 · 第 3 槽同系突变速查' : '3. Skill Fruit Orchard 3rd-Slot Mutations' }}</strong>
         <div class="wb-el-matrix">
           <div v-for="row in FRUIT_ORCHARD_HIGHLIGHTS" :key="row.element" class="wb-el-matrix-item">
             <img :src="getElementIcon(row.element)" alt="" style="width: 15px; height: 15px;" />
-            <strong style="font-size: 12px; color: #eef2f4;">{{ getElementLabel(row.element, lang) }}</strong>
+            <strong style="font-size: 12px; color: var(--wb-text);">{{ getElementLabel(row.element, lang) }}</strong>
             <ArrowRight :size="12" class="wb-muted" />
-            <span style="font-size: 12px; color: #6ee7b7; font-weight: 600;">
+            <span style="font-size: 12px; color: var(--wb-emerald-soft); font-weight: 600;">
               {{ row.targets.map((t) => (isZh ? t.nameZh : (FRUIT_ORCHARD_EN[row.element]?.targets[t.skillId] ?? t.nameZh))).join(' / ') }}
             </span>
           </div>

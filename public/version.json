@@ -1,21 +1,27 @@
 {
-  "version": "1.1.3",
-  "tag": "v1.1.3",
+  "version": "1.1.4",
+  "tag": "v1.1.4",
   "releasedAt": "2026-12-28",
   "minCliVersion": "1.0.8",
-  "title": "帕鲁箱有效工种等级显示、工种筛选自动联动排序与打工/设计图体验全面改造",
+  "title": "全站视觉体系与去 AI 味全面升级：单一 Token 真源、极简层级与全视图体验打磨",
   "highlights": [
-    "帕鲁箱卡片新增「实机有效工作适应性行」与打工核心信号：每张帕鲁卡片现直接展示全部工种图标与真实有效等级（自动计入物种基础 + 满 4 星 +1 + 应用技能书 + 牧场之子/主，强化项带金色 +N 标识与明细悬停提示），同时展示「夜行不断工」徽标、「工速 +X% / -X%」净加成提醒与此前遗漏的「α 头目」标记；右上角位置标签按语义着色（据点翡翠绿 / 队伍琥珀金 / 帕鲁箱中性灰 / 基因终端冰蓝），一眼分辨谁已上岗、谁闲置待命。",
-    "选工种自动联动「有效等级 → 工速 → 夜行」智能排序：在帕鲁箱点选任意工种（如「生火」）后，排序与图鉴一样自动切为「按「生火」等级与工速最高」（取消所有工种自动还原），新增「按打工工速加成降序」排序项，并在列表顶部常驻显示筛选总数与当前自动排序说明；高有效等级 + 高工速个体立刻排在最前，不再被低级生火的高 IV 白板压在下面。",
-    "补齐高频找宠快捷筛选并统一「设计图」子分页交互：帕鲁箱筛选行新增「夜行不断工」「工速词条」「无负面词条」「α 头目」直点标签；同页「传奇与史诗设计图」子分页同步淘汰下拉框，升级为状态/品质/部位/掉落区四排直点标签栏与一键重置；图鉴快捷弹窗内的实档持宠列表同步展示 α 头目、应用技能书加成、夜行与工速明细。"
+    "建立全站单一设计真源与动效纪律：抽离统一的四层语义色板、圆角体系、CJK 字阶与单曲线动效（src/styles/tokens.css + theme-tokens.ts），将全站 509 处硬编码色值、16 处 transition: all 与发光霓虹阴影全部清零，补齐 prefers-reduced-motion 无障碍动效兜底，并将视觉规范写入自动化回归测试门禁。",
+    "重塑顶栏与 8 大视图的信息层级：总览移除重复占高的世界档案横幅、将核心世界信息并入页头并补全据点在岗/上限比例与 390px 窄屏防断字；据点页修复「工种与告警」红条进度与异常占比倒置问题并消除 24h 挂机底线重复文案；帕鲁箱将位置升级为分段控件、扁平化卡片工种行并将卡片底部按钮降噪为轻操作；配种预设收拢为清爽单行横向滚动条，配队页将标题区 5 枚彩色药丸收敛为清晰元信息行，攻略与大地图清理多余装饰胶囊、内链箭头并修复右侧补漏清单长名称折行。",
+    "保持 100% 实机功能完整：所有直点属性/工种/夜行/工速筛选、工种联动排序、8K 1600% 精准栖息图与实档自动跟进能力完全保留，整体阅读节奏更安静、焦点更突出，且兼容增量热更新（纯界面升级免重启）。"
   ],
-  "githubReleaseUrl": "https://github.com/dev-null-sec/palpagos-atlas/releases/tag/v1.1.3",
-  "cnbReleaseUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/releases/tag/v1.1.3",
-  "githubZipUrl": "https://github.com/dev-null-sec/palpagos-atlas/releases/download/v1.1.3/palpagos-atlas-v1.1.3-windows-x64.zip",
-  "cnbZipUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/releases/download/v1.1.3/palpagos-atlas-v1.1.3-windows-x64.zip",
+  "githubReleaseUrl": "https://github.com/dev-null-sec/palpagos-atlas/releases/tag/v1.1.4",
+  "cnbReleaseUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/releases/tag/v1.1.4",
+  "githubZipUrl": "https://github.com/dev-null-sec/palpagos-atlas/releases/download/v1.1.4/palpagos-atlas-v1.1.4-windows-x64.zip",
+  "cnbZipUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/releases/download/v1.1.4/palpagos-atlas-v1.1.4-windows-x64.zip",
   "cnbUpdateManifestUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/git/raw/update-feed/latest/update-manifest.json",
   "githubUpdateManifestUrl": "https://raw.githubusercontent.com/dev-null-sec/palpagos-atlas/update-feed/latest/update-manifest.json",
   "history": [
+    {
+      "version": "1.1.4",
+      "date": "2026-12-28",
+      "title": "全站视觉体系与去 AI 味全面升级：单一 Token 真源、极简层级与全视图体验打磨",
+      "summary": "抽离单一真源语义设计 Token 与单曲线动效（509 → 0 处 UI 巡检违规、补齐 prefers-reduced-motion 并纳入测试门禁）；精简顶栏与侧栏噪声、移除总览冗余 Hero 横幅、修复据点告警进度条倒置与地图清单名称折行、升级帕鲁箱分段控件并扁平化 8 大视图的嵌套框体、冗余标签与多按钮视觉竞争。"
+    },
     {
       "version": "1.1.3",
       "date": "2026-12-28",

@@ -207,7 +207,7 @@ async function copyPoster() {
 
         <span
           class="wb-switch-row"
-          style="gap: 7px; font-size: 12.5px; color: #cbd5e1;"
+          style="gap: 7px; font-size: 12.5px; color: var(--wb-text-soft);"
           @click="hidePrivacy = !hidePrivacy"
         >
           <EyeOff :size="13" style="color: var(--wb-muted);" />
@@ -218,7 +218,7 @@ async function copyPoster() {
 
       <!-- 预览容器 -->
       <div
-        style="position: relative; width: 100%; max-height: 70vh; overflow: auto; display: flex; justify-content: center; align-items: flex-start; background: #050911; border-radius: 12px; border: 1px solid var(--wb-border); padding: 12px; min-height: 260px;"
+        style="position: relative; width: 100%; max-height: 70vh; overflow: auto; display: flex; justify-content: center; align-items: flex-start; background: var(--wb-bg); border-radius: var(--wb-r-lg); border: 1px solid var(--wb-border); padding: 12px; min-height: 260px;"
       >
         <img
           v-if="posterDataUrl"

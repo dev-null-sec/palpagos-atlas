@@ -618,9 +618,9 @@ function formatMutationTag(tag?: string): string {
 }
 
 function ivColor(v: number): string {
-  if (v >= 95) return '#f5b942';
-  if (v >= 80) return '#34d399';
-  return '#2dd4bf';
+  if (v >= 95) return 'var(--wb-gold)';
+  if (v >= 80) return 'var(--wb-emerald)';
+  return 'var(--wb-accent)';
 }
 
 const STAR_EQUIV_COUNT = [1, 5, 21, 53, 117];
@@ -734,54 +734,58 @@ const condensationSummary = computed(() => {
           </div>
         </div>
 
-        <!-- Row 2: 位置直点标签（本存档默认排除跨世界未取出的基因终端，同时保留单独入口按需查看） -->
-        <div style="display: flex; align-items: center; gap: 8px;">
+        <!-- Row 2: 位置分段控件（与下方透明筛选条形成清晰控件层级） -->
+        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
           <span class="wb-muted" style="font-size: 11.5px; min-width: 30px; flex-shrink: 0;">{{ isZh ? '位置' : 'Loc' }}</span>
-          <div class="wb-chip-strip" style="display: flex; flex-wrap: wrap; align-items: center; gap: 5px; flex: 1; min-width: 0;">
-            <button
-              type="button"
-              class="wb-layer-chip tabular-nums"
-              :class="{ 'is-active': locationFilter === 'local' }"
-              style="padding: 3px 9px; font-size: 11.5px;"
-              @click="locationFilter = 'local'"
-            >
-              {{ isZh ? `本存档全部 (${palStats.total})` : `All Local (${palStats.total})` }}
-            </button>
-            <button
-              type="button"
-              class="wb-layer-chip tabular-nums"
-              :class="{ 'is-active': locationFilter === 'palbox' }"
-              style="padding: 3px 9px; font-size: 11.5px;"
-              @click="locationFilter = 'palbox'"
-            >
-              {{ isZh ? `帕鲁箱 (${palStats.palboxCount})` : `Palbox (${palStats.palboxCount})` }}
-            </button>
-            <button
-              type="button"
-              class="wb-layer-chip tabular-nums"
-              :class="{ 'is-active': locationFilter === 'base' }"
-              style="padding: 3px 9px; font-size: 11.5px;"
-              @click="locationFilter = 'base'"
-            >
-              {{ isZh ? `据点 (${palStats.baseCount})` : `Base (${palStats.baseCount})` }}
-            </button>
-            <button
-              type="button"
-              class="wb-layer-chip tabular-nums"
-              :class="{ 'is-active': locationFilter === 'party' }"
-              style="padding: 3px 9px; font-size: 11.5px;"
-              @click="locationFilter = 'party'"
-            >
-              {{ isZh ? `队伍 (${palStats.partyCount})` : `Party (${palStats.partyCount})` }}
-            </button>
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: 1; min-width: 0;">
+            <div class="wb-seg-group" role="tablist" :aria-label="isZh ? '存储位置' : 'Storage location'">
+              <button
+                type="button"
+                role="tab"
+                class="wb-seg-btn tabular-nums"
+                :class="{ 'is-active': locationFilter === 'local' }"
+                :aria-selected="locationFilter === 'local'"
+                @click="locationFilter = 'local'"
+              >
+                {{ isZh ? `本存档 (${palStats.total})` : `Local (${palStats.total})` }}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                class="wb-seg-btn tabular-nums"
+                :class="{ 'is-active': locationFilter === 'palbox' }"
+                :aria-selected="locationFilter === 'palbox'"
+                @click="locationFilter = 'palbox'"
+              >
+                {{ isZh ? `帕鲁箱 (${palStats.palboxCount})` : `Palbox (${palStats.palboxCount})` }}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                class="wb-seg-btn tabular-nums"
+                :class="{ 'is-active': locationFilter === 'base' }"
+                :aria-selected="locationFilter === 'base'"
+                @click="locationFilter = 'base'"
+              >
+                {{ isZh ? `据点 (${palStats.baseCount})` : `Base (${palStats.baseCount})` }}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                class="wb-seg-btn tabular-nums"
+                :class="{ 'is-active': locationFilter === 'party' }"
+                :aria-selected="locationFilter === 'party'"
+                @click="locationFilter = 'party'"
+              >
+                {{ isZh ? `队伍 (${palStats.partyCount})` : `Party (${palStats.partyCount})` }}
+              </button>
+            </div>
             <template v-if="palStats.globalCount > 0">
-              <span class="wb-sep" style="margin: 0 2px;">|</span>
               <button
                 type="button"
                 class="wb-layer-chip tabular-nums"
                 :class="{ 'is-active': locationFilter === 'global_storage' }"
                 style="padding: 3px 9px; font-size: 11.5px;"
-                :style="locationFilter !== 'global_storage' ? 'border-color: rgba(56, 189, 248, 0.28); color: #7dd3fc;' : ''"
                 :title="isZh ? '仅查看跨世界基因终端（全局箱）中尚未取出的帕鲁' : 'Inspect un-withdrawn cross-world Global Palbox Pals separately'"
                 @click="locationFilter = 'global_storage'"
               >
@@ -891,7 +895,6 @@ const condensationSummary = computed(() => {
               class="wb-layer-chip"
               :class="{ 'is-active': nocturnalOnly }"
               style="padding: 3px 8px; font-size: 11.5px;"
-              :style="!nocturnalOnly ? 'border-color: rgba(129, 140, 248, 0.3); color: #c7d2fe;' : ''"
               :title="isZh ? '筛选先天夜行或携带不眠/吸血鬼的 24h 不断工帕鲁' : 'Naturally nocturnal or Nocturnal/Vampiric 24h workers'"
               @click="nocturnalOnly = !nocturnalOnly"
             >
@@ -902,7 +905,6 @@ const condensationSummary = computed(() => {
               class="wb-layer-chip"
               :class="{ 'is-active': workSpeedOnly }"
               style="padding: 3px 8px; font-size: 11.5px;"
-              :style="!workSpeedOnly ? 'border-color: rgba(52, 211, 153, 0.3); color: #6ee7b7;' : ''"
               :title="isZh ? '筛选净工速加成 > 0% 的打工词条帕鲁' : 'Net Work Speed passive bonus > 0%'"
               @click="workSpeedOnly = !workSpeedOnly"
             >
@@ -924,7 +926,6 @@ const condensationSummary = computed(() => {
               class="wb-layer-chip"
               :class="{ 'is-active': passiveTierFilter === 'rainbow' }"
               style="padding: 3px 8px; font-size: 11.5px;"
-              :style="passiveTierFilter !== 'rainbow' ? 'border-color: rgba(56, 189, 248, 0.3); color: #7dd3fc;' : ''"
               @click="passiveTierFilter = passiveTierFilter === 'rainbow' ? 'all' : 'rainbow'"
             >
               {{ isZh ? '含虹词条' : 'Rainbow Passive' }}
@@ -934,7 +935,6 @@ const condensationSummary = computed(() => {
               class="wb-layer-chip"
               :class="{ 'is-active': passiveTierFilter === 'gold' }"
               style="padding: 3px 8px; font-size: 11.5px;"
-              :style="passiveTierFilter !== 'gold' ? 'border-color: rgba(245, 185, 66, 0.3); color: #fde68a;' : ''"
               @click="passiveTierFilter = passiveTierFilter === 'gold' ? 'all' : 'gold'"
             >
               {{ isZh ? '含金词条' : 'Gold Passive' }}
@@ -990,7 +990,7 @@ const condensationSummary = computed(() => {
 
       <div
         v-if="locationFilter === 'global_storage'"
-        style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 8px 12px; border-radius: 9px; background: rgba(56, 189, 248, 0.08); border: 1px solid rgba(56, 189, 248, 0.25); font-size: 12px; color: #bae6fd;"
+        style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 8px 12px; border-radius: var(--wb-r-md); background: var(--wb-sky-bg); border: 1px solid var(--wb-sky-border); font-size: 12px; color: var(--wb-sky-soft);"
       >
         <span>
           {{
@@ -1175,16 +1175,16 @@ const condensationSummary = computed(() => {
               <template #icon><ImageIcon :size="11" /></template>
               {{ isZh ? '晒卡' : 'Card' }}
             </n-button>
-            <div style="display: flex; gap: 4px;">
+            <div style="display: flex; gap: 2px;">
               <n-button size="tiny" quaternary @click="emit('open-codex', speciesMap.get(pal.speciesId)?.id ?? pal.speciesId)">
                 <template #icon><BookOpen :size="11" /></template>
                 {{ isZh ? '图鉴' : 'Codex' }}
               </n-button>
-              <n-button size="tiny" quaternary type="info" @click="emit('breed-as-parent', speciesMap.get(pal.speciesId)?.id ?? pal.speciesId)">
+              <n-button size="tiny" quaternary @click="emit('breed-as-parent', speciesMap.get(pal.speciesId)?.id ?? pal.speciesId)">
                 <template #icon><GitFork :size="11" /></template>
                 {{ isZh ? '当亲代' : 'Parent' }}
               </n-button>
-              <n-button size="tiny" secondary type="primary" @click="emit('breed-target', speciesMap.get(pal.speciesId)?.id ?? pal.speciesId)">
+              <n-button size="tiny" quaternary type="primary" @click="emit('breed-target', speciesMap.get(pal.speciesId)?.id ?? pal.speciesId)">
                 {{ isZh ? '做目标' : 'Target' }}
               </n-button>
             </div>
@@ -1221,7 +1221,7 @@ const condensationSummary = computed(() => {
               @click="schematicUsableOnly = !schematicUsableOnly"
             >
               <n-switch :value="schematicUsableOnly" size="small" @update:value="(v) => (schematicUsableOnly = v)" @click.stop />
-              <span class="wb-muted tabular-nums" style="font-size: 12px;" :style="schematicUsableOnly ? 'color: #5eead4;' : ''">
+              <span class="wb-muted tabular-nums" style="font-size: 12px;" :style="schematicUsableOnly ? 'color: var(--wb-accent-soft);' : ''">
                 {{ isZh ? `仅 Lv.${player.level} 可用` : `Usable ≤Lv.${player.level}` }}
               </span>
             </label>
@@ -1292,13 +1292,6 @@ const condensationSummary = computed(() => {
               class="wb-layer-chip"
               :class="{ 'is-active': schematicRarity === rar.value }"
               style="padding: 3px 9px; font-size: 11.5px;"
-              :style="
-                schematicRarity !== rar.value && rar.value === 'legendary'
-                  ? 'border-color: rgba(245, 185, 66, 0.3); color: #fde68a;'
-                  : schematicRarity !== rar.value && rar.value === 'epic'
-                    ? 'border-color: rgba(167, 139, 250, 0.3); color: #ddd6fe;'
-                    : ''
-              "
               @click="schematicRarity = rar.value"
             >
               {{ isZh ? rar.zh : rar.en }}
@@ -1404,7 +1397,7 @@ const condensationSummary = computed(() => {
               :src="'./icons/items/T_itemicon_Material_Blueprint.webp'"
               alt=""
               decoding="sync"
-              style="position: absolute; right: -4px; bottom: -4px; width: 16px; height: 16px; border-radius: 4px; background: #11161a; border: 1px solid var(--wb-border-strong); padding: 1px;"
+              style="position: absolute; right: -4px; bottom: -4px; width: 16px; height: 16px; border-radius: 4px; background: var(--wb-surface); border: 1px solid var(--wb-border-strong); padding: 1px;"
             />
           </div>
           <div style="flex: 1; min-width: 0;">
@@ -1424,14 +1417,14 @@ const condensationSummary = computed(() => {
               </span>
             </div>
             <div class="wb-muted tabular-nums" style="font-size: 11.5px; margin-bottom: 5px; display: flex; flex-wrap: wrap; gap: 5px;">
-              <span :style="{ color: sc.rarity === 'legendary' ? '#f5b942' : '#c4b5fd', fontWeight: 600 }">
+              <span :style="{ color: sc.rarity === 'legendary' ? 'var(--wb-gold)' : 'var(--wb-violet-soft)', fontWeight: 600 }">
                 {{ sc.rarity === 'legendary' ? (isZh ? '传奇' : 'Legendary') : (isZh ? '史诗' : 'Epic') }}
               </span>
               <span>· {{ slotLabel(sc.slotType) }}</span>
               <span
                 v-if="sc.unlockTechLevel"
                 :style="{
-                  color: evaluateUnlockStatus(sc.unlockTechLevel, player.level).unlocked ? '#6ee7b7' : '#fcd34d',
+                  color: evaluateUnlockStatus(sc.unlockTechLevel, player.level).unlocked ? 'var(--wb-emerald-soft)' : 'var(--wb-gold-soft)',
                   fontWeight: 600,
                 }"
               >
@@ -1443,8 +1436,8 @@ const condensationSummary = computed(() => {
                         : `Lv.${sc.unlockTechLevel} (-${evaluateUnlockStatus(sc.unlockTechLevel, player.level).diff})`)
                 }}
               </span>
-              <span v-if="sc.physicalAtk" style="color: #fca5a5;">· ATK {{ sc.physicalAtk }}</span>
-              <span v-else-if="sc.physicalDef" style="color: #93c5fd;">· DEF {{ sc.physicalDef }}</span>
+              <span v-if="sc.physicalAtk" style="color: var(--wb-danger);">· ATK {{ sc.physicalAtk }}</span>
+              <span v-else-if="sc.physicalDef" style="color: var(--wb-sky-soft);">· DEF {{ sc.physicalDef }}</span>
             </div>
             <div class="wb-muted" style="font-size: 11.5px; line-height: 1.45;">
               {{ isZh ? sc.dropSourceZh : (sc.dropSourceEn || sc.dropSourceZh) }}
@@ -1456,7 +1449,7 @@ const condensationSummary = computed(() => {
                 @click="emit('locate-marker', sc.relatedMarkerGuid!)"
               >
                 <Compass :size="11" />
-                {{ isZh ? '在地图定位头目' : 'Locate Boss on Map' }} ↗
+                {{ isZh ? '在地图定位头目' : 'Locate Boss on Map' }}
               </button>
             </div>
           </div>
@@ -1523,19 +1516,19 @@ const condensationSummary = computed(() => {
   display: inline-flex;
   align-items: center;
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: var(--wb-r-pill);
   font-size: 11px;
   font-weight: 500;
-  color: #5eead4;
-  background: rgba(45, 212, 191, 0.1);
-  border: 1px solid rgba(45, 212, 191, 0.28);
+  color: var(--wb-accent-soft);
+  background: var(--wb-accent-bg);
+  border: 1px solid var(--wb-accent-border);
 }
 
 .wb-pal-loc-pill {
   display: inline-flex;
   align-items: center;
   padding: 2px 7px;
-  border-radius: 6px;
+  border-radius: var(--wb-r-sm);
   font-size: 10.5px;
   font-weight: 600;
   flex-shrink: 0;
@@ -1544,26 +1537,26 @@ const condensationSummary = computed(() => {
 
 .wb-pal-loc-pill.is-box {
   color: var(--wb-muted);
-  background: rgba(148, 163, 184, 0.08);
-  border: 1px solid rgba(148, 163, 184, 0.16);
+  background: transparent;
+  border: 1px solid var(--wb-border-subtle);
 }
 
 .wb-pal-loc-pill.is-base {
-  color: #6ee7b7;
-  background: rgba(16, 185, 129, 0.13);
-  border: 1px solid rgba(52, 211, 153, 0.34);
+  color: var(--wb-emerald-soft);
+  background: var(--wb-emerald-bg);
+  border: 1px solid var(--wb-emerald-border);
 }
 
 .wb-pal-loc-pill.is-party {
-  color: #fcd34d;
-  background: rgba(245, 185, 66, 0.13);
-  border: 1px solid rgba(245, 185, 66, 0.34);
+  color: var(--wb-gold-soft);
+  background: var(--wb-gold-bg);
+  border: 1px solid var(--wb-gold-border);
 }
 
 .wb-pal-loc-pill.is-global {
-  color: #7dd3fc;
-  background: rgba(56, 189, 248, 0.13);
-  border: 1px solid rgba(56, 189, 248, 0.34);
+  color: var(--wb-sky-soft);
+  background: var(--wb-sky-bg);
+  border: 1px solid var(--wb-sky-border);
 }
 
 .wb-pal-work-strip {
@@ -1572,45 +1565,47 @@ const condensationSummary = computed(() => {
   align-items: center;
   gap: 5px;
   margin-bottom: 9px;
-  padding: 5px 7px;
-  border-radius: 8px;
-  background: rgba(10, 20, 24, 0.55);
-  border: 1px solid rgba(148, 179, 174, 0.12);
+  padding: 4px 0 7px;
+  border-bottom: 1px solid var(--wb-border-subtle);
+  background: transparent;
 }
 
 .wb-pal-work-strip.is-focused {
-  background: rgba(13, 32, 34, 0.72);
-  border-color: rgba(45, 212, 191, 0.28);
+  padding: 5px 8px;
+  border-bottom: none;
+  border-left: 2px solid var(--wb-accent);
+  border-radius: 0 var(--wb-r-sm) var(--wb-r-sm) 0;
+  background: var(--wb-accent-bg);
 }
 
 .wb-pal-work-item {
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  padding: 1px 5px;
-  border-radius: 5px;
+  padding: 1px 4px;
+  border-radius: 4px;
   font-size: 11px;
   color: var(--wb-text-soft);
-  background: rgba(255, 255, 255, 0.03);
+  background: transparent;
   border: 1px solid transparent;
 }
 
 .wb-pal-work-item.is-matched {
-  color: #5eead4;
+  color: var(--wb-accent-soft);
   font-weight: 700;
-  background: rgba(45, 212, 191, 0.15);
-  border-color: rgba(45, 212, 191, 0.45);
+  background: var(--wb-accent-bg);
+  border-color: var(--wb-accent-border);
 }
 
 .wb-pal-work-item.is-boosted:not(.is-matched) {
-  color: #fde68a;
+  color: var(--wb-gold-soft);
   font-weight: 600;
-  border-color: rgba(245, 185, 66, 0.26);
+  border-color: var(--wb-gold-border);
 }
 
 .wb-pal-work-plus {
   font-size: 9.5px;
-  color: #fcd34d;
+  color: var(--wb-gold-soft);
   font-weight: 700;
   margin-left: -1px;
 }
@@ -1620,27 +1615,27 @@ const condensationSummary = computed(() => {
   align-items: center;
   gap: 3px;
   padding: 1px 6px;
-  border-radius: 999px;
+  border-radius: var(--wb-r-pill);
   font-size: 10.5px;
   font-weight: 600;
   line-height: 1.35;
 }
 
 .wb-pal-work-sig.is-nocturnal {
-  color: #c7d2fe;
-  background: rgba(99, 102, 241, 0.16);
-  border: 1px solid rgba(129, 140, 248, 0.34);
+  color: var(--wb-violet-soft);
+  background: var(--wb-violet-bg);
+  border: 1px solid var(--wb-violet-border);
 }
 
 .wb-pal-work-sig.is-speed-up {
-  color: #6ee7b7;
-  background: rgba(16, 185, 129, 0.15);
-  border: 1px solid rgba(52, 211, 153, 0.34);
+  color: var(--wb-emerald-soft);
+  background: var(--wb-emerald-bg);
+  border: 1px solid var(--wb-emerald-border);
 }
 
 .wb-pal-work-sig.is-speed-down {
-  color: #fda4af;
-  background: rgba(244, 63, 94, 0.14);
-  border: 1px solid rgba(251, 113, 133, 0.34);
+  color: var(--wb-danger);
+  background: var(--wb-danger-bg);
+  border: 1px solid var(--wb-danger-border);
 }
 </style>

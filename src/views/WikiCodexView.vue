@@ -928,7 +928,7 @@ const learnersOfSelectedSkill = computed(() => {
               class="wb-layer-chip tabular-nums"
               :class="{ 'is-active': palLevelBand === opt.key }"
               style="padding: 3px 8px; font-size: 11.5px;"
-              :style="opt.key === 'catchable' && palLevelBand !== 'catchable' ? 'border-color: rgba(45, 212, 191, 0.34); color: #99f6e4;' : ''"
+              :style="opt.key === 'catchable' && palLevelBand !== 'catchable' ? 'color: var(--wb-accent-soft);' : ''"
               @click="palLevelBand = opt.key; paldexPage = 1"
             >
               {{ isZh ? opt.labelZh : opt.labelEn }}
@@ -1013,8 +1013,8 @@ const learnersOfSelectedSkill = computed(() => {
 
       <div v-if="filteredSpecies.length > PALDEX_PAGE_SIZE" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
         <span class="wb-muted" style="font-size: 12px;">
-          <template v-if="isZh">匹配 <b class="tabular-nums" style="color: var(--wb-text);">{{ filteredSpecies.length }}</b> 种 · 点击查看栖息地图、双亲公式与箱内实宠</template>
-          <template v-else><b class="tabular-nums" style="color: var(--wb-text);">{{ filteredSpecies.length }}</b> matched — click for habitat map, parents & owned copies</template>
+          <template v-if="isZh">匹配 <b class="tabular-nums" style="color: var(--wb-text);">{{ filteredSpecies.length }}</b> 种</template>
+          <template v-else><b class="tabular-nums" style="color: var(--wb-text);">{{ filteredSpecies.length }}</b> matched</template>
         </span>
         <n-pagination
           v-model:page="paldexPage"
@@ -1054,7 +1054,7 @@ const learnersOfSelectedSkill = computed(() => {
                   v-for="(lv, wk) in sp.workSuitability"
                   :key="wk"
                   style="display: inline-flex; align-items: center; gap: 2px; font-size: 11px; color: var(--wb-text-soft);"
-                  :style="palWorkFilters.includes(String(wk) as WorkSuitabilityType) ? 'color: #5eead4; font-weight: 700;' : ''"
+                  :style="palWorkFilters.includes(String(wk) as WorkSuitabilityType) ? 'color: var(--wb-accent-soft); font-weight: 700;' : ''"
                 >
                   <img :src="getWorkIcon(String(wk))" alt="" style="width: 12px; height: 12px;" />
                   <span class="tabular-nums">{{ lv }}</span>
@@ -1078,7 +1078,7 @@ const learnersOfSelectedSkill = computed(() => {
               <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 5px; font-size: 11px;">
                 <span
                   class="tabular-nums"
-                  :style="{ color: getCaptureCount(sp.id) >= 12 ? '#34d399' : '#f5b942' }"
+                  :style="{ color: getCaptureCount(sp.id) >= 12 ? 'var(--wb-emerald)' : 'var(--wb-gold)' }"
                 >
                   {{ Math.min(12, getCaptureCount(sp.id)) }}/12{{ isZh ? ' 捕' : '' }}
                 </span>
@@ -1218,12 +1218,12 @@ const learnersOfSelectedSkill = computed(() => {
                   {{ passiveAcqLabel(focusedPassiveAcq) }}
                 </span>
               </span>
-              <span v-if="focusedPassiveAcq.surgeryDirect" style="font-size: 11px; color: #5eead4; font-weight: 600;">
+              <span v-if="focusedPassiveAcq.surgeryDirect" style="font-size: 11px; color: var(--wb-accent-soft); font-weight: 600;">
                 {{ isZh ? '手术台可直打 · 省配种位' : 'Surgery Table Direct · Saves cakes' }}
               </span>
             </div>
-            <div style="font-size: 12px; color: #dbe7e4; line-height: 1.55; margin-top: 6px;">
-              <strong style="color: #94a3b8;">{{ isZh ? '获取方式：' : 'How to get: ' }}</strong>{{ passiveAcqMethod(focusedPassiveAcq, focusedPassiveDef.id) }}
+            <div style="font-size: 12px; color: var(--wb-text); line-height: 1.55; margin-top: 6px;">
+              <strong style="color: var(--wb-muted);">{{ isZh ? '获取方式：' : 'How to get: ' }}</strong>{{ passiveAcqMethod(focusedPassiveAcq, focusedPassiveDef.id) }}
             </div>
           </div>
 
@@ -1347,14 +1347,14 @@ const learnersOfSelectedSkill = computed(() => {
       <!-- 可展开的速查面板：技能果实农园突变表 / 应用技能书获取渠道 -->
       <section v-if="activeGuideDrawer === 'orchard'" class="wb-card wb-acq-drawer">
         <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
-          <strong style="font-size: 13.5px; color: #f8fafc;">{{ isZh ? '技能果实农园 · 第 3 槽同属性突变速查' : 'Skill Fruit Orchard · 3rd-Slot Element Mutations' }}</strong>
+          <strong style="font-size: 13.5px; color: var(--wb-text-strong);">{{ isZh ? '技能果实农园 · 第 3 槽同属性突变速查' : 'Skill Fruit Orchard · 3rd-Slot Element Mutations' }}</strong>
           <span class="wb-muted" style="font-size: 11.5px;">{{ isZh ? '种任意同属性果实，收获时第 3 槽有概率突变出高阶稀有果实；拿到 1 颗后再种回农园即可无限量产' : 'Plant any fruit of that element — slot 3 can mutate into a rare fruit. Replant once to farm infinitely.' }}</span>
         </div>
         <div class="wb-card-grid-3" style="margin-top: 10px;">
           <div v-for="row in FRUIT_ORCHARD_HIGHLIGHTS" :key="row.element" class="wb-acq-mini-card">
             <div style="display: flex; align-items: center; gap: 6px; margin-bottom: 5px;">
               <img :src="getElementIcon(row.element)" alt="" style="width: 15px; height: 15px;" />
-              <strong style="font-size: 12.5px; color: #eef2f4;">{{ isZh ? `${getElementLabel(row.element, lang)}系农园` : `${getElementLabel(row.element, lang)} Orchard` }}</strong>
+              <strong style="font-size: 12.5px; color: var(--wb-text);">{{ isZh ? `${getElementLabel(row.element, lang)}系农园` : `${getElementLabel(row.element, lang)} Orchard` }}</strong>
             </div>
             <div class="wb-muted" style="font-size: 11.5px;">{{ isZh ? row.seedHintZh : (FRUIT_ORCHARD_EN[row.element]?.seedHint ?? row.seedHintZh) }}</div>
             <div style="display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px;">
@@ -1374,17 +1374,17 @@ const learnersOfSelectedSkill = computed(() => {
 
       <section v-else-if="activeGuideDrawer === 'books'" class="wb-card wb-acq-drawer">
         <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
-          <strong style="font-size: 13.5px; color: #f8fafc;">{{ isZh ? '应用技能书（工作适应性 +1）五大实机获取渠道' : 'Applied Work Books (+1 Work Suitability) — Top 5 Sources' }}</strong>
+          <strong style="font-size: 13.5px; color: var(--wb-text-strong);">{{ isZh ? '应用技能书（工作适应性 +1）五大实机获取渠道' : 'Applied Work Books (+1 Work Suitability) — Top 5 Sources' }}</strong>
           <span class="wb-muted" style="font-size: 11.5px;">{{ isZh ? '用于把「天生暗系夜行」打工宠拉满工作等级，省下吸血鬼槽' : 'Use on naturally nocturnal Dark workers to hit max suitability without Vampiric' }}</span>
         </div>
         <div class="wb-card-grid-3" style="margin-top: 10px;">
           <div v-for="(ch, idx) in WORK_BOOK_ACQUISITION_CHANNELS" :key="ch.titleZh" class="wb-acq-mini-card">
             <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 4px;">
-              <strong style="font-size: 12.5px; color: #eef2f4;">{{ isZh ? ch.titleZh : (WORK_BOOK_CHANNEL_EN[idx]?.title ?? ch.titleZh) }}</strong>
-              <n-tag size="tiny" :bordered="false" style="background: rgba(45,212,191,0.12); color: #5eead4;">{{ isZh ? ch.tagZh : (WORK_BOOK_CHANNEL_EN[idx]?.tag ?? ch.tagZh) }}</n-tag>
+              <strong style="font-size: 12.5px; color: var(--wb-text);">{{ isZh ? ch.titleZh : (WORK_BOOK_CHANNEL_EN[idx]?.title ?? ch.titleZh) }}</strong>
+              <n-tag size="tiny" :bordered="false" style="background: var(--wb-accent-bg); color: var(--wb-accent-soft);">{{ isZh ? ch.tagZh : (WORK_BOOK_CHANNEL_EN[idx]?.tag ?? ch.tagZh) }}</n-tag>
             </div>
             <div class="wb-muted" style="font-size: 11.5px; line-height: 1.5;">{{ isZh ? ch.summaryZh : (WORK_BOOK_CHANNEL_EN[idx]?.summary ?? ch.summaryZh) }}</div>
-            <div style="font-size: 11px; color: #6ee7b7; margin-top: 5px; line-height: 1.45;">{{ isZh ? '技巧：' : 'Tip: ' }}{{ isZh ? ch.tipZh : (WORK_BOOK_CHANNEL_EN[idx]?.tip ?? ch.tipZh) }}</div>
+            <div style="font-size: 11px; color: var(--wb-emerald-soft); margin-top: 5px; line-height: 1.45;">{{ isZh ? '技巧：' : 'Tip: ' }}{{ isZh ? ch.tipZh : (WORK_BOOK_CHANNEL_EN[idx]?.tip ?? ch.tipZh) }}</div>
           </div>
         </div>
       </section>
@@ -1490,7 +1490,7 @@ const learnersOfSelectedSkill = computed(() => {
               style="font-size: 11.5px; margin-top: 4px; display: flex; flex-wrap: wrap; gap: 8px;"
             >
               <span v-if="selectedSpeciesExtra.rideSprintSpeed">
-                {{ isZh ? '骑乘冲刺' : 'Sprint' }} <b style="color: #5eead4;">{{ selectedSpeciesExtra.rideSprintSpeed }}</b>
+                {{ isZh ? '骑乘冲刺' : 'Sprint' }} <b style="color: var(--wb-accent-soft);">{{ selectedSpeciesExtra.rideSprintSpeed }}</b>
               </span>
               <span v-if="selectedSpeciesExtra.runSpeed">
                 {{ isZh ? '跑速' : 'Run' }} <b style="color: var(--wb-text-soft);">{{ selectedSpeciesExtra.runSpeed }}</b>
@@ -1515,11 +1515,11 @@ const learnersOfSelectedSkill = computed(() => {
               <span
                 v-for="(lv, wk) in selectedSpecies.workSuitability"
                 :key="wk"
-                style="display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; color: #e2edea; background: rgba(148,179,174,0.12); padding: 2px 8px; border-radius: 6px; border: 1px solid rgba(148,179,174,0.16);"
+                style="display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; color: var(--wb-text); background: var(--wb-surface-2); padding: 2px 8px; border-radius: var(--wb-r-sm); border: 1px solid var(--wb-border);"
               >
                 <img :src="getWorkIcon(String(wk))" alt="" style="width: 13px; height: 13px;" />
                 <span>{{ getWorkLabel(String(wk) as WorkSuitabilityType, lang) }}</span>
-                <b class="tabular-nums" style="color: #5eead4;">Lv.{{ lv }}</b>
+                <b class="tabular-nums" style="color: var(--wb-accent-soft);">Lv.{{ lv }}</b>
               </span>
             </div>
           </div>
@@ -1560,7 +1560,7 @@ const learnersOfSelectedSkill = computed(() => {
             >
               {{ isZh ? selectedSpeciesCatchInfo.badgeZh : selectedSpeciesCatchInfo.badgeEn }}
             </span>
-            <span class="tabular-nums" style="font-size: 12.5px; color: #e2e8f0;">
+            <span class="tabular-nums" style="font-size: 12.5px; color: var(--wb-text);">
               {{ isZh ? selectedSpeciesCatchInfo.rangeTextZh : selectedSpeciesCatchInfo.rangeTextEn }}
             </span>
           </div>
@@ -1577,8 +1577,8 @@ const learnersOfSelectedSkill = computed(() => {
               class="wb-lv-pill tabular-nums"
               :style="
                 selectedSpeciesSaddleStatus.unlocked
-                  ? { color: '#6ee7b7', background: 'rgba(16,185,129,0.12)', borderColor: 'rgba(52,211,153,0.32)' }
-                  : { color: '#fcd34d', background: 'rgba(245,185,66,0.12)', borderColor: 'rgba(245,185,66,0.34)' }
+                  ? { color: 'var(--wb-emerald-soft)', background: 'var(--wb-emerald-bg)', borderColor: 'var(--wb-emerald-border)' }
+                  : { color: 'var(--wb-gold-soft)', background: 'var(--wb-gold-bg)', borderColor: 'var(--wb-gold-border)' }
               "
             >
               {{ isZh ? `鞍具/装备 · ${selectedSpeciesSaddleStatus.labelZh}` : `Gear · ${selectedSpeciesSaddleStatus.labelEn}` }}
@@ -1610,7 +1610,7 @@ const learnersOfSelectedSkill = computed(() => {
           style="padding: 10px 12px; border-radius: 10px; background: var(--wb-surface-2); border: 1px solid var(--wb-border); display: flex; flex-direction: column; gap: 8px;"
         >
           <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
-            <strong style="font-size: 12.5px; color: #eef2f4;">
+            <strong style="font-size: 12.5px; color: var(--wb-text);">
               {{ isZh ? '击杀 / 解体掉落与牧场产出' : 'Drops, Butcher Yields & Ranch' }}
             </strong>
             <span class="wb-muted" style="font-size: 11px;">
@@ -1633,7 +1633,7 @@ const learnersOfSelectedSkill = computed(() => {
                 style="width: 16px; height: 16px; object-fit: contain; flex-shrink: 0;"
               />
               <span>{{ extraItemMap.get(d.itemId) ? (isZh ? extraItemMap.get(d.itemId)!.nameZh : extraItemMap.get(d.itemId)!.nameEn) : d.itemId }}</span>
-              <b class="tabular-nums" :style="{ color: d.rate >= 100 ? '#34d399' : '#fcd34d' }">
+              <b class="tabular-nums" :style="{ color: d.rate >= 100 ? 'var(--wb-emerald)' : 'var(--wb-gold-soft)' }">
                 {{ formatDropQty(d.minQty, d.maxQty) }} · {{ d.rate }}%
               </b>
             </button>
@@ -1691,7 +1691,7 @@ const learnersOfSelectedSkill = computed(() => {
                 />
                 <span class="wb-muted" style="font-size: 10.5px;">[{{ formatDropCond(d.condition) }}]</span>
                 <span>{{ extraItemMap.get(d.itemId) ? (isZh ? extraItemMap.get(d.itemId)!.nameZh : extraItemMap.get(d.itemId)!.nameEn) : d.itemId }}</span>
-                <b class="tabular-nums" style="color: #fcd34d;">{{ formatDropQty(d.minQty, d.maxQty) }} · {{ d.rate }}%</b>
+                <b class="tabular-nums" style="color: var(--wb-gold-soft);">{{ formatDropQty(d.minQty, d.maxQty) }} · {{ d.rate }}%</b>
               </button>
             </div>
           </div>
@@ -1708,7 +1708,7 @@ const learnersOfSelectedSkill = computed(() => {
               {{ isZh ? `常用配种双亲（共 ${selectedSpeciesBreedingPreview.total} 组）` : `Top Breeding Pairs (${selectedSpeciesBreedingPreview.total} total)` }}
             </strong>
             <n-button size="tiny" quaternary type="info" @click="showPalDetailModal = false; emit('lookup-species', selectedSpecies.id)">
-              {{ isZh ? '查看全部配方 ↗' : 'View All ↗' }}
+              {{ isZh ? '查看全部配方' : 'View All' }}
             </n-button>
           </div>
           <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(265px, 1fr)); gap: 6px;">
@@ -1734,7 +1734,7 @@ const learnersOfSelectedSkill = computed(() => {
 
         <div style="padding: 10px 12px; border-radius: 10px; background: var(--wb-surface-2); border: 1px solid var(--wb-border);">
           <div style="display: flex; align-items: center; gap: 6px; font-weight: 600; font-size: 13px;">
-            <Sparkles :size="14" style="color: #f5b942;" />
+            <Sparkles :size="14" style="color: var(--wb-gold);" />
             {{ isZh ? '伙伴技能：' : 'Partner Skill: ' }}{{ (isZh ? selectedSpecies.partnerSkillNameZh : (selectedSpecies.partnerSkillNameEn || selectedSpecies.partnerSkillNameZh)) || '--' }}
           </div>
           <div class="wb-muted" style="font-size: 12px; margin-top: 4px; line-height: 1.5;">
@@ -1744,7 +1744,7 @@ const learnersOfSelectedSkill = computed(() => {
 
         <div v-if="(selectedSpecies.learnset?.length ?? 0) > 0">
           <div style="font-size: 12.5px; font-weight: 600; margin-bottom: 6px; display: flex; align-items: center; gap: 6px;">
-            <Swords :size="14" style="color: #fb7185;" />
+            <Swords :size="14" style="color: var(--wb-danger);" />
             {{ isZh ? '升级可学主动技能' : 'Level-Up Active Skills' }}
           </div>
           <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(195px, 1fr)); gap: 6px;">
@@ -1791,7 +1791,7 @@ const learnersOfSelectedSkill = computed(() => {
             >
               <span>
                 Lv.{{ pal.level }} · {{ formatPalContainerLabel(pal.location, lang) }} · IV {{ pal.ivs.hp }}/{{ Math.max(pal.ivs.shot, pal.ivs.melee) }}/{{ pal.ivs.defense }}
-                <span v-if="pal.awakeningTier > 0" style="color: #fcd34d;"> · {{ isZh ? `觉醒+${pal.awakeningTier}` : `Awk+${pal.awakeningTier}` }}</span>
+                <span v-if="pal.awakeningTier > 0" style="color: var(--wb-gold-soft);"> · {{ isZh ? `觉醒+${pal.awakeningTier}` : `Awk+${pal.awakeningTier}` }}</span>
               </span>
               <n-button size="tiny" secondary type="info" @click="showPalDetailModal = false; emit('locate-pal', pal)">
                 <template #icon><LocateFixed :size="12" /></template>
@@ -1824,7 +1824,7 @@ const learnersOfSelectedSkill = computed(() => {
       <div v-if="selectedActiveSkill" class="wb-modal-scroll-body" style="display: flex; flex-direction: column; gap: 12px;">
         <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
           <div class="wb-muted" style="font-size: 12.5px; line-height: 1.5;">
-            {{ isZh ? '威力' : 'PWR' }} <b style="color: #f8fafc;">{{ selectedActiveSkill.power }}</b> · {{ isZh ? '冷却' : 'CD' }} <b style="color: #f8fafc;">{{ selectedActiveSkill.cooldown }}s</b> ·
+            {{ isZh ? '威力' : 'PWR' }} <b style="color: var(--wb-text-strong);">{{ selectedActiveSkill.power }}</b> · {{ isZh ? '冷却' : 'CD' }} <b style="color: var(--wb-text-strong);">{{ selectedActiveSkill.cooldown }}s</b> ·
             {{
               selectedActiveSkill.hasSkillFruit
                 ? (isZh ? '可通过技能果实直接学习' : 'Learnable via Skill Fruit')
@@ -1849,22 +1849,22 @@ const learnersOfSelectedSkill = computed(() => {
         <div class="wb-muted" style="font-size: 12.5px; line-height: 1.55;">{{ stripUeRichText(isZh ? selectedActiveSkill.descZh : (selectedActiveSkill.descEn || selectedActiveSkill.descZh)) }}</div>
         <div class="wb-acq-detail-box">
           <div style="display: flex; align-items: center; gap: 6px; margin-bottom: 4px;">
-            <strong style="font-size: 12px; color: #5eead4;">{{ isZh ? '获取方式' : 'How to get' }}</strong>
+            <strong style="font-size: 12px; color: var(--wb-accent-soft);">{{ isZh ? '获取方式' : 'How to get' }}</strong>
             <span class="wb-acq-pill" :class="`is-${activeSkillAcqLabel(selectedActiveSkill).kind}`">
               {{ activeSkillAcqLabel(selectedActiveSkill).label }}
             </span>
           </div>
-          <div style="font-size: 12px; color: #dbe7e4; line-height: 1.55;">
+          <div style="font-size: 12px; color: var(--wb-text); line-height: 1.55;">
             {{ activeSkillAcqLabel(selectedActiveSkill).method }}
           </div>
         </div>
         <div
           v-if="ACTIVE_SKILL_META_MAP.get(selectedActiveSkill.id)"
-          style="padding: 8px 11px; border-radius: 8px; font-size: 12px; line-height: 1.5;"
+          style="padding: 8px 11px; border-radius: var(--wb-r-md); font-size: 12px; line-height: 1.5;"
           :style="
             ACTIVE_SKILL_META_MAP.get(selectedActiveSkill.id)?.tier === 'trap'
-              ? 'background: rgba(248,113,113,0.1); border: 1px solid rgba(248,113,113,0.32); color: #fecaca;'
-              : 'background: rgba(52,211,153,0.1); border: 1px solid rgba(52,211,153,0.28); color: #a7f3d0;'
+              ? 'background: var(--wb-danger-bg); border: 1px solid var(--wb-danger-border); color: var(--wb-danger);'
+              : 'background: var(--wb-emerald-bg); border: 1px solid var(--wb-emerald-border); color: var(--wb-emerald-soft);'
           "
         >
           <strong>{{ isZh ? ACTIVE_SKILL_META_MAP.get(selectedActiveSkill.id)!.badgeZh : (SKILL_META_EN[selectedActiveSkill.id]?.badge ?? ACTIVE_SKILL_META_MAP.get(selectedActiveSkill.id)!.badgeZh) }}:</strong>

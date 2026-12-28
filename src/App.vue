@@ -15,7 +15,6 @@ import {
   NTooltip,
   zhCN,
   type DropdownOption,
-  type GlobalThemeOverrides,
 } from 'naive-ui';
 import {
   ArrowLeft,
@@ -38,6 +37,7 @@ import {
   Upload,
   Users,
 } from 'lucide-vue-next';
+import { WB_NAIVE_THEME_OVERRIDES } from '@/styles/theme-tokens';
 import { DEMO_GAME_DATA, DEMO_SAVE_SNAPSHOT } from '@/services/demo-data';
 import { collectSaveBundleFromDataTransfer } from '@/services/workbench-engine';
 import { scopeSaveForPlayer } from '@/services/save-scoping';
@@ -96,7 +96,7 @@ import {
   type NavTabId,
 } from '@/utils/navigation-history';
 
-const APP_VERSION = '1.1.3';
+const APP_VERSION = '1.1.4';
 const REMOTE_VERSION_ENDPOINTS: Array<{ label: string; url: string }> = [
   { label: '本地清单', url: './version.json' },
   { label: 'GitHub Pages', url: 'https://dev-null-sec.github.io/palpagos-atlas/version.json' },
@@ -113,62 +113,7 @@ function compareSemver(a: string, b: string): number {
   return 0;
 }
 
-const themeOverrides: GlobalThemeOverrides = {
-  common: {
-    primaryColor: '#2dd4bf',
-    primaryColorHover: '#5eead4',
-    primaryColorPressed: '#0d9488',
-    infoColor: '#2dd4bf',
-    infoColorHover: '#5eead4',
-    infoColorPressed: '#0d9488',
-    successColor: '#34d399',
-    warningColor: '#eab64d',
-    errorColor: '#f87171',
-    bodyColor: '#090c0e',
-    cardColor: '#11161a',
-    modalColor: '#11161a',
-    popoverColor: '#161d22',
-    inputColor: '#0c1013',
-    borderColor: 'rgba(255, 255, 255, 0.09)',
-    borderRadius: '8px',
-  },
-  Button: {
-    borderRadiusSmall: '7px',
-    borderRadiusMedium: '8px',
-    fontWeight: '500',
-  },
-  Tag: {
-    borderRadius: '5px',
-  },
-  Tabs: {
-    tabTextColorLine: '#8b9aa3',
-    tabTextColorHoverLine: '#eef2f4',
-    tabTextColorActiveLine: '#f8fafc',
-    tabFontWeightActive: '600',
-    barColor: '#2dd4bf',
-    tabBorderColor: 'rgba(255, 255, 255, 0.08)',
-    colorSegment: 'rgba(13, 18, 22, 0.96)',
-    tabColorSegment: 'rgba(255, 255, 255, 0.08)',
-    tabTextColorSegment: '#8b9aa3',
-    tabTextColorHoverSegment: '#eef2f4',
-    tabTextColorActiveSegment: '#f8fafc',
-    tabBorderRadius: '7px',
-  },
-  Radio: {
-    buttonColor: 'transparent',
-    buttonColorActive: 'rgba(255, 255, 255, 0.08)',
-    buttonTextColor: '#8b9aa3',
-    buttonTextColorHover: '#eef2f4',
-    buttonTextColorActive: '#f8fafc',
-    buttonBorderColor: 'rgba(255, 255, 255, 0.1)',
-    buttonBorderColorActive: 'rgba(255, 255, 255, 0.22)',
-    buttonBoxShadowFocus: '0 0 0 2px rgba(45, 212, 191, 0.18)',
-  },
-  Card: {
-    colorModal: '#11161a',
-    borderColor: 'rgba(255, 255, 255, 0.08)',
-  },
-};
+const themeOverrides = WB_NAIVE_THEME_OVERRIDES;
 
 const activeTab = ref<WorkbenchTab>('overview');
 const highlightedPalId = ref<string | undefined>(undefined);
@@ -1102,8 +1047,8 @@ async function onSaveRootApplied(payload: {
 const bridgeWorldOptions = computed(() =>
   bridgeWorlds.value.map((w) => ({
     label: isZh.value
-      ? `${w.worldName} (第${w.inGameDay}天 · Lv.${w.hostPlayerLevel})`
-      : `${w.worldName} (Day ${w.inGameDay} · Lv.${w.hostPlayerLevel})`,
+      ? `${w.worldName} · 第${w.inGameDay}天`
+      : `${w.worldName} · Day ${w.inGameDay}`,
     value: w.worldId,
   }))
 );
@@ -1568,7 +1513,7 @@ const scopedSave = computed(() =>
 
 const playerOptions = computed(() =>
   currentSave.value.players.map((p) => ({
-    label: `Lv.${p.level} · ${formatPlayerNickname(p.nickname, lang.value).replace(/（Lv\.\d+）/g, '').trim()}`,
+    label: formatPlayerNickname(p.nickname, lang.value).replace(/（Lv\.\d+）/g, '').trim(),
     value: p.playerUid,
   }))
 );
@@ -2382,7 +2327,7 @@ onBeforeUnmount(() => {
                 style="width: 100%; height: 100%; object-fit: cover; display: block;"
               />
             </div>
-            <strong style="font-size: 15px; letter-spacing: -0.01em; color: #f4f7f9;">
+            <strong style="font-size: 15px; letter-spacing: -0.01em; color: var(--wb-text-strong);">
               {{ isZh ? '帕洛斯图志' : 'Palpagos Atlas' }}
             </strong>
             <button
@@ -2415,7 +2360,12 @@ onBeforeUnmount(() => {
             />
 
             <n-dropdown trigger="click" placement="bottom-start" :options="importSaveOptions" @select="onImportSaveSelect">
-              <button type="button" class="wb-tool-btn is-primary" :disabled="parsingSave">
+              <button
+                type="button"
+                class="wb-tool-btn"
+                :class="{ 'is-primary': !(bridgeConnected && bridgeWorlds.length > 0) }"
+                :disabled="parsingSave"
+              >
                 <Upload :size="13" />
                 <span>{{ parsingSave ? (isZh ? '解析中…' : 'Parsing…') : (isZh ? '导入存档' : 'Import Save') }}</span>
                 <ChevronDown :size="12" style="opacity: 0.72;" />
@@ -2437,8 +2387,8 @@ onBeforeUnmount(() => {
                     </button>
                   </template>
                   <div style="font-size: 12px; line-height: 1.6; max-width: 300px;">
-                    <div>{{ isZh ? `本机只读服务已连接（v${bridgeVersion ?? '?'}）` : `Local read-only bridge connected (v${bridgeVersion ?? '?'})` }}</div>
-                    <div v-if="bridgeSaveRootInfo?.displayPath" style="color: #94a3b8; word-break: break-all;">
+                    <div>{{ isZh ? `本机只读服务已连接（v${bridgeVersion ?? '?'}）· 存档 ${loadedPartsCount}/4` : `Local read-only bridge connected (v${bridgeVersion ?? '?'}) · Files ${loadedPartsCount}/4` }}</div>
+                    <div v-if="bridgeSaveRootInfo?.displayPath" style="color: var(--wb-muted); word-break: break-all;">
                       {{ isZh ? `监听目录：${bridgeSaveRootInfo.displayPath}` : `Watched: ${bridgeSaveRootInfo.displayPath}` }}
                     </div>
                     <div v-if="bridgeLastSyncLabel">{{ isZh ? `最近同步：${bridgeLastSyncLabel}` : `Last sync: ${bridgeLastSyncLabel}` }}</div>
@@ -2540,10 +2490,10 @@ onBeforeUnmount(() => {
               </template>
               <div class="wb-level-popover">
                 <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
-                  <strong style="font-size: 12.5px; color: #f8fafc;">
+                  <strong style="font-size: 12.5px; color: var(--wb-text-strong);">
                     {{ isZh ? '参考等级视角（只读试算）' : 'Reference Level Preview' }}
                   </strong>
-                  <span class="tabular-nums" style="font-size: 13px; font-weight: 700; color: #5eead4;">
+                  <span class="tabular-nums" style="font-size: 13px; font-weight: 700; color: var(--wb-accent-soft);">
                     Lv.{{ effectivePlayer.level }}
                   </span>
                 </div>
@@ -2614,7 +2564,7 @@ onBeforeUnmount(() => {
           </div>
 
           <div class="wb-topbar-actions">
-            <n-tooltip trigger="hover" placement="bottom-end">
+            <n-tooltip v-if="!bridgeConnected || !currentSave.worldMeta.loadedParts.hasPlayerSav" trigger="hover" placement="bottom-end">
               <template #trigger>
                 <span
                   class="wb-topbar-parts wb-desktop-only tabular-nums"
@@ -2656,10 +2606,10 @@ onBeforeUnmount(() => {
               </template>
               <div class="wb-level-popover">
                 <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
-                  <strong style="font-size: 12.5px; color: #f8fafc;">
+                  <strong style="font-size: 12.5px; color: var(--wb-text-strong);">
                     {{ isZh ? '参考等级试算' : 'Reference Level' }}
                   </strong>
-                  <span class="tabular-nums" style="font-size: 13px; font-weight: 700; color: #5eead4;">
+                  <span class="tabular-nums" style="font-size: 13px; font-weight: 700; color: var(--wb-accent-soft);">
                     Lv.{{ effectivePlayer.level }}
                   </span>
                 </div>
@@ -2847,15 +2797,12 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
-          <!-- 左侧极简静默数据锚点（所有操作已归位顶栏指挥条） -->
+          <!-- 左侧静默数据锚点（移除装饰态绿点，仅保留版本与库规模事实） -->
           <div class="wb-rail-footer">
-            <div style="display: flex; justify-content: space-between; align-items: center;">
-              <span style="font-size: 12px; font-weight: 600; color: #dbe7e4;">
-                {{ dataSourceLoaded ? (isZh ? '1.1 实机数据库' : '1.1 Live Database') : (isZh ? '离线示范库' : 'Offline Sample') }}
-              </span>
-              <span style="font-size: 10.5px; color: var(--wb-emerald);">● {{ isZh ? '就绪' : 'Ready' }}</span>
+            <div style="font-size: 11.5px; font-weight: 600; color: var(--wb-text-soft);">
+              {{ dataSourceLoaded ? (isZh ? 'Palworld 1.1 数据集' : 'Palworld 1.1 Dataset') : (isZh ? '离线示范库' : 'Offline Sample') }}
             </div>
-            <div class="wb-muted tabular-nums" style="font-size: 11px; margin-top: 4px; line-height: 1.45;">
+            <div class="wb-muted tabular-nums" style="font-size: 11px; margin-top: 3px; line-height: 1.45;">
               {{ isZh ? `${gameData.species.length} 种帕鲁 · ${gameData.schematics.length} 张图纸` : `${gameData.species.length} Pals · ${gameData.schematics.length} Schematics` }}
             </div>
           </div>
@@ -2867,7 +2814,7 @@ onBeforeUnmount(() => {
           <div v-if="showSaveRootNoticeBar" class="wb-notice-bar">
             <div class="wb-notice-main">
               <span
-                style="padding: 1px 7px; border-radius: 5px; font-size: 11px; font-weight: 600; background: rgba(234,182,77,0.18); color: #f3c86b; flex-shrink: 0;"
+                style="padding: 1px 7px; border-radius: var(--wb-r-sm); font-size: 11px; font-weight: 600; background: var(--wb-gold-bg); color: var(--wb-gold-soft); flex-shrink: 0;"
               >
                 {{ isZh ? '未挂载存档' : 'No Save' }}
               </span>
@@ -2883,7 +2830,7 @@ onBeforeUnmount(() => {
               <button
                 type="button"
                 class="wb-notice-btn"
-                style="border-color: rgba(45, 212, 191, 0.52); color: #5eead4;"
+                style="border-color: var(--wb-accent-border); color: var(--wb-accent-soft);"
                 @click="openSaveRootModal"
               >
                 {{ isZh ? '设置存档目录' : 'Set Save Folder' }}
@@ -2899,7 +2846,7 @@ onBeforeUnmount(() => {
             <div class="wb-notice-main">
               <span
                 class="tabular-nums"
-                style="padding: 1px 7px; border-radius: 5px; font-size: 11px; font-weight: 600; background: rgba(234,182,77,0.16); color: #f3c86b; flex-shrink: 0;"
+                style="padding: 1px 7px; border-radius: var(--wb-r-sm); font-size: 11px; font-weight: 600; background: var(--wb-gold-bg); color: var(--wb-gold-soft); flex-shrink: 0;"
               >
                 {{ noticeBarBadge }}
               </span>
@@ -2910,7 +2857,7 @@ onBeforeUnmount(() => {
                 v-if="bridgeConnected && bridgeSupportsSelfUpdate && (hasAppUpdate || hasCliUpdate)"
                 type="button"
                 class="wb-notice-btn"
-                style="border-color: rgba(45, 212, 191, 0.52); color: #5eead4;"
+                style="border-color: var(--wb-accent-border); color: var(--wb-accent-soft);"
                 :disabled="updateApplying"
                 @click="startBridgeOnlineUpdate(false)"
               >

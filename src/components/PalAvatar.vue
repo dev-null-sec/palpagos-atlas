@@ -58,7 +58,7 @@ const fallbackTitle = computed(() => {
       :alt="lang === 'zh' ? species.nameZh : species.nameEn"
       decoding="sync"
       @error="imgFailed = true"
-      style="width: 100%; height: 100%; object-fit: cover; border-radius: 50%; border: 1.5px solid rgba(148,179,174,0.35); background: #0f171a;"
+      style="width: 100%; height: 100%; object-fit: cover; border-radius: 50%; border: 1.5px solid var(--wb-border-strong); background: var(--wb-surface-2);"
     />
     <div
       v-else
@@ -68,15 +68,15 @@ const fallbackTitle = computed(() => {
         isModSpecies
           ? {
               fontSize: `${Math.max(10, Math.round(size * 0.28))}px`,
-              border: '1.5px solid rgba(167,139,250,0.55)',
-              background: 'linear-gradient(135deg, rgba(139,92,246,0.22), rgba(15,23,26,0.95))',
-              color: '#ddd6fe',
+              border: '1.5px solid var(--wb-violet-border)',
+              background: 'var(--wb-violet-bg)',
+              color: 'var(--wb-violet-soft)',
             }
           : {
               fontSize: `${Math.max(11, Math.round(size * 0.34))}px`,
-              border: '1.5px solid rgba(148,179,174,0.35)',
-              background: '#162326',
-              color: '#cbd5e1',
+              border: '1.5px solid var(--wb-border-strong)',
+              background: 'var(--wb-surface-2)',
+              color: 'var(--wb-text-soft)',
             }
       "
     >
@@ -85,7 +85,7 @@ const fallbackTitle = computed(() => {
 
     <span
       v-if="isModSpecies"
-      style="position: absolute; right: -4px; bottom: -3px; padding: 0 3px; border-radius: 4px; font-size: 8.5px; font-weight: 700; line-height: 13px; letter-spacing: 0.03em; background: #1e1633; color: #ddd6fe; border: 1px solid rgba(167,139,250,0.6);"
+      style="position: absolute; right: -4px; bottom: -3px; padding: 0 3px; border-radius: 4px; font-size: 8.5px; font-weight: 700; line-height: 13px; letter-spacing: 0.03em; background: var(--wb-surface-3); color: var(--wb-violet-soft); border: 1px solid var(--wb-violet-border);"
     >
       MOD
     </span>

@@ -85,18 +85,18 @@ const item = computed<ItemCodexEntry | null>(() => {
 });
 
 const RARITY_META: Record<number, { zh: string; en: string; color: string; bg: string; border: string }> = {
-  0: { zh: '普通', en: 'Common', color: '#cbd5e1', bg: 'rgba(148,163,184,0.12)', border: 'rgba(148,163,184,0.25)' },
-  1: { zh: '罕见', en: 'Uncommon', color: '#6ee7b7', bg: 'rgba(52,211,153,0.12)', border: 'rgba(52,211,153,0.32)' },
-  2: { zh: '稀有', en: 'Rare', color: '#7dd3fc', bg: 'rgba(56,189,248,0.12)', border: 'rgba(56,189,248,0.34)' },
-  3: { zh: '史诗', en: 'Epic', color: '#d8b4fe', bg: 'rgba(192,132,252,0.14)', border: 'rgba(192,132,252,0.36)' },
-  4: { zh: '传奇', en: 'Legendary', color: '#fde047', bg: 'rgba(234,179,8,0.16)', border: 'rgba(234,179,8,0.44)' },
+  0: { zh: '普通', en: 'Common', color: 'var(--wb-text-soft)', bg: 'var(--wb-surface-2)', border: 'var(--wb-border)' },
+  1: { zh: '罕见', en: 'Uncommon', color: 'var(--wb-emerald-soft)', bg: 'var(--wb-emerald-bg)', border: 'var(--wb-emerald-border)' },
+  2: { zh: '稀有', en: 'Rare', color: 'var(--wb-sky-soft)', bg: 'var(--wb-sky-bg)', border: 'var(--wb-sky-border)' },
+  3: { zh: '史诗', en: 'Epic', color: 'var(--wb-violet-soft)', bg: 'var(--wb-violet-bg)', border: 'var(--wb-violet-border)' },
+  4: { zh: '传奇', en: 'Legendary', color: 'var(--wb-gold-soft)', bg: 'var(--wb-gold-bg)', border: 'var(--wb-gold-border)' },
 };
 
 const MERCHANT_META: Record<MerchantSourceType, { zh: string; en: string; color: string }> = {
-  wandering: { zh: '流浪商人', en: 'Wandering Merchant', color: '#5eead4' },
-  caravan: { zh: '商队 / 渔村商人', en: 'Caravan Merchant', color: '#7dd3fc' },
-  bounty: { zh: '悬赏官（悬赏令牌）', en: 'Vigilante Bounty Officer', color: '#fcd34d' },
-  medal: { zh: '奖牌商人（汪汪币）', en: 'Medal Merchant (Dog Coin)', color: '#c084fc' },
+  wandering: { zh: '流浪商人', en: 'Wandering Merchant', color: 'var(--wb-accent-soft)' },
+  caravan: { zh: '商队 / 渔村商人', en: 'Caravan Merchant', color: 'var(--wb-sky-soft)' },
+  bounty: { zh: '悬赏官（悬赏令牌）', en: 'Vigilante Bounty Officer', color: 'var(--wb-gold-soft)' },
+  medal: { zh: '奖牌商人（汪汪币）', en: 'Medal Merchant (Dog Coin)', color: 'var(--wb-violet-soft)' },
 };
 
 interface PalDropSource {
@@ -221,7 +221,7 @@ function conditionLabel(cond?: string): string {
     preset="card"
     transform-origin="center"
     :bordered="false"
-    style="width: min(720px, 95vw); background: #0d1518; border: 1px solid rgba(148,179,174,0.25);"
+    style="width: min(720px, 95vw); background: var(--wb-surface); border: 1px solid var(--wb-border-strong);"
     @update:show="(v) => { if (!v) emit('close'); }"
   >
     <template #header>
@@ -244,7 +244,7 @@ function conditionLabel(cond?: string): string {
         </div>
         <div style="min-width: 0;">
           <div style="display: flex; align-items: center; gap: 7px; flex-wrap: wrap;">
-            <strong style="font-size: 16px; color: #f8fafc;">{{ isZh ? item.nameZh : item.nameEn }}</strong>
+            <strong style="font-size: 16px; color: var(--wb-text-strong);">{{ isZh ? item.nameZh : item.nameEn }}</strong>
             <span
               class="wb-rarity-pill"
               :style="{ color: rarityInfo(item.rarity).color, background: rarityInfo(item.rarity).bg, borderColor: rarityInfo(item.rarity).border }"
@@ -277,7 +277,7 @@ function conditionLabel(cond?: string): string {
           <template #icon><ArrowLeft :size="12" /></template>
           {{ backLabel || (isZh ? '返回上一项' : 'Back') }}
         </n-button>
-        <strong style="font-size: 15px; color: #f8fafc;">{{ isZh ? '物品快速预览' : 'Item Quick Preview' }}</strong>
+        <strong style="font-size: 15px; color: var(--wb-text-strong);">{{ isZh ? '物品快速预览' : 'Item Quick Preview' }}</strong>
       </div>
     </template>
 
@@ -307,7 +307,7 @@ function conditionLabel(cond?: string): string {
         class="wb-item-section-box is-food"
       >
         <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
-          <strong style="font-size: 12.5px; color: #6ee7b7; display: inline-flex; align-items: center; gap: 5px;">
+          <strong style="font-size: 12.5px; color: var(--wb-emerald-soft); display: inline-flex; align-items: center; gap: 5px;">
             <Utensils :size="13" />
             {{ isZh ? '饱食、SAN 与料理增益' : 'Nutrition, SAN & Buffs' }}
           </strong>
@@ -316,9 +316,9 @@ function conditionLabel(cond?: string): string {
           </span>
         </div>
         <div class="wb-muted tabular-nums" style="display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; margin-top: 6px;">
-          <span v-if="item.nutrition">{{ isZh ? '饱食度' : 'Nutrition' }} <b style="color: #f8fafc;">+{{ item.nutrition }}</b></span>
-          <span v-if="item.sanity">SAN <b style="color: #5eead4;">+{{ item.sanity }}</b></span>
-          <span v-if="item.healHp">{{ isZh ? '回复生命' : 'Heal HP' }} <b style="color: #6ee7b7;">+{{ item.healHp }}</b></span>
+          <span v-if="item.nutrition">{{ isZh ? '饱食度' : 'Nutrition' }} <b style="color: var(--wb-text-strong);">+{{ item.nutrition }}</b></span>
+          <span v-if="item.sanity">SAN <b style="color: var(--wb-accent-soft);">+{{ item.sanity }}</b></span>
+          <span v-if="item.healHp">{{ isZh ? '回复生命' : 'Heal HP' }} <b style="color: var(--wb-emerald-soft);">+{{ item.healHp }}</b></span>
         </div>
         <div v-if="item.buffEffects?.length" style="display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px;">
           <span v-for="(ef, i) in item.buffEffects" :key="i" class="wb-buff-chip">
@@ -330,8 +330,8 @@ function conditionLabel(cond?: string): string {
 
       <!-- 商人直买 -->
       <div v-if="item.merchants?.length" class="wb-item-section-box">
-        <div style="font-size: 12.5px; font-weight: 600; color: #eef2f4; display: flex; align-items: center; gap: 6px; margin-bottom: 6px;">
-          <Store :size="13" style="color: #fcd34d;" />
+        <div style="font-size: 12.5px; font-weight: 600; color: var(--wb-text); display: flex; align-items: center; gap: 6px; margin-bottom: 6px;">
+          <Store :size="13" style="color: var(--wb-gold-soft);" />
           {{ isZh ? '商人直买渠道' : 'Available from Merchants' }}
         </div>
         <div style="display: flex; gap: 6px; flex-wrap: wrap;">
@@ -339,7 +339,7 @@ function conditionLabel(cond?: string): string {
             v-for="m in item.merchants"
             :key="m"
             class="wb-pill-stat"
-            :style="{ color: MERCHANT_META[m]?.color ?? '#e2e8f0' }"
+            :style="{ color: MERCHANT_META[m]?.color ?? 'var(--wb-text)' }"
           >
             <Coins :size="11" />
             {{ isZh ? MERCHANT_META[m]?.zh : MERCHANT_META[m]?.en }}
@@ -349,15 +349,15 @@ function conditionLabel(cond?: string): string {
 
       <!-- 合成配方 -->
       <div v-if="item.recipes?.length" class="wb-item-section-box">
-        <div style="font-size: 12.5px; font-weight: 600; color: #eef2f4; display: flex; align-items: center; gap: 6px; margin-bottom: 8px;">
-          <Hammer :size="13" style="color: #5eead4;" />
+        <div style="font-size: 12.5px; font-weight: 600; color: var(--wb-text); display: flex; align-items: center; gap: 6px; margin-bottom: 8px;">
+          <Hammer :size="13" style="color: var(--wb-accent-soft);" />
           {{ isZh ? '合成配方（点原料原地继续查）' : 'Crafting Recipes (Click ingredient to drill down)' }}
         </div>
         <div style="display: flex; flex-direction: column; gap: 8px;">
           <div v-for="(rec, rIdx) in item.recipes" :key="rIdx" class="wb-recipe-block">
             <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 11.5px;">
-              <span class="wb-muted">{{ isZh ? '设施：' : 'Station: ' }}<b style="color: #cbd5e1;">{{ isZh ? rec.stationZh : rec.stationEn }}</b></span>
-              <span class="tabular-nums" style="color: #5eead4; font-weight: 600;">{{ isZh ? `产出 ×${rec.count}` : `Yield ×${rec.count}` }}</span>
+              <span class="wb-muted">{{ isZh ? '设施：' : 'Station: ' }}<b style="color: var(--wb-text-soft);">{{ isZh ? rec.stationZh : rec.stationEn }}</b></span>
+              <span class="tabular-nums" style="color: var(--wb-accent-soft); font-weight: 600;">{{ isZh ? `产出 ×${rec.count}` : `Yield ×${rec.count}` }}</span>
             </div>
             <div style="display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px;">
               <template v-for="mat in rec.materials" :key="mat.itemId">
@@ -374,7 +374,7 @@ function conditionLabel(cond?: string): string {
                     style="width: 16px; height: 16px; object-fit: contain; flex-shrink: 0;"
                   />
                   <span>{{ materialDisplayName(mat.itemId) }}</span>
-                  <b class="tabular-nums" style="color: #5eead4;">×{{ mat.count }}</b>
+                  <b class="tabular-nums" style="color: var(--wb-accent-soft);">×{{ mat.count }}</b>
                   <span v-if="itemStock(mat.itemId) > 0" class="wb-inline-stock tabular-nums">
                     {{ isZh ? `库 ${formatCompactStock(itemStock(mat.itemId), 'zh')}` : `×${formatCompactStock(itemStock(mat.itemId), 'en')}` }}
                   </span>
@@ -385,7 +385,7 @@ function conditionLabel(cond?: string): string {
                   style="cursor: default; opacity: 0.78;"
                 >
                   <span>{{ materialDisplayName(mat.itemId) }}</span>
-                  <b class="tabular-nums" style="color: #5eead4;">×{{ mat.count }}</b>
+                  <b class="tabular-nums" style="color: var(--wb-accent-soft);">×{{ mat.count }}</b>
                   <span v-if="itemStock(mat.itemId) > 0" class="wb-inline-stock tabular-nums">
                     {{ isZh ? `库 ${formatCompactStock(itemStock(mat.itemId), 'zh')}` : `×${formatCompactStock(itemStock(mat.itemId), 'en')}` }}
                   </span>
@@ -398,8 +398,8 @@ function conditionLabel(cond?: string): string {
 
       <!-- 牧场产出帕鲁 -->
       <div v-if="itemReverse.ranchPals.length > 0" class="wb-item-section-box">
-        <div style="font-size: 12.5px; font-weight: 600; color: #eef2f4; display: flex; align-items: center; gap: 6px; margin-bottom: 8px;">
-          <Sparkles :size="13" style="color: #34d399;" />
+        <div style="font-size: 12.5px; font-weight: 600; color: var(--wb-text); display: flex; align-items: center; gap: 6px; margin-bottom: 8px;">
+          <Sparkles :size="13" style="color: var(--wb-emerald);" />
           {{ isZh ? `家畜牧场产出帕鲁 (${itemReverse.ranchPals.length} 种)` : `Ranch Producing Pals (${itemReverse.ranchPals.length})` }}
         </div>
         <div style="display: flex; flex-wrap: wrap; gap: 6px;">
@@ -419,7 +419,7 @@ function conditionLabel(cond?: string): string {
 
       <!-- 击杀 / 解体掉落帕鲁 -->
       <div v-if="itemReverse.normalDrops.length > 0" class="wb-item-section-box">
-        <div style="font-size: 12.5px; font-weight: 600; color: #eef2f4; margin-bottom: 8px;">
+        <div style="font-size: 12.5px; font-weight: 600; color: var(--wb-text); margin-bottom: 8px;">
           {{ isZh ? `击杀 / 捕获 / 解体掉落帕鲁（共 ${itemReverse.normalDrops.length} 种 · 按产量排序）` : `Drop / Butcher Pals (${itemReverse.normalDrops.length})` }}
         </div>
         <div style="display: flex; flex-direction: column; gap: 5px; max-height: 220px; overflow-y: auto;">
@@ -431,11 +431,11 @@ function conditionLabel(cond?: string): string {
             <button type="button" class="wb-drop-pal-main" @click="emit('open-pal', row.sp.id)">
               <PalAvatar :species="row.sp" :species-id="row.sp.id" :size="24" :lang="lang" />
               <PalElementIcons :elements="row.sp.elements" :size="11" :gap="1" :lang="lang" />
-              <strong style="font-size: 12.5px; color: #f8fafc;">{{ isZh ? row.sp.nameZh : row.sp.nameEn }}</strong>
+              <strong style="font-size: 12.5px; color: var(--wb-text-strong);">{{ isZh ? row.sp.nameZh : row.sp.nameEn }}</strong>
               <span class="wb-muted tabular-nums" style="font-size: 11px;">#{{ row.sp.zukanIndex }}</span>
             </button>
             <div style="display: flex; align-items: center; gap: 8px; flex-shrink: 0;">
-              <span class="tabular-nums" style="font-size: 12px; color: #34d399; font-weight: 600;">
+              <span class="tabular-nums" style="font-size: 12px; color: var(--wb-emerald); font-weight: 600;">
                 {{ formatQty(row.minQty, row.maxQty) }} · {{ row.rate }}%
               </span>
               <n-button size="tiny" quaternary type="info" @click="emit('breed-target', row.sp.id)">
@@ -450,7 +450,7 @@ function conditionLabel(cond?: string): string {
       <!-- 特殊掉落 -->
       <div v-if="itemReverse.specialDrops.length > 0" class="wb-item-section-box">
         <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
-          <strong style="font-size: 12px; color: #cbd5e1;">
+          <strong style="font-size: 12px; color: var(--wb-text-soft);">
             {{ isZh ? `头目 / 觉醒 / 世界树 Lv.70+ 特殊掉落 (${itemReverse.specialDrops.length} 条)` : `Alpha / Awakening / Tree 70+ Drops (${itemReverse.specialDrops.length})` }}
           </strong>
           <n-button size="tiny" quaternary type="info" @click="showSpecialSources = !showSpecialSources">
@@ -465,10 +465,10 @@ function conditionLabel(cond?: string): string {
           >
             <button type="button" class="wb-drop-pal-main" @click="emit('open-pal', row.sp.id)">
               <PalAvatar :species="row.sp" :species-id="row.sp.id" :size="22" :lang="lang" />
-              <strong style="font-size: 12px; color: #f8fafc;">{{ isZh ? row.sp.nameZh : row.sp.nameEn }}</strong>
+              <strong style="font-size: 12px; color: var(--wb-text-strong);">{{ isZh ? row.sp.nameZh : row.sp.nameEn }}</strong>
               <n-tag size="tiny" :bordered="false" type="warning">{{ conditionLabel(row.condition) }}</n-tag>
             </button>
-            <span class="tabular-nums" style="font-size: 11.5px; color: #fcd34d; flex-shrink: 0;">
+            <span class="tabular-nums" style="font-size: 11.5px; color: var(--wb-gold-soft); flex-shrink: 0;">
               {{ formatQty(row.minQty, row.maxQty) }} · {{ row.rate }}%
             </span>
           </div>
@@ -477,7 +477,7 @@ function conditionLabel(cond?: string): string {
 
       <!-- 反向用途 -->
       <div v-if="itemReverse.usedIn.length > 0" class="wb-item-section-box">
-        <div style="font-size: 12px; font-weight: 600; color: #cbd5e1; margin-bottom: 6px;">
+        <div style="font-size: 12px; font-weight: 600; color: var(--wb-text-soft); margin-bottom: 6px;">
           {{ isZh ? `可作为原料用于合成（共 ${itemReverse.usedIn.length} 项）` : `Used to Craft (${itemReverse.usedIn.length} recipes)` }}
         </div>
         <div style="display: flex; flex-wrap: wrap; gap: 6px;">

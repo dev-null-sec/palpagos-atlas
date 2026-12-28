@@ -1067,6 +1067,55 @@ export function localizeEndgameVerdictEn(
 }
 
 export function getEnglishVersionManifest(appVersion: string, base: VersionManifest): VersionManifest {
+  if (base.version === '1.1.4') {
+    return {
+      ...base,
+      title: 'Design System Overhaul: Single-Source Tokens, Cleaner Hierarchy & 8-View Visual Polish',
+      highlights: [
+        'Single-Source Design Tokens & Motion Discipline: Consolidated all surfaces, borders, two-voice typography, radii, and single-curve motion into src/styles/tokens.css + theme-tokens.ts, eliminating 509 hardcoded hex colors, 16 transition: all rules, and neon glows, adding full prefers-reduced-motion support, and enforcing zero violations in automated tests.',
+        'Decluttered Shell & 8-View Visual Hierarchy: Removed the redundant Overview hero banner (folding world metadata into the page header, fixing Guild Bases active/cap display and 390px word wrapping), fixed the inverted red progress bar on Base Ops "Work & Alerts", upgraded Palbox location filters to a segmented control with quiet card actions and borderless work strips, compacted Breeding presets into a single scrollable row, collapsed 5-pill Team headlines, and fixed multi-line marker wrapping in the Map checklist.',
+        '100% Player Utility Retained: Preserved every one-click Element/Work/Nocturnal/WorkSpeed filter, work-aware auto-sort, 8K 1600% habitat map, and live local bridge workflow with calmer spacing and zero-restart incremental hot-update support.',
+      ],
+      history: [
+        {
+          version: '1.1.4',
+          date: base.releasedAt || '2026-12-28',
+          title: 'Design System Overhaul: Single-Source Tokens, Cleaner Hierarchy & 8-View Visual Polish',
+          summary: 'Centralized semantic design tokens and single-curve motion (509 → 0 UI lint violations + prefers-reduced-motion test gate); decluttered the top bar and sidebar, removed the redundant Overview hero banner, fixed the inverted Base Ops alert meter and Atlas checklist wrapping, upgraded Palbox location filters to a segmented control, and flattened nested boxes, noisy tags, and competing card CTAs across all 8 views.',
+        },
+        {
+          version: '1.1.3',
+          date: '2026-12-28',
+          title: 'Effective Work Levels on Palbox Cards, Work-Aware Auto-Sorting & Unified Schematics Filters',
+          summary: 'Added live effective work levels (with 4★/Work Book boosts), Nocturnal, net Work Speed, α Alpha, and semantic location pills to every Palbox card; auto-linked Work filters to Effective Work Lv → Work Speed → Nocturnal sorting with an always-visible summary banner; added Nocturnal / Work Speed+ / No Negatives / α Alpha chips and unified Schematics filters into one-click chip strips.',
+        },
+        {
+          version: '1.1.2',
+          date: '2026-12-28',
+          title: '290-Species Wild/Fishing Spawner Audit, Global Palbox Exclusion & Codex-Style Palbox Filters',
+          summary: 'Decoded 7 skipped 1.1 Blueprint spawners fixing wild levels for 27 species (Suzaku Lv.40–44, Blazamut Lv.34–48, Swee/Sweepa, Cryolinx, Maraith, Wumpo, etc.), merged all 39 Fishing Spot ranges for earlier catches, and documented Incineram’s 1.1 Mt. Obsidian packs + early Lv.10 Tamer at (-8, -492); excluded un-withdrawn Global Palbox Pals across all current-save views with dedicated Global Box access; upgraded Palbox filters to Codex-style one-click icon strips with Rainbow/Gold passive filters.',
+        },
+        {
+          version: '1.1.1',
+          date: '2026-12-27',
+          title: '290/290 Verified Acquisition Audit, World Tree Boss Pins & 8K 16× Tactical Habitat Map',
+          summary: 'Audited all 290 species against live 1.1 .pak files (zero vague Breed/Event labels, exact Radiant Mutated Egg rules, 4 rescued Fishing species, 26 fixed boss levels, plus World Tree pins for Dandilord, Silvance, Zenara, Panthalus & Necromus); rebuilt the Habitat Map with 8K tiles, 1600% zoom, crisp vector contours/pips, Fast Travel landmarks, and live game coordinates.',
+        },
+        {
+          version: '1.1.0',
+          date: '2026-12-27',
+          title: 'Lv.1–80 Level-Aware Progression Overhaul & Full 1.1 Pak Level Calibration',
+          summary: 'Unpacked real 1.1 wild/per-region levels for 290 species, 29 Predator Boss levels, 124 Saddle/Gear unlocks, and 15 Base Buff unlocks; added Overview Lv.X Action Co-Pilot, Codex Catchable-at-Lv/band filters & habitat region levels, Map On-Level filter & Lv badges, auto-targeted Boss Readiness, locked/unlocked Base & Schematic splits, Breeding saddle warnings, and a read-only Lv.1–80 preview slider.',
+        },
+        {
+          version: '1.0.8',
+          date: '2026-12-25',
+          title: 'Full-Stack Bug Sweep, Engine Accuracy Fixes & Desktop/Mobile UX Polish',
+          summary: 'Fixed 3–4 gen gender-flip breeding pruning, same-species count scoring, farm watering/gathering audits, high-tier mining scaling, endgame alt-species & awakening checks, solo Global Palbox isolation, and Rust/WASM GVAS parsing + updater/tray hardening; resolved 11 broken switch labels, stuck HD tile toast, Atlas-to-Base jump targeting, EN CJK leaks, 390px horizontal overflow, and overflowing Codex modals.',
+        },
+      ],
+    };
+  }
   if (base.version === '1.1.3') {
     return {
       ...base,
