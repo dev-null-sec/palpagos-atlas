@@ -27,6 +27,9 @@ import {
   isPalNocturnalWorker,
 } from '../../src/utils/pal-work-metrics.ts';
 import { LAB_RESEARCH_CATALOG, evaluateGuildLabResearch } from '../../src/data/lab-research.ts';
+import { EARLY_MID_COMBAT_BANDS, SPEED_MOUNT_TRACKS } from '../../src/data/early-mid-picks.ts';
+import { computeCraftShortage } from '../../src/utils/crafting-calculator.ts';
+import { buildSaveRareSeedCounts, getPalProtectionReasons } from '../../src/utils/pal-protection.ts';
 import { buildInventoryCountsMap, getCakeBreakdown } from '../../src/utils/save-inventory.ts';
 import { matchesLocalizedSearch, startsWithLocalizedSearch } from '../../src/utils/search-match.ts';
 import {
@@ -1156,11 +1159,13 @@ test('全站拼音搜索与中英文严格隔离：中文支持全拼/简拼/混
   assert.equal(matchesLocalizedSearch('lv', lvFields, 'zh'), true);
   assert.equal(startsWithLocalizedSearch('kwl', '空涡龙', 'Jetragon', 'zh'), true);
 
-  // 中文模式：严格阻断英文名与夹带英文单词
+  // 中文模式：严格阻断英文名与常规英文词，同时精准放行 SAN / HP / IV / DPS 等游戏高频缩写
   assert.equal(matchesLocalizedSearch('Jetragon', jetFields, 'zh'), false);
   assert.equal(matchesLocalizedSearch('missile', jetFields, 'zh'), false);
   assert.equal(matchesLocalizedSearch('Remarkable', passiveFields, 'zh'), false);
-  assert.equal(matchesLocalizedSearch('SAN', passiveFields, 'zh'), false);
+  assert.equal(matchesLocalizedSearch('SAN', passiveFields, 'zh'), true, '中文模式应支持高频游戏缩写 SAN');
+  assert.equal(matchesLocalizedSearch('HP', { zh: ['血量 +20%'], en: ['HP +20%'] }, 'zh'), true, '中文模式应支持 HP 缩写');
+  assert.equal(matchesLocalizedSearch('DPS', { zh: ['高额输出技能'], en: ['High DPS'] }, 'zh'), true, '中文模式应支持 DPS 缩写');
   assert.equal(matchesLocalizedSearch('Mossanda', lvFields, 'zh'), false);
 
   // 英文模式：英文命中，严格阻断中文汉字与拼音
@@ -2498,4 +2503,441 @@ test('v1.1.4 设计体系单一真源与去 AI 味机械门禁（零硬编码色
     baseOpsVue.includes('issueCount / displayResult.workBreakdown.length'),
     'BaseOpsView 工种与告警红条应按 issueCount / total 正向表达异常占比'
   );
+});
+
+test('v1.1.5 游玩攻略 1.1 实机等级一致性、抓来即用战力/纯移速坐骑实机核验与宽屏居中防裁切门禁', () => {
+  const __dirname = path.dirname(fileURLToPath(import.meta.url));
+  const repoRoot = path.resolve(__dirname, '../..');
+  const spById = new Map(gameData.species.map((s) => [s.id, s]));
+  const palExtra = JSON.parse(
+    fs.readFileSync(path.resolve(repoRoot, 'public/data/game/encyclopedia_extra.json'), 'utf-8')
+  ).palExtra;
+  const cjkRe = /[\u3400-\u9fff\uf900-\ufaff]/;
+
+  // 1) 游玩攻略 6 阶段实机等级严格校验：
+  //    - 凡标「抓来即用 (catch_use)」与 Boss 推荐帕鲁，其 1.1 catchableMinLevel 必须 <= 该阶段 maxLv
+  //    - Stage 1 疾旋鼬绝不误写「冰转」；Stage 2 阿努比斯必须标「breed_early」；Stage 3 不得混入 Lv.70 空涡龙
+  const stageViolations = [];
+  for (const st of STAGE_PLANS) {
+    const enSt = GUIDE_STAGE_EN[st.id];
+    assert.ok(enSt, `GUIDE_STAGE_EN 缺少阶段 ${st.id}`);
+    assert.equal(enSt.keyPals.length, st.keyPals.length, `GUIDE_STAGE_EN.${st.id}.keyPals 数量不匹配`);
+
+    for (const kp of st.keyPals) {
+      const sp = spById.get(kp.speciesId);
+      assert.ok(sp, `STAGE_PLANS.${st.id}.keyPals 引用未知物种 ${kp.speciesId}`);
+      if (kp.investment === 'catch_use' && typeof sp.catchableMinLevel === 'number' && sp.catchableMinLevel > st.maxLv) {
+        stageViolations.push(`${st.id} keyPal ${sp.nameZh}(${kp.speciesId}) 标为 catch_use 但实机可抓 Lv.${sp.catchableMinLevel} > 阶段上限 ${st.maxLv}`);
+      }
+    }
+
+    for (const b of st.bosses) {
+      assert.ok(enSt.bosses[b.id], `GUIDE_STAGE_EN.${st.id}.bosses 缺少 ${b.id}`);
+      for (const rec of b.recommendedPals) {
+        const sp = spById.get(rec.speciesId);
+        assert.ok(sp, `STAGE_PLANS.${st.id}.${b.id} 引用未知物种 ${rec.speciesId}`);
+        if (typeof sp.catchableMinLevel === 'number' && sp.catchableMinLevel > st.maxLv) {
+          stageViolations.push(`${st.id} ${b.nameZh} 推荐 ${sp.nameZh}(${rec.speciesId}) 实机可抓 Lv.${sp.catchableMinLevel} > 阶段上限 ${st.maxLv}`);
+        }
+      }
+    }
+  }
+  assert.deepEqual(stageViolations, [], `游玩攻略存在超阶错配:\n${stageViolations.join('\n')}`);
+
+  const s1 = STAGE_PLANS.find((s) => s.id === 'pre_1');
+  const s2 = STAGE_PLANS.find((s) => s.id === 'pre_2');
+  const s3 = STAGE_PLANS.find((s) => s.id === 'pre_3');
+  assert.ok(s1 && s2 && s3);
+  assert.equal(
+    s1.keyPals.find((k) => k.speciesId === 'WeaselDragon')?.roleZh.includes('冰转'),
+    false,
+    '疾旋鼬骑乘为龙转而非冰转'
+  );
+  assert.equal(
+    s2.keyPals.find((k) => k.speciesId === 'Anubis')?.investment,
+    'breed_early',
+    'Stage 2 阿努比斯必须标为跨级配种 (breed_early)，绝不能标抓来即用'
+  );
+  assert.equal(
+    s3.keyPals.some((k) => k.speciesId === 'JetDragon'),
+    false,
+    'Stage 3 (Lv.38-55) 不得再塞入 Lv.70 空涡龙'
+  );
+
+  // 2) 前中期抓来即用战力库：全量存在 + 最低可抓等级 <= 档位上限 + 按 T0→T1→T1.5 严格排序 + EN 零中文残留
+  const tierRank = { T0: 0, T1: 1, 'T1.5': 2 };
+  for (const band of EARLY_MID_COMBAT_BANDS) {
+    assert.equal(cjkRe.test(`${band.titleEn} ${band.antiActorTipEn}`), false, `EN band ${band.id} leaked CJK`);
+    assert.ok(band.picks.length >= 5);
+    let prevTier = 0;
+    for (const pick of band.picks) {
+      const sp = spById.get(pick.speciesId);
+      assert.ok(sp, `EARLY_MID_COMBAT_BANDS.${band.id} 未知物种 ${pick.speciesId}`);
+      assert.ok(
+        typeof sp.catchableMinLevel === 'number' && sp.catchableMinLevel <= band.maxLv,
+        `${band.id} 战力推荐 ${sp.nameZh} 实机可抓 Lv.${sp.catchableMinLevel} 超过档位上限 ${band.maxLv}`
+      );
+      assert.ok(
+        tierRank[pick.tier] >= prevTier,
+        `${band.id} 战力榜梯度排序倒置: ${sp.nameZh}(${pick.tier}) 排在更低梯度之后`
+      );
+      prevTier = tierRank[pick.tier];
+      assert.equal(
+        cjkRe.test(`${pick.roleTagEn} ${pick.keySkillsEn} ${pick.whyStrongEn} ${pick.obtainEn}`),
+        false,
+        `EN combat pick ${pick.speciesId} leaked CJK`
+      );
+    }
+  }
+
+  // 3) 纯移速坐骑跃迁线：速度与鞍具等级严格对齐 1.1 .pak，且空/陆/水速度阶梯单调非递减（绝不塞慢速高阶坑）
+  for (const track of SPEED_MOUNT_TRACKS) {
+    assert.equal(cjkRe.test(`${track.titleEn} ${track.ruleSummaryEn} ${track.pitfallNoteEn}`), false, `EN mount track ${track.id} leaked CJK`);
+    let prevSpeed = 0;
+    for (const node of track.nodes) {
+      const sp = spById.get(node.speciesId);
+      const ex = palExtra[node.speciesId];
+      assert.ok(sp && ex, `SPEED_MOUNT_TRACKS.${track.id} 缺少物种数据 ${node.speciesId}`);
+      assert.equal(node.sprintSpeed, ex.rideSprintSpeed, `${sp.nameZh} 冲刺移速应与 1.1 实机数据一致`);
+      assert.equal(node.saddleLv, sp.saddleTechLevel ?? null, `${sp.nameZh} 鞍具等级应与 1.1 实机数据一致`);
+      if (track.id === 'air' || track.id === 'land_speed' || track.id === 'water') {
+        assert.ok(
+          node.sprintSpeed >= prevSpeed,
+          `${track.id} 移速阶梯出现倒退：${sp.nameZh}(${node.sprintSpeed}) < 前一档(${prevSpeed})`
+        );
+        prevSpeed = node.sprintSpeed;
+      }
+      assert.equal(cjkRe.test(`${node.perkEn} ${node.obtainEn}`), false, `EN mount node ${node.speciesId} leaked CJK`);
+    }
+  }
+
+  // 4) 宽屏居中紧凑壳层 + 配种预设防裁切 CSS 回归门禁
+  const tokensCss = fs.readFileSync(path.resolve(repoRoot, 'src/styles/tokens.css'), 'utf-8');
+  const styleCss = fs.readFileSync(path.resolve(repoRoot, 'src/style.css'), 'utf-8');
+  assert.ok(tokensCss.includes('--wb-shell-max:'), 'tokens.css 必须定义统一居中工作台最大宽度 --wb-shell-max');
+  const presetStripBlock = styleCss.slice(styleCss.indexOf('.wb-preset-strip {'), styleCss.indexOf('.wb-preset-strip {') + 180);
+  assert.ok(presetStripBlock.includes('flex-wrap: wrap'), '.wb-preset-strip 必须允许折行展示，禁止单行裁切隐藏预设');
+
+  // 5) 全岛收集地图 8 座主线高塔首领标点完整对齐（坐标、普通等级、搭档帕鲁、英文零中文残留）
+  const towerMarkers = gameData.markers.filter((m) => m.type === 'tower_boss');
+  assert.equal(towerMarkers.length, 8, `全岛地图必须包含 8 座主线高塔标点，当前=${towerMarkers.length}`);
+  const towerGuids = new Set(towerMarkers.map((m) => m.guid));
+  for (const meta of Object.values(TOWER_QUEST_LEVEL_MAP)) {
+    assert.ok(towerGuids.has(meta.markerGuid), `game_data.json 缺少高塔标点 ${meta.markerGuid}`);
+    const tm = towerMarkers.find((m) => m.guid === meta.markerGuid);
+    assert.equal(tm.recommendedLevel, meta.normalLv, `${meta.markerGuid} 等级应等于普通高塔 Lv.${meta.normalLv}`);
+    assert.equal(cjkRe.test(`${tm.nameEn} ${tm.regionEn} ${meta.weaknessEn}`), false, `EN tower marker ${meta.markerGuid} leaked CJK`);
+  }
+
+  // 6) Wave 1 实机数据清洗与地图防撞车门禁
+  const extraFull = JSON.parse(
+    fs.readFileSync(path.resolve(repoRoot, 'public/data/game/encyclopedia_extra.json'), 'utf-8')
+  );
+  assert.equal(extraFull.items.some((x) => x.id === 'SniperRifle_Default' || /^Relic_\d+$/.test(x.id)), false, '不得残留废弃测试武器与未实装帕鲁雕像');
+  const moneyIt = extraFull.items.find((x) => x.id === 'Money');
+  assert.ok(moneyIt && moneyIt.isCurrency === true && !moneyIt.merchants?.length, '金币应标为通用货币，绝不能标为可直买');
+  assert.equal(extraFull.palExtra.SheepBall?.isRideable, false, '棉悠悠不可骑乘');
+  assert.equal(extraFull.palExtra.Anubis?.isRideable, false, '阿努比斯不可骑乘');
+  assert.equal(extraFull.palExtra.JetDragon?.isRideable, true, '空涡龙应标为可骑乘');
+  const regionBarBlock = styleCss.slice(styleCss.indexOf('.wb-region-bar {'), styleCss.indexOf('.wb-region-bar {') + 300);
+  assert.ok(regionBarBlock.includes('flex-wrap: nowrap') && regionBarBlock.includes('right: 198px'), '桌面端地图区域条必须单行横向滚动并避让右上角缩放条');
+});
+
+test('Wave 2 实机地图点位、科技树解锁、递归制作缺口计算器、蛋表/远征/帕鲁魂/雕像全量核验', () => {
+  const __dirname = path.dirname(fileURLToPath(import.meta.url));
+  const repoRoot = path.resolve(__dirname, '../..');
+  const cjkRe = /[\u3400-\u9fff\uf900-\ufaff]/;
+
+  const extra = JSON.parse(fs.readFileSync(path.resolve(repoRoot, 'public/data/game/encyclopedia_extra.json'), 'utf-8'));
+  const wave2 = JSON.parse(fs.readFileSync(path.resolve(repoRoot, 'public/data/game/wave2_reference.json'), 'utf-8'));
+
+  // 1) 科技树解锁元数据：>=350 项含精准等级，古代科技标志准确（抓钩枪 Lv.12 古代，究极球 Lv.51 普通）
+  const techItems = extra.items.filter((x) => typeof x.techLevel === 'number');
+  assert.ok(techItems.length >= 350, `Expected >=350 items with techLevel, got ${techItems.length}`);
+  const grappling = extra.items.find((x) => x.id === 'GrapplingGun');
+  assert.equal(grappling?.techLevel, 12);
+  assert.equal(grappling?.isAncientTech, true, 'GrapplingGun 必须是古代科技');
+  const ultSphere = extra.items.find((x) => x.id === 'PalSphere_Ultimate');
+  assert.equal(ultSphere?.techLevel, 51);
+  assert.equal(ultSphere?.isAncientTech, false);
+
+  // 2) 递归制作缺口计算器：对 100 颗究极球验证中间品抵扣与从零全量展开口径
+  const itemMap = new Map();
+  for (const it of extra.items) {
+    itemMap.set(it.id, it);
+    itemMap.set(it.id.toLowerCase(), it);
+  }
+  const stockMap = new Map([['plastic', 40], ['crudeoil', 50]]);
+  const netRes = computeCraftShortage({
+    targetItem: ultSphere,
+    quantity: 100,
+    itemMap,
+    getStock: (id) => stockMap.get(id.toLowerCase()) ?? 0,
+    deductIntermediateStock: true,
+  });
+  const grossRes = computeCraftShortage({
+    targetItem: ultSphere,
+    quantity: 100,
+    itemMap,
+    getStock: (id) => stockMap.get(id.toLowerCase()) ?? 0,
+    deductIntermediateStock: false,
+  });
+  assert.ok(netRes && grossRes);
+  assert.ok(netRes.rawMaterials.length >= 4, '究极球应递归展开至少 4 种底层基础原料');
+  const netOil = netRes.rawMaterials.find((r) => r.itemId.toLowerCase() === 'crudeoil');
+  const grossOil = grossRes.rawMaterials.find((r) => r.itemId.toLowerCase() === 'crudeoil');
+  assert.ok(netOil && grossOil && netOil.needed === 120 && grossOil.needed === 200, '100颗究极球：全量需200原油，抵扣40塑钢后需120原油');
+  assert.equal(netOil.deficit, 70, '已有50原油时净缺口应为70');
+  const netPaldium = netRes.rawMaterials.find((r) => r.itemId.toLowerCase() === 'pal_crystal_s');
+  assert.ok(netPaldium && netPaldium.needed > 0, '帕鲁矿碎块应保持为底层原料而不被误拆成金属矿石');
+
+  // 3) 地图新增 6 类高频标点完整性 & 零外海油井误标
+  const byType = new Map();
+  for (const m of gameData.markers) byType.set(m.type, (byType.get(m.type) ?? 0) + 1);
+  assert.equal(byType.get('merchant'), 20, '应包含 20 处商人/黑市/悬赏官/奖牌/竞技场标点');
+  assert.equal(byType.get('pal_critic'), 9, '应包含全部 9 位帕鲁鉴赏家 NPC（A-I）');
+  assert.equal(byType.get('dungeon'), 170, '应包含全部 170 座 1.1 地下城入口');
+  assert.equal(byType.get('aa_tower'), 14, '应包含全部 11 座天坠防空塔 + 3 座天屿屏障');
+  assert.ok((byType.get('resource_cluster') ?? 0) >= 18, '应包含经典陆地三油井/矿点');
+  assert.ok((byType.get('fishing_spot') ?? 0) >= 200, '应包含水域垂钓点');
+  assert.equal(
+    gameData.markers.some((m) => m.guid === 'RES_OIL_SEIsland6' || m.guid === 'RES_OIL_EastIsland6'),
+    false,
+    '不得将外海非陆地油点误标为建家选址'
+  );
+  for (const m of gameData.markers) {
+    if (['merchant', 'pal_critic', 'dungeon', 'aa_tower', 'resource_cluster', 'fishing_spot'].includes(m.type)) {
+      assert.equal(cjkRe.test(`${m.nameEn} ${m.regionEn}`), false, `EN map marker leaked CJK: ${m.guid} -> ${m.nameEn}`);
+    }
+  }
+
+  // 4) wave2_reference.json 货单、鉴赏家、蛋表、远征、帕鲁魂、雕像数值恒等式与 EN 零漏翻
+  assert.equal(Object.keys(wave2.merchantShops).length, 10);
+  assert.equal(wave2.merchantShops.Medal_Shop_1.currencyItemId, 'DogCoin');
+  assert.equal(wave2.merchantShops.Bounty_Shop_1.currencyItemId, 'BountyProof_1');
+  assert.equal(wave2.merchantShops.Arena_Shop_1.currencyItemId, 'BattleTicket');
+
+  const criticSteps = Object.values(wave2.palCritics).flatMap((c) => c.steps);
+  assert.equal(criticSteps.length, 54, '9 位帕鲁鉴赏家合计应为 54 步实机任务');
+  const skillBookRewards = criticSteps.flatMap((s) => s.rewards).filter((r) => r.isSkillBook);
+  assert.equal(skillBookRewards.length, 3, '鉴赏家 G/H/I 应准确标出 3 本应用技能书（搬运/浇水/手工）');
+
+  const eggSpeciesCovered = wave2.eggGroups.reduce(
+    (sum, g) => sum + g.hugeSpeciesIds.length + g.largeSpeciesIds.length + g.normalSpeciesIds.length,
+    0
+  );
+  assert.ok(eggSpeciesCovered >= 285, `蛋表应覆盖绝大多数常规物种，当前=${eggSpeciesCovered}`);
+  assert.equal(wave2.expeditions.length, 19, '应包含 1.1 全部 19 条远征路线');
+  assert.equal(wave2.expeditions.filter((e) => !e.isHard).length, 10);
+  assert.equal(wave2.expeditions.filter((e) => e.isHard).length, 9);
+
+  // 帕鲁魂单属性总和：10 小 + 6 中 + 6 大 + 30 巨
+  const soulSum = (id) => wave2.palSoulUpgrades.filter((r) => r.itemId === id).reduce((s, r) => s + r.count, 0);
+  assert.equal(soulSum('PalUpgradeStone'), 10);
+  assert.equal(soulSum('PalUpgradeStone2'), 6);
+  assert.equal(soulSum('PalUpgradeStone3'), 6);
+  assert.equal(soulSum('PalUpgradeStone4'), 30);
+
+  // 翠叶鼠 15 级累计 100 座，满级 +7.5 捕获力
+  assert.equal(wave2.effigyRanks.length, 15);
+  assert.equal(wave2.effigyRanks[14].cumulative, 100);
+  assert.equal(wave2.effigyRanks[14].capturePowerBonus, 7.5);
+
+  for (const e of wave2.expeditions) {
+    assert.equal(cjkRe.test(`${e.nameEn} ${e.prereqEn}`), false, `EN expedition leaked CJK: ${e.id}`);
+  }
+  for (const g of wave2.eggGroups) {
+    assert.equal(cjkRe.test(`${g.nameEn} ${g.idealTempEn} ${g.tipEn}`), false, `EN egg group leaked CJK: ${g.element}`);
+  }
+});
+
+test('Wave 3 主动技能跨代遗传求解（仓库携带/升级习得/野外技能源/缺亲代诚实提示与 EN 零漏翻）', () => {
+  const cjkRe = /[\u3400-\u9fff\uf900-\ufaff]/;
+  const speciesZhToEn = new Map(gameData.species.map((s) => [s.nameZh, s.nameEn]));
+
+  // 1) 仓库拥有带「陨星雨 CommetRain」的雄性空涡龙 + 雌性捣蛋猫/常规桥物种 -> 1-2 代跨代传给目标物种并带必带词条
+  const meteorOwned = [
+    makePal({
+      instanceId: 'JET_METEOR_M',
+      speciesId: 'JetDragon',
+      gender: 'Male',
+      level: 55,
+      passiveIds: ['Legend'],
+      equippedActiveSkills: ['EPalWazaID::CommetRain'],
+    }),
+    makePal({
+      instanceId: 'CAT_F',
+      speciesId: 'PinkCat',
+      gender: 'Female',
+      level: 30,
+      passiveIds: ['PAL_ALLAttack_up3'],
+      equippedActiveSkills: [],
+    }),
+    makePal({
+      instanceId: 'ANU_F',
+      speciesId: 'Anubis',
+      gender: 'Female',
+      level: 40,
+      passiveIds: ['Deffence_up3'],
+      equippedActiveSkills: [],
+    }),
+  ];
+  const resInherit = solveBreedingCore(
+    {
+      targetSpeciesId: 'Anubis',
+      requiredPassiveIds: ['Legend', 'Deffence_up3'],
+      requiredActiveSkillId: 'CommetRain',
+      inventoryOnly: true,
+      maxGenerations: 3,
+      prioritizeHighIv: false,
+      ownedPals: meteorOwned,
+      speciesList: gameData.species,
+      uniqueCombos: gameData.uniqueCombos,
+    },
+    { activeSkillLabel: '陨星雨' }
+  );
+  assert.ok(resInherit.routes.length > 0, '应能规划出携带「陨星雨」的跨代遗传路线');
+  assertRouteLegality(resInherit.routes[0], 'Anubis');
+  const finalInheritNode = resInherit.routes[0].nodes.find(
+    (n) => n.generation === resInherit.routes[0].totalGenerations
+  );
+  assert.ok(finalInheritNode?.inheritsActiveSkill, '终点子代必须标记 inheritsActiveSkill=true');
+  assert.ok(resInherit.note?.includes('陨星雨'), `结果备注应包含主动技命中提示，实际=${resInherit.note}`);
+
+  const enHitNote = localizeBreedingNoteEn(resInherit.note ?? '', speciesZhToEn);
+  assert.equal(cjkRe.test(enHitNote.replace(/陨星雨/g, 'Meteorain')), false, `EN active skill hit note leaked CJK: ${enHitNote}`);
+
+  // 2) 仓库完全没有携带「陨星雨」的亲代（inventoryOnly=true）-> 诚实提示缺亲代与原生习得物种
+  const noMeteorOwned = [
+    makePal({ instanceId: 'ANU_M_PLAIN', speciesId: 'Anubis', gender: 'Male', level: 40, passiveIds: ['Legend'] }),
+    makePal({ instanceId: 'ANU_F_PLAIN', speciesId: 'Anubis', gender: 'Female', level: 40, passiveIds: ['Deffence_up3'] }),
+  ];
+  const resMiss = solveBreedingCore(
+    {
+      targetSpeciesId: 'Anubis',
+      requiredPassiveIds: ['Legend', 'Deffence_up3'],
+      requiredActiveSkillId: 'CommetRain',
+      inventoryOnly: true,
+      maxGenerations: 2,
+      prioritizeHighIv: false,
+      ownedPals: noMeteorOwned,
+      speciesList: gameData.species,
+      uniqueCombos: gameData.uniqueCombos,
+    },
+    { activeSkillLabel: 'Meteorain' }
+  );
+  assert.ok(resMiss.routes.length > 0);
+  const missFinal = resMiss.routes[0].nodes.find((n) => n.generation === resMiss.routes[0].totalGenerations);
+  assert.ok(!missFinal?.inheritsActiveSkill, '仓库无技能源且仅库存模式下不得编造主动技遗传');
+  assert.ok(resMiss.note?.includes('仓库暂未发现携带主动技'), `应诚实提示缺少主动技亲代，实际=${resMiss.note}`);
+  const enMissNote = localizeBreedingNoteEn(resMiss.note ?? '', speciesZhToEn);
+  assert.equal(cjkRe.test(enMissNote), false, `EN missing active-skill note leaked CJK: ${enMissNote}`);
+
+  // 3) 关闭仅库存后，允许通过原生习得「极寒双星」的野生物种跨代引入主动技
+  const resWildSkill = solveBreedingCore(
+    {
+      targetSpeciesId: 'Anubis',
+      requiredPassiveIds: ['Legend'],
+      requiredActiveSkillId: 'DoubleIcicleThrow',
+      inventoryOnly: false,
+      maxGenerations: 3,
+      prioritizeHighIv: false,
+      ownedPals: noMeteorOwned,
+      speciesList: gameData.species,
+      uniqueCombos: gameData.uniqueCombos,
+    },
+    { activeSkillLabel: 'Double Blizzard Spike' }
+  );
+  assert.ok(resWildSkill.routes.length > 0, '允许野外补抓时应能规划跨代遗传「极寒双星」');
+  const wildFinal = resWildSkill.routes[0].nodes.find((n) => n.generation === resWildSkill.routes[0].totalGenerations);
+  assert.ok(wildFinal?.inheritsActiveSkill, '关闭仅库存后终点应成功遗传主动技 DoubleIcicleThrow');
+
+  // 4) 帕鲁箱四层智能「值得保护」判定：剔除头目/纯IV/过时稀有/物种错配/串味杂胚，精准识别已培养/对口干净胚子/纯净火种/全档唯一火种/在配半成品与真遗传技
+  const extraData = JSON.parse(
+    fs.readFileSync(path.join(repoRoot, 'public/data/game/encyclopedia_extra.json'), 'utf-8')
+  );
+  const baseCtx = {
+    speciesMap: buildSpeciesLookup(gameData.species),
+    palExtraMap: extraData.palExtra,
+    passiveMap: new Map(gameData.passives.map((p) => [p.id, p])),
+    activeSkillMap: new Map(gameData.activeSkills.map((s) => [s.id.toLowerCase(), s])),
+  };
+
+  // (a) 头目、满 IV 100/100/100、闪光/稀有、手术台单金、带负面杂胚、人类 NPC 击打 -> 一律不保护
+  const alphaOnly = makePal({ instanceId: 'ALPHA_1', speciesId: 'Anubis', isBoss: true, ivs: { hp: 100, shot: 100, melee: 100, defense: 100 }, passiveIds: ['CraftSpeed_up2'] });
+  assert.equal(getPalProtectionReasons(alphaOnly, baseCtx).length, 0, 'α头目 + 满IV + 手术台单金不应被误标为值得保护');
+
+  const luckyPolluted = makePal({ instanceId: 'LUCKY_1', speciesId: 'ThunderHorse_Dark', isLucky: true, passiveIds: ['Rare', 'CraftSpeed_down1'] });
+  assert.equal(getPalProtectionReasons(luckyPolluted, baseCtx).length, 0, '闪光稀有 + 负面词条不应保护');
+
+  const wrongElemMixed = makePal({ instanceId: 'MIX_1', speciesId: 'Anubis', passiveIds: ['CoolTimeReduction_Up_1', 'ElementBoost_Aqua_2_PAL', 'CraftSpeed_up2'] });
+  assert.equal(getPalProtectionReasons(wrongElemMixed, baseCtx).length, 0, '地系阿努比斯带海皇+工匠+冷静属属性错配+串味，必须剔除');
+
+  const ranchOnNonRanch = makePal({ instanceId: 'RANCH_BAD', speciesId: 'Anubis', passiveIds: ['WorkSuitabilityAddRank_MonsterFarm_2', 'CraftSpeed_up2'] });
+  const twoRanchSeeds = [ranchOnNonRanch, makePal({ instanceId: 'RANCH_OTHER', speciesId: 'Cowpal', passiveIds: ['WorkSuitabilityAddRank_MonsterFarm_2'] })];
+  assert.equal(
+    getPalProtectionReasons(ranchOnNonRanch, { ...baseCtx, saveRareSeedCounts: buildSaveRareSeedCounts(twoRanchSeeds) }).length,
+    0,
+    '无牧场适应性的阿努比斯带牧场之主+工匠（且非全档唯一火种）属错配废胚，不得保护'
+  );
+
+  const mountOnNonRideable = makePal({ instanceId: 'MOUNT_BAD', speciesId: 'SheepBall', passiveIds: ['MoveSpeed_up_3', 'MoveSpeed_up_2'] });
+  const twoSpeedSeeds = [mountOnNonRideable, makePal({ instanceId: 'SPEED_OTHER', speciesId: 'JetDragon', passiveIds: ['MoveSpeed_up_3'] })];
+  assert.equal(
+    getPalProtectionReasons(mountOnNonRideable, { ...baseCtx, saveRareSeedCounts: buildSaveRareSeedCounts(twoSpeedSeeds) }).length,
+    0,
+    '不可骑乘的棉悠悠带神速+运动健将（且非唯一火种）不算对口坐骑胚子'
+  );
+
+  const nocturnalWaste = makePal({ instanceId: 'NOCT_WASTE', speciesId: 'Baphomet_Dark', passiveIds: ['CraftSpeed_up3', 'Nocturnal'] });
+  const twoCraftSeeds = [nocturnalWaste, makePal({ instanceId: 'CRAFT_OTHER', speciesId: 'Anubis', passiveIds: ['CraftSpeed_up3'] })];
+  assert.equal(
+    getPalProtectionReasons(nocturnalWaste, { ...baseCtx, saveRareSeedCounts: buildSaveRareSeedCounts(twoCraftSeeds) }).length,
+    0,
+    '先天夜行暗系帕鲁打不眠视为浪费词条槽，不算对口干净打工胚子'
+  );
+
+  const humanNpc = makePal({ instanceId: 'NPC_1', speciesId: 'Female_People03', passiveIds: ['Stamina_Down_1'], equippedActiveSkills: ['EPalWazaID::HumanPunch'] });
+  assert.equal(getPalProtectionReasons(humanNpc, baseCtx).length, 0, '普通人类 NPC 不得误报遗传限定技');
+
+  const capturedMerchant = makePal({ instanceId: 'MERCH_1', speciesId: 'SalesPerson_Wander', passiveIds: [] });
+  assert.equal(getPalProtectionReasons(capturedMerchant, baseCtx)[0]?.shortZh, '捕获商人');
+
+  // (b) 0★ 词条完全干净且对口物种 -> 精准保护！
+  const horusMount = makePal({ instanceId: 'HORUS_0', speciesId: 'Horus', passiveIds: ['Legend', 'MoveSpeed_up_3', 'Stamina_Up_3', 'MoveSpeed_up_2'] });
+  const horusReasons = getPalProtectionReasons(horusMount, baseCtx);
+  assert.ok(horusReasons.some((r) => r.category === 'clean_build' && r.shortZh.includes('坐骑')), `0★ 4词对口坐骑荷鲁斯应保护，实际=${JSON.stringify(horusReasons)}`);
+
+  const waterCombat = makePal({ instanceId: 'JORM_0', speciesId: 'Umihebi', passiveIds: ['ElementBoost_Aqua_2_PAL', 'CoolTimeReduction_Up_1'] });
+  assert.ok(getPalProtectionReasons(waterCombat, baseCtx).some((r) => r.category === 'clean_build'), '0★ 水系覆海龙带海皇+沉着冷静应认对口战斗胚子');
+
+  // (c) 纯净 T0 火种 vs 全档唯一火种动态降级
+  const cleanWitch = makePal({ instanceId: 'WITCH_CLEAN', speciesId: 'NightLady_Dark', passiveIds: ['Witch'] });
+  assert.ok(getPalProtectionReasons(cleanWitch, baseCtx).some((r) => r.category === 'rare_seed' && r.shortZh.includes('纯种')));
+
+  const dirtyDemonGod = makePal({ instanceId: 'DG_DIRTY', speciesId: 'SheepBall', passiveIds: ['PAL_ALLAttack_up3', 'PAL_ALLAttack_down1'] });
+  const soleCtx = { ...baseCtx, saveRareSeedCounts: buildSaveRareSeedCounts([dirtyDemonGod]) };
+  assert.ok(getPalProtectionReasons(dirtyDemonGod, soleCtx).some((r) => r.category === 'rare_seed' && r.shortZh.includes('唯一火种')), '全档仅此1只鬼神时即使带负面也必须保火种');
+  const dupCtx = { ...baseCtx, saveRareSeedCounts: buildSaveRareSeedCounts([dirtyDemonGod, makePal({ instanceId: 'DG_2', speciesId: 'Anubis', passiveIds: ['PAL_ALLAttack_up3'] })]) };
+  assert.equal(getPalProtectionReasons(dirtyDemonGod, dupCtx).length, 0, '一旦档里有了第2只鬼神，带负面的旧杂胚自动取消保护');
+
+  // (d) 已培养 + 在配半成品 + 真无果实遗传技 + EN 零漏翻
+  const gemPal = makePal({
+    instanceId: 'GEM_1',
+    speciesId: 'Anubis',
+    condensationStar: 1,
+    passiveIds: ['PAL_ALLAttack_up3', 'Deffence_up3'],
+    equippedActiveSkills: ['EPalWazaID::CommetRain'],
+  });
+  const gemReasons = getPalProtectionReasons(gemPal, {
+    ...baseCtx,
+    breedingQueue: [{ speciesId: 'Anubis', passiveIds: ['PAL_ALLAttack_up3', 'Deffence_up3', 'Legend', 'CoolTimeReduction_Up_1'] }],
+  });
+  const cats = new Set(gemReasons.map((r) => r.category));
+  assert.ok(cats.has('invested'), '已升 1★ 应标 invested');
+  assert.ok(cats.has('clean_build'), '阿努比斯带鬼神+金刚之躯应标 clean_build');
+  assert.ok(cats.has('special'), '阿努比斯跨代携带无果实陨星雨应标 special');
+  for (const r of [...horusReasons, ...gemReasons]) {
+    assert.equal(cjkRe.test(`${r.shortEn} ${r.detailEn}`), false, `EN protection reason leaked CJK: ${r.detailEn}`);
+  }
 });

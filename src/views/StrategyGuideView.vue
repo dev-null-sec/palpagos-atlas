@@ -9,7 +9,7 @@ const persistedGuideChapter = moduleRef<GuideChapterId>('roadmap');
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { NButton, NTag } from 'naive-ui';
-import { ArrowRight, CheckCircle2, Compass, Factory, GitFork, Swords } from 'lucide-vue-next';
+import { ArrowRight, CheckCircle2, ChevronDown, ChevronUp, Compass, Factory, GitFork, Swords } from 'lucide-vue-next';
 import type { GameDataBundle, MapMarkerType } from '@/contracts/game-data';
 import type { GuildSummary, ParsedPalInstance, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
 import type { WorkbenchTab } from '@/views/OverviewView.vue';
@@ -19,7 +19,7 @@ import { formatSpeciesDisplayName } from '@/utils/display-names';
 import { getElementIcon, getElementLabel, getWorkIcon } from '@/utils/work-icons';
 import { BREEDING_PRESETS } from '@/data/breeding-presets';
 import { FRUIT_ORCHARD_HIGHLIGHTS, WORK_BOOK_ACQUISITION_CHANNELS } from '@/data/acquisition-meta';
-import { RECOMMENDED_FRUIT_LIST, TRAP_SKILL_LIST } from '@/data/skill-meta';
+import { RECOMMENDED_FRUIT_LIST } from '@/data/skill-meta';
 import {
   CAKE_TYPES_1_1,
   ELEMENT_COUNTER_RULES,
@@ -40,13 +40,13 @@ import {
   GUIDE_ELEMENT_RULE_EN,
   GUIDE_INVEST_EN,
   GUIDE_STAGE_EN,
-  SKILL_META_EN,
   SURGERY_CHIPS_EN,
   WORK_BOOK_CHANNEL_EN,
 } from '@/i18n/data-en';
 import PalAvatar from '@/components/PalAvatar.vue';
 import PalElementIcons from '@/components/PalElementIcons.vue';
 import ResourceStrategyTab from '@/components/ResourceStrategyTab.vue';
+import Wave2ReferenceTab from '@/components/Wave2ReferenceTab.vue';
 
 import type { EndgameDifficultyKey } from '@/data/endgame-bosses';
 
@@ -112,6 +112,7 @@ const speciesMap = computed(() => buildSpeciesLookup(props.gameData.species));
 const activeSkillMap = computed(() => new Map((props.gameData.activeSkills ?? []).map((s) => [s.id, s])));
 const nocturnalWorkPresets = computed(() => BREEDING_PRESETS.filter((p) => p.category === 'work'));
 const t0Fruits = computed(() => RECOMMENDED_FRUIT_LIST.filter((m) => m.tier === 't0_fruit'));
+const showNocturnalWorkGrid = ref(false);
 
 const preWorldTreeStages = computed(() => STAGE_PLANS.filter((s) => s.era === 'pre_world_tree'));
 const postWorldTreeStages = computed(() => STAGE_PLANS.filter((s) => s.era === 'post_world_tree'));
@@ -785,60 +786,117 @@ const COMBAT_ARCHETYPES = [
         </div>
       </section>
 
-      <!-- T0 果实 vs 陷阱技 -->
-      <section class="wb-card" style="display: flex; flex-direction: column; gap: 10px;">
-        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
-          <strong style="font-size: 14px; color: var(--wb-text-strong);">{{ isZh ? '三、主动技取舍：T0 必刷 5 果实 vs 7 大陷阱技' : '3. Skill Fruit Priority: T0 Fruits vs Trap Skills' }}</strong>
-          <n-button size="tiny" quaternary type="info" @click="emit('open-skill-guide')">
-            {{ isZh ? '查看全部技能与农园获取' : 'All Skills & Orchards' }} <template #icon><ArrowRight :size="12" /></template>
-          </n-button>
-        </div>
-        <div class="wb-card-grid-2">
-          <div class="wb-surgery-col">
-            <div class="wb-surgery-col-head is-ok">{{ isZh ? 'T0 必刷果实（脱手 / 多段 / 短 CD）' : 'T0 Must-Farm Fruits' }}</div>
-            <div style="display: flex; flex-direction: column; gap: 6px; margin-top: 6px;">
-              <div v-for="m in t0Fruits" :key="m.id" style="display: flex; align-items: center; gap: 7px; font-size: 12px;">
-                <img
-                  v-if="activeSkillMap.get(m.id)?.element && activeSkillMap.get(m.id)?.element !== 'None'"
-                  :src="getElementIcon(activeSkillMap.get(m.id)!.element as any)"
-                  alt=""
-                  style="width: 14px; height: 14px; flex-shrink: 0;"
-                />
-                <strong style="color: var(--wb-text); flex-shrink: 0;">{{ isZh ? activeSkillMap.get(m.id)?.nameZh : (activeSkillMap.get(m.id)?.nameEn ?? m.id) }}</strong>
-                <span class="wb-muted" style="font-size: 11.5px;">{{ isZh ? m.verdictZh : (SKILL_META_EN[m.id]?.verdict ?? m.verdictZh) }}</span>
-              </div>
-            </div>
-          </div>
-          <div class="wb-surgery-col">
-            <div class="wb-surgery-col-head is-err">{{ isZh ? '7 大陷阱技（僵直 / 自爆，务必用果实换掉）' : '7 Trap Skills (Swap Out Immediately)' }}</div>
-            <div class="wb-tag-cloud" style="margin-top: 8px;">
-              <span v-for="t in TRAP_SKILL_LIST" :key="t.id" class="wb-kw-pill is-err">
-                {{ isZh ? activeSkillMap.get(t.id)?.nameZh : (activeSkillMap.get(t.id)?.nameEn ?? t.id) }} · {{ isZh ? t.badgeZh : (SKILL_META_EN[t.id]?.badge ?? t.badgeZh) }}
-              </span>
-            </div>
+      <!-- 主动技果实与陷阱技收口：避免与百科重复铺墙，给核心 T0 速览 + 一键直达百科全库 -->
+      <section class="wb-card" style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
+        <div style="display: flex; flex-direction: column; gap: 5px; flex: 1; min-width: min(260px, 100%);">
+          <strong style="font-size: 13.5px; color: var(--wb-text-strong);">
+            {{ isZh ? '三、T0 必刷技能果实与陷阱技（完整库已收归「帕鲁百科图鉴」）' : '3. T0 Skill Fruits & Trap Skills (Full Catalog in Codex)' }}
+          </strong>
+          <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px;">
+            <span class="wb-muted">{{ isZh ? '首选 T0：' : 'Top T0:' }}</span>
+            <span
+              v-for="m in t0Fruits.slice(0, 6)"
+              :key="m.id"
+              style="display: inline-flex; align-items: center; gap: 4px; color: var(--wb-text-soft);"
+            >
+              <img
+                v-if="activeSkillMap.get(m.id)?.element && activeSkillMap.get(m.id)?.element !== 'None'"
+                :src="getElementIcon(activeSkillMap.get(m.id)!.element as any)"
+                alt=""
+                style="width: 13px; height: 13px;"
+              />
+              <b>{{ isZh ? activeSkillMap.get(m.id)?.nameZh : (activeSkillMap.get(m.id)?.nameEn ?? m.id) }}</b>
+            </span>
           </div>
         </div>
+        <n-button size="small" secondary type="info" @click="emit('open-skill-guide')">
+          {{ isZh ? '去图鉴看全部 333 主动技与陷阱榜' : 'Open Full 333-Skill & Trap Guide' }}
+          <template #icon><ArrowRight :size="13" /></template>
+        </n-button>
       </section>
     </template>
 
-    <!-- ==================== TAB 4: 暗系满书与技能书 ==================== -->
+    <!-- ==================== TAB 5: 蛋表 / 远征 / 帕鲁魂与雕像 ==================== -->
+    <template v-else-if="activeChapter === 'reference_tables'">
+      <Wave2ReferenceTab
+        :save="save"
+        :player="player"
+        :guild="guild"
+        :game-data="gameData"
+        :lang="lang"
+        @open-codex="(id) => emit('open-codex', id)"
+        @open-codex-item="(id) => emit('open-codex-item', id)"
+        @open-map-layer="(layer) => emit('open-map-layer', layer)"
+      />
+    </template>
+
+    <!-- ==================== TAB 4: 暗系满书与技能书（核心放技能书刷法与农园突变，9工种预设按需展开防与配种页重复） ==================== -->
     <template v-else>
-      <section class="wb-card" style="display: flex; flex-direction: column; gap: 12px;">
+      <section class="wb-card" style="display: flex; flex-direction: column; gap: 10px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+          <strong style="font-size: 14px; color: var(--wb-text-strong);">{{ isZh ? '一、应用技能书（工作适应性 +1）五大刷法' : '1. Top 5 Ways to Farm Applied Work Books (+1)' }}</strong>
+          <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+            <n-button size="tiny" secondary type="primary" @click="emit('open-map-layer', 'pal_critic')">
+              <template #icon><Compass :size="12" /></template>
+              {{ isZh ? '地图看 9 位鉴赏家 NPC（必给书）' : '9 Pal Critic NPCs (Guaranteed Books)' }}
+            </n-button>
+            <n-button size="tiny" quaternary type="info" @click="emit('open-map-layer', 'schematic_drop')">
+              <template #icon><Compass :size="12" /></template>
+              {{ isZh ? '地图看油田/禁猎区宝箱' : 'Rig & Sanctuary Chests' }}
+            </n-button>
+          </div>
+        </div>
+        <div class="wb-book-grid">
+          <div v-for="(ch, idx) in WORK_BOOK_ACQUISITION_CHANNELS" :key="ch.titleZh" class="wb-book-card">
+            <div style="display: flex; align-items: center; gap: 8px;">
+              <img :src="WORK_BOOK_CHANNEL_ICONS[idx] || './icons/map/treasure_chest.webp'" alt="" style="width: 24px; height: 24px; object-fit: contain;" />
+              <div style="flex: 1; min-width: 0;">
+                <strong style="font-size: 12.5px; color: var(--wb-text-strong);">{{ isZh ? ch.titleZh : (WORK_BOOK_CHANNEL_EN[idx]?.title ?? ch.titleZh) }}</strong>
+                <div style="font-size: 10.5px; color: var(--wb-accent-soft);">{{ isZh ? ch.tagZh : (WORK_BOOK_CHANNEL_EN[idx]?.tag ?? ch.tagZh) }}</div>
+              </div>
+            </div>
+            <div class="wb-muted" style="font-size: 11.5px; line-height: 1.45; margin-top: 6px;">{{ isZh ? ch.summaryZh : (WORK_BOOK_CHANNEL_EN[idx]?.summary ?? ch.summaryZh) }}</div>
+            <div style="font-size: 11px; color: var(--wb-emerald-soft); margin-top: 4px;">{{ isZh ? '技巧：' : 'Tip: ' }}{{ isZh ? ch.tipZh : (WORK_BOOK_CHANNEL_EN[idx]?.tip ?? ch.tipZh) }}</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="wb-card" style="display: flex; flex-direction: column; gap: 8px;">
+        <strong style="font-size: 14px; color: var(--wb-text-strong);">{{ isZh ? '二、技能果实农园 · 第 3 槽同系突变速查' : '2. Skill Fruit Orchard 3rd-Slot Mutations' }}</strong>
+        <div class="wb-el-matrix">
+          <div v-for="row in FRUIT_ORCHARD_HIGHLIGHTS" :key="row.element" class="wb-el-matrix-item">
+            <img :src="getElementIcon(row.element)" alt="" style="width: 15px; height: 15px;" />
+            <strong style="font-size: 12px; color: var(--wb-text);">{{ getElementLabel(row.element, lang) }}</strong>
+            <ArrowRight :size="12" class="wb-muted" />
+            <span style="font-size: 12px; color: var(--wb-emerald-soft); font-weight: 600;">
+              {{ row.targets.map((t) => (isZh ? t.nameZh : (FRUIT_ORCHARD_EN[row.element]?.targets[t.skillId] ?? t.nameZh))).join(' / ') }}
+            </span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 暗系夜行满书 9 工种收口为按需展开（完整预设库位于配种计算器） -->
+      <section class="wb-card" style="display: flex; flex-direction: column; gap: 10px;">
         <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
           <div style="display: flex; align-items: center; gap: 8px;">
-            <img :src="'./icons/base/factory.webp'" alt="" style="width: 24px; height: 24px;" />
+            <img :src="'./icons/base/factory.webp'" alt="" style="width: 22px; height: 22px;" />
             <div>
-              <strong style="font-size: 14px; color: var(--wb-text-strong);">{{ isZh ? '一、暗系夜行满书 9 工种毕业表（省吸血鬼格，4 槽工速 +245%）' : '1. Nocturnal Applied-Book Workers (All 9 Jobs, +245% Speed)' }}</strong>
-              <div class="wb-muted" style="font-size: 11.5px;">{{ isZh ? '配种只锁「恶魔之手 + 卓绝技艺」，「工匠精神 + 社畜」直接上手术台打！' : 'Breed only Demon Hand + Remarkable Craftsmanship; implant Artisan + Work Slave at Surgery Table!' }}</div>
+              <strong style="font-size: 13.5px; color: var(--wb-text-strong);">{{ isZh ? '三、暗系夜行满书 9 工种毕业思路（配种锁恶魔手+卓绝，工匠+社畜上手术台）' : '3. Nocturnal Applied-Book Workers (9 Jobs, +245% Speed)' }}</strong>
             </div>
           </div>
-          <n-button size="tiny" secondary type="primary" @click="emit('navigate', 'base')">
-            <template #icon><Factory :size="13" /></template>
-            {{ isZh ? '体检自家据点' : 'Audit My Bases' }}
-          </n-button>
+          <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+            <n-button size="tiny" quaternary @click="showNocturnalWorkGrid = !showNocturnalWorkGrid">
+              {{ showNocturnalWorkGrid ? (isZh ? '收起 9 工种快捷卡' : 'Hide 9-Job Grid') : (isZh ? `展开 9 工种快捷入口 (${nocturnalWorkPresets.length})` : `Show 9-Job Shortcuts (${nocturnalWorkPresets.length})`) }}
+              <template #icon><component :is="showNocturnalWorkGrid ? ChevronUp : ChevronDown" :size="12" /></template>
+            </n-button>
+            <n-button size="tiny" secondary type="primary" @click="emit('navigate', 'base')">
+              <template #icon><Factory :size="13" /></template>
+              {{ isZh ? '体检自家据点' : 'Audit My Bases' }}
+            </n-button>
+          </div>
         </div>
 
-        <div class="wb-card-grid-3">
+        <div v-if="showNocturnalWorkGrid" class="wb-card-grid-3">
           <div
             v-for="preset in nocturnalWorkPresets"
             :key="preset.id"
@@ -858,43 +916,6 @@ const COMBAT_ARCHETYPES = [
               <div style="font-size: 11px; color: var(--wb-accent-soft); margin-top: 2px;">{{ isZh ? preset.roleTag : (BREEDING_PRESET_EN[preset.id]?.roleTag ?? preset.roleTag) }}</div>
             </div>
             <span class="wb-action-jump">{{ isZh ? '配种' : 'Breed' }}</span>
-          </div>
-        </div>
-      </section>
-
-      <section class="wb-card" style="display: flex; flex-direction: column; gap: 10px;">
-        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
-          <strong style="font-size: 14px; color: var(--wb-text-strong);">{{ isZh ? '二、应用技能书（工作适应性 +1）五大刷法' : '2. Top 5 Ways to Farm Applied Work Books (+1)' }}</strong>
-          <n-button size="tiny" quaternary type="info" @click="emit('navigate', 'atlas')">
-            <template #icon><Compass :size="12" /></template>
-            {{ isZh ? '去地图看点位' : 'Open Map' }}
-          </n-button>
-        </div>
-        <div class="wb-book-grid">
-          <div v-for="(ch, idx) in WORK_BOOK_ACQUISITION_CHANNELS" :key="ch.titleZh" class="wb-book-card">
-            <div style="display: flex; align-items: center; gap: 8px;">
-              <img :src="WORK_BOOK_CHANNEL_ICONS[idx] || './icons/map/treasure_chest.webp'" alt="" style="width: 24px; height: 24px; object-fit: contain;" />
-              <div style="flex: 1; min-width: 0;">
-                <strong style="font-size: 12.5px; color: var(--wb-text-strong);">{{ isZh ? ch.titleZh : (WORK_BOOK_CHANNEL_EN[idx]?.title ?? ch.titleZh) }}</strong>
-                <div style="font-size: 10.5px; color: var(--wb-accent-soft);">{{ isZh ? ch.tagZh : (WORK_BOOK_CHANNEL_EN[idx]?.tag ?? ch.tagZh) }}</div>
-              </div>
-            </div>
-            <div class="wb-muted" style="font-size: 11.5px; line-height: 1.45; margin-top: 6px;">{{ isZh ? ch.summaryZh : (WORK_BOOK_CHANNEL_EN[idx]?.summary ?? ch.summaryZh) }}</div>
-            <div style="font-size: 11px; color: var(--wb-emerald-soft); margin-top: 4px;">{{ isZh ? '技巧：' : 'Tip: ' }}{{ isZh ? ch.tipZh : (WORK_BOOK_CHANNEL_EN[idx]?.tip ?? ch.tipZh) }}</div>
-          </div>
-        </div>
-      </section>
-
-      <section class="wb-card" style="display: flex; flex-direction: column; gap: 8px;">
-        <strong style="font-size: 14px; color: var(--wb-text-strong);">{{ isZh ? '三、技能果实农园 · 第 3 槽同系突变速查' : '3. Skill Fruit Orchard 3rd-Slot Mutations' }}</strong>
-        <div class="wb-el-matrix">
-          <div v-for="row in FRUIT_ORCHARD_HIGHLIGHTS" :key="row.element" class="wb-el-matrix-item">
-            <img :src="getElementIcon(row.element)" alt="" style="width: 15px; height: 15px;" />
-            <strong style="font-size: 12px; color: var(--wb-text);">{{ getElementLabel(row.element, lang) }}</strong>
-            <ArrowRight :size="12" class="wb-muted" />
-            <span style="font-size: 12px; color: var(--wb-emerald-soft); font-weight: 600;">
-              {{ row.targets.map((t) => (isZh ? t.nameZh : (FRUIT_ORCHARD_EN[row.element]?.targets[t.skillId] ?? t.nameZh))).join(' / ') }}
-            </span>
           </div>
         </div>
       </section>

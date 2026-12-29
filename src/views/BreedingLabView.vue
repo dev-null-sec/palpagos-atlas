@@ -1,7 +1,7 @@
 ﻿<script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { NAlert, NButton, NEmpty, NInput, NPagination, NRadioButton, NRadioGroup, NSelect, NSwitch, NTag, NSpace } from 'naive-ui';
-import { ArrowLeftRight, ArrowRight, ArrowUpDown, ChevronDown, Filter, GitFork, Plus, Search, SlidersHorizontal, Sparkles, X } from 'lucide-vue-next';
+import { ArrowLeftRight, ArrowRight, ArrowUpDown, BookmarkPlus, CheckCircle2, ChevronDown, Filter, GitFork, ListChecks, Plus, Search, SlidersHorizontal, Sparkles, Trash2, X, Zap } from 'lucide-vue-next';
 import type { GameDataBundle, PalSpecies, WorkSuitabilityType } from '@/contracts/game-data';
 import type { GuildSummary, ParsedPalInstance, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
 import type { BreedingSolveResult, BreedingStepNode } from '@/contracts/workers';
@@ -24,6 +24,7 @@ import {
   type BreedingPreset,
   type BreedingPresetCategory,
 } from '@/data/breeding-presets';
+import { ACTIVE_SKILL_META_MAP } from '@/data/skill-meta';
 import { getPassiveAcquisition } from '@/data/acquisition-meta';
 import {
   BREEDING_PRESET_CAT_EN,
@@ -114,6 +115,7 @@ watch(
 );
 const targetSpeciesId = ref(props.initialTargetSpeciesId || 'Anubis');
 const requiredPassiveIds = ref<string[]>(['CraftSpeed_up2', 'CraftSpeed_up3']);
+const requiredActiveSkillId = ref<string | null>(null);
 const inventoryOnly = ref(true);
 const includeGlobalBox = ref(false);
 const prioritizeHighIv = ref(false);
@@ -122,6 +124,77 @@ const showPalPicker = ref(false);
 const showPassivePicker = ref(false);
 const solving = ref(false);
 const result = ref<BreedingSolveResult | null>(null);
+
+// ==================== 多目标在配任务清单（本地持久化，实时联动存档公母缺口与半成品进度） ====================
+interface BreedingQueueTask {
+  id: string;
+  speciesId: string;
+  passiveIds: string[];
+  activeSkillId?: string;
+  createdAt: number;
+}
+
+const BREEDING_QUEUE_STORAGE_KEY = 'palpagos_breeding_queue_v1';
+
+function loadBreedingQueue(): BreedingQueueTask[] {
+  try {
+    const raw = localStorage.getItem(BREEDING_QUEUE_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((x) => x && typeof x.speciesId === 'string' && Array.isArray(x.passiveIds))
+      .slice(0, 8);
+  } catch {
+    return [];
+  }
+}
+
+const breedingQueue = ref<BreedingQueueTask[]>(loadBreedingQueue());
+const showBreedingQueue = ref(true);
+
+function persistBreedingQueue() {
+  try {
+    localStorage.setItem(BREEDING_QUEUE_STORAGE_KEY, JSON.stringify(breedingQueue.value));
+  } catch {
+    // ignore quota error
+  }
+}
+
+function makeQueueSignature(speciesId: string, passiveIds: string[], activeSkillId?: string | null): string {
+  return `${speciesId}|${[...passiveIds].sort().join(',')}|${activeSkillId ?? ''}`;
+}
+
+const currentGoalInQueue = computed(() => {
+  const sig = makeQueueSignature(targetSpeciesId.value, requiredPassiveIds.value, requiredActiveSkillId.value);
+  return breedingQueue.value.some((t) => makeQueueSignature(t.speciesId, t.passiveIds, t.activeSkillId) === sig);
+});
+
+function addCurrentGoalToQueue() {
+  if (currentGoalInQueue.value) return;
+  const next: BreedingQueueTask = {
+    id: `bq_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    speciesId: targetSpeciesId.value,
+    passiveIds: [...requiredPassiveIds.value.slice(0, 4)],
+    activeSkillId: requiredActiveSkillId.value ?? undefined,
+    createdAt: Date.now(),
+  };
+  breedingQueue.value = [next, ...breedingQueue.value].slice(0, 8);
+  showBreedingQueue.value = true;
+  persistBreedingQueue();
+}
+
+function removeQueueTask(id: string) {
+  breedingQueue.value = breedingQueue.value.filter((t) => t.id !== id);
+  persistBreedingQueue();
+}
+
+function loadQueueTask(task: BreedingQueueTask) {
+  targetSpeciesId.value = task.speciesId;
+  requiredPassiveIds.value = [...task.passiveIds];
+  requiredActiveSkillId.value = task.activeSkillId ?? null;
+  activeSubTab.value = 'breeding';
+}
 
 // 三模式专业配种计算器状态（反向查双亲 / 正向试配+单亲推演 / A->B 最短跨代桥接）
 const lookupMode = ref<'reverse' | 'forward' | 'chain'>(props.initialLookupMode || 'reverse');
@@ -230,7 +303,7 @@ function onPresetMouseEnter(e: MouseEvent, preset: BreedingPreset) {
   const rect = el.getBoundingClientRect();
   const cardWidth = Math.min(296, window.innerWidth - 24);
   const left = Math.max(12, Math.min(rect.left + rect.width / 2 - cardWidth / 2, window.innerWidth - cardWidth - 12));
-  const top = Math.min(rect.bottom + 8, window.innerHeight - 130);
+  const top = Math.min(rect.bottom + 8, window.innerHeight - 172);
   presetTooltipTimer = window.setTimeout(() => {
     presetTooltipTimer = null;
     if (dismissedPresetId.value !== preset.id) {
@@ -255,6 +328,7 @@ function applyPreset(preset: BreedingPreset) {
   hidePresetTooltip(preset.id);
   targetSpeciesId.value = preset.speciesId;
   requiredPassiveIds.value = preset.passiveIds.slice(0, 4);
+  requiredActiveSkillId.value = null;
 }
 
 function onViewportChangeHideTooltip() {
@@ -624,16 +698,145 @@ const passiveLabels = computed<Record<string, string>>(() => {
   return out;
 });
 
+const activeSkillById = computed(() => {
+  const m = new Map<string, NonNullable<GameDataBundle['activeSkills']>[number]>();
+  for (const sk of props.gameData.activeSkills ?? []) {
+    m.set(sk.id, sk);
+    m.set(sk.id.toLowerCase(), sk);
+  }
+  return m;
+});
+
+const selectedActiveSkillObj = computed(() =>
+  requiredActiveSkillId.value ? activeSkillById.value.get(requiredActiveSkillId.value) ?? null : null
+);
+
+function normSkill(raw?: string): string {
+  return (raw ?? '').replace(/^EPalWazaID::/i, '').trim().toLowerCase();
+}
+
+function palCarriesActiveSkill(pal: ParsedPalInstance, skillId: string): boolean {
+  const want = normSkill(skillId);
+  if (!want) return false;
+  if ((pal.equippedActiveSkills ?? []).some((s) => normSkill(s) === want)) return true;
+  const sp = speciesMap.value.get(pal.speciesId);
+  if (sp?.learnset?.some((ls) => normSkill(ls.skillId) === want && ls.level <= pal.level)) return true;
+  return false;
+}
+
+const QUICK_INHERIT_SKILL_IDS = ['CommetRain', 'DoubleIcicleThrow', 'Railbolt', 'HolyBlast', 'IceAge'] as const;
+
+const ownedActiveSkillCarrierCounts = computed(() => {
+  const counts = new Map<string, number>();
+  for (const pal of breedingPoolPals.value) {
+    const sp = speciesMap.value.get(pal.speciesId);
+    const carried = new Set<string>();
+    for (const s of pal.equippedActiveSkills ?? []) {
+      const k = normSkill(s);
+      if (k) carried.add(k);
+    }
+    for (const ls of sp?.learnset ?? []) {
+      if (ls.level <= pal.level) carried.add(normSkill(ls.skillId));
+    }
+    for (const k of carried) {
+      counts.set(k, (counts.get(k) ?? 0) + 1);
+    }
+  }
+  return counts;
+});
+
+const inheritableActiveSkillOptions = computed(() => {
+  const list = (props.gameData.activeSkills ?? []).filter((sk) => !sk.isUnique);
+  const rankSkill = (sk: (typeof list)[number]) => {
+    const meta = ACTIVE_SKILL_META_MAP.get(sk.id);
+    if (meta?.tier === 'genetic_only' || !sk.hasSkillFruit) return 0;
+    if (meta?.tier === 't0_fruit') return 1;
+    if (meta?.tier === 't1_fruit') return 2;
+    return 3;
+  };
+  return [...list]
+    .sort((a, b) => rankSkill(a) - rankSkill(b) || b.power - a.power)
+    .map((sk) => {
+      const cnt = ownedActiveSkillCarrierCounts.value.get(normSkill(sk.id)) ?? 0;
+      const tag = !sk.hasSkillFruit
+        ? (isZh.value ? '无果实·遗传' : 'Breed-only')
+        : `P${sk.power}`;
+      const ownTxt = cnt > 0 ? (isZh.value ? ` · 库${cnt}` : ` · ${cnt} owned`) : '';
+      return {
+        label: `${isZh.value ? sk.nameZh : sk.nameEn} (${tag}${ownTxt})`,
+        value: sk.id,
+      };
+    });
+});
+
+// 实时计算在配清单里每条线的成品数、半成品数与公母缺口
+const evaluatedBreedingQueue = computed(() =>
+  breedingQueue.value.map((task) => {
+    const sp = speciesMap.value.get(task.speciesId);
+    const canonId = sp?.id ?? task.speciesId;
+    const targetPals = breedingPoolPals.value.filter(
+      (p) => (speciesMap.value.get(p.speciesId)?.id ?? p.speciesId) === canonId
+    );
+    const reqP = task.passiveIds;
+    const reqSk = task.activeSkillId;
+    let finishedCount = 0;
+    let semiMales = 0;
+    let semiFemales = 0;
+    const semiMinPassives = reqP.length <= 1 ? reqP.length : Math.max(2, reqP.length - 1);
+
+    for (const p of targetPals) {
+      const hitP = reqP.filter((pid) => p.passiveIds.includes(pid)).length;
+      const hitSk = !reqSk || palCarriesActiveSkill(p, reqSk);
+      if (hitP === reqP.length && hitSk) {
+        finishedCount++;
+      } else if (hitP >= semiMinPassives || (reqSk && hitSk && hitP >= Math.max(1, semiMinPassives - 1))) {
+        if (p.gender === 'Male') semiMales++;
+        else if (p.gender === 'Female') semiFemales++;
+      }
+    }
+
+    const totalMales = targetPals.filter((p) => p.gender === 'Male').length;
+    const totalFemales = targetPals.filter((p) => p.gender === 'Female').length;
+    const checkM = semiMales > 0 || semiFemales > 0 ? semiMales : totalMales;
+    const checkF = semiMales > 0 || semiFemales > 0 ? semiFemales : totalFemales;
+
+    let genderGap: 'done' | 'none' | 'need_male' | 'need_female' | 'paired' = 'none';
+    if (finishedCount > 0) genderGap = 'done';
+    else if (targetPals.length === 0) genderGap = 'none';
+    else if (checkM > 0 && checkF === 0) genderGap = 'need_female';
+    else if (checkF > 0 && checkM === 0) genderGap = 'need_male';
+    else if (checkM > 0 && checkF > 0) genderGap = 'paired';
+
+    const activeSig = makeQueueSignature(targetSpeciesId.value, requiredPassiveIds.value, requiredActiveSkillId.value);
+    const isActive = makeQueueSignature(task.speciesId, task.passiveIds, task.activeSkillId) === activeSig;
+    const skillObj = reqSk ? activeSkillById.value.get(reqSk) : undefined;
+
+    return {
+      task,
+      species: sp,
+      skillObj,
+      isActive,
+      ownedTotal: targetPals.length,
+      finishedCount,
+      semiMales,
+      semiFemales,
+      genderGap,
+    };
+  })
+);
+
 let solveSeq = 0;
 
 async function runSolve() {
   const seq = ++solveSeq;
   solving.value = true;
   try {
+    const skObj = selectedActiveSkillObj.value;
     const res = await solveBreedingPath(
       {
         targetSpeciesId: targetSpeciesId.value,
         requiredPassiveIds: requiredPassiveIds.value.slice(0, 4),
+        requiredActiveSkillId: requiredActiveSkillId.value ?? undefined,
         inventoryOnly: inventoryOnly.value,
         maxGenerations: maxGenerations.value,
         prioritizeHighIv: prioritizeHighIv.value,
@@ -641,7 +844,10 @@ async function runSolve() {
         speciesList: props.gameData.species,
         uniqueCombos: props.gameData.uniqueCombos,
       },
-      { passiveLabels: passiveLabels.value }
+      {
+        passiveLabels: passiveLabels.value,
+        activeSkillLabel: skObj ? (isZh.value ? skObj.nameZh : skObj.nameEn) : undefined,
+      }
     );
     if (seq === solveSeq) {
       result.value = res;
@@ -657,6 +863,7 @@ watch(
   () => [
     targetSpeciesId.value,
     requiredPassiveIds.value.join(','),
+    requiredActiveSkillId.value ?? '',
     inventoryOnly.value,
     includeGlobalBox.value,
     prioritizeHighIv.value,
@@ -728,13 +935,24 @@ const bestRoutePassiveHits = computed(() => {
   return finalNode.expectedPassives.filter((id) => requiredPassiveIds.value.includes(id)).length;
 });
 
-const isPartialPassiveResult = computed(() =>
-  Boolean(
-    result.value &&
-      requiredPassiveIds.value.length > 0 &&
-      (result.value.routes.length === 0 || bestRoutePassiveHits.value < requiredPassiveIds.value.length)
-  )
-);
+const isPartialPassiveResult = computed(() => {
+  if (!result.value) return false;
+  if (result.value.routes.length === 0) {
+    return requiredPassiveIds.value.length > 0 || Boolean(requiredActiveSkillId.value);
+  }
+  if (requiredPassiveIds.value.length > 0 && bestRoutePassiveHits.value < requiredPassiveIds.value.length) {
+    return true;
+  }
+  if (requiredActiveSkillId.value) {
+    const first = result.value.routes[0];
+    const finalNode = first.nodes.reduce(
+      (best, cur) => (cur.generation >= best.generation ? cur : best),
+      first.nodes[0]
+    );
+    if (!finalNode?.inheritsActiveSkill) return true;
+  }
+  return false;
+});
 </script>
 
 <template>
@@ -751,6 +969,19 @@ const isPartialPassiveResult = computed(() =>
             <span v-if="cakeBreakdownDetail" class="wb-muted" style="font-size: 11px;"> ({{ cakeBreakdownDetail }})</span>
           </span>
         </template>
+        <span class="wb-sep">·</span>
+        <span class="tabular-nums">
+          {{ isZh ? '大蛋耗时 ' : 'Huge Egg ' }}
+          <b style="color: var(--wb-accent-soft);">
+            {{
+              save.worldMeta.palEggDefaultHatchingTimeHours === undefined
+                ? (isZh ? '默认 2h' : '2h')
+                : save.worldMeta.palEggDefaultHatchingTimeHours === 0
+                  ? (isZh ? '秒孵 0h' : 'Instant 0h')
+                  : `${save.worldMeta.palEggDefaultHatchingTimeHours}h`
+            }}
+          </b>
+        </span>
         <span class="wb-sep">·</span>
         <span><b>{{ gameData.species.length }}</b> {{ isZh ? '物种配方' : 'Species' }}</span>
         <span class="wb-sep">·</span>
@@ -931,6 +1162,51 @@ const isPartialPassiveResult = computed(() =>
             </div>
           </div>
 
+          <!-- 可选：跨代遗传 1 个主动技能（支持无果实限定技如陨星雨/极寒双星）+ 加入在配任务清单 -->
+          <div
+            style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--wb-border);"
+          >
+            <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 7px; flex: 1; min-width: min(280px, 100%);">
+              <span class="wb-muted" style="display: inline-flex; align-items: center; gap: 4px; font-size: 12px; white-space: nowrap;">
+                <Zap :size="13" style="color: var(--wb-gold-soft);" />
+                {{ isZh ? '附带遗传主动技：' : 'Inherit Active Skill:' }}
+              </span>
+              <n-select
+                v-model:value="requiredActiveSkillId"
+                size="small"
+                filterable
+                clearable
+                style="width: min(250px, 100%);"
+                :options="inheritableActiveSkillOptions"
+                :placeholder="isZh ? '可选（如 陨星雨 / 极寒双星）' : 'Optional (e.g. Meteorain / Double Blizzard)'"
+              />
+              <div style="display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap;">
+                <button
+                  v-for="skId in QUICK_INHERIT_SKILL_IDS"
+                  :key="skId"
+                  type="button"
+                  class="wb-layer-chip"
+                  :class="{ 'is-active': requiredActiveSkillId === skId }"
+                  style="padding: 2.5px 7px; font-size: 11px;"
+                  @click="requiredActiveSkillId = requiredActiveSkillId === skId ? null : skId"
+                >
+                  {{ isZh ? (activeSkillById.get(skId)?.nameZh ?? skId) : (activeSkillById.get(skId)?.nameEn ?? skId) }}
+                </button>
+              </div>
+            </div>
+
+            <n-button
+              size="small"
+              :type="currentGoalInQueue ? 'default' : 'primary'"
+              secondary
+              :disabled="currentGoalInQueue"
+              @click="addCurrentGoalToQueue"
+            >
+              <template #icon><component :is="currentGoalInQueue ? CheckCircle2 : BookmarkPlus" :size="13" /></template>
+              {{ currentGoalInQueue ? (isZh ? '已在配种清单' : 'In Queue') : (isZh ? '收入在配清单' : 'Track in Queue') }}
+            </n-button>
+          </div>
+
           <!-- 1.1 实机目标野生等级与鞍具/伙伴装备科技解锁提醒（防止前期提前孵出却骑不了的坐骑） -->
           <div
             v-if="targetSpeciesObj && (targetSaddleStatus || targetCatchInfo)"
@@ -1048,7 +1324,7 @@ const isPartialPassiveResult = computed(() =>
 
               <span v-if="globalBoxCount > 0" class="wb-switch-row" @click="includeGlobalBox = !includeGlobalBox">
                 <n-switch :value="includeGlobalBox" size="small" @update:value="(v) => (includeGlobalBox = v)" @click.stop />
-                <span class="wb-muted" style="font-size: 12px;">{{ isZh ? `含基因终端 (${globalBoxCount})` : `Include Global (${globalBoxCount})` }}</span>
+                <span class="wb-muted" style="font-size: 12px;">{{ isZh ? `含全局箱 (${globalBoxCount})` : `Include Global (${globalBoxCount})` }}</span>
               </span>
 
               <span class="wb-switch-row" @click="prioritizeHighIv = !prioritizeHighIv">
@@ -1066,6 +1342,101 @@ const isPartialPassiveResult = computed(() =>
                     : (isZh ? '修改条件后自动计算' : 'Auto-solves on change')
               }}
             </span>
+          </div>
+        </section>
+
+        <!-- 多目标在配任务清单：同时盯 2~6 条配种线的成品、半成品与公母缺口（自动联动当前存档） -->
+        <section v-if="evaluatedBreedingQueue.length > 0" class="wb-card" style="display: flex; flex-direction: column; gap: 10px;">
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
+            <div style="display: flex; align-items: center; gap: 7px;">
+              <ListChecks :size="15" style="color: var(--wb-accent-soft);" />
+              <strong style="font-size: 13.5px; color: var(--wb-text-strong);">
+                {{ isZh ? `在配任务清单 (${evaluatedBreedingQueue.length} 条线)` : `Active Breeding Queue (${evaluatedBreedingQueue.length})` }}
+              </strong>
+              <span class="wb-muted" style="font-size: 11.5px;">
+                {{ isZh ? '实时核对仓库成品与半成品公母缺口，点任意卡片切回求解' : 'Live finished & half-bred gender gap check vs your Palbox' }}
+              </span>
+            </div>
+            <n-button size="tiny" quaternary @click="showBreedingQueue = !showBreedingQueue">
+              {{ showBreedingQueue ? (isZh ? '收起' : 'Hide') : (isZh ? '展开' : 'Show') }}
+            </n-button>
+          </div>
+
+          <div
+            v-if="showBreedingQueue"
+            style="display: grid; grid-template-columns: repeat(auto-fill, minmax(265px, 1fr)); gap: 8px;"
+          >
+            <div
+              v-for="item in evaluatedBreedingQueue"
+              :key="item.task.id"
+              role="button"
+              tabindex="0"
+              class="wb-card-interactive"
+              style="padding: 9px 11px; border-radius: 9px; background: var(--wb-surface-2); border: 1px solid var(--wb-border); display: flex; flex-direction: column; gap: 6px;"
+              :style="item.isActive ? 'border-color: var(--wb-accent-border); background: var(--wb-accent-bg);' : ''"
+              @click="loadQueueTask(item.task)"
+              @keydown.enter.prevent="loadQueueTask(item.task)"
+            >
+              <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px;">
+                <div style="display: flex; align-items: center; gap: 7px; min-width: 0;">
+                  <PalAvatar :species="item.species" :species-id="item.task.speciesId" :size="28" :show-element="false" :lang="lang" />
+                  <strong style="font-size: 13px; color: var(--wb-text-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                    {{ formatSpeciesDisplayName(item.task.speciesId, speciesMap, lang) }}
+                  </strong>
+                </div>
+                <div style="display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0;">
+                  <span
+                    class="tabular-nums"
+                    style="font-size: 11px; font-weight: 600;"
+                    :style="{
+                      color:
+                        item.genderGap === 'done'
+                          ? 'var(--wb-emerald)'
+                          : item.genderGap === 'need_male' || item.genderGap === 'need_female'
+                            ? 'var(--wb-gold)'
+                            : item.genderGap === 'paired'
+                              ? 'var(--wb-accent-soft)'
+                              : 'var(--wb-muted)',
+                    }"
+                  >
+                    {{
+                      item.genderGap === 'done'
+                        ? (isZh ? `毕业 ×${item.finishedCount}` : `Done ×${item.finishedCount}`)
+                        : item.genderGap === 'need_male'
+                          ? (isZh ? '缺 ♂ 公种' : 'Need ♂')
+                          : item.genderGap === 'need_female'
+                            ? (isZh ? '缺 ♀ 母种' : 'Need ♀')
+                            : item.genderGap === 'paired'
+                              ? (isZh ? '公母齐备' : '♂+♀ Ready')
+                              : (isZh ? '未孵出' : '0 hatched')
+                    }}
+                  </span>
+                  <button
+                    type="button"
+                    class="wb-icon-close-btn"
+                    :title="isZh ? '移出清单' : 'Remove'"
+                    @click.stop="removeQueueTask(item.task.id)"
+                  >
+                    <Trash2 :size="12" />
+                  </button>
+                </div>
+              </div>
+
+              <div class="wb-muted" style="font-size: 11px; display: flex; flex-wrap: wrap; gap: 4px; align-items: center;">
+                <span>{{ item.task.passiveIds.map((pid) => passiveLabels[pid] ?? pid).join(' · ') || (isZh ? '仅物种' : 'Species only') }}</span>
+                <span v-if="item.skillObj" style="color: var(--wb-gold-soft); font-weight: 600;">
+                  · ⚡{{ isZh ? item.skillObj.nameZh : item.skillObj.nameEn }}
+                </span>
+              </div>
+
+              <div class="wb-muted tabular-nums" style="font-size: 10.5px;">
+                {{
+                  isZh
+                    ? `同种共 ${item.ownedTotal} 只 · 成品 ${item.finishedCount} · 半成品 ♂${item.semiMales} / ♀${item.semiFemales}`
+                    : `${item.ownedTotal} total · ${item.finishedCount} done · half-bred ♂${item.semiMales} / ♀${item.semiFemales}`
+                }}
+              </div>
+            </div>
           </div>
         </section>
 
@@ -1206,6 +1577,22 @@ const isPartialPassiveResult = computed(() =>
                     <n-space v-if="node.expectedPassives.length > 0" size="small" style="margin-bottom: 7px;">
                       <PassiveBadge v-for="pid in node.expectedPassives" :key="pid" :skill-id="pid" :skill-map="passiveMap" :lang="lang" />
                     </n-space>
+
+                    <div
+                      v-if="node.inheritsActiveSkill && selectedActiveSkillObj"
+                      style="display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; margin-bottom: 7px; border-radius: 5px; font-size: 11px; font-weight: 600; background: var(--wb-gold-bg); border: 1px solid var(--wb-gold-border); color: var(--wb-gold-soft);"
+                    >
+                      <Zap :size="11" />
+                      <span>
+                        {{
+                          node.sourcePal
+                            ? (isZh ? `携带：${selectedActiveSkillObj.nameZh}` : `Carries: ${selectedActiveSkillObj.nameEn}`)
+                            : node.generation === 0
+                              ? (isZh ? `原生习得：${selectedActiveSkillObj.nameZh}` : `Learns: ${selectedActiveSkillObj.nameEn}`)
+                              : (isZh ? `遗传：${selectedActiveSkillObj.nameZh}` : `Inherits: ${selectedActiveSkillObj.nameEn}`)
+                        }}
+                      </span>
+                    </div>
 
                     <div v-if="node.sourcePal" style="display: flex; justify-content: flex-end;">
                       <n-button size="tiny" quaternary type="info" @click="emit('locate-pal', node.sourcePal)">

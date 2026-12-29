@@ -96,7 +96,10 @@
   --wb-shadow-popover: 0 12px 32px rgba(0, 0, 0, 0.48);
   --wb-icon-plate: rgba(255, 255, 255, 0.045);
 
-  /* ===== Layer 4: Strict Radii, Typography & Motion Scales ===== */
+  /* ===== Layer 4: Strict Radii, Layout, Typography & Motion Scales ===== */
+  /* Unified Centered Workbench Frame (keeps topbar, sidebar & main tightly coupled on 2K/4K/ultrawide) */
+  --wb-shell-max: 1480px;
+
   /* 3 Core Radii + Pill */
   --wb-r-sm: 6px;
   --wb-r-md: 8px;

@@ -223,7 +223,12 @@ export type MapMarkerType =
   | 'predator_boss'    // 捕食者帕鲁（掉落捕食者核心）
   | 'bounty_target'    // 通缉犯目标（掉落悬赏令牌）
   | 'tower_boss'       // 高塔头目
-  | 'resource_cluster';// 高密资源矿点
+  | 'merchant'         // 商人 / 黑市 / 悬赏官 / 奖牌 / 竞技场
+  | 'pal_critic'       // 帕鲁鉴赏家 NPC（展示帕鲁换技能书/灵药）
+  | 'dungeon'          // 地下城洞窟入口
+  | 'fishing_spot'     // 水域垂钓点
+  | 'aa_tower'         // 天坠防空塔 / 区域屏障
+  | 'resource_cluster';// 经典建家矿点 / 三油井选址
 
 export interface MapMarker {
   guid?: string;
@@ -240,6 +245,10 @@ export interface MapMarker {
   speciesId?: string;
   iconPath?: string;
   note?: string;
+  /** 关联 wave2_reference.json 中的货单 ID（shopId）或鉴赏家区域 ID（criticAreaId） */
+  metaRef?: string;
+  /** 细分子类（如 wandering / weapon / bounty / medal / arena / black_market / oil / hexolite / rare） */
+  subKind?: string;
 }
 
 export interface WorldMapMeta {

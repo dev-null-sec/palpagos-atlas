@@ -107,6 +107,7 @@ export const PAL_SPHERE_TIERS: PalSphereTier[] = [
 
 export interface TowerQuestLevelMeta {
   questId: string;
+  markerGuid: string;
   auditBossId: string;
   normalLv: number;
   hardLv: number;
@@ -114,12 +115,15 @@ export interface TowerQuestLevelMeta {
   shortNameEn: string;
   regionZh: string;
   regionEn: string;
+  weaknessZh: string;
+  weaknessEn: string;
 }
 
-/** 8 座主线高塔的 1.1 普通/高难等级与备战审计 ID 映射 */
+/** 8 座主线高塔的 1.1 普通/高难等级、地图标点 GUID 与备战审计 ID 映射 */
 export const TOWER_QUEST_LEVEL_MAP: Record<string, TowerQuestLevelMeta> = {
   Sub_TowerBossAwaken_GrassBoss: {
     questId: 'Sub_TowerBossAwaken_GrassBoss',
+    markerGuid: 'TOWER_GrassBoss',
     auditBossId: 'tower_hard_zoe',
     normalLv: 10,
     hardLv: 72,
@@ -127,19 +131,25 @@ export const TOWER_QUEST_LEVEL_MAP: Record<string, TowerQuestLevelMeta> = {
     shortNameEn: 'Zoe & Grizzbolt',
     regionZh: '初始台地',
     regionEn: 'Windswept Hills',
+    weaknessZh: '弱地',
+    weaknessEn: 'Weak: Ground',
   },
   Sub_TowerBossAwaken_Lily: {
     questId: 'Sub_TowerBossAwaken_Lily',
+    markerGuid: 'TOWER_Lily',
     auditBossId: 'tower_hard_lily',
     normalLv: 20,
     hardLv: 74,
     defeatedAliases: ['lily', 'forestboss'],
     shortNameEn: 'Lily & Lyleen',
-    regionZh: '翠竹溪谷',
-    regionEn: 'Bamboo Groves',
+    regionZh: '帕洛斯群岛',
+    regionEn: 'Palpagos Islands',
+    weaknessZh: '弱火',
+    weaknessEn: 'Weak: Fire',
   },
   Sub_TowerBossAwaken_ElectricBoss: {
     questId: 'Sub_TowerBossAwaken_ElectricBoss',
+    markerGuid: 'TOWER_ElectricBoss',
     auditBossId: 'tower_hard_axel',
     normalLv: 30,
     hardLv: 76,
@@ -147,9 +157,12 @@ export const TOWER_QUEST_LEVEL_MAP: Record<string, TowerQuestLevelMeta> = {
     shortNameEn: 'Axel & Orserk',
     regionZh: '黑曜火山',
     regionEn: 'Mt. Obsidian',
+    weaknessZh: '弱冰 / 地',
+    weaknessEn: 'Weak: Ice / Ground',
   },
   Sub_TowerBossAwaken_DesertBoss: {
     questId: 'Sub_TowerBossAwaken_DesertBoss',
+    markerGuid: 'TOWER_DesertBoss',
     auditBossId: 'tower_hard_marcus',
     normalLv: 40,
     hardLv: 78,
@@ -157,9 +170,12 @@ export const TOWER_QUEST_LEVEL_MAP: Record<string, TowerQuestLevelMeta> = {
     shortNameEn: 'Marcus & Faleris',
     regionZh: '干燥沙漠',
     regionEn: 'Desiccated Desert',
+    weaknessZh: '弱水',
+    weaknessEn: 'Weak: Water',
   },
   Sub_TowerBossAwaken_SnowBoss: {
     questId: 'Sub_TowerBossAwaken_SnowBoss',
+    markerGuid: 'TOWER_SnowBoss',
     auditBossId: 'tower_hard_victor',
     normalLv: 50,
     hardLv: 80,
@@ -167,9 +183,12 @@ export const TOWER_QUEST_LEVEL_MAP: Record<string, TowerQuestLevelMeta> = {
     shortNameEn: 'Victor & Shadowbeak',
     regionZh: '白银灵峰',
     regionEn: 'Astral Mountains',
+    weaknessZh: '弱龙',
+    weaknessEn: 'Weak: Dragon',
   },
   Sub_TowerBossAwaken_SakurajimaBoss: {
     questId: 'Sub_TowerBossAwaken_SakurajimaBoss',
+    markerGuid: 'TOWER_SakurajimaBoss',
     auditBossId: 'tower_hard_saya',
     normalLv: 55,
     hardLv: 80,
@@ -177,9 +196,12 @@ export const TOWER_QUEST_LEVEL_MAP: Record<string, TowerQuestLevelMeta> = {
     shortNameEn: 'Saya & Selyne',
     regionZh: '樱岛',
     regionEn: 'Sakurajima',
+    weaknessZh: '弱龙 / 暗',
+    weaknessEn: 'Weak: Dragon / Dark',
   },
   Sub_TowerBossAwaken_VikingBoss: {
     questId: 'Sub_TowerBossAwaken_VikingBoss',
+    markerGuid: 'TOWER_VikingBoss',
     auditBossId: 'tower_hard_bjorn',
     normalLv: 60,
     hardLv: 80,
@@ -187,9 +209,12 @@ export const TOWER_QUEST_LEVEL_MAP: Record<string, TowerQuestLevelMeta> = {
     shortNameEn: 'Bjorn & Bastigor',
     regionZh: '天坠之地',
     regionEn: 'Feybreak',
+    weaknessZh: '弱火',
+    weaknessEn: 'Weak: Fire',
   },
   Sub_TowerBossAwaken_SorajimaBoss: {
     questId: 'Sub_TowerBossAwaken_SorajimaBoss',
+    markerGuid: 'TOWER_SorajimaBoss',
     auditBossId: 'tower_hard_auri',
     normalLv: 68,
     hardLv: 80,
@@ -197,8 +222,19 @@ export const TOWER_QUEST_LEVEL_MAP: Record<string, TowerQuestLevelMeta> = {
     shortNameEn: 'Auri & Shaolong',
     regionZh: '天屿浮岛',
     regionEn: 'Sunlit Isles',
+    weaknessZh: '弱冰 / 雷',
+    weaknessEn: 'Weak: Ice / Electric',
   },
 };
+
+export const TOWER_MARKER_GUID_MAP: Record<string, TowerQuestLevelMeta> = Object.fromEntries(
+  Object.values(TOWER_QUEST_LEVEL_MAP).map((m) => [m.markerGuid.toUpperCase(), m])
+);
+
+export function getTowerMetaByMarkerGuid(guid?: string): TowerQuestLevelMeta | null {
+  if (!guid) return null;
+  return TOWER_MARKER_GUID_MAP[guid.toUpperCase()] ?? null;
+}
 
 export const TOWER_BOSS_ID_TO_ALIASES: Record<string, string[]> = Object.fromEntries(
   Object.values(TOWER_QUEST_LEVEL_MAP).map((m) => [m.auditBossId, m.defeatedAliases])

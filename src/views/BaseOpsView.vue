@@ -569,6 +569,50 @@ const issueCount = computed(
   () => (result.value?.workBreakdown.filter((w) => w.status !== 'ok').length ?? 0)
 );
 
+/** 第一眼最优先整改项（最多 3 条，直给“现在先改什么”与一键跳转） */
+const topPriorityActions = computed(() => {
+  const res = displayResult.value;
+  const camp = selectedCamp.value;
+  if (!res || !camp) return [] as Array<{ key: string; severity: 'error' | 'warn'; text: string; jumpWork?: WorkSuitabilityType; jumpTab?: 'roster' | 'buffs' }>;
+  const actions: Array<{ key: string; severity: 'error' | 'warn'; text: string; jumpWork?: WorkSuitabilityType; jumpTab?: 'roster' | 'buffs' }> = [];
+  if (camp.palBedCount < activeWorkerCount.value) {
+    const miss = activeWorkerCount.value - camp.palBedCount;
+    actions.push({
+      key: 'beds',
+      severity: 'error',
+      text: isZh.value ? `补建 ${miss} 张帕鲁床（易掉 SAN）` : `Build ${miss} more Pal bed(s) (SAN risk)`,
+    });
+  }
+  for (const p of res.sustainability?.pillars ?? []) {
+    if (p.status === 'error' || p.status === 'warn') {
+      actions.push({
+        key: `pillar-${p.key}`,
+        severity: p.status === 'error' ? 'error' : 'warn',
+        text: `${p.labelZh}：${p.headlineZh}`,
+        jumpWork: p.jumpWorkType,
+      });
+    }
+  }
+  for (const gap of issueWorkGaps.value) {
+    if (actions.some((a) => a.jumpWork === gap.workType)) continue;
+    const wkLbl = getWorkLabel(gap.workType, props.lang);
+    const statusTxt =
+      gap.status === 'missing'
+        ? (isZh.value ? '无人负责' : 'uncovered')
+        : gap.status === 'night_halt'
+          ? (isZh.value ? '夜间停工' : 'halts at night')
+          : (isZh.value ? '等级偏低' : 'level low');
+    actions.push({
+      key: `gap-${gap.workType}`,
+      severity: gap.status === 'missing' ? 'error' : 'warn',
+      text: `${wkLbl}${isZh.value ? '·' : ': '}${statusTxt}`,
+      jumpWork: gap.workType,
+    });
+  }
+  actions.sort((a, b) => (a.severity === 'error' ? 0 : 1) - (b.severity === 'error' ? 0 : 1));
+  return actions.slice(0, 3);
+});
+
 const labSummary = computed(() => displayResult.value?.labSummary ?? null);
 
 const labTopBonusChips = computed(() => {
@@ -965,6 +1009,37 @@ watch(
         </div>
       </div>
 
+      <!-- 第一眼优先整改条：把“我现在最该先改哪 1–3 件事”直接顶置在次级页签上方 -->
+      <div
+        v-if="topPriorityActions.length > 0"
+        class="wb-priority-fix-strip"
+        :class="{ 'is-risk': topPriorityActions.some((a) => a.severity === 'error') }"
+      >
+        <div class="wb-priority-fix-list">
+          <strong style="font-size: 12px; letter-spacing: 0.02em;" :style="{ color: topPriorityActions.some((a) => a.severity === 'error') ? 'var(--wb-danger)' : 'var(--wb-gold-soft)' }">
+            {{ isZh ? '优先整改' : 'Fix First' }}
+          </strong>
+          <span v-for="(act, idx) in topPriorityActions" :key="act.key" style="display: inline-flex; align-items: center; gap: 5px;">
+            <span class="wb-muted tabular-nums" style="font-size: 11px;">{{ idx + 1 }}.</span>
+            <span>{{ act.text }}</span>
+          </span>
+        </div>
+        <div style="display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0;">
+          <n-button
+            v-if="topPriorityActions.find((a) => a.jumpWork)?.jumpWork"
+            size="tiny"
+            secondary
+            :type="topPriorityActions.some((a) => a.severity === 'error') ? 'error' : 'warning'"
+            @click="jumpToWorkGap(topPriorityActions.find((a) => a.jumpWork)!.jumpWork!)"
+          >
+            {{ isZh ? '直达挑箱内替补' : 'Find Sub in Box' }}
+          </n-button>
+          <n-button v-else size="tiny" quaternary @click="jumpToWorkAudit">
+            {{ isZh ? '查看在岗明细' : 'Inspect Roster' }}
+          </n-button>
+        </div>
+      </div>
+
       <!-- 全站统一极简下划线二级 Tab + 右侧换挡与口径微控条 -->
       <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; border-bottom: 1px solid var(--wb-border);">
         <div class="wb-subtabs" role="tablist" style="border-bottom: none;">
@@ -1098,7 +1173,7 @@ watch(
                 </button>
               </div>
 
-              <div v-if="p.evidenceTags && p.evidenceTags.length > 0" class="wb-pillar-evidence-line">
+              <div v-if="p.status !== 'ok' && p.evidenceTags && p.evidenceTags.length > 0" class="wb-pillar-evidence-line">
                 {{ p.evidenceTags.join(' · ') }}
               </div>
             </div>
@@ -1257,7 +1332,7 @@ watch(
             </template>
           </template>
 
-          <div class="wb-muted" style="font-size: 11px; color: var(--wb-dim);">
+          <div v-if="showFormulas" class="wb-muted" style="font-size: 11px; color: var(--wb-dim);">
             {{
               isZh
                 ? '口径说明：计入每矿 3 槽均摊、增益雕像、帕鲁工作研究所永久加成、在岗光环宠、满星 +1/技能书、词条工速、昼夜出勤与监控台档位；未计入寻路卡顿。'
@@ -1580,52 +1655,132 @@ watch(
                 <span class="wb-muted">{{ isZh ? '夜班' : 'Night' }} {{ Math.round(gap.nightCoverageRatio * 100) }}%</span>
               </n-progress>
 
-              <div v-if="gap.topIdleCandidates.length > 0">
-                <div class="wb-muted" style="margin-bottom: 7px; font-size: 12px;">
-                  {{
-                    isZh
-                      ? gap.status === 'night_halt' && !gap.topIdleCandidates.some((c) => c.isNocturnal)
-                        ? `箱内暂缺夜行/暗属性【${getWorkLabel(gap.workType, lang)}】替补（建议给在岗${findDaytimeWorkerToReplace(gap.workType) ? `【${findDaytimeWorkerToReplace(gap.workType)}】` : '帕鲁'}打「夜行性/吸血鬼」，或从下方候选培养）：`
-                        : findDaytimeWorkerToReplace(gap.workType) && gap.status === 'night_halt'
-                          ? `推荐调出以下夜行帕鲁，替换会睡觉的【${findDaytimeWorkerToReplace(gap.workType)}】：`
-                          : '帕鲁箱闲置高阶候选（点击直接高亮定位）：'
-                      : gap.status === 'night_halt' && !gap.topIdleCandidates.some((c) => c.isNocturnal)
-                        ? `No nocturnal ${getWorkLabel(gap.workType, lang)} sub in box — implant Nocturnal/Vampiric or train candidates below:`
-                        : findDaytimeWorkerToReplace(gap.workType) && gap.status === 'night_halt'
-                          ? `Swap these nocturnal Pals in for sleeping ${findDaytimeWorkerToReplace(gap.workType)}:`
-                          : 'Idle high-tier candidates in Palbox (click to locate):'
-                  }}
-                </div>
-                <div style="display: flex; flex-wrap: wrap; gap: 8px;">
-                  <div
-                    v-for="cand in gap.topIdleCandidates"
-                    :key="cand.pal.instanceId"
-                    role="button"
-                    tabindex="0"
-                    class="wb-card wb-card-interactive"
-                    style="padding: 8px 11px; border-radius: 8px; display: flex; flex-direction: column; gap: 4px; min-width: 195px;"
-                    @click="emit('locate-pal', cand.pal)"
-                    @keydown.enter.prevent="emit('locate-pal', cand.pal)"
-                    @keydown.space.prevent="emit('locate-pal', cand.pal)"
-                  >
-                    <div style="display: flex; align-items: center; gap: 8px;">
-                      <PalAvatar :species="speciesMap.get(cand.pal.speciesId)" :species-id="cand.pal.speciesId" :size="28" :lang="lang" />
-                      <div style="min-width: 0;">
-                        <div style="display: flex; align-items: center; gap: 5px; font-size: 12.5px; font-weight: 600;">
-                          <span class="wb-pal-name-row">
-                            <PalElementIcons :elements="speciesMap.get(cand.pal.speciesId)?.elements" :size="12" :gap="1" :lang="lang" />
-                            <span>{{ formatSpeciesDisplayName(cand.pal.speciesId, speciesMap, lang) }}</span>
-                          </span>
-                          <span class="wb-muted" style="font-weight: 400; font-size: 11px; flex-shrink: 0;">Lv.{{ cand.pal.level }}</span>
+              <div v-if="gap.topIdleCandidates.length > 0" style="display: flex; flex-direction: column; gap: 10px;">
+                <template v-if="gap.status === 'night_halt'">
+                  <!-- 分组 1：天然夜行 / 已带不眠，立刻可上岗顶夜班 -->
+                  <div v-if="gap.topIdleCandidates.some((c) => c.isNocturnal)">
+                    <div class="wb-muted" style="margin-bottom: 6px; font-size: 12px;">
+                      {{
+                        isZh
+                          ? findDaytimeWorkerToReplace(gap.workType)
+                            ? `立即可顶班（天然夜行 / 已带不眠），直接替换会睡觉的【${findDaytimeWorkerToReplace(gap.workType)}】：`
+                            : '立即可顶班的夜行替补（点击高亮定位）：'
+                          : findDaytimeWorkerToReplace(gap.workType)
+                            ? `Ready for night shift (Nocturnal) — swap in for sleeping ${findDaytimeWorkerToReplace(gap.workType)}:`
+                            : 'Ready nocturnal subs in box (click to locate):'
+                      }}
+                    </div>
+                    <div style="display: flex; flex-wrap: wrap; gap: 8px;">
+                      <div
+                        v-for="cand in gap.topIdleCandidates.filter((c) => c.isNocturnal)"
+                        :key="cand.pal.instanceId"
+                        role="button"
+                        tabindex="0"
+                        class="wb-card wb-card-interactive"
+                        style="padding: 8px 11px; border-radius: 8px; display: flex; flex-direction: column; gap: 4px; min-width: 195px;"
+                        @click="emit('locate-pal', cand.pal)"
+                        @keydown.enter.prevent="emit('locate-pal', cand.pal)"
+                        @keydown.space.prevent="emit('locate-pal', cand.pal)"
+                      >
+                        <div style="display: flex; align-items: center; gap: 8px;">
+                          <PalAvatar :species="speciesMap.get(cand.pal.speciesId)" :species-id="cand.pal.speciesId" :size="28" :lang="lang" />
+                          <div style="min-width: 0;">
+                            <div style="display: flex; align-items: center; gap: 5px; font-size: 12.5px; font-weight: 600;">
+                              <span class="wb-pal-name-row">
+                                <PalElementIcons :elements="speciesMap.get(cand.pal.speciesId)?.elements" :size="12" :gap="1" :lang="lang" />
+                                <span>{{ formatSpeciesDisplayName(cand.pal.speciesId, speciesMap, lang) }}</span>
+                              </span>
+                              <span class="wb-muted" style="font-weight: 400; font-size: 11px; flex-shrink: 0;">Lv.{{ cand.pal.level }}</span>
+                            </div>
+                            <div style="font-size: 11px; color: var(--wb-emerald-soft);">{{ cand.reason }}</div>
+                          </div>
                         </div>
-                        <div style="font-size: 11px; color: var(--wb-accent);">{{ cand.reason }}</div>
+                        <div class="wb-muted" style="font-size: 11px;">
+                          {{ formatPalContainerLabel(cand.pal.location, lang) }}
+                        </div>
                       </div>
                     </div>
-                    <div class="wb-muted" style="font-size: 11px;">
-                      {{ formatPalContainerLabel(cand.pal.location, lang) }}
+                  </div>
+                  <!-- 分组 2：非夜行高阶替补，明确标注需先去手术台植入不眠/吸血鬼 -->
+                  <div v-if="gap.topIdleCandidates.some((c) => !c.isNocturnal)">
+                    <div class="wb-muted" style="margin-bottom: 6px; font-size: 12px;">
+                      {{
+                        isZh
+                          ? !gap.topIdleCandidates.some((c) => c.isNocturnal)
+                            ? `箱内暂缺天然夜行【${getWorkLabel(gap.workType, lang)}】替补 · 以下为高阶非夜行备选（需先去手术台补「夜行性/吸血鬼」才能顶夜班）：`
+                            : '高阶非夜行备选（需先去手术台植入「夜行性/吸血鬼」再上岗）：'
+                          : !gap.topIdleCandidates.some((c) => c.isNocturnal)
+                            ? `No nocturnal ${getWorkLabel(gap.workType, lang)} sub in box — non-nocturnal candidates below need Nocturnal/Vampiric via Surgery Table first:`
+                            : 'High-tier non-nocturnal options (implant Nocturnal/Vampiric via Surgery Table first):'
+                      }}
+                    </div>
+                    <div style="display: flex; flex-wrap: wrap; gap: 8px;">
+                      <div
+                        v-for="cand in gap.topIdleCandidates.filter((c) => !c.isNocturnal)"
+                        :key="cand.pal.instanceId"
+                        role="button"
+                        tabindex="0"
+                        class="wb-card wb-card-interactive"
+                        style="padding: 8px 11px; border-radius: 8px; display: flex; flex-direction: column; gap: 4px; min-width: 195px;"
+                        @click="emit('locate-pal', cand.pal)"
+                        @keydown.enter.prevent="emit('locate-pal', cand.pal)"
+                        @keydown.space.prevent="emit('locate-pal', cand.pal)"
+                      >
+                        <div style="display: flex; align-items: center; gap: 8px;">
+                          <PalAvatar :species="speciesMap.get(cand.pal.speciesId)" :species-id="cand.pal.speciesId" :size="28" :lang="lang" />
+                          <div style="min-width: 0;">
+                            <div style="display: flex; align-items: center; gap: 5px; font-size: 12.5px; font-weight: 600;">
+                              <span class="wb-pal-name-row">
+                                <PalElementIcons :elements="speciesMap.get(cand.pal.speciesId)?.elements" :size="12" :gap="1" :lang="lang" />
+                                <span>{{ formatSpeciesDisplayName(cand.pal.speciesId, speciesMap, lang) }}</span>
+                              </span>
+                              <span class="wb-muted" style="font-weight: 400; font-size: 11px; flex-shrink: 0;">Lv.{{ cand.pal.level }}</span>
+                            </div>
+                            <div style="font-size: 11px; color: var(--wb-gold-soft);">{{ cand.reason }}</div>
+                          </div>
+                        </div>
+                        <div class="wb-muted" style="font-size: 11px;">
+                          {{ formatPalContainerLabel(cand.pal.location, lang) }}
+                        </div>
+                      </div>
                     </div>
                   </div>
-                </div>
+                </template>
+                <template v-else>
+                  <div class="wb-muted" style="margin-bottom: -3px; font-size: 12px;">
+                    {{ isZh ? '帕鲁箱闲置高阶候选（点击直接高亮定位）：' : 'Idle high-tier candidates in Palbox (click to locate):' }}
+                  </div>
+                  <div style="display: flex; flex-wrap: wrap; gap: 8px;">
+                    <div
+                      v-for="cand in gap.topIdleCandidates"
+                      :key="cand.pal.instanceId"
+                      role="button"
+                      tabindex="0"
+                      class="wb-card wb-card-interactive"
+                      style="padding: 8px 11px; border-radius: 8px; display: flex; flex-direction: column; gap: 4px; min-width: 195px;"
+                      @click="emit('locate-pal', cand.pal)"
+                      @keydown.enter.prevent="emit('locate-pal', cand.pal)"
+                      @keydown.space.prevent="emit('locate-pal', cand.pal)"
+                    >
+                      <div style="display: flex; align-items: center; gap: 8px;">
+                        <PalAvatar :species="speciesMap.get(cand.pal.speciesId)" :species-id="cand.pal.speciesId" :size="28" :lang="lang" />
+                        <div style="min-width: 0;">
+                          <div style="display: flex; align-items: center; gap: 5px; font-size: 12.5px; font-weight: 600;">
+                            <span class="wb-pal-name-row">
+                              <PalElementIcons :elements="speciesMap.get(cand.pal.speciesId)?.elements" :size="12" :gap="1" :lang="lang" />
+                              <span>{{ formatSpeciesDisplayName(cand.pal.speciesId, speciesMap, lang) }}</span>
+                            </span>
+                            <span class="wb-muted" style="font-weight: 400; font-size: 11px; flex-shrink: 0;">Lv.{{ cand.pal.level }}</span>
+                          </div>
+                          <div style="font-size: 11px; color: var(--wb-accent);">{{ cand.reason }}</div>
+                        </div>
+                      </div>
+                      <div class="wb-muted" style="font-size: 11px;">
+                        {{ formatPalContainerLabel(cand.pal.location, lang) }}
+                      </div>
+                    </div>
+                  </div>
+                </template>
               </div>
             </div>
 

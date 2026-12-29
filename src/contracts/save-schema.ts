@@ -17,6 +17,22 @@ export interface LoadedSaveParts {
   hasWorldOptionSav: boolean;
 }
 
+export interface SaveWorldOptions {
+  expRate?: number;
+  palCaptureRate?: number;
+  palSpawnNumRate?: number;
+  collectionDropRate?: number;
+  enemyDropItemRate?: number;
+  deathPenalty?: string;
+  enableInvaderEnemy?: boolean;
+  baseCampMaxNumInGuild?: number;
+  dayTimeSpeedRate?: number;
+  nightTimeSpeedRate?: number;
+  palStaminaDecreaseRate?: number;
+  palStomachDecreaseRate?: number;
+  allowClientMod?: boolean;
+}
+
 export interface SaveWorldMeta {
   worldName: string;
   inGameDay: number;
@@ -28,6 +44,8 @@ export interface SaveWorldMeta {
   /** 来自 WorldOption.sav（若未导入则显示默认估算值并标明） */
   baseCampWorkerMaxNum?: number;
   palEggDefaultHatchingTimeHours?: number;
+  /** 来自 WorldOption.sav 的详细世界规则倍率与开关 */
+  worldOptions?: SaveWorldOptions;
   /** 存档头是否记录了 bSavedUsingMod（存在 Mod 物种/词条/建筑时自动以安全兼容模式读取） */
   savedUsingMod?: boolean;
   loadedParts: LoadedSaveParts;
@@ -103,6 +121,8 @@ export interface ParsedPalInstance {
   mutationTag?: string;
   isLucky: boolean;
   isBoss: boolean;
+  /** 游戏内收藏/上锁档位（0 或未填 = 未上锁；1/2/3 = 收藏 I/II/III 已上锁） */
+  favoriteIndex?: number;
   ivs: {
     hp: number;
     shot: number;

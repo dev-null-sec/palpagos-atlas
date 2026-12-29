@@ -816,6 +816,23 @@ export function localizeBreedingNoteEn(
       /仓库暂缺「([^」]+)」词条，以下按当前最高可凑齐词条规划。/,
       (_, list) => `Box currently lacks ${list.replace(/、/g, ', ')} — planning best achievable passive overlap. `
     )
+    .replace(
+      /仓库暂未发现携带主动技「([^」]+)」的亲代（原生习得：([^）]+)），关闭「仅用已有库存」可规划野外补抓跨代遗传。/,
+      (_, sk, carriers) =>
+        `No box parent carries active skill ${sk} (native learners: ${carriers
+          .split(/\s*\/\s*/)
+          .map((s: string) => trSpecies(s))
+          .join(' / ')}). Turn off Inventory Only to plan a wild catch. `
+    )
+    .replace(
+      /仓库暂未发现携带主动技「([^」]+)」的亲代，关闭「仅用已有库存」可规划野外补抓跨代遗传。/,
+      (_, sk) => `No box parent carries active skill ${sk}. Turn off Inventory Only to plan a wild catch. `
+    )
+    .replace(
+      /当前代数内暂未同时把主动技「([^」]+)」遗传到位（可放宽代数上限）。/,
+      (_, sk) => `Could not pass active skill ${sk} within the current depth limit (try increasing Max Depth). `
+    )
+    .replace(/ · 含主动技「([^」]+)」遗传/, ' · inherits active skill $1')
     .replace(/已在 1~(\d+) 代内找到 (\d+) 条真实配种方案（最优 (\d+) 代 · 预估 (\d+) 蛋糕/, 'Found $2 breeding route(s) within 1–$1 gen (best $3 gen · ~$4 cakes')
     .replace(/，最高命中 (\d+)\/(\d+) 个必带词条/, ', up to $1/$2 passives')
     .replace(/（需补抓 (\d+) 种野生亲代）/, ' (catch $1 wild parent)')
@@ -1067,19 +1084,25 @@ export function localizeEndgameVerdictEn(
 }
 
 export function getEnglishVersionManifest(appVersion: string, base: VersionManifest): VersionManifest {
-  if (base.version === '1.1.4') {
+  if (base.version === '1.2.0') {
     return {
       ...base,
-      title: 'Design System Overhaul: Single-Source Tokens, Cleaner Hierarchy & 8-View Visual Polish',
+      title: 'v1.2.0 Palbox 5×6 Spatial Locator & Smart Protection, 7 New Atlas Map Layers, Crafting Gap & Active-Skill Breeding',
       highlights: [
-        'Single-Source Design Tokens & Motion Discipline: Consolidated all surfaces, borders, two-voice typography, radii, and single-curve motion into src/styles/tokens.css + theme-tokens.ts, eliminating 509 hardcoded hex colors, 16 transition: all rules, and neon glows, adding full prefers-reduced-motion support, and enforcing zero violations in automated tests.',
-        'Decluttered Shell & 8-View Visual Hierarchy: Removed the redundant Overview hero banner (folding world metadata into the page header, fixing Guild Bases active/cap display and 390px word wrapping), fixed the inverted red progress bar on Base Ops "Work & Alerts", upgraded Palbox location filters to a segmented control with quiet card actions and borderless work strips, compacted Breeding presets into a single scrollable row, collapsed 5-pill Team headlines, and fixed multi-line marker wrapping in the Map checklist.',
-        '100% Player Utility Retained: Preserved every one-click Element/Work/Nocturnal/WorkSpeed filter, work-aware auto-sort, 8K 1600% habitat map, and live local bridge workflow with calmer spacing and zero-restart incremental hot-update support.',
+        'Palbox 5×6 Spatial Grid, In-Game Lock Parsing & Smart Protection: Parses real in-game Favorite locks (Fav I/II/III) in both desktop CLI and browser WASM; adds 4-layer smart "Keep / Gems" detection (Built Pals, 0★ clean species-matched builds, clean T0 & sole-save seeds, breeding queue half-breds & breed-only skills — excluding Alpha, raw IV, and mismatched passives); combines "Hide Locked", searchable Species Picker (avatars, owned counts & pinyin), equipped Active Skill filter, and 4★ Condensation Ledger directly inside Palbox.',
+        '7 New Atlas Map Layers & One-Stop Reference Suite: Adds all 8 Towers, Merchants (with full stock & prices), Pal Critics (exact Pal-to-Work-Book trades), Dungeons, Classic Ore/Triple-Oil Base sites, Fishing Spots, Feybreak AA Towers, and Custom User Pins with desktop spatial clustering, viewport-safe detail cards, and one-click checklist marking; cleans abandoned test weapons & Coin mislabeling from Item Codex while adding Tech Tree unlock status, Recursive Crafting Gap Calculator vs live save inventory, Pal Egg Hatching table, Expeditions, Pal Souls & Lifmunk Effigy capture table, and live World Rules (WorldOption.sav).',
+        'Active-Skill Cross-Breeding, Early/Mid Transition Picks & Faster Navigation: Adds cross-generation Active Skill inheritance and persistent multi-target Breeding Task Queue; launches global Ctrl+K Quick Search, English abbreviation matching (SAN/HP/IV/DPS) in Chinese mode, centered wide-screen layout, Lv.1–55 Catch-&-Use Combat + Pure-Speed Mount guides, clearer BaseOps nocturnal vs surgery-needed standby recommendations, and streamlined Teams/Guide views.',
       ],
       history: [
         {
+          version: '1.2.0',
+          date: base.releasedAt || '2026-12-29',
+          title: 'Palbox 5×6 Spatial Locator & Smart Protection, 7 New Atlas Map Layers, Crafting Gap & Active-Skill Breeding',
+          summary: 'Added in-game FavoriteIndex lock parsing, 5×6 Palbox spatial grid, 4-layer smart Keep/Gems protection, Hide Locked & searchable Species Picker; 7 new Atlas exploration layers with desktop clustering & custom pins; Ctrl+K global quick search, Tech Tree + recursive crafting gap calculator, Egg/Expedition/Soul/WorldOption reference tables, Active-Skill cross-breeding + task queue, Lv.1–55 catch-&-use combat & mount guides, and sitewide accuracy/layout fixes.',
+        },
+        {
           version: '1.1.4',
-          date: base.releasedAt || '2026-12-28',
+          date: '2026-12-28',
           title: 'Design System Overhaul: Single-Source Tokens, Cleaner Hierarchy & 8-View Visual Polish',
           summary: 'Centralized semantic design tokens and single-curve motion (509 → 0 UI lint violations + prefers-reduced-motion test gate); decluttered the top bar and sidebar, removed the redundant Overview hero banner, fixed the inverted Base Ops alert meter and Atlas checklist wrapping, upgraded Palbox location filters to a segmented control, and flattened nested boxes, noisy tags, and competing card CTAs across all 8 views.',
         },

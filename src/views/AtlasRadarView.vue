@@ -9,9 +9,12 @@ import { NButton, NInput, NProgress, NRadioButton, NRadioGroup, NSwitch, NTag, N
 import {
   Check,
   CheckCircle2,
+  Circle,
   Copy,
+  Filter,
   HelpCircle,
   LocateFixed,
+  MapPinPlus,
   Maximize2,
   Minimize2,
   Minus,
@@ -21,10 +24,19 @@ import {
   Plus,
   RotateCcw,
   Search,
+  Store,
+  Swords,
+  Trash2,
   X,
 } from 'lucide-vue-next';
 import type { GameDataBundle, MapMarker, MapMarkerType } from '@/contracts/game-data';
 import type { BaseCampSummary, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
+import {
+  getCachedWave2Reference,
+  loadWave2Reference,
+  type Wave2ReferenceBundle,
+} from '@/contracts/wave2-reference';
+import type { EndgameDifficultyKey } from '@/data/endgame-bosses';
 import { groupMarkersByFastTravel } from '@/services/workbench-engine';
 import { formatBaseCampName } from '@/utils/display-names';
 import { useToast } from '@/utils/toast';
@@ -32,6 +44,8 @@ import { matchesLocalizedSearch, startsWithLocalizedSearch } from '@/utils/searc
 import {
   evaluateCombatLevelTier,
   getRecommendedSphereForTarget,
+  getTowerMetaByMarkerGuid,
+  isTowerDefeatedByAliases,
 } from '@/utils/level-progression';
 import { WB_MAP_SVG_COLORS } from '@/styles/theme-tokens';
 
@@ -47,6 +61,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'navigate-base', baseCampId: string): void;
+  (e: 'open-boss-audit', payload: { bossId: string; tierKey?: EndgameDifficultyKey }): void;
 }>();
 
 const isZh = computed(() => props.lang === 'zh');
@@ -59,15 +74,163 @@ const LAYER_CONFIG: Array<{
   color: string;
   icon: string;
 }> = [
+  { type: 'tower_boss', label: '高塔首领', labelEn: 'Towers', color: WB_MAP_SVG_COLORS.towerBossColor, icon: './icons/map/tower_boss.webp' },
   { type: 'lifmunk_effigy', label: '翠叶鼠雕像', labelEn: 'Effigies', color: WB_MAP_SVG_COLORS.relicColor, icon: './icons/map/lifmunk_effigy.webp' },
   { type: 'skill_fruit_tree', label: '技能果实树', labelEn: 'Skill Trees', color: WB_MAP_SVG_COLORS.fruitColor, icon: './icons/map/skill_fruit.webp' },
   { type: 'schematic_drop', label: '传奇图纸点', labelEn: 'Chests/Rigs', color: WB_MAP_SVG_COLORS.schematicColor, icon: './icons/map/treasure_chest.webp' },
   { type: 'fast_travel', label: '传送点', labelEn: 'Fast Travel', color: WB_MAP_SVG_COLORS.travelColor, icon: './icons/map/fast_travel.webp' },
+  { type: 'merchant', label: '商人/黑市', labelEn: 'Merchants', color: WB_MAP_SVG_COLORS.merchantColor, icon: './icons/items/T_itemicon_Material_Money.webp' },
+  { type: 'pal_critic', label: '帕鲁鉴赏家', labelEn: 'Pal Critics', color: WB_MAP_SVG_COLORS.criticColor, icon: './icons/items/T_itemicon_Consume_TechnologyBook_G3.webp' },
+  { type: 'resource_cluster', label: '矿点/三油井', labelEn: 'Base Spots', color: WB_MAP_SVG_COLORS.resourceColor, icon: './icons/items/T_itemicon_Material_CrudeOil.webp' },
+  { type: 'dungeon', label: '地下城洞窟', labelEn: 'Dungeons', color: WB_MAP_SVG_COLORS.dungeonColor, icon: './icons/map/chest_glyph.webp' },
+  { type: 'fishing_spot', label: '水域垂钓点', labelEn: 'Fishing', color: WB_MAP_SVG_COLORS.fishingColor, icon: './icons/items/T_itemicon_Weapon_FishingRod_1.webp' },
+  { type: 'aa_tower', label: '天坠防空塔', labelEn: 'AA Towers', color: WB_MAP_SVG_COLORS.aaTowerColor, icon: './icons/items/T_itemicon_Ammo_MissileBullet.webp' },
   { type: 'field_boss', label: '野外头目', labelEn: 'Field Bosses', color: WB_MAP_SVG_COLORS.fieldBossColor, icon: './icons/pals/T_Anubis_icon_normal.webp' },
   { type: 'predator_boss', label: '捕食者', labelEn: 'Predators', color: WB_MAP_SVG_COLORS.predatorColor, icon: './icons/pals/T_SifuDog_icon_normal.webp' },
-  { type: 'bounty_target', label: '通缉犯', labelEn: 'Bounties', color: WB_MAP_SVG_COLORS.bountyColor, icon: './icons/map/tower_boss.webp' },
+  { type: 'bounty_target', label: '通缉犯', labelEn: 'Bounties', color: WB_MAP_SVG_COLORS.bountyColor, icon: './icons/items/T_icon_item_Jewelry_BountyProof_1.webp' },
   { type: 'note', label: '探索手记', labelEn: 'Journals', color: WB_MAP_SVG_COLORS.baseColor, icon: './icons/map/note_journal.webp' },
 ];
+
+const wave2Ref = ref<Wave2ReferenceBundle | null>(getCachedWave2Reference());
+const merchantShopQuery = ref('');
+
+interface CustomUserPin {
+  id: string;
+  layer: 'world' | 'tree';
+  pixelX: number;
+  pixelY: number;
+  gameX: number;
+  gameY: number;
+  label: string;
+  note: string;
+  tag: 'base' | 'resource' | 'boss' | 'note';
+}
+
+const CUSTOM_PINS_KEY = 'palpagos_custom_map_pins_v1';
+function loadCustomPins(): CustomUserPin[] {
+  try {
+    const raw = localStorage.getItem(CUSTOM_PINS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) return parsed as CustomUserPin[];
+  } catch {
+    // ignore
+  }
+  return [];
+}
+const customPins = ref<CustomUserPin[]>(loadCustomPins());
+const placingCustomPin = ref(false);
+const selectedCustomPinId = ref<string | null>(null);
+
+watch(
+  customPins,
+  (v) => {
+    try {
+      localStorage.setItem(CUSTOM_PINS_KEY, JSON.stringify(v));
+    } catch {
+      // ignore
+    }
+  },
+  { deep: true }
+);
+
+const layerCustomPins = computed(() =>
+  customPins.value.filter((p) => p.layer === mapLayer.value)
+);
+const selectedCustomPin = computed(
+  () => customPins.value.find((p) => p.id === selectedCustomPinId.value) ?? null
+);
+
+function pixelToGameCoords(px: number, py: number, layer: 'world' | 'tree'): { gameX: number; gameY: number } {
+  const u = px / 2048;
+  const v = py / 2048;
+  let wx: number;
+  let wy: number;
+  if (layer === 'tree') {
+    wy = -818197.0 + u * (-476400.0 - -818197.0);
+    wx = 689148.5 - v * (689148.5 - 347351.5);
+  } else {
+    wy = -724400.0 + u * 1448800.0;
+    wx = 349400.0 - v * 1448800.0;
+  }
+  return {
+    gameX: Math.round((wy - 157664.0) / 459.0),
+    gameY: Math.round((wx + 123888.0) / 459.0),
+  };
+}
+
+function addCustomPinAtClient(clientX: number, clientY: number) {
+  if (!viewportRef.value) return;
+  const rect = viewportRef.value.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return;
+  const r = viewBoxRect.value;
+  const fx = (clientX - rect.left) / rect.width;
+  const fy = (clientY - rect.top) / rect.height;
+  const px = Math.max(0, Math.min(mapSize.value, Number((r.x + fx * r.w).toFixed(1))));
+  const py = Math.max(0, Math.min(mapSize.value, Number((r.y + fy * r.h).toFixed(1))));
+  const { gameX, gameY } = pixelToGameCoords(px, py, mapLayer.value);
+  const nextPin: CustomUserPin = {
+    id: `pin_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    layer: mapLayer.value,
+    pixelX: px,
+    pixelY: py,
+    gameX,
+    gameY,
+    label: isZh.value ? `自标点 #${customPins.value.length + 1}` : `Custom Pin #${customPins.value.length + 1}`,
+    note: '',
+    tag: 'base',
+  };
+  customPins.value = [...customPins.value, nextPin];
+  placingCustomPin.value = false;
+  selectedMarker.value = null;
+  selectedBaseCamp.value = null;
+  selectedCustomPinId.value = nextPin.id;
+  toast.success(isZh.value ? `已放置自定义大头针 (${gameX}, ${gameY})` : `Placed custom pin at (${gameX}, ${gameY})`);
+}
+
+function deleteCustomPin(id: string) {
+  customPins.value = customPins.value.filter((p) => p.id !== id);
+  if (selectedCustomPinId.value === id) selectedCustomPinId.value = null;
+  toast.info(isZh.value ? '已删除该自定义大头针' : 'Custom pin deleted');
+}
+
+function customPinColor(tag: CustomUserPin['tag']): string {
+  if (tag === 'base') return WB_MAP_SVG_COLORS.baseColor;
+  if (tag === 'resource') return WB_MAP_SVG_COLORS.resourceColor;
+  if (tag === 'boss') return WB_MAP_SVG_COLORS.aaTowerColor;
+  return WB_MAP_SVG_COLORS.customPinColor;
+}
+
+const ownedSpeciesLowerSet = computed(() => {
+  const set = new Set<string>();
+  for (const p of props.save.pals) set.add(p.speciesId.toLowerCase());
+  for (const [k, cnt] of Object.entries(props.player.palCaptureCounts ?? {})) {
+    if (cnt > 0) set.add(k.toLowerCase());
+  }
+  return set;
+});
+
+const selectedMerchantShop = computed(() => {
+  const m = selectedMarker.value;
+  if (!m || m.type !== 'merchant' || !m.metaRef || !wave2Ref.value) return null;
+  return wave2Ref.value.merchantShops[m.metaRef] ?? null;
+});
+
+const filteredMerchantItems = computed(() => {
+  const shop = selectedMerchantShop.value;
+  if (!shop) return [];
+  const q = merchantShopQuery.value.trim();
+  if (!q) return shop.items;
+  return shop.items.filter((it) =>
+    matchesLocalizedSearch(q, { zh: [it.nameZh], en: [it.nameEn] }, props.lang)
+  );
+});
+
+const selectedCriticArea = computed(() => {
+  const m = selectedMarker.value;
+  if (!m || m.type !== 'pal_critic' || !m.metaRef || !wave2Ref.value) return null;
+  return wave2Ref.value.palCritics[m.metaRef] ?? null;
+});
 
 const WORLD_REGIONS: Array<{
   label: string;
@@ -112,12 +275,22 @@ function markerRegion(m: MapMarker): string {
 }
 
 function loadStoredTypes(): MapMarkerType[] {
-  const fallback: MapMarkerType[] = ['lifmunk_effigy', 'skill_fruit_tree', 'schematic_drop', 'fast_travel', 'field_boss'];
+  const fallback: MapMarkerType[] = ['tower_boss', 'lifmunk_effigy', 'schematic_drop', 'fast_travel'];
   try {
     const raw = localStorage.getItem('palpagos_atlas_types');
     if (!raw) return fallback;
     const parsed = JSON.parse(raw);
-    if (Array.isArray(parsed) && parsed.length > 0) return parsed as MapMarkerType[];
+    if (Array.isArray(parsed) && parsed.length > 0) {
+      const list = parsed as MapMarkerType[];
+      // 首次引入高塔图层时为老缓存用户自动补开一次，之后完全尊重用户手动开关
+      if (!localStorage.getItem('palpagos_atlas_tower_migrated_v1')) {
+        localStorage.setItem('palpagos_atlas_tower_migrated_v1', '1');
+        if (!list.includes('tower_boss')) {
+          return ['tower_boss', ...list];
+        }
+      }
+      return list;
+    }
   } catch {
     // ignore
   }
@@ -147,11 +320,24 @@ watch(uncollectedOnly, (v) => {
 });
 const mapLayer = ref<'world' | 'tree'>('world');
 const showRoutePanel = ref(typeof window !== 'undefined' ? window.innerWidth > 900 : true);
+const showMobileFilters = ref(false);
 const isMapFullscreen = ref(false);
 const routeSearch = ref('');
 const quickSearch = ref('');
 const quickSearchOpen = ref(false);
 const selectedMarker = ref<MapMarker | null>(null);
+watch(
+  selectedMarker,
+  (m) => {
+    merchantShopQuery.value = '';
+    if (m && (m.type === 'merchant' || m.type === 'pal_critic') && !wave2Ref.value) {
+      void loadWave2Reference().then((res) => {
+        if (res) wave2Ref.value = res;
+      });
+    }
+  },
+  { immediate: true }
+);
 const copiedKey = ref<string | null>(null);
 let suppressNextLayerReset = false;
 
@@ -647,19 +833,40 @@ function onPointerUp(e: PointerEvent) {
 
 function onMarkerClick(m: MapMarker) {
   if (movedDuringDrag) return;
+  if (placingCustomPin.value) return;
   selectedBaseCamp.value = null;
+  selectedCustomPinId.value = null;
+  merchantShopQuery.value = '';
   selectedMarker.value = m;
+  if ((m.type === 'merchant' || m.type === 'pal_critic') && !wave2Ref.value) {
+    void loadWave2Reference().then((res) => {
+      if (res) wave2Ref.value = res;
+    });
+  }
 }
 
 const selectedBaseCamp = ref<{ camp: BaseCampSummary; idx: number } | null>(null);
 function onBaseCampClick(camp: BaseCampSummary, idx: number) {
   if (movedDuringDrag) return;
+  if (placingCustomPin.value) return;
   selectedMarker.value = null;
+  selectedCustomPinId.value = null;
   selectedBaseCamp.value = { camp, idx };
+}
+
+function onCustomPinClick(pin: CustomUserPin) {
+  if (movedDuringDrag) return;
+  selectedMarker.value = null;
+  selectedBaseCamp.value = null;
+  selectedCustomPinId.value = pin.id;
 }
 
 function onMapCanvasClick(e: MouseEvent) {
   if (movedDuringDrag) return;
+  if (placingCustomPin.value) {
+    addCustomPinAtClient(e.clientX, e.clientY);
+    return;
+  }
   const now = Date.now();
   const isDoubleTap =
     now - lastCanvasTapMs < 320 && Math.hypot(e.clientX - lastCanvasTapX, e.clientY - lastCanvasTapY) < 30;
@@ -677,6 +884,7 @@ function onMapCanvasClick(e: MouseEvent) {
   }
   selectedMarker.value = null;
   selectedBaseCamp.value = null;
+  selectedCustomPinId.value = null;
 }
 
 function isBaseCampInWorldTree(camp: BaseCampSummary): boolean {
@@ -754,6 +962,39 @@ const defeatedBossSet = computed(
   () => new Set(props.player.defeatedBossIds.map((g) => g.toUpperCase()))
 );
 
+function isTowerMarkerDefeated(m: MapMarker): boolean {
+  if (m.type !== 'tower_boss') return false;
+  const meta = getTowerMetaByMarkerGuid(m.guid);
+  if (!meta) return false;
+  const qp = props.player.questProgress[meta.questId];
+  if (qp?.status === 'completed' || qp?.completedStepIds?.includes('defeat_tower')) return true;
+  return isTowerDefeatedByAliases(props.player.defeatedBossIds, meta.defeatedAliases);
+}
+
+function towerPinShortLabel(m: MapMarker): string {
+  const meta = getTowerMetaByMarkerGuid(m.guid);
+  const lv = m.recommendedLevel ?? meta?.normalLv;
+  if (zoom.value < 2.2) {
+    return lv ? `Lv.${lv}` : (isZh.value ? '高塔' : 'Tower');
+  }
+  if (!isZh.value) {
+    const leader = (meta?.shortNameEn ?? m.nameEn).split('&')[0]?.trim() || 'Tower';
+    return lv ? `${leader} · Lv.${lv}` : leader;
+  }
+  const leaderZh = (m.nameZh.split('·')[1] ?? m.nameZh).split('&')[0]?.trim() || '高塔';
+  return lv ? `${leaderZh} Lv.${lv}` : leaderZh;
+}
+
+function openSelectedTowerAudit(m: MapMarker) {
+  const meta = getTowerMetaByMarkerGuid(m.guid);
+  if (!meta) return;
+  const cleared = isTowerMarkerDefeated(m);
+  emit('open-boss-audit', {
+    bossId: meta.auditBossId,
+    tierKey: cleared ? 'hard' : 'normal',
+  });
+}
+
 function isSaveCollected(m: MapMarker): boolean {
   if (!m.guid) return false;
   const g = m.guid.toUpperCase();
@@ -825,10 +1066,13 @@ async function jumpToQuickMatch(m: MapMarker) {
 }
 
 const COMBAT_LEVEL_MARKER_TYPES = new Set<MapMarkerType>([
+  'tower_boss',
   'field_boss',
   'predator_boss',
   'bounty_target',
   'schematic_drop',
+  'dungeon',
+  'aa_tower',
 ]);
 
 function markerCombatTier(m: MapMarker) {
@@ -1011,11 +1255,17 @@ function markerColor(t: MapMarkerType): string {
 }
 
 function markerIconSrc(m: MapMarker): string {
+  if (m.type === 'tower_boss') {
+    return m.iconPath || './icons/map/tower_boss.webp';
+  }
   if (m.type === 'field_boss' || m.type === 'predator_boss') {
     return m.iconPath || './icons/T_icon_unknown.webp';
   }
   if (m.type === 'bounty_target') {
-    return './icons/map/tower_boss.webp';
+    return './icons/items/T_icon_item_Jewelry_BountyProof_1.webp';
+  }
+  if (m.type === 'merchant' || m.type === 'pal_critic' || m.type === 'resource_cluster') {
+    if (m.iconPath) return m.iconPath;
   }
   if (m.type === 'schematic_drop') {
     if (m.guid?.startsWith('SCHEMATIC_OILRIG')) {
@@ -1041,18 +1291,47 @@ interface MapClusterNode {
   markers: MapMarker[];
 }
 
-const shouldClusterMarkers = computed(
-  () => isCompactViewport.value && zoom.value < 2.6 && visibleMarkers.value.length > 42
-);
+const DENSE_COLLECTIBLE_TYPES = new Set<MapMarkerType>([
+  'lifmunk_effigy',
+  'skill_fruit_tree',
+  'note',
+  'dungeon',
+  'fishing_spot',
+]);
+
+const shouldClusterMarkers = computed(() => {
+  if (isCompactViewport.value && zoom.value < 2.6 && visibleMarkers.value.length > 42) {
+    return 'mobile' as const;
+  }
+  if (!isCompactViewport.value && zoom.value < 1.75) {
+    let denseCount = 0;
+    for (const m of visibleMarkers.value) {
+      if (DENSE_COLLECTIBLE_TYPES.has(m.type)) denseCount++;
+    }
+    if (denseCount > 60) return 'desktop_collectibles' as const;
+  }
+  return false as const;
+});
 
 const clusteredRenderData = computed<{ singles: MapMarker[]; clusters: MapClusterNode[] }>(() => {
-  if (!shouldClusterMarkers.value) {
+  const mode = shouldClusterMarkers.value;
+  if (!mode) {
     return { singles: visibleMarkers.value, clusters: [] };
   }
-  const cellCssPx = 52;
+  const cellCssPx = mode === 'mobile' ? 52 : 44;
   const cellUnits = Math.max(24, cellCssPx * svgUnitsPerCssPx.value);
   const buckets = new Map<string, MapMarker[]>();
+  const singles: MapMarker[] = [];
   for (const m of visibleMarkers.value) {
+    // 8 座主线高塔永远不聚合；桌面低倍下仅聚合高密收藏品（雕像/果实树/手记），保留传送点/头目/油田清晰可见
+    if (m.type === 'tower_boss') {
+      singles.push(m);
+      continue;
+    }
+    if (mode === 'desktop_collectibles' && !DENSE_COLLECTIBLE_TYPES.has(m.type)) {
+      singles.push(m);
+      continue;
+    }
     const gx = Math.floor(m.pixelX / cellUnits);
     const gy = Math.floor(m.pixelY / cellUnits);
     const key = `${gx}:${gy}`;
@@ -1061,7 +1340,6 @@ const clusteredRenderData = computed<{ singles: MapMarker[]; clusters: MapCluste
     else buckets.set(key, [m]);
   }
 
-  const singles: MapMarker[] = [];
   const clusters: MapClusterNode[] = [];
   for (const [key, list] of buckets.entries()) {
     if (list.length === 1) {
@@ -1095,11 +1373,17 @@ const clusteredRenderData = computed<{ singles: MapMarker[]; clusters: MapCluste
 });
 
 const renderedRegularMarkers = computed(() =>
-  clusteredRenderData.value.singles.filter((x) => x.type !== 'field_boss' && x.type !== 'predator_boss')
+  clusteredRenderData.value.singles.filter(
+    (x) => x.type !== 'field_boss' && x.type !== 'predator_boss' && x.type !== 'tower_boss'
+  )
 );
 
 const renderedBossMarkers = computed(() =>
   clusteredRenderData.value.singles.filter((x) => x.type === 'field_boss' || x.type === 'predator_boss')
+);
+
+const renderedTowerMarkers = computed(() =>
+  clusteredRenderData.value.singles.filter((x) => x.type === 'tower_boss')
 );
 
 function onClusterClick(cluster: MapClusterNode) {
@@ -1145,7 +1429,18 @@ function baseCampPinRadius(): number {
   return (basePx + maxAddPx * zoomProgress.value) * svgUnitsPerCssPx.value;
 }
 
+function towerPinScale(): number {
+  const basePx = isCompactViewport.value ? 20 : 25;
+  const maxAddPx = isCompactViewport.value ? 14 : 15;
+  const targetDiameterPx = basePx + maxAddPx * zoomProgress.value;
+  return (targetDiameterPx * svgUnitsPerCssPx.value) / 30;
+}
+
 function selectionRingProps(m: MapMarker) {
+  if (m.type === 'tower_boss') {
+    const r = (23 + 5 * zoomProgress.value) * svgUnitsPerCssPx.value;
+    return { cx: m.pixelX, cy: m.pixelY, r, sw: 2.4 * svgUnitsPerCssPx.value };
+  }
   if (m.type === 'field_boss' || m.type === 'predator_boss') {
     const r = (22 + 4 * zoomProgress.value) * svgUnitsPerCssPx.value;
     return { cx: m.pixelX, cy: m.pixelY, r, sw: 2.2 * svgUnitsPerCssPx.value };
@@ -1177,6 +1472,31 @@ function markerStatusInfo(m: MapMarker): { text: string; color: string; hint?: s
     return isSaveCollected(m)
       ? { text: isZh.value ? '已收集' : 'Collected', color: 'var(--wb-muted)' }
       : { text: isZh.value ? '待收集' : 'Missing', color: 'var(--wb-emerald)' };
+  }
+  if (m.type === 'tower_boss') {
+    const meta = getTowerMetaByMarkerGuid(m.guid);
+    const defeated = isTowerMarkerDefeated(m);
+    const weakText = meta ? (isZh.value ? meta.weaknessZh : meta.weaknessEn) : '';
+    if (defeated) {
+      return {
+        text: isZh.value
+          ? `普通已通关 · 可打高难 Lv.${meta?.hardLv ?? 80}`
+          : `Normal Cleared · Hard Lv.${meta?.hardLv ?? 80}`,
+        color: 'var(--wb-emerald)',
+        hint: isZh.value
+          ? `${weakText ? `${weakText} · ` : ''}点下方「备战体检」可直接检查高难塔阵容与属性克制。`
+          : `${weakText ? `${weakText} · ` : ''}Click "Boss Audit" below to inspect Hard Mode readiness.`,
+      };
+    }
+    return {
+      text: isZh.value
+        ? `未通关 · 普通 Lv.${meta?.normalLv ?? m.recommendedLevel ?? 10} / 高难 ${meta?.hardLv ?? 80}`
+        : `Uncleared · Normal Lv.${meta?.normalLv ?? m.recommendedLevel ?? 10} / Hard ${meta?.hardLv ?? 80}`,
+      color: 'var(--wb-accent-soft)',
+      hint: isZh.value
+        ? `${weakText ? `${weakText} · ` : ''}首次通关解锁对应塔主招募支线，可点「备战体检」提前核对阵容。`
+        : `${weakText ? `${weakText} · ` : ''}First clear unlocks this Tower Boss recruit quest; open Boss Audit to prep.`,
+    };
   }
   if (m.type === 'field_boss') {
     if (isSaveCollected(m)) {
@@ -1234,6 +1554,54 @@ function markerStatusInfo(m: MapMarker): { text: string; color: string; hint?: s
         ? `可周期刷取${m.recommendedLevel ? ` · 推荐 Lv.${m.recommendedLevel}` : ''}`
         : `Farmable${m.recommendedLevel ? ` · Rec Lv.${m.recommendedLevel}` : ''}`,
       color: 'var(--wb-gold-soft)',
+    };
+  }
+  if (m.type === 'merchant') {
+    return {
+      text: isZh.value ? '常驻交易点' : 'Shop / Trader',
+      color: 'var(--wb-gold-soft)',
+      hint: isZh.value ? m.note : undefined,
+    };
+  }
+  if (m.type === 'pal_critic') {
+    return {
+      text: isZh.value ? '展示指定帕鲁领奖' : 'Show Pals for Rewards',
+      color: 'var(--wb-violet-soft)',
+      hint: isZh.value ? m.note : undefined,
+    };
+  }
+  if (m.type === 'resource_cluster') {
+    return {
+      text: isZh.value ? '经典高密建家/采集点' : 'High-Density Base Spot',
+      color: 'var(--wb-sky-soft)',
+      hint: isZh.value ? m.note : undefined,
+    };
+  }
+  if (m.type === 'dungeon') {
+    return {
+      text: isZh.value
+        ? `地下城入口${m.recommendedLevel ? ` · Lv.${m.recommendedLevel}` : ''}`
+        : `Dungeon Entrance${m.recommendedLevel ? ` · Lv.${m.recommendedLevel}` : ''}`,
+      color: 'var(--wb-emerald-soft)',
+      hint: isZh.value ? m.note : undefined,
+    };
+  }
+  if (m.type === 'fishing_spot') {
+    return {
+      text: m.subKind === 'rare'
+        ? (isZh.value ? '稀有发光鱼影点' : 'Rare Glowing Spot')
+        : (isZh.value ? '水域垂钓点' : 'Fishing Spot'),
+      color: 'var(--wb-accent-soft)',
+      hint: isZh.value ? m.note : undefined,
+    };
+  }
+  if (m.type === 'aa_tower') {
+    return {
+      text: m.subKind === 'barrier'
+        ? (isZh.value ? '1.1 空域防御屏障' : '1.1 Area Barrier Camp')
+        : (isZh.value ? '防空禁飞区 · 需地面骇入' : 'Anti-Air No-Fly Zone'),
+      color: 'var(--wb-danger)',
+      hint: isZh.value ? m.note : undefined,
     };
   }
   return { text: isZh.value ? '已标记' : 'Marked', color: 'var(--wb-muted)' };
@@ -1314,7 +1682,31 @@ const nearestFastTravelForSelected = computed(() => {
           </div>
         </n-tooltip>
       </div>
-      <div style="display: flex; align-items: center; gap: 8px; flex-wrap: nowrap;">
+      <div style="display: flex; align-items: center; gap: 6px; flex-wrap: nowrap;">
+        <n-button
+          size="small"
+          :type="placingCustomPin ? 'warning' : 'default'"
+          secondary
+          :title="isZh ? '开启后点击地图任意位置即可放置个人大头针（本地持久化保存）' : 'Click anywhere on the map to drop a personal pin (saved locally)'"
+          @click="placingCustomPin = !placingCustomPin"
+        >
+          <template #icon><MapPinPlus :size="13" /></template>
+          {{
+            placingCustomPin
+              ? (isZh ? '点地图落钉…' : 'Click Map…')
+              : (isZh ? `自标钉${customPins.length > 0 ? ` (${customPins.length})` : ''}` : `Pin${customPins.length > 0 ? ` (${customPins.length})` : ''}`)
+          }}
+        </n-button>
+        <n-button
+          v-if="isCompactViewport"
+          size="small"
+          :type="showMobileFilters ? 'primary' : 'default'"
+          secondary
+          @click="showMobileFilters = !showMobileFilters"
+        >
+          <template #icon><Filter :size="13" /></template>
+          {{ isZh ? `图层 (${selectedTypes.length})` : `Layers (${selectedTypes.length})` }}
+        </n-button>
         <n-button size="small" secondary @click="showRoutePanel = !showRoutePanel">
           <template #icon>
             <component :is="showRoutePanel ? PanelRightClose : PanelRightOpen" :size="14" />
@@ -1324,8 +1716,12 @@ const nearestFastTravelForSelected = computed(() => {
       </div>
     </div>
 
-    <!-- 图例筛选条（克制统一质感，取消霓虹边框；桌面自动换行，手机端单行横滑） -->
-    <div class="wb-toolbar wb-atlas-filter-card" style="flex-direction: column; align-items: stretch; gap: 8px; padding: 8px 0 10px;">
+    <!-- 图例筛选条（桌面始终展开；手机窄屏默认折叠进顶栏「图层」按钮，释放 65%+ 视口给地图本体） -->
+    <div
+      v-show="!isCompactViewport || showMobileFilters"
+      class="wb-toolbar wb-atlas-filter-card"
+      style="flex-direction: column; align-items: stretch; gap: 8px; padding: 8px 0 10px;"
+    >
       <div class="wb-atlas-layers-strip wb-hscroll">
         <button
           v-for="cfg in visibleLayerConfigs"
@@ -1456,7 +1852,7 @@ const nearestFastTravelForSelected = computed(() => {
           ref="viewportRef"
           class="wb-atlas-viewport"
           :class="{ 'is-fullscreen': isMapFullscreen }"
-          :style="{ cursor: isDragging ? 'grabbing' : zoom > 1 ? 'grab' : 'default' }"
+          :style="{ cursor: placingCustomPin ? 'crosshair' : isDragging ? 'grabbing' : zoom > 1 ? 'grab' : 'default' }"
           @wheel.prevent="onWheel"
           @pointerdown="onPointerDown"
           @pointermove="onPointerMove"
@@ -1727,7 +2123,7 @@ const nearestFastTravelForSelected = computed(() => {
               <title>{{ markerName(m) }}{{ m.recommendedLevel ? ` · Lv.${m.recommendedLevel}` : '' }} ({{ m.gameX }}, {{ m.gameY }})</title>
             </g>
 
-            <!-- 2.5 手机低倍空间聚合数字簇（点击直接放大展开） -->
+            <!-- 2.5 空间聚合数字簇（点击直接放大展开） -->
             <g
               v-for="cluster in clusteredRenderData.clusters"
               :key="`cluster-${cluster.key}`"
@@ -1763,6 +2159,91 @@ const nearestFastTravelForSelected = computed(() => {
               </text>
             </g>
 
+            <!-- 2.8 8 座主线高塔首领：绝对置顶压住入口传送点与聚合簇，官方蓝钻高塔徽标 + 通关勾 + 常驻等级标签 -->
+            <g
+              v-for="(m, idx) in renderedTowerMarkers"
+              :key="`tower-${m.guid ?? idx}`"
+              :transform="`translate(${m.pixelX}, ${m.pixelY}) scale(${towerPinScale()})`"
+              style="cursor: pointer;"
+              @click.stop="onMarkerClick(m)"
+            >
+              <circle
+                r="16.5"
+                :fill="isTowerMarkerDefeated(m) ? 'rgba(16, 185, 129, 0.16)' : 'rgba(56, 189, 248, 0.22)'"
+                :stroke="selectedMarker === m ? WB_MAP_SVG_COLORS.markerWhite : isTowerMarkerDefeated(m) ? WB_MAP_SVG_COLORS.relicColor : WB_MAP_SVG_COLORS.towerBossColor"
+                :stroke-width="selectedMarker === m ? 2.4 : 1.5"
+              />
+              <circle
+                r="13.2"
+                fill="rgba(7, 13, 22, 0.94)"
+                :stroke="isTowerMarkerDefeated(m) ? 'rgba(52, 211, 153, 0.75)' : 'rgba(96, 165, 250, 0.85)'"
+                stroke-width="1.2"
+              />
+              <image
+                :href="'./icons/map/tower_boss.webp'"
+                x="-12"
+                y="-12"
+                width="24"
+                height="24"
+                :opacity="isTowerMarkerDefeated(m) ? 0.84 : 1"
+              />
+              <!-- 已通普通塔：右上角翡翠色对勾徽章 -->
+              <g v-if="isTowerMarkerDefeated(m)" transform="translate(10.5, -10.5)">
+                <circle r="5.6" :fill="WB_MAP_SVG_COLORS.bossBg" :stroke="WB_MAP_SVG_COLORS.relicColor" stroke-width="1.3" />
+                <path
+                  d="M -2.5 0.2 L -0.6 2.1 L 2.8 -2.1"
+                  fill="none"
+                  :stroke="WB_MAP_SVG_COLORS.markerWhite"
+                  stroke-width="1.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </g>
+              <g transform="translate(0, 17.5)">
+                <rect
+                  :x="zoom >= 2.2 ? -28 : -16"
+                  y="-5.8"
+                  :width="zoom >= 2.2 ? 56 : 32"
+                  height="11.6"
+                  rx="4"
+                  fill="rgba(7, 13, 20, 0.94)"
+                  :stroke="isTowerMarkerDefeated(m) ? WB_MAP_SVG_COLORS.relicColor : (markerCombatTier(m)?.color ?? WB_MAP_SVG_COLORS.towerBossColor)"
+                  stroke-width="0.95"
+                />
+                <text
+                  x="0"
+                  y="0.4"
+                  text-anchor="middle"
+                  dominant-baseline="central"
+                  :fill="isTowerMarkerDefeated(m) ? WB_MAP_SVG_COLORS.relicColor : (markerCombatTier(m)?.color ?? WB_MAP_SVG_COLORS.markerWhite)"
+                  font-size="7.4"
+                  font-weight="700"
+                  style="pointer-events: none; font-variant-numeric: tabular-nums;"
+                >
+                  {{ towerPinShortLabel(m) }}
+                </text>
+              </g>
+              <title>{{ markerName(m) }}{{ m.recommendedLevel ? ` · Lv.${m.recommendedLevel}` : '' }} ({{ m.gameX }}, {{ m.gameY }})</title>
+            </g>
+
+            <!-- 2.9 玩家自定义标记大头针（本地持久化，支持编辑备注与删除） -->
+            <g
+              v-for="pin in layerCustomPins"
+              :key="pin.id"
+              :transform="`translate(${pin.pixelX}, ${pin.pixelY}) scale(${iconPinScale() * 1.15})`"
+              style="cursor: pointer;"
+              @click.stop="onCustomPinClick(pin)"
+            >
+              <path
+                d="M 0 0 C -6 -7 -10 -12 -10 -17 A 10 10 0 1 1 10 -17 C 10 -12 6 -7 0 0 Z"
+                :fill="customPinColor(pin.tag)"
+                :stroke="selectedCustomPinId === pin.id ? WB_MAP_SVG_COLORS.markerWhite : WB_MAP_SVG_COLORS.markerDark"
+                :stroke-width="selectedCustomPinId === pin.id ? 2.4 : 1.6"
+              />
+              <circle cx="0" cy="-17" r="3.6" :fill="WB_MAP_SVG_COLORS.markerDark" />
+              <title>{{ pin.label }} ({{ pin.gameX }}, {{ pin.gameY }})</title>
+            </g>
+
             <!-- 3. 选中态定位脉冲外环 -->
             <circle
               v-if="selectedMarker && clusteredRenderData.singles.includes(selectedMarker)"
@@ -1778,9 +2259,70 @@ const nearestFastTravelForSelected = computed(() => {
             />
           </svg>
 
+          <!-- 左下角悬浮自定义大头针编辑卡 -->
+          <div
+            v-if="selectedCustomPin"
+            class="wb-map-detail-card"
+            data-map-ui
+          >
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px;">
+              <strong style="font-size: 13.5px; color: var(--wb-text-strong); display: inline-flex; align-items: center; gap: 6px;">
+                <MapPinPlus :size="14" style="color: var(--wb-accent-soft);" />
+                {{ isZh ? '自定义地图大头针' : 'Custom Map Pin' }}
+              </strong>
+              <button
+                type="button"
+                class="wb-icon-close-btn"
+                :aria-label="isZh ? '关闭' : 'Close'"
+                @click.stop="selectedCustomPinId = null"
+              >
+                <X :size="14" />
+              </button>
+            </div>
+            <div style="display: flex; flex-direction: column; gap: 7px;">
+              <n-input
+                v-model:value="selectedCustomPin.label"
+                size="small"
+                :placeholder="isZh ? '标点名称（如 三油井新家 / 刷虹鱼点）' : 'Pin title…'"
+              />
+              <n-input
+                v-model:value="selectedCustomPin.note"
+                size="small"
+                :placeholder="isZh ? '备注（可选）' : 'Notes (optional)…'"
+              />
+              <div style="display: flex; align-items: center; gap: 5px; flex-wrap: wrap;">
+                <button
+                  v-for="tg in ([
+                    { id: 'base', zh: '建家', en: 'Base' },
+                    { id: 'resource', zh: '资源', en: 'Resource' },
+                    { id: 'boss', zh: '目标', en: 'Target' },
+                    { id: 'note', zh: '备注', en: 'Note' },
+                  ] as const)"
+                  :key="tg.id"
+                  type="button"
+                  class="wb-layer-chip"
+                  :class="{ 'is-active': selectedCustomPin.tag === tg.id }"
+                  style="padding: 2px 8px; font-size: 11px;"
+                  @click.stop="selectedCustomPin.tag = tg.id"
+                >
+                  {{ isZh ? tg.zh : tg.en }}
+                </button>
+              </div>
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; padding-top: 6px; border-top: 1px solid var(--wb-border);">
+                <span class="wb-muted tabular-nums" style="font-size: 11.5px;">
+                  ({{ selectedCustomPin.gameX }}, {{ selectedCustomPin.gameY }})
+                </span>
+                <n-button size="tiny" type="error" secondary @click.stop="deleteCustomPin(selectedCustomPin.id)">
+                  <template #icon><Trash2 :size="11" /></template>
+                  {{ isZh ? '删除大头针' : 'Delete Pin' }}
+                </n-button>
+              </div>
+            </div>
+          </div>
+
           <!-- 左下角悬浮据点详情卡 -->
           <div
-            v-if="selectedBaseCamp"
+            v-else-if="selectedBaseCamp"
             class="wb-map-detail-card"
             data-map-ui
             style="border-color: rgba(45, 212, 191, 0.45);"
@@ -1897,7 +2439,17 @@ const nearestFastTravelForSelected = computed(() => {
               </button>
               <div style="display: flex; align-items: center; gap: 6px;">
                 <n-button
-                  v-if="!isSaveCollected(selectedMarker)"
+                  v-if="selectedMarker.type === 'tower_boss' && getTowerMetaByMarkerGuid(selectedMarker.guid)"
+                  size="tiny"
+                  type="primary"
+                  secondary
+                  @click.stop="openSelectedTowerAudit(selectedMarker)"
+                >
+                  <template #icon><Swords :size="12" /></template>
+                  {{ isZh ? '备战体检' : 'Boss Audit' }}
+                </n-button>
+                <n-button
+                  v-if="selectedMarker.type !== 'tower_boss' && !isSaveCollected(selectedMarker)"
                   size="tiny"
                   :type="isManuallyCollected(selectedMarker) ? 'success' : 'default'"
                   secondary
@@ -1916,6 +2468,85 @@ const nearestFastTravelForSelected = computed(() => {
                   <template #icon><LocateFixed :size="12" /></template>
                   {{ isZh ? '放大定位' : 'Zoom In' }}
                 </n-button>
+              </div>
+            </div>
+
+            <!-- 商人完整货单（点击任意商人标点直接查看在售清单与货币价格） -->
+            <div
+              v-if="selectedMerchantShop"
+              style="margin-top: 9px; padding-top: 8px; border-top: 1px solid var(--wb-border); display: flex; flex-direction: column; gap: 6px;"
+            >
+              <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px;">
+                <span style="display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; color: var(--wb-gold-soft);">
+                  <Store :size="12" />
+                  {{
+                    isZh
+                      ? `在售货单（${selectedMerchantShop.items.length} 项 · ${selectedMerchantShop.currencyZh}）`
+                      : `Shop Stock (${selectedMerchantShop.items.length} · ${selectedMerchantShop.currencyEn})`
+                  }}
+                </span>
+              </div>
+              <n-input
+                v-if="selectedMerchantShop.items.length > 8"
+                v-model:value="merchantShopQuery"
+                size="tiny"
+                clearable
+                :placeholder="isZh ? '筛选该商人货单…' : 'Filter shop items…'"
+              />
+              <div style="max-height: 155px; overflow-y: auto; display: flex; flex-direction: column; gap: 3px; padding-right: 2px;">
+                <div
+                  v-for="item in filteredMerchantItems"
+                  :key="item.itemId"
+                  style="display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 3px 6px; border-radius: 5px; background: var(--wb-surface-2); font-size: 11.5px;"
+                >
+                  <span style="color: var(--wb-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                    {{ isZh ? item.nameZh : item.nameEn }}
+                  </span>
+                  <span class="tabular-nums" style="color: var(--wb-gold-soft); font-weight: 600; flex-shrink: 0;">
+                    {{ item.price > 0 ? `${item.price.toLocaleString()} ${isZh ? selectedMerchantShop.currencyZh : selectedMerchantShop.currencyEn}` : '—' }}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <!-- 帕鲁鉴赏家 NPC 展示清单（标明每步展示帕鲁、已有状态与对应技能书/灵药奖励） -->
+            <div
+              v-if="selectedCriticArea"
+              style="margin-top: 9px; padding-top: 8px; border-top: 1px solid var(--wb-border); display: flex; flex-direction: column; gap: 6px;"
+            >
+              <div style="font-size: 12px; font-weight: 600; color: var(--wb-violet-soft);">
+                {{ isZh ? `帕鲁展示顺序与奖励（共 ${selectedCriticArea.steps.length} 步）` : `Pal Showcase Checklist (${selectedCriticArea.steps.length} steps)` }}
+              </div>
+              <div style="max-height: 175px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; padding-right: 2px;">
+                <div
+                  v-for="st in selectedCriticArea.steps"
+                  :key="st.step"
+                  style="display: flex; flex-direction: column; gap: 2px; padding: 4px 7px; border-radius: 6px; background: var(--wb-surface-2); font-size: 11.5px;"
+                >
+                  <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px;">
+                    <strong style="color: var(--wb-text-strong);">
+                      {{ st.step }}. {{ isZh ? st.palNameZh : st.palNameEn }}
+                    </strong>
+                    <span
+                      style="font-size: 10.5px; font-weight: 600;"
+                      :style="{ color: ownedSpeciesLowerSet.has(st.speciesId.toLowerCase()) ? 'var(--wb-emerald-soft)' : 'var(--wb-dim)' }"
+                    >
+                      {{ ownedSpeciesLowerSet.has(st.speciesId.toLowerCase()) ? (isZh ? '✓ 存档已有' : '✓ Owned') : (isZh ? '未捕获' : 'Missing') }}
+                    </span>
+                  </div>
+                  <div style="display: flex; flex-wrap: wrap; gap: 4px; font-size: 11px;">
+                    <span
+                      v-for="rw in st.rewards"
+                      :key="rw.itemId"
+                      :style="{
+                        color: rw.isSkillBook ? 'var(--wb-emerald-soft)' : rw.isHighlight ? 'var(--wb-gold-soft)' : 'var(--wb-muted)',
+                        fontWeight: rw.isHighlight ? 600 : 400,
+                      }"
+                    >
+                      {{ isZh ? rw.nameZh : rw.nameEn }} ×{{ rw.count }}
+                    </span>
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -1979,46 +2610,62 @@ const nearestFastTravelForSelected = computed(() => {
               </span>
             </div>
             <div style="display: flex; flex-direction: column; gap: 2px;">
-              <button
+              <div
                 v-for="(stop, sIdx) in grp.stops"
                 :key="stop.marker.guid ?? sIdx"
-                type="button"
-                class="wb-radar-stop"
-                :class="{ 'is-selected': selectedMarker === stop.marker }"
-                :title="`${markerName(stop.marker)} (${stop.marker.gameX}, ${stop.marker.gameY})`"
-                @click="focusMarker(stop.marker)"
+                class="wb-radar-stop-row"
               >
-                <img
-                  :src="markerIconSrc(stop.marker)"
-                  alt=""
-                  style="width: 17px; height: 17px; border-radius: 50%; object-fit: contain; flex-shrink: 0;"
-                />
-                <div style="min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; text-align: left;">
-                  <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0;">
-                    <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; font-size: 12px; color: var(--wb-text);">
-                      {{ markerName(stop.marker) }}
-                    </span>
-                    <span
-                      v-if="markerCombatTier(stop.marker)"
-                      class="wb-lv-pill tabular-nums"
-                      style="padding: 0 5px; font-size: 10px; flex-shrink: 0;"
-                      :style="{
-                        color: markerCombatTier(stop.marker)!.color,
-                        background: markerCombatTier(stop.marker)!.bg,
-                        borderColor: markerCombatTier(stop.marker)!.border,
-                      }"
-                    >
-                      Lv.{{ stop.marker.recommendedLevel }} · {{ isZh ? markerCombatTier(stop.marker)!.shortZh : markerCombatTier(stop.marker)!.shortEn }}
-                    </span>
-                    <span v-else class="wb-muted tabular-nums" style="font-size: 11px; flex-shrink: 0;">
+                <button
+                  v-if="stop.marker.type !== 'tower_boss' && !isSaveCollected(stop.marker)"
+                  type="button"
+                  class="wb-radar-check-btn"
+                  :class="{ 'is-done': isManuallyCollected(stop.marker) }"
+                  :title="isManuallyCollected(stop.marker) ? (isZh ? '取消手动打勾' : 'Uncheck') : (isZh ? '直接标记已完成（免开弹窗）' : 'Mark done directly')"
+                  :aria-label="isManuallyCollected(stop.marker) ? (isZh ? '取消打勾' : 'Uncheck') : (isZh ? '标记已完成' : 'Mark done')"
+                  @click.stop="toggleManualCollected(stop.marker)"
+                >
+                  <CheckCircle2 v-if="isManuallyCollected(stop.marker)" :size="14" />
+                  <Circle v-else :size="14" />
+                </button>
+                <button
+                  type="button"
+                  class="wb-radar-stop"
+                  :class="{ 'is-selected': selectedMarker === stop.marker }"
+                  :title="`${markerName(stop.marker)} (${stop.marker.gameX}, ${stop.marker.gameY})`"
+                  @click="focusMarker(stop.marker)"
+                >
+                  <img
+                    :src="markerIconSrc(stop.marker)"
+                    alt=""
+                    style="width: 17px; height: 17px; border-radius: 50%; object-fit: contain; flex-shrink: 0;"
+                  />
+                  <div style="min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; text-align: left;">
+                    <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0;">
+                      <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; font-size: 12px; color: var(--wb-text);">
+                        {{ markerName(stop.marker) }}
+                      </span>
+                      <span
+                        v-if="markerCombatTier(stop.marker)"
+                        class="wb-lv-pill tabular-nums"
+                        style="padding: 0 5px; font-size: 10px; flex-shrink: 0;"
+                        :style="{
+                          color: markerCombatTier(stop.marker)!.color,
+                          background: markerCombatTier(stop.marker)!.bg,
+                          borderColor: markerCombatTier(stop.marker)!.border,
+                        }"
+                      >
+                        Lv.{{ stop.marker.recommendedLevel }} · {{ isZh ? markerCombatTier(stop.marker)!.shortZh : markerCombatTier(stop.marker)!.shortEn }}
+                      </span>
+                      <span v-else class="wb-muted tabular-nums" style="font-size: 11px; flex-shrink: 0;">
+                        ({{ stop.marker.gameX }}, {{ stop.marker.gameY }})
+                      </span>
+                    </div>
+                    <div v-if="markerCombatTier(stop.marker)" class="wb-muted tabular-nums" style="font-size: 10.5px;">
                       ({{ stop.marker.gameX }}, {{ stop.marker.gameY }})
-                    </span>
+                    </div>
                   </div>
-                  <div v-if="markerCombatTier(stop.marker)" class="wb-muted tabular-nums" style="font-size: 10.5px;">
-                    ({{ stop.marker.gameX }}, {{ stop.marker.gameY }})
-                  </div>
-                </div>
-              </button>
+                </button>
+              </div>
             </div>
           </div>
         </div>

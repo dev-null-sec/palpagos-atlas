@@ -632,7 +632,7 @@ const passiveSearch = ref('');
 const passiveTierFilter = ref<'all' | PassiveRankTier>('all');
 const passiveSourceFilter = ref<'all' | 'surgery' | 'world_tree' | 'mutation' | 'boss' | 'wild'>('all');
 const passiveSortBy = ref<'tier' | 'owned_desc' | 'name'>('tier');
-const focusedPassiveId = ref<string>(props.gameData.passives[0]?.id ?? '');
+const focusedPassiveId = ref<string>('');
 const activeGuideDrawer = ref<'none' | 'orchard' | 'books'>('none');
 
 const focusedPassiveDef = computed(() => passiveMap.value.get(focusedPassiveId.value) ?? null);
@@ -819,7 +819,7 @@ const learnersOfSelectedSkill = computed(() => {
       <div class="wb-inline-metrics">
         <span><b>{{ gameData.species.length }}</b> {{ isZh ? '物种' : 'Pals' }}</span>
         <span class="wb-sep">·</span>
-        <span><b>{{ extraData?.items.length ?? 1104 }}</b> {{ isZh ? '物品配方' : 'Items' }}</span>
+        <span><b>{{ extraData?.items.length ?? 1097 }}</b> {{ isZh ? '物品配方' : 'Items' }}</span>
         <span class="wb-sep">·</span>
         <span><b>{{ gameData.passives.length }}</b> {{ isZh ? '被动词条' : 'Passives' }}</span>
         <span class="wb-sep">·</span>
@@ -848,7 +848,7 @@ const learnersOfSelectedSkill = computed(() => {
         @click="subTab = 'items'"
       >
         <span>{{ isZh ? '物品与配方' : 'Items & Recipes' }}</span>
-        <span class="wb-subtab-count tabular-nums">{{ extraData?.items.length ?? 1104 }}</span>
+        <span class="wb-subtab-count tabular-nums">{{ extraData?.items.length ?? 1097 }}</span>
       </button>
       <button
         type="button"
@@ -1485,11 +1485,11 @@ const learnersOfSelectedSkill = computed(() => {
               {{ isZh ? `血量 ${selectedSpecies.baseHp ?? '--'} · 攻击 ${selectedSpecies.baseAttack ?? '--'} · 防御 ${selectedSpecies.baseDefense ?? '--'} · 食量 ${selectedSpecies.foodAmount}` : `HP ${selectedSpecies.baseHp ?? '--'} · ATK ${selectedSpecies.baseAttack ?? '--'} · DEF ${selectedSpecies.baseDefense ?? '--'} · Food ${selectedSpecies.foodAmount}` }}
             </div>
             <div
-              v-if="selectedSpeciesExtra && (selectedSpeciesExtra.runSpeed || selectedSpeciesExtra.rideSprintSpeed || selectedSpeciesExtra.stamina || selectedSpeciesExtra.size)"
+              v-if="selectedSpeciesExtra && (selectedSpeciesExtra.runSpeed || (selectedSpeciesExtra.isRideable && selectedSpeciesExtra.rideSprintSpeed) || selectedSpeciesExtra.stamina || selectedSpeciesExtra.size)"
               class="wb-muted tabular-nums"
               style="font-size: 11.5px; margin-top: 4px; display: flex; flex-wrap: wrap; gap: 8px;"
             >
-              <span v-if="selectedSpeciesExtra.rideSprintSpeed">
+              <span v-if="selectedSpeciesExtra.isRideable && selectedSpeciesExtra.rideSprintSpeed">
                 {{ isZh ? '骑乘冲刺' : 'Sprint' }} <b style="color: var(--wb-accent-soft);">{{ selectedSpeciesExtra.rideSprintSpeed }}</b>
               </span>
               <span v-if="selectedSpeciesExtra.runSpeed">

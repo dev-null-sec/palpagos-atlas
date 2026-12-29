@@ -13,6 +13,7 @@ function stripReactivity(req: BreedingSolveRequest): BreedingSolveRequest {
     targetSpeciesId: req.targetSpeciesId,
     requiredPassiveIds: [...req.requiredPassiveIds],
     preferredPassiveIds: req.preferredPassiveIds ? [...req.preferredPassiveIds] : undefined,
+    requiredActiveSkillId: req.requiredActiveSkillId,
     inventoryOnly: req.inventoryOnly,
     maxGenerations: req.maxGenerations,
     prioritizeHighIv: req.prioritizeHighIv,
@@ -28,6 +29,7 @@ function stripReactivity(req: BreedingSolveRequest): BreedingSolveRequest {
       mutationTag: p.mutationTag,
       isLucky: p.isLucky,
       isBoss: p.isBoss,
+      favoriteIndex: p.favoriteIndex,
       ivs: {
         hp: p.ivs.hp,
         shot: p.ivs.shot,
@@ -141,6 +143,7 @@ export async function solveBreedingInWorker(
         nodeBudget: options.nodeBudget,
         maxRoutes: options.maxRoutes,
         passiveLabels: options.passiveLabels ? { ...options.passiveLabels } : undefined,
+        activeSkillLabel: options.activeSkillLabel,
       }
     : undefined;
   const worker = getBreedingWorker();

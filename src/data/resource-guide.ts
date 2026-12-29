@@ -553,7 +553,7 @@ export const TIER4_SCARCE_BOTTLENECKS: ScarceBottleneckGuide[] = [
     titleEn: 'Bounty Tokens (33 Targets)',
     tagZh: '必清优先项',
     tagEn: 'High Priority',
-    iconPath: './icons/map/tower_boss.webp',
+    iconPath: './icons/items/T_icon_item_Jewelry_BountyProof_1.webp',
     sourceZh: '击败或捕获全岛 33 名通缉犯掉落，交给聚落「悬赏官」兑换永久手术台芯片与奖励。',
     sourceEn: 'Dropped by 33 Bounty targets island-wide; turn in to Vigilante Bounty Officers for permanent Surgery Implants.',
     tipZh: '优先换齐工匠/顽强/脑筋/突袭/铁壁 5 张永久芯片，之后每次配种直接省下 1–2 个必带词条槽。',

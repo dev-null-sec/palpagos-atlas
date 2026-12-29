@@ -74,6 +74,7 @@ const TAB_LABELS: Record<NavTabId, { zh: string; en: string }> = {
 const SUBTAB_LABELS: Record<string, { zh: string; en: string }> = {
   'breeding:breeding': { zh: '词条路线', en: 'Solver' },
   'breeding:lookup': { zh: '正反查公式', en: 'Lookup' },
+  'teams:early': { zh: '开荒过渡', en: 'Early & Mounts' },
   'teams:teams': { zh: '毕业配队', en: 'Teams' },
   'teams:supreme': { zh: '首领备战', en: 'Boss Audit' },
   'guide:roadmap': { zh: '闯关路线', en: 'Roadmap' },
@@ -81,6 +82,7 @@ const SUBTAB_LABELS: Record<string, { zh: string; en: string }> = {
   'guide:breeding_pipeline': { zh: '配种双蛋', en: 'Breeding' },
   'guide:combat_matrix': { zh: '战斗体系', en: 'Combat' },
   'guide:base_books': { zh: '夜行与技能书', en: 'Work Books' },
+  'guide:reference_tables': { zh: '蛋表/远征/魂', en: 'Eggs & Refs' },
   'palbox:palbox': { zh: '帕鲁箱', en: 'Palbox' },
   'palbox:schematics': { zh: '高阶图纸', en: 'Schematics' },
   'codex:paldex': { zh: '帕鲁全图鉴', en: 'Paldex' },

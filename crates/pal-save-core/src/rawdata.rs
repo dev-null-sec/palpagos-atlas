@@ -19,6 +19,7 @@ pub struct RawSaveParameter {
     pub mutation_tag: Option<String>,
     pub is_lucky: bool,
     pub is_boss: bool,
+    pub favorite_index: u8,
     pub ivs: PalIvs,
     pub equipped_active_skills: Vec<String>,
     pub passive_ids: Vec<String>,
@@ -44,6 +45,7 @@ impl Default for RawSaveParameter {
             mutation_tag: None,
             is_lucky: false,
             is_boss: false,
+            favorite_index: 0,
             ivs: PalIvs {
                 hp: 0,
                 shot: 0,
@@ -211,6 +213,18 @@ pub fn parse_save_parameter_props(payload: &[u8]) -> Result<RawSaveParameter, Pa
             "IsRarePal" => {
                 if let Some(b) = read_prop_bool(&prop) {
                     out.is_lucky = b;
+                }
+            }
+            "FavoriteIndex" => {
+                if let Ok(v) = read_prop_i32(&prop) {
+                    out.favorite_index = v.clamp(0, 255) as u8;
+                }
+            }
+            "IsFavoritePal" => {
+                if let Some(true) = read_prop_bool(&prop) {
+                    if out.favorite_index == 0 {
+                        out.favorite_index = 1;
+                    }
                 }
             }
             "bIsAwakening" | "IsAwakening" => {

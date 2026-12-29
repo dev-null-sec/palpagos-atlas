@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { NAlert, NButton, NSwitch, NTag, NTooltip } from 'naive-ui';
+import { NAlert, NButton, NPopover, NSwitch, NTag, NTooltip } from 'naive-ui';
 import {
   CheckCircle2,
   Circle,
   Compass,
+  MapPin,
+  SlidersHorizontal,
   Sparkles,
   Swords,
   Target,
@@ -53,6 +55,7 @@ const emit = defineEmits<{
   (e: 'open-boss-audit', payload: { bossId: string; tierKey?: EndgameDifficultyKey }): void;
   (e: 'locate-marker', guid: string): void;
   (e: 'open-codex-catchable'): void;
+  (e: 'open-early-picks'): void;
 }>();
 
 const isZh = computed(() => props.lang === 'zh');
@@ -116,6 +119,11 @@ interface ActionTargetItem {
   titleEn: string;
   subZh: string;
   subEn: string;
+  statusZh: string;
+  statusEn: string;
+  statusTone: 'done' | 'todo' | 'warn';
+  rewardZh: string;
+  rewardEn: string;
   level: number;
   speciesId?: string;
   auditBossId?: string;
@@ -123,6 +131,62 @@ interface ActionTargetItem {
   markerGuid?: string;
   assessment: ReturnType<typeof evaluateCombatLevelTier>;
 }
+
+const schematicByMarkerGuid = computed(() => {
+  const map = new Map<string, string[]>();
+  for (const sc of props.gameData.schematics) {
+    if (!sc.relatedMarkerGuid) continue;
+    const key = sc.relatedMarkerGuid.toUpperCase();
+    const list = map.get(key) ?? [];
+    list.push(isZh.value ? sc.nameZh : sc.nameEn);
+    map.set(key, list);
+  }
+  return map;
+});
+
+function formatDeathPenalty(raw?: string): string {
+  const key = (raw ?? 'All').toLowerCase();
+  const map: Record<string, [string, string]> = {
+    none: ['死亡不掉落', 'No Drop'],
+    item: ['仅掉背包物品', 'Drop Items Only'],
+    itemandequipment: ['掉物品与装备', 'Drop Items & Gear'],
+    all: ['全掉落（含帕鲁）', 'Drop All (+Pals)'],
+    allwithoutbase: ['全掉落', 'Drop All'],
+  };
+  const hit = map[key];
+  return hit ? (isZh.value ? hit[0] : hit[1]) : (raw || (isZh.value ? '默认全掉落' : 'Default (All)'));
+}
+
+const worldOptionRows = computed(() => {
+  const wm = props.save.worldMeta;
+  const wo = wm.worldOptions;
+  const fmtRate = (v: number | undefined, def = 1) => `${v ?? def}×`;
+  const eggHr = wm.palEggDefaultHatchingTimeHours;
+  return [
+    { labelZh: '经验倍率', labelEn: 'EXP Rate', val: fmtRate(wo?.expRate) },
+    { labelZh: '捕获概率', labelEn: 'Capture Rate', val: fmtRate(wo?.palCaptureRate) },
+    { labelZh: '野生刷怪倍率', labelEn: 'Pal Spawn Rate', val: fmtRate(wo?.palSpawnNumRate) },
+    { labelZh: '采集 / 掉落倍率', labelEn: 'Drop Rates', val: `${wo?.collectionDropRate ?? 1}× / ${wo?.enemyDropItemRate ?? 1}×` },
+    {
+      labelZh: '大蛋默认耗时',
+      labelEn: 'Egg Hatch Time',
+      val: eggHr === undefined ? (isZh.value ? '默认 2h' : 'Default 2h') : eggHr === 0 ? (isZh.value ? '秒孵 (0h)' : 'Instant (0h)') : `${eggHr}h`,
+    },
+    { labelZh: '单据点帕鲁上限', labelEn: 'Base Worker Cap', val: `${wm.baseCampWorkerMaxNum ?? 15}` },
+    { labelZh: '公会最大据点数', labelEn: 'Max Guild Bases', val: `${wo?.baseCampMaxNumInGuild ?? 4}` },
+    { labelZh: '死亡惩罚', labelEn: 'Death Penalty', val: formatDeathPenalty(wo?.deathPenalty) },
+    {
+      labelZh: '据点入侵事件',
+      labelEn: 'Base Raids',
+      val: (wo?.enableInvaderEnemy ?? true) ? (isZh.value ? '开启' : 'ON') : (isZh.value ? '关闭' : 'OFF'),
+    },
+    {
+      labelZh: '允许客户端 Mod',
+      labelEn: 'Client Mods',
+      val: (wo?.allowClientMod ?? true) ? (isZh.value ? '允许' : 'Allowed') : (isZh.value ? '禁用' : 'Blocked'),
+    },
+  ];
+});
 
 function isTowerCleared(questId: string): boolean {
   const qp = props.player.questProgress[questId];
@@ -160,6 +224,11 @@ const currentLevelTargets = computed<ActionTargetItem[]>(() => {
       titleEn: `${shortTowerTitle(t.qc)}${t.tierKey === 'hard' ? ' (Hard)' : ''}`,
       subZh: t.meta.regionZh,
       subEn: t.meta.regionEn,
+      statusZh: t.cleared ? '普通已破' : '未破塔',
+      statusEn: t.cleared ? 'Normal Cleared' : 'Uncleared',
+      statusTone: t.cleared ? 'done' : 'todo',
+      rewardZh: t.tierKey === 'hard' ? '高难外观帽 · 高阶图纸' : '5 古代科技点 · 塔主招募',
+      rewardEn: t.tierKey === 'hard' ? 'Hard Cosmetic & Schematics' : '5 Ancient Tech · Recruit',
       level: t.targetLv,
       speciesId: QUEST_PARTNER_PAL[t.qc.id],
       auditBossId: t.meta.auditBossId,
@@ -202,9 +271,49 @@ const currentLevelTargets = computed<ActionTargetItem[]>(() => {
     if (kindCount >= 2) continue;
     pickedKinds.set(m.type, kindCount + 1);
     const kindTagZh =
-      m.type === 'field_boss' ? '野外头目' : m.type === 'predator_boss' ? '捕食者 · 掉核心' : '通缉犯';
+      m.type === 'field_boss' ? '野外头目' : m.type === 'predator_boss' ? '捕食者' : '通缉犯';
     const kindTagEn =
-      m.type === 'field_boss' ? 'Alpha Boss' : m.type === 'predator_boss' ? 'Predator · Core' : 'Bounty';
+      m.type === 'field_boss' ? 'Alpha Boss' : m.type === 'predator_boss' ? 'Predator' : 'Bounty';
+    const cap = m.speciesId ? getCaptureCount(m.speciesId) : 0;
+    const linkedDrops = m.guid ? (schematicByMarkerGuid.value.get(m.guid.toUpperCase()) ?? []) : [];
+    const statusZh =
+      m.type === 'field_boss'
+        ? cap >= 12
+          ? '已满 12 捕'
+          : cap > 0
+            ? `已抓 ${cap}/12`
+            : '未抓'
+        : m.type === 'predator_boss'
+          ? '可反复刷'
+          : '可讨伐';
+    const statusEn =
+      m.type === 'field_boss'
+        ? cap >= 12
+          ? '12/12 Done'
+          : cap > 0
+            ? `${cap}/12 Cap`
+            : 'Uncaught'
+        : m.type === 'predator_boss'
+          ? 'Repeatable'
+          : 'Bounty';
+    const statusTone: 'done' | 'todo' | 'warn' =
+      m.type === 'field_boss' ? (cap >= 12 ? 'done' : cap > 0 ? 'warn' : 'todo') : 'warn';
+    const rewardZh =
+      m.type === 'predator_boss'
+        ? '掉捕食者核心（扩充背包袋）'
+        : m.type === 'bounty_target'
+          ? '掉悬赏令牌（换手术台芯片）'
+          : linkedDrops.length > 0
+            ? `掉传奇图纸（${linkedDrops[0]}）`
+            : '首杀古代科技点 · 古代部件';
+    const rewardEn =
+      m.type === 'predator_boss'
+        ? 'Predator Core (Inventory Pouch)'
+        : m.type === 'bounty_target'
+          ? 'Bounty Token (Surgery Implants)'
+          : linkedDrops.length > 0
+            ? `Drops ${linkedDrops[0]}`
+            : 'Ancient Tech Pt & Parts';
     list.push({
       id: `marker:${m.guid}`,
       kind: m.type as 'field_boss' | 'predator_boss' | 'bounty_target',
@@ -212,6 +321,11 @@ const currentLevelTargets = computed<ActionTargetItem[]>(() => {
       titleEn: m.nameEn || m.nameZh,
       subZh: kindTagZh,
       subEn: kindTagEn,
+      statusZh,
+      statusEn,
+      statusTone,
+      rewardZh,
+      rewardEn,
       level: row.lv,
       speciesId: m.speciesId,
       markerGuid: m.guid,
@@ -430,6 +544,43 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
         <span style="white-space: nowrap;">{{ isZh ? `第 ${save.worldMeta.inGameDay} 天` : `Day ${save.worldMeta.inGameDay}` }}</span>
         <span class="wb-sep">·</span>
         <span style="white-space: nowrap;">{{ isZh ? `据点上限 ${save.worldMeta.baseCampWorkerMaxNum ?? 15}` : `Cap ${save.worldMeta.baseCampWorkerMaxNum ?? 15}` }}</span>
+        <span class="wb-sep">·</span>
+        <n-popover trigger="click" placement="bottom-end" :width="368">
+          <template #trigger>
+            <button type="button" class="wb-link-subtle" style="display: inline-flex; align-items: center; gap: 4px; font-size: 12px;">
+              <SlidersHorizontal :size="12" />
+              <span>{{ isZh ? '世界规则 & 科技点' : 'World Rules & Tech' }}</span>
+            </button>
+          </template>
+          <div style="display: flex; flex-direction: column; gap: 8px;">
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+              <strong style="font-size: 13px; color: var(--wb-text-strong);">{{ isZh ? '当前存档世界规则' : 'World Settings' }}</strong>
+              <span class="wb-muted" style="font-size: 11px;">
+                {{ save.worldMeta.loadedParts.hasWorldOptionSav ? 'WorldOption.sav' : (isZh ? '未载入 · 官方默认' : 'Default') }}
+              </span>
+            </div>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 5px 14px; font-size: 11.5px;">
+              <div
+                v-for="row in worldOptionRows"
+                :key="row.labelEn"
+                style="display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 3px 0; border-bottom: 1px solid var(--wb-border-subtle); white-space: nowrap;"
+              >
+                <span class="wb-muted">{{ isZh ? row.labelZh : row.labelEn }}</span>
+                <b class="tabular-nums" style="color: var(--wb-text);">{{ row.val }}</b>
+              </div>
+            </div>
+            <div style="padding-top: 6px; border-top: 1px solid var(--wb-border); display: flex; justify-content: space-between; font-size: 11.5px;">
+              <span class="wb-muted">{{ isZh ? '当前角色科技余点' : 'Player Tech Points' }}</span>
+              <span class="tabular-nums" style="color: var(--wb-accent-soft); font-weight: 600;">
+                {{
+                  isZh
+                    ? `科技 ${player.technologyPoints} · 古代 ${player.ancientTechnologyPoints} · 已解锁 ${player.unlockedRecipes.length}`
+                    : `Tech ${player.technologyPoints} · Ancient ${player.ancientTechnologyPoints} · ${player.unlockedRecipes.length} Unlocked`
+                }}
+              </span>
+            </div>
+          </div>
+        </n-popover>
         <template v-if="isMultiplayerSave">
           <span class="wb-sep">·</span>
           <span style="white-space: nowrap;">{{ isZh ? `${save.players.length} 人 / ${save.guilds.length} 公会` : `${save.players.length}P / ${save.guilds.length}G` }}</span>
@@ -569,7 +720,7 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
             <span style="white-space: nowrap;">{{ isZh ? `图鉴覆盖 ${speciesCoveragePct}%` : `${speciesCoveragePct}% Paldeck` }}</span>
             <template v-if="globalBoxCount > 0">
               <span>·</span>
-              <span style="white-space: nowrap;">{{ isZh ? `终端 ${globalBoxCount}` : `Global ${globalBoxCount}` }}</span>
+              <span style="white-space: nowrap;">{{ isZh ? `全局箱 ${globalBoxCount}` : `Global ${globalBoxCount}` }}</span>
             </template>
           </span>
           <span class="wb-stat-action">{{ isZh ? '去配种' : 'Breed' }}</span>
@@ -639,6 +790,9 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
             <img :src="stageBrief.sphere.iconPath" alt="" style="width: 16px; height: 16px; object-fit: contain;" />
             <span>{{ isZh ? `当前主力球：${stageBrief.sphere.nameZh}` : `Best Sphere: ${stageBrief.sphere.nameEn}` }}</span>
           </span>
+          <n-button size="tiny" quaternary @click="emit('open-early-picks')">
+            {{ isZh ? '抓来即用战力/坐骑' : 'Catch & Use Picks' }}
+          </n-button>
           <n-button size="tiny" type="primary" secondary @click="emit('open-codex-catchable')">
             <template #icon><Sparkles :size="12" /></template>
             {{ isZh ? `查看 Lv.${player.level} 可抓帕鲁 (${catchableSpeciesCount})` : `Catchable at Lv.${player.level} (${catchableSpeciesCount})` }}
@@ -688,11 +842,22 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
                   <Target :size="14" style="color: var(--wb-danger);" />
                 </div>
                 <div style="min-width: 0; text-align: left;">
-                  <div style="font-size: 12.5px; font-weight: 600; color: var(--wb-text-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
-                    {{ isZh ? item.titleZh : item.titleEn }}
+                  <div style="display: flex; align-items: center; gap: 6px;">
+                    <span style="font-size: 12.5px; font-weight: 600; color: var(--wb-text-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                      {{ isZh ? item.titleZh : item.titleEn }}
+                    </span>
+                    <span
+                      style="font-size: 10px; font-weight: 600; flex-shrink: 0; padding: 0 5px; border-radius: 4px; border: 1px solid var(--wb-border);"
+                      :style="{
+                        color: item.statusTone === 'done' ? 'var(--wb-emerald-soft)' : item.statusTone === 'todo' ? 'var(--wb-accent-soft)' : 'var(--wb-muted)',
+                        background: item.statusTone === 'done' ? 'var(--wb-emerald-bg)' : 'var(--wb-surface-2)',
+                      }"
+                    >
+                      {{ isZh ? item.statusZh : item.statusEn }}
+                    </span>
                   </div>
-                  <div class="wb-muted" style="font-size: 11px;">
-                    {{ isZh ? item.subZh : item.subEn }}
+                  <div class="wb-muted" style="font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 1px;">
+                    {{ isZh ? `${item.subZh} · ${item.rewardZh}` : `${item.subEn} · ${item.rewardEn}` }}
                   </div>
                 </div>
               </div>
@@ -787,7 +952,7 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
       <!-- 世界树主线独占一行横幅卡 -->
       <div
         v-if="worldTreeQuest"
-        style="padding: 12px 14px; border-radius: 10px; background: var(--wb-surface-2); border: 1px solid var(--wb-border); border-left: 3px solid var(--wb-accent); margin-bottom: 12px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;"
+        style="padding: 12px 14px; border-radius: var(--wb-r-lg); background: var(--wb-surface-2); border: 1px solid var(--wb-accent-border); margin-bottom: 12px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;"
       >
         <div style="display: flex; align-items: center; gap: 11px;">
           <PalAvatar
@@ -883,12 +1048,25 @@ const isMultiplayerSave = computed(() => props.save.players.length > 1);
               :lang="lang"
             />
             <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px;">
-              <span class="wb-pal-name-row" style="align-items: center;">
-                <PalElementIcons :elements="speciesMap.get(QUEST_PARTNER_PAL[qc.id] ?? '')?.elements" :size="13" :lang="lang" />
-                <strong style="font-size: 12.5px; line-height: 1.3; word-break: keep-all;">
-                  {{ shortTowerTitle(qc) }}
-                </strong>
-              </span>
+              <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 6px;">
+                <span class="wb-pal-name-row" style="align-items: center; min-width: 0;">
+                  <PalElementIcons :elements="speciesMap.get(QUEST_PARTNER_PAL[qc.id] ?? '')?.elements" :size="13" :lang="lang" />
+                  <strong style="font-size: 12.5px; line-height: 1.3; word-break: keep-all;">
+                    {{ shortTowerTitle(qc) }}
+                  </strong>
+                </span>
+                <button
+                  v-if="getTowerMeta(qc.id)"
+                  type="button"
+                  class="wb-link-subtle"
+                  style="display: inline-flex; align-items: center; gap: 2px; font-size: 11px; flex-shrink: 0; padding: 1px 4px;"
+                  :title="isZh ? '在全岛地图上查看该高塔位置' : 'Locate this Tower on the World Map'"
+                  @click.stop="emit('locate-marker', getTowerMeta(qc.id)!.markerGuid)"
+                >
+                  <MapPin :size="12" />
+                  <span>{{ isZh ? '位置' : 'Map' }}</span>
+                </button>
+              </div>
               <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
                 <span
                   style="display: inline-flex; align-items: center; gap: 4px; font-size: 11px;"

@@ -148,6 +148,8 @@ export interface BreedingSolveBudgetOptions {
   maxRoutes?: number;
   /** 可选词条 ID -> 展示名称映射（优先于内置中文兜底表，供缺失词条提示使用） */
   passiveLabels?: Readonly<Record<string, string>>;
+  /** 可选目标遗传主动技能的展示名称 */
+  activeSkillLabel?: string;
 }
 
 interface ReverseEdge {
@@ -490,6 +492,13 @@ export function estimateStepInheritance(
   };
 }
 
+/** 位图 bit 4：标记该状态是否携带/遗传目标主动技能（bit 0..3 为最多 4 个必带被动词条） */
+const ACTIVE_SKILL_BIT = 1 << 4;
+
+function normalizeActiveSkillId(raw?: string): string {
+  return (raw ?? '').replace(/^EPalWazaID::/i, '').trim().toLowerCase();
+}
+
 function popcount4(mask: number): number {
   let m = mask & 0xf;
   let c = 0;
@@ -498,6 +507,10 @@ function popcount4(mask: number): number {
     m >>= 1;
   }
   return c;
+}
+
+function popcountGoal(mask: number): number {
+  return popcount4(mask) + ((mask & ACTIVE_SKILL_BIT) !== 0 ? 1 : 0);
 }
 
 type StateGender = 'Male' | 'Female' | 'Any';
@@ -591,27 +604,32 @@ function isBetterState(a: SearchState, b: SearchState, prioritizeHighIv: boolean
 function scoreFinalState(
   st: SearchState,
   reqCount: number,
+  hasReqActiveSkill: boolean,
   prioritizeHighIv: boolean
 ): { rankTuple: number[]; displayScore: number } {
-  const matched = popcount4(st.mask);
+  const matchedPassives = popcount4(st.mask);
+  const matchedSkill = hasReqActiveSkill && (st.mask & ACTIVE_SKILL_BIT) !== 0 ? 1 : 0;
+  const matchedTotal = matchedPassives + matchedSkill;
+  const totalGoalCount = reqCount + (hasReqActiveSkill ? 1 : 0);
   const missingWild = st.wildSpeciesIds.length;
   // rankTuple 越大越好
   const rankTuple = [
-    matched, // 1. 目标词条命中数最高优先
-    -missingWild, // 2. 无需野外补抓优先
-    -st.generation, // 3. 代数越短越好
-    -st.totalCakes, // 4. 蛋糕消耗越少越好
-    -st.junkCount, // 5. 杂词条越少越好
-    prioritizeHighIv ? st.ivSum : st.preferredCount * 40 + st.ivSum, // 6. IV / 偏好词条
+    matchedTotal, // 1. 目标词条+主动技命中总数最高优先
+    matchedSkill, // 2. 同命中数下优先满足指定主动技遗传
+    -missingWild, // 3. 无需野外补抓优先
+    -st.generation, // 4. 代数越短越好
+    -st.totalCakes, // 5. 蛋糕消耗越少越好
+    -st.junkCount, // 6. 杂词条越少越好
+    prioritizeHighIv ? st.ivSum : st.preferredCount * 40 + st.ivSum, // 7. IV / 偏好词条
   ];
 
-  const coverageRatio = reqCount > 0 ? matched / reqCount : 1;
+  const coverageRatio = totalGoalCount > 0 ? matchedTotal / totalGoalCount : 1;
   let score = Math.round(52 + coverageRatio * 38);
   score -= Math.max(0, st.generation - 1) * 4;
   score -= missingWild * 10;
   score -= Math.min(12, Math.floor(st.totalCakes / 6));
   score += Math.min(8, Math.round(st.ivSum / 45));
-  if (matched === reqCount && reqCount > 0 && missingWild === 0) {
+  if (matchedTotal === totalGoalCount && totalGoalCount > 0 && missingWild === 0) {
     score = Math.max(score, 82);
   }
   const displayScore = Math.max(20, Math.min(99, score));
@@ -715,6 +733,7 @@ function materializeRoutePlan(
       requiredParentBGender: st.requiredParentBGender,
       usedUniqueComboId: st.uniqueComboId,
       expectedPassives,
+      inheritsActiveSkill: (st.mask & ACTIVE_SKILL_BIT) !== 0 ? true : undefined,
       estimatedStepProbability: st.stepProb,
       estimatedCakes: st.stepCakes,
     });
@@ -784,9 +803,29 @@ export function solveBreedingCore(
 
   const targetSpecies = graph.speciesList[targetIdx];
   const requiredPassives = Array.from(new Set(req.requiredPassiveIds)).slice(0, 4);
-  const fullMask = requiredPassives.length > 0 ? (1 << requiredPassives.length) - 1 : 0;
+  const reqActiveSkillNorm = normalizeActiveSkillId(req.requiredActiveSkillId);
+  const hasReqActiveSkill = reqActiveSkillNorm.length > 0;
+  const fullMask =
+    (requiredPassives.length > 0 ? (1 << requiredPassives.length) - 1 : 0) |
+    (hasReqActiveSkill ? ACTIVE_SKILL_BIT : 0);
   const preferredSet = new Set(req.preferredPassiveIds ?? []);
   const reqIndexMap = new Map<string, number>(requiredPassives.map((id, i) => [id, i]));
+
+  // 预扫描各物种自然升级习得该主动技的最低等级（用于识别仓库高等级自带宠 & 野外补抓技能源）
+  const nSpeciesPre = graph.speciesList.length;
+  const speciesSkillLearnLevel = new Int16Array(nSpeciesPre);
+  speciesSkillLearnLevel.fill(999);
+  const nativeSkillCarriers: PalSpecies[] = [];
+  if (hasReqActiveSkill) {
+    for (let i = 0; i < nSpeciesPre; i++) {
+      const sp = graph.speciesList[i];
+      const hit = (sp.learnset ?? []).find((ls) => normalizeActiveSkillId(ls.skillId) === reqActiveSkillNorm);
+      if (hit) {
+        speciesSkillLearnLevel[i] = hit.level;
+        nativeSkillCarriers.push(sp);
+      }
+    }
+  }
 
   // 反向距离表：任何物种距离目标的最短代数
   const distToTarget = computeBackwardDistances(graph, targetIdx, maxGen);
@@ -796,8 +835,9 @@ export function solveBreedingCore(
   // ================================================================
   let nextStateId = 1;
   const g0RepMap = new Map<string, SearchState>();
-  // 仅累计实际可进入 G0 的库存亲代；后注入的野生白板不自带目标词条。
+  // 仅累计实际可进入 G0 的库存亲代；后注入的野生白板仅在自带所需主动技时可贡献主动技位。
   let achievableMask = 0;
+  let ownedActiveSkillCarrierCount = 0;
   let skippedModSpeciesCount = 0;
 
   for (const pal of req.ownedPals) {
@@ -825,6 +865,16 @@ export function solveBreedingCore(
         preferredCount++;
       } else {
         junkCount++;
+      }
+    }
+    if (hasReqActiveSkill) {
+      const hasEquipped = (pal.equippedActiveSkills ?? []).some(
+        (s) => normalizeActiveSkillId(s) === reqActiveSkillNorm
+      );
+      const hasMastered = speciesSkillLearnLevel[spIdx] <= pal.level;
+      if (hasEquipped || hasMastered) {
+        mask |= ACTIVE_SKILL_BIT;
+        ownedActiveSkillCarrierCount++;
       }
     }
     achievableMask |= mask;
@@ -863,7 +913,7 @@ export function solveBreedingCore(
   }
 
   // 若允许野外补抓（inventoryOnly === false），为反向可达目标的缺失物种注入“野生白板胚子”（最多距离 <= 2）
-  // 这样玩家能拿到“去抓 1 只野生 X 与仓库 Y 配种”的实用路径，同时不污染纯库存模式
+  // 若要求遗传主动技且该野生物种原生习得该技能，则允许将其作为技能源亲代注入！
   if (!req.inventoryOnly) {
     for (let spIdx = 0; spIdx < nSpecies; spIdx++) {
       if (distToTarget[spIdx] > Math.min(2, maxGen)) continue;
@@ -872,15 +922,20 @@ export function solveBreedingCore(
       if (sp.combiRank >= SENTINEL_COMBI_RANK_THRESHOLD) continue;
       const hasMale = statesBySpecies[spIdx].some((s) => s.gender === 'Male');
       const hasFemale = statesBySpecies[spIdx].some((s) => s.gender === 'Female');
+      const wildSkillBit = hasReqActiveSkill && speciesSkillLearnLevel[spIdx] < 999 ? ACTIVE_SKILL_BIT : 0;
       // 玩家完全未持有目标物种时，不注入野生目标自交废路线（仅当已有目标某性别时允许补抓异性）
       if (spIdx === targetIdx && !hasMale && !hasFemale) continue;
-      if (!hasMale || !hasFemale) {
+      const needWildSkillInject =
+        wildSkillBit !== 0 &&
+        !statesBySpecies[spIdx].some((s) => (s.mask & ACTIVE_SKILL_BIT) !== 0);
+      if (!hasMale || !hasFemale || needWildSkillInject) {
+        if (wildSkillBit !== 0) achievableMask |= ACTIVE_SKILL_BIT;
         statesBySpecies[spIdx].push({
           id: nextStateId++,
           generation: 0,
           speciesIdx: spIdx,
-          gender: !hasMale && !hasFemale ? 'Any' : !hasMale ? 'Male' : 'Female',
-          mask: 0,
+          gender: !hasMale && !hasFemale ? 'Any' : !hasMale ? 'Male' : !hasFemale ? 'Female' : 'Any',
+          mask: wildSkillBit,
           junkCount: 0,
           preferredCount: 0,
           ivSum: 150,
@@ -945,11 +1000,20 @@ export function solveBreedingCore(
     );
     const unionSize = Math.min(8, desiredCount + approxOtherPassives);
     const approxJunk = Math.min(4, a.junkCount + b.junkCount);
-    const { probability, cakes } = estimateStepInheritance(
+    const { probability: baseProb, cakes: baseCakes } = estimateStepInheritance(
       desiredCount,
       unionSize,
       !isFinalStep && gen < maxGen
     );
+    // 若该步需同步跨代传递目标主动技能（单亲携带时按实机约 50% 继承率修正预估概率与蛋糕）
+    let probability = baseProb;
+    let cakes = baseCakes;
+    if (hasReqActiveSkill && (combinedMask & ACTIVE_SKILL_BIT) !== 0 && speciesSkillLearnLevel[childIdx] >= 999) {
+      const bothCarry = (a.mask & ACTIVE_SKILL_BIT) !== 0 && (b.mask & ACTIVE_SKILL_BIT) !== 0;
+      const skillFactor = bothCarry ? 0.8 : 0.55;
+      probability = Number(Math.max(0.01, baseProb * skillFactor).toFixed(3));
+      cakes = Math.max(baseCakes, Math.min(80, Math.ceil(1 / probability)));
+    }
     const childJunk = Math.max(0, Math.min(4 - desiredCount, Math.floor(approxJunk / 2)));
 
     return {
@@ -1165,7 +1229,7 @@ export function solveBreedingCore(
         const sortedBucket = statesBySpecies[spIdx]
           .slice()
           .sort((a, b) => {
-            const pm = popcount4(b.mask) - popcount4(a.mask);
+            const pm = popcountGoal(b.mask) - popcountGoal(a.mask);
             if (pm !== 0) return pm;
             return isBetterState(a, b, req.prioritizeHighIv) ? -1 : 1;
           });
@@ -1182,10 +1246,10 @@ export function solveBreedingCore(
         for (const s of bucket) activeReps.push(s);
       }
 
-      // 若活跃代表过多，按“命中词条数 > 离目标更近 > 非野生 > 杂词条少”截断至 Top 140，确保 O(R^2) 稳定在毫秒级
+      // 若活跃代表过多，按“命中词条+主动技数 > 离目标更近 > 非野生 > 杂词条少”截断至 Top 140，确保 O(R^2) 稳定在毫秒级
       if (activeReps.length > 140) {
         activeReps.sort((a, b) => {
-          const pm = popcount4(b.mask) - popcount4(a.mask);
+          const pm = popcountGoal(b.mask) - popcountGoal(a.mask);
           if (pm !== 0) return pm;
           if (a.wildSpeciesIds.length !== b.wildSpeciesIds.length) {
             return a.wildSpeciesIds.length - b.wildSpeciesIds.length;
@@ -1324,7 +1388,7 @@ export function solveBreedingCore(
   // 汇总排序并去重，返回 Top N 差异化最优路线
   const scored = finalCandidates.map((st) => ({
     st,
-    ...scoreFinalState(st, requiredPassives.length, req.prioritizeHighIv),
+    ...scoreFinalState(st, requiredPassives.length, hasReqActiveSkill, req.prioritizeHighIv),
   }));
   scored.sort((a, b) => compareRankTuple(a.rankTuple, b.rankTuple));
 
@@ -1361,6 +1425,8 @@ export function solveBreedingCore(
 
   const best = routes[0];
   const bestMatched = popcount4(scored[0].st.mask);
+  const bestHasActiveSkill = hasReqActiveSkill && (scored[0].st.mask & ACTIVE_SKILL_BIT) !== 0;
+  const skillDisplayName = budget?.activeSkillLabel ?? req.requiredActiveSkillId ?? '';
   const missingPassiveIds = requiredPassives.filter(
     (_, index) => (achievableMask & (1 << index)) === 0
   );
@@ -1370,9 +1436,19 @@ export function solveBreedingCore(
   const missingPassiveNote =
     missingPassiveNames.length === 0
       ? ''
-      : achievableMask === 0
+      : (achievableMask & 0xf) === 0 && requiredPassives.length > 0
         ? `仓库暂缺全部必带词条（「${missingPassiveNames.join('、')}」），以下仅按目标物种规划合成路径。`
         : `仓库暂缺「${missingPassiveNames.join('、')}」词条，以下按当前最高可凑齐词条规划。`;
+  const missingSkillNote =
+    hasReqActiveSkill && !bestHasActiveSkill
+      ? ownedActiveSkillCarrierCount === 0 && req.inventoryOnly
+        ? `仓库暂未发现携带主动技「${skillDisplayName}」的亲代${
+            nativeSkillCarriers.length > 0
+              ? `（原生习得：${nativeSkillCarriers.slice(0, 3).map((s) => s.nameZh).join(' / ')}）`
+              : ''
+          }，关闭「仅用已有库存」可规划野外补抓跨代遗传。`
+        : `当前代数内暂未同时把主动技「${skillDisplayName}」遗传到位（可放宽代数上限）。`
+      : '';
   const wildNote =
     best.missingWildSpeciesIds.length > 0
       ? `（需补抓 ${best.missingWildSpeciesIds.length} 种野生亲代）`
@@ -1381,7 +1457,8 @@ export function solveBreedingCore(
     requiredPassives.length > 0
       ? `，最高命中 ${bestMatched}/${requiredPassives.length} 个必带词条`
       : '';
-  const note = `${missingPassiveNote}已在 1~${maxGen} 代内找到 ${routes.length} 条真实配种方案（最优 ${best.totalGenerations} 代 · 预估 ${best.estimatedTotalCakes} 蛋糕${passiveNote}${wildNote}${modSkipNote}，扩展 ${nodesExpanded} 节点）。`;
+  const activeSkillHitNote = bestHasActiveSkill ? ` · 含主动技「${skillDisplayName}」遗传` : '';
+  const note = `${missingPassiveNote}${missingSkillNote}已在 1~${maxGen} 代内找到 ${routes.length} 条真实配种方案（最优 ${best.totalGenerations} 代 · 预估 ${best.estimatedTotalCakes} 蛋糕${passiveNote}${activeSkillHitNote}${wildNote}${modSkipNote}，扩展 ${nodesExpanded} 节点）。`;
 
   return {
     elapsedMs,

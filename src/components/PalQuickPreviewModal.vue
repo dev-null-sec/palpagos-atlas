@@ -506,7 +506,7 @@ function formatLoc(pal: ParsedPalInstance): string {
         <div v-if="ownedInstances.length === 0" class="wb-muted" style="font-size: 12px;">
           {{ isZh ? '当前存档仓库暂未拥有该物种。' : 'Not yet owned in this save.' }}
           <span v-if="globalOnlyCount > 0" style="color: var(--wb-sky-soft);">
-            {{ isZh ? `（基因终端另存有 ${globalOnlyCount} 只未取出）` : ` (${globalOnlyCount} stored un-withdrawn in Global Box)` }}
+            {{ isZh ? `（跨世界全局箱另存有 ${globalOnlyCount} 只未取出）` : ` (${globalOnlyCount} stored un-withdrawn in Global Box)` }}
           </span>
         </div>
         <div v-else style="display: flex; flex-direction: column; gap: 6px;">

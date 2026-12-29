@@ -14,6 +14,7 @@ export interface PalDropEntry {
 }
 
 export interface PalExtraInfo {
+  isRideable?: boolean;
   runSpeed?: number;
   rideSprintSpeed?: number;
   transportSpeed?: number;
@@ -68,6 +69,12 @@ export interface ItemCodexEntry {
   hp?: number;
   shield?: number;
   durability?: number;
+  isCurrency?: boolean;
+  /** 1.1 DT_TechnologyRecipeUnlock_Common 解包科技解锁元数据 */
+  techId?: string;
+  techLevel?: number;
+  isAncientTech?: boolean;
+  techCost?: number;
   merchants?: MerchantSourceType[];
   recipes?: ItemRecipe[];
 }

@@ -14,7 +14,7 @@ use crate::rawdata::{
 use crate::{
     BaseCampSummary, BasePlacedObject, GuildSummary, HealthAlert, LoadedSaveParts, PalLocationRef,
     ParseError, ParseWarning, ParsedPalInstance, ParsedSaveContract, PlayerProgressSummary,
-    QuestStepProgress, SaveHealthDiagnostics, SaveWorldMeta, SAVE_SCHEMA_VERSION,
+    QuestStepProgress, SaveHealthDiagnostics, SaveWorldMeta, SaveWorldOptions, SAVE_SCHEMA_VERSION,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -48,6 +48,7 @@ struct ParsedLevelMeta {
 struct ParsedWorldOption {
     base_camp_worker_max_num: Option<u32>,
     pal_egg_default_hatching_time_hours: Option<f32>,
+    world_options: SaveWorldOptions,
 }
 
 #[derive(Debug)]
@@ -276,6 +277,7 @@ fn parse_world_option(
             }
             let mut sc = CursorReader::new(op.payload);
             while let Some(sp) = next_property(&mut sc)? {
+                let round2 = |v: f32| (v * 100.0).round() / 100.0;
                 match sp.name.as_str() {
                     "BaseCampWorkerMaxNum" => {
                         if let Ok(v) = read_prop_i32(&sp) {
@@ -286,8 +288,77 @@ fn parse_world_option(
                     }
                     "PalEggDefaultHatchingTime" => {
                         if let Ok(v) = read_prop_f32(&sp) {
-                            opt.pal_egg_default_hatching_time_hours =
-                                Some((v * 100.0).round() / 100.0);
+                            opt.pal_egg_default_hatching_time_hours = Some(round2(v));
+                        }
+                    }
+                    "ExpRate" => {
+                        if let Ok(v) = read_prop_f32(&sp) {
+                            opt.world_options.exp_rate = Some(round2(v));
+                        }
+                    }
+                    "PalCaptureRate" => {
+                        if let Ok(v) = read_prop_f32(&sp) {
+                            opt.world_options.pal_capture_rate = Some(round2(v));
+                        }
+                    }
+                    "PalSpawnNumRate" => {
+                        if let Ok(v) = read_prop_f32(&sp) {
+                            opt.world_options.pal_spawn_num_rate = Some(round2(v));
+                        }
+                    }
+                    "CollectionDropRate" => {
+                        if let Ok(v) = read_prop_f32(&sp) {
+                            opt.world_options.collection_drop_rate = Some(round2(v));
+                        }
+                    }
+                    "EnemyDropItemRate" => {
+                        if let Ok(v) = read_prop_f32(&sp) {
+                            opt.world_options.enemy_drop_item_rate = Some(round2(v));
+                        }
+                    }
+                    "DeathPenalty" => {
+                        if let Ok(s) = read_prop_string(&sp) {
+                            let clean = s.rsplit("::").next().unwrap_or(&s).trim().to_string();
+                            if !clean.is_empty() {
+                                opt.world_options.death_penalty = Some(clean);
+                            }
+                        }
+                    }
+                    "bEnableInvaderEnemy" => {
+                        if let Some(v) = read_prop_bool(&sp) {
+                            opt.world_options.enable_invader_enemy = Some(v);
+                        }
+                    }
+                    "BaseCampMaxNumInGuild" => {
+                        if let Ok(v) = read_prop_i32(&sp) {
+                            if v > 0 {
+                                opt.world_options.base_camp_max_num_in_guild = Some(v as u32);
+                            }
+                        }
+                    }
+                    "DayTimeSpeedRate" => {
+                        if let Ok(v) = read_prop_f32(&sp) {
+                            opt.world_options.day_time_speed_rate = Some(round2(v));
+                        }
+                    }
+                    "NightTimeSpeedRate" => {
+                        if let Ok(v) = read_prop_f32(&sp) {
+                            opt.world_options.night_time_speed_rate = Some(round2(v));
+                        }
+                    }
+                    "PalStaminaDecreaceRate" => {
+                        if let Ok(v) = read_prop_f32(&sp) {
+                            opt.world_options.pal_stamina_decrease_rate = Some(round2(v));
+                        }
+                    }
+                    "PalStomachDecreaceRate" => {
+                        if let Ok(v) = read_prop_f32(&sp) {
+                            opt.world_options.pal_stomach_decrease_rate = Some(round2(v));
+                        }
+                    }
+                    "bAllowClientMod" => {
+                        if let Some(v) = read_prop_bool(&sp) {
+                            opt.world_options.allow_client_mod = Some(v);
                         }
                     }
                     _ => {}
@@ -792,6 +863,7 @@ fn parse_global_pal_storage(
                     mutation_tag: p.mutation_tag,
                     is_lucky: p.is_lucky,
                     is_boss: p.is_boss,
+                    favorite_index: p.favorite_index,
                     ivs: p.ivs,
                     equipped_active_skills: p.equipped_active_skills,
                     passive_ids: p.passive_ids,
@@ -1912,6 +1984,7 @@ pub fn parse_save_bundle(input: &SaveBundleInput<'_>) -> Result<ParsedSaveContra
                 mutation_tag: ch.param.mutation_tag.clone(),
                 is_lucky: ch.param.is_lucky,
                 is_boss: ch.param.is_boss,
+                favorite_index: ch.param.favorite_index,
                 ivs: ch.param.ivs.clone(),
                 equipped_active_skills: ch.param.equipped_active_skills.clone(),
                 passive_ids: ch.param.passive_ids.clone(),
@@ -2081,6 +2154,7 @@ pub fn parse_save_bundle(input: &SaveBundleInput<'_>) -> Result<ParsedSaveContra
             pal_egg_default_hatching_time_hours: world_option
                 .as_ref()
                 .and_then(|o| o.pal_egg_default_hatching_time_hours),
+            world_options: world_option.as_ref().map(|o| o.world_options.clone()),
             saved_using_mod: level_data.as_ref().is_some_and(|ld| ld.saved_using_mod),
             loaded_parts: LoadedSaveParts {
                 has_level_sav,

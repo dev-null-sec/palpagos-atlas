@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { NButton, NProgress, NSpace, NTag, NTooltip } from 'naive-ui';
-import { ArrowRight, CheckCircle2, Compass, ShieldAlert, Swords, Users } from 'lucide-vue-next';
+import { ArrowRight, CheckCircle2, ChevronDown, ChevronUp, Compass, ShieldAlert, Swords, Users } from 'lucide-vue-next';
 import type { GameDataBundle } from '@/contracts/game-data';
 import type { ParsedPalInstance, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
 import { getLocalWorldPals } from '@/services/save-scoping';
@@ -22,6 +22,13 @@ import {
   type EndgameDifficultyKey,
 } from '@/data/endgame-bosses';
 import { auditEndgameBoss } from '@/utils/endgame-audit';
+import {
+  EARLY_MID_COMBAT_BANDS,
+  SPEED_MOUNT_TRACKS,
+  type EarlyCombatBandId,
+  type SpeedMountNode,
+  type SpeedMountTrack,
+} from '@/data/early-mid-picks';
 import {
   DROP_BOOST_STRIP,
   FARMING_UTILITY_PALS,
@@ -64,7 +71,7 @@ const props = defineProps<{
   save: ParsedSaveContract;
   player?: PlayerProgressSummary;
   gameData: GameDataBundle;
-  initialSubTab?: 'teams' | 'supreme';
+  initialSubTab?: 'early' | 'teams' | 'supreme';
   initialBossId?: string;
   initialTierKey?: EndgameDifficultyKey;
   navigationTick?: number;
@@ -77,11 +84,15 @@ const emit = defineEmits<{
   (e: 'open-codex', speciesId: string): void;
   (e: 'lookup-species', speciesId: string): void;
   (e: 'open-skill-guide'): void;
-  (e: 'update:sub-tab', tab: 'teams' | 'supreme'): void;
+  (e: 'update:sub-tab', tab: 'early' | 'teams' | 'supreme'): void;
 }>();
 
-const activeSubTab = ref<'teams' | 'supreme'>(props.initialSubTab || 'teams');
+const activeSubTab = ref<'early' | 'teams' | 'supreme'>(props.initialSubTab || 'teams');
 let syncingSubTabProp = false;
+
+const earlySectionMode = ref<'combat' | 'mounts'>('combat');
+const userPinnedCombatBand = ref(false);
+const selectedCombatBandId = ref<EarlyCombatBandId>('mid_20_38');
 
 watch(
   activeSubTab,
@@ -100,6 +111,50 @@ const playerLevel = computed(
   () => effectivePlayer.value?.level ?? props.save.worldMeta.hostPlayerLevel ?? 1
 );
 
+const currentCombatBandId = computed<EarlyCombatBandId>(() => {
+  const lv = playerLevel.value;
+  if (lv <= 20) return 'early_1_20';
+  if (lv <= 38) return 'mid_20_38';
+  return 'late_mid_38_55';
+});
+
+watch(
+  currentCombatBandId,
+  (next) => {
+    if (!userPinnedCombatBand.value) {
+      selectedCombatBandId.value = next;
+    }
+  },
+  { immediate: true }
+);
+
+function selectCombatBand(id: EarlyCombatBandId) {
+  userPinnedCombatBand.value = true;
+  selectedCombatBandId.value = id;
+}
+
+const activeCombatBand = computed(
+  () => EARLY_MID_COMBAT_BANDS.find((b) => b.id === selectedCombatBandId.value) ?? EARLY_MID_COMBAT_BANDS[0]
+);
+
+function getBestUnlockedMountSpeciesId(track: SpeedMountTrack): string | null {
+  const lv = playerLevel.value;
+  let best: SpeedMountNode | null = null;
+  for (const node of track.nodes) {
+    const reqSaddle = node.saddleLv ?? 1;
+    const unlocked = lv >= reqSaddle && lv >= node.catchLv - 2;
+    if (!unlocked) continue;
+    if (
+      !best ||
+      node.sprintSpeed > best.sprintSpeed ||
+      (node.sprintSpeed === best.sprintSpeed && (node.saddleLv ?? 0) >= (best.saddleLv ?? 0))
+    ) {
+      best = node;
+    }
+  }
+  return best?.speciesId ?? null;
+}
+
 const recommendedBossTarget = computed(() =>
   pickRecommendedBossForPlayer(
     playerLevel.value,
@@ -114,6 +169,8 @@ const selectedTierKey = ref<EndgameDifficultyKey>('normal');
 const selectedCompIdx = ref<number>(0);
 const userPickedComp = ref<boolean>(false);
 const userPickedBoss = ref<boolean>(false);
+const showTeamMetaNotes = ref<boolean>(false);
+const showBossMechanics = ref<boolean>(false);
 
 const isFarmingTrackActive = computed(() => selectedTeamId.value === FARMING_PANEL_ID);
 const trapSkillSet = new Set(TRAP_SKILL_LIST.map((s) => s.id));
@@ -594,6 +651,22 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
         type="button"
         role="tab"
         class="wb-subtab"
+        :class="{ 'is-active': activeSubTab === 'early' }"
+        :aria-selected="activeSubTab === 'early'"
+        @click="activeSubTab = 'early'"
+      >
+        <span>{{ isZh ? '开荒过渡 · 抓来即用' : 'Early & Mounts' }}</span>
+        <span
+          class="wb-subtab-count tabular-nums"
+          :style="playerLevel <= 55 ? 'color: var(--wb-accent-soft);' : ''"
+        >
+          {{ playerLevel <= 55 ? (isZh ? `Lv.${playerLevel} 适级` : `Lv.${playerLevel}`) : 'Lv.1–55' }}
+        </span>
+      </button>
+      <button
+        type="button"
+        role="tab"
+        class="wb-subtab"
         :class="{ 'is-active': activeSubTab === 'teams' }"
         :aria-selected="activeSubTab === 'teams'"
         @click="activeSubTab = 'teams'"
@@ -614,8 +687,301 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
       </button>
     </div>
 
+    <!-- ==================== TAB 0: 前中期抓来即用战力 + 纯移速坐骑跃迁 ==================== -->
+    <template v-if="activeSubTab === 'early'">
+      <div style="display: flex; flex-direction: column; gap: 14px;">
+        <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;">
+          <div class="wb-seg-group" role="tablist" :aria-label="isZh ? '开荒过渡分类' : 'Early progression mode'">
+            <button
+              type="button"
+              role="tab"
+              class="wb-seg-btn"
+              :class="{ 'is-active': earlySectionMode === 'combat' }"
+              :aria-selected="earlySectionMode === 'combat'"
+              @click="earlySectionMode = 'combat'"
+            >
+              {{ isZh ? '实战战力（零配种零升星）' : 'Combat Carries (0★ Unbred)' }}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              class="wb-seg-btn"
+              :class="{ 'is-active': earlySectionMode === 'mounts' }"
+              :aria-selected="earlySectionMode === 'mounts'"
+              @click="earlySectionMode = 'mounts'"
+            >
+              {{ isZh ? '纯移速坐骑跃迁（空 / 陆 / 水 / 滑翔）' : 'Speed-First Mounts (Air / Land / Water / Glider)' }}
+            </button>
+          </div>
+
+          <span class="wb-muted tabular-nums" style="font-size: 12px;">
+            {{
+              isZh
+                ? `已按 Lv.${playerLevel} 自动联动鞍具解锁与当前适级档位 · 点击卡片直查 8K 栖息地`
+                : `Synced to Lv.${playerLevel} saddles & tier · Click any Pal for 8K habitat map`
+            }}
+          </span>
+        </div>
+
+        <!-- 子模式 A：零配种零升星实战打手（按技能组与体型筛选，防演员） -->
+        <template v-if="earlySectionMode === 'combat'">
+          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <button
+              v-for="band in EARLY_MID_COMBAT_BANDS"
+              :key="band.id"
+              type="button"
+              class="wb-layer-chip"
+              :class="{ 'is-active': selectedCombatBandId === band.id }"
+              @click="selectCombatBand(band.id)"
+            >
+              <span class="tabular-nums">{{ band.rangeLabel }}</span>
+              <span>{{ isZh ? band.titleZh : band.titleEn }}</span>
+              <span
+                v-if="currentCombatBandId === band.id && playerLevel <= 60"
+                style="font-size: 10.5px; color: var(--wb-accent-soft); font-weight: 600;"
+              >
+                · {{ isZh ? '当前适级' : 'On-Level' }}
+              </span>
+            </button>
+          </div>
+
+          <div class="wb-early-pitfall">
+            <ShieldAlert :size="14" style="color: var(--wb-gold); flex-shrink: 0; margin-top: 1px;" />
+            <span>{{ isZh ? activeCombatBand.antiActorTipZh : activeCombatBand.antiActorTipEn }}</span>
+          </div>
+
+          <div class="wb-card-grid-3">
+            <article
+              v-for="(pick, pickIdx) in activeCombatBand.picks"
+              :key="pick.speciesId"
+              class="wb-early-card"
+              :class="{ 'is-tier-t0': pick.tier === 'T0' }"
+            >
+              <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;">
+                <div
+                  role="button"
+                  tabindex="0"
+                  style="display: flex; align-items: center; gap: 10px; min-width: 0; cursor: pointer;"
+                  @click="emit('open-codex', pick.speciesId)"
+                  @keydown.enter.prevent="emit('open-codex', pick.speciesId)"
+                >
+                  <PalAvatar
+                    :species="speciesMap.get(pick.speciesId)"
+                    :species-id="pick.speciesId"
+                    :size="42"
+                    :lang="lang"
+                  />
+                  <div style="min-width: 0;">
+                    <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                      <span
+                        class="wb-early-rank-pill tabular-nums"
+                        :class="pick.tier === 'T0' ? 'is-t0' : pick.tier === 'T1' ? 'is-t1' : 'is-t15'"
+                      >
+                        #{{ pickIdx + 1 }} · {{ pick.tier }}
+                      </span>
+                      <span class="wb-pal-name-row">
+                        <PalElementIcons :elements="speciesMap.get(pick.speciesId)?.elements" :size="13" :lang="lang" />
+                        <strong style="font-size: 14px; color: var(--wb-text-strong);">
+                          {{ formatSpeciesDisplayName(pick.speciesId, speciesMap, lang) }}
+                        </strong>
+                      </span>
+                      <span class="wb-early-role-tag">{{ isZh ? pick.roleTagZh : pick.roleTagEn }}</span>
+                    </div>
+                    <div class="wb-muted tabular-nums" style="font-size: 11.5px; margin-top: 2px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                      <span>{{ isZh ? `体型 ${pick.sizeTag}` : `Size ${pick.sizeTag}` }}</span>
+                      <template v-if="speciesMap.get(pick.speciesId)">
+                        <span>
+                          {{
+                            isZh
+                              ? `三围 ${speciesMap.get(pick.speciesId)!.baseHp}/${speciesMap.get(pick.speciesId)!.baseAttack}/${speciesMap.get(pick.speciesId)!.baseDefense}`
+                              : `Stats ${speciesMap.get(pick.speciesId)!.baseHp}/${speciesMap.get(pick.speciesId)!.baseAttack}/${speciesMap.get(pick.speciesId)!.baseDefense}`
+                          }}
+                        </span>
+                      </template>
+                    </div>
+                  </div>
+                </div>
+
+                <span
+                  v-if="bestOwnedPal(pick.speciesId).best"
+                  class="tabular-nums"
+                  style="font-size: 11.5px; font-weight: 600; color: var(--wb-emerald-soft); white-space: nowrap; flex-shrink: 0;"
+                >
+                  ● {{ isZh ? `已有 Lv.${bestOwnedPal(pick.speciesId).best!.level}` : `Owned Lv.${bestOwnedPal(pick.speciesId).best!.level}` }}
+                </span>
+                <span
+                  v-else
+                  class="wb-muted"
+                  style="font-size: 11.5px; white-space: nowrap; flex-shrink: 0;"
+                >
+                  {{ isZh ? '未拥有' : 'Not owned' }}
+                </span>
+              </div>
+
+              <div class="wb-early-skill-line">
+                <span style="color: var(--wb-accent-soft); font-weight: 600;">{{ isZh ? '实战技能：' : 'Skills: ' }}</span>
+                <span>{{ isZh ? pick.keySkillsZh : pick.keySkillsEn }}</span>
+              </div>
+
+              <div style="font-size: 12px; color: var(--wb-text-soft); line-height: 1.55;">
+                {{ isZh ? pick.whyStrongZh : pick.whyStrongEn }}
+              </div>
+
+              <div class="wb-early-card-foot">
+                <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0;">
+                  <span class="wb-muted tabular-nums" style="font-size: 11.5px;">
+                    {{ isZh ? pick.obtainZh : pick.obtainEn }}
+                  </span>
+                  <span
+                    v-if="pick.gearLv"
+                    class="tabular-nums"
+                    style="font-size: 11px; font-weight: 500;"
+                    :style="playerLevel >= pick.gearLv ? 'color: var(--wb-emerald-soft);' : 'color: var(--wb-gold-soft);'"
+                  >
+                    {{
+                      playerLevel >= pick.gearLv
+                        ? (isZh ? `装备 Lv.${pick.gearLv} 已解锁` : `Gear Lv.${pick.gearLv} Ready`)
+                        : (isZh ? `装备 Lv.${pick.gearLv} (差${pick.gearLv - playerLevel}级)` : `Gear Lv.${pick.gearLv} (-${pick.gearLv - playerLevel})`)
+                    }}
+                  </span>
+                </div>
+
+                <div style="display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0;">
+                  <n-button
+                    v-if="bestOwnedPal(pick.speciesId).best"
+                    size="tiny"
+                    quaternary
+                    type="primary"
+                    @click="emit('locate-pal', bestOwnedPal(pick.speciesId).best!)"
+                  >
+                    {{ isZh ? '箱内定位' : 'Locate' }}
+                  </n-button>
+                  <n-button
+                    size="tiny"
+                    quaternary
+                    type="info"
+                    @click="emit('open-codex', pick.speciesId)"
+                  >
+                    {{ isZh ? '查分布' : 'Habitat' }}
+                  </n-button>
+                </div>
+              </div>
+            </article>
+          </div>
+        </template>
+
+        <!-- 子模式 B：纯移速坐骑跃迁线（按真实 sprintSpeed 排梯队，附避坑说明） -->
+        <template v-else>
+          <div style="display: flex; flex-direction: column; gap: 14px;">
+            <section
+              v-for="track in SPEED_MOUNT_TRACKS"
+              :key="track.id"
+              class="wb-card wb-mount-track-section"
+            >
+              <div style="display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
+                <strong style="font-size: 14.5px; color: var(--wb-text-strong);">
+                  {{ isZh ? track.titleZh : track.titleEn }}
+                </strong>
+                <span class="tabular-nums" style="font-size: 12px; color: var(--wb-accent-soft); font-weight: 600;">
+                  {{ isZh ? track.ruleSummaryZh : track.ruleSummaryEn }}
+                </span>
+              </div>
+
+              <div class="wb-early-pitfall" style="margin-top: 8px;">
+                <ShieldAlert :size="13" style="color: var(--wb-gold); flex-shrink: 0; margin-top: 2px;" />
+                <span>{{ isZh ? track.pitfallNoteZh : track.pitfallNoteEn }}</span>
+              </div>
+
+              <div class="wb-mount-ladder-grid" style="margin-top: 12px;">
+                <button
+                  v-for="node in track.nodes"
+                  :key="node.speciesId"
+                  type="button"
+                  class="wb-mount-node"
+                  :class="{
+                    'is-best': getBestUnlockedMountSpeciesId(track) === node.speciesId,
+                    'is-late': node.isLateAnchor && getBestUnlockedMountSpeciesId(track) !== node.speciesId,
+                  }"
+                  @click="emit('open-codex', node.speciesId)"
+                >
+                  <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%;">
+                    <div style="display: flex; align-items: center; gap: 8px; min-width: 0;">
+                      <PalAvatar
+                        :species="speciesMap.get(node.speciesId)"
+                        :species-id="node.speciesId"
+                        :size="34"
+                        :show-element="false"
+                        :lang="lang"
+                      />
+                      <div style="min-width: 0; text-align: left;">
+                        <div style="font-size: 13px; font-weight: 600; color: var(--wb-text-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                          {{ formatSpeciesDisplayName(node.speciesId, speciesMap, lang) }}
+                        </div>
+                        <div class="wb-muted tabular-nums" style="font-size: 11px;">
+                          {{ isZh ? `可抓 Lv.${node.catchLv}` : `Catch Lv.${node.catchLv}` }}
+                          <span v-if="bestOwnedPal(node.speciesId).best" style="color: var(--wb-emerald-soft); margin-left: 4px;">
+                            · {{ isZh ? '已有' : 'Owned' }}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <span
+                      v-if="getBestUnlockedMountSpeciesId(track) === node.speciesId"
+                      class="wb-early-role-tag is-accent"
+                    >
+                      {{ isZh ? '当前最快' : 'Best Now' }}
+                    </span>
+                    <span
+                      v-else-if="node.isLateAnchor"
+                      class="wb-early-role-tag"
+                    >
+                      {{ isZh ? '终局换代' : 'Endgame' }}
+                    </span>
+                  </div>
+
+                  <div style="display: flex; align-items: baseline; justify-content: space-between; gap: 8px; width: 100%; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--wb-border-subtle);">
+                    <div class="tabular-nums" style="display: flex; align-items: baseline; gap: 6px;">
+                      <span class="wb-mount-speed-val">{{ node.sprintSpeed }}</span>
+                      <span class="wb-muted" style="font-size: 11px;">
+                        {{ isZh ? `冲刺 · 耐${node.stamina}` : `sprint · ${node.stamina} sta` }}
+                      </span>
+                    </div>
+                    <span
+                      class="tabular-nums"
+                      style="font-size: 11px; font-weight: 500;"
+                      :style="
+                        node.saddleLv == null || playerLevel >= node.saddleLv
+                          ? 'color: var(--wb-emerald-soft);'
+                          : 'color: var(--wb-gold-soft);'
+                      "
+                    >
+                      {{
+                        node.saddleLv == null
+                          ? (isZh ? '在队生效' : 'Passive')
+                          : playerLevel >= node.saddleLv
+                            ? (isZh ? `鞍 Lv.${node.saddleLv} 已解锁` : `Saddle Lv.${node.saddleLv}`)
+                            : (isZh ? `鞍 Lv.${node.saddleLv} (差${node.saddleLv - playerLevel}级)` : `Lv.${node.saddleLv} (-${node.saddleLv - playerLevel})`)
+                      }}
+                    </span>
+                  </div>
+
+                  <div style="font-size: 11.5px; color: var(--wb-text-soft); text-align: left; line-height: 1.45; margin-top: 6px; width: 100%;">
+                    {{ isZh ? node.perkZh : node.perkEn }}
+                  </div>
+                  <div class="wb-muted" style="font-size: 11px; text-align: left; margin-top: auto; padding-top: 4px; width: 100%;">
+                    {{ isZh ? node.obtainZh : node.obtainEn }}
+                  </div>
+                </button>
+              </div>
+            </section>
+          </div>
+        </template>
+      </div>
+    </template>
+
     <!-- ==================== TAB 1: 毕业战斗配队 + 独立刷材爆率体系 ==================== -->
-    <template v-if="activeSubTab === 'teams'">
+    <template v-else-if="activeSubTab === 'teams'">
       <div style="display: flex; flex-direction: column; gap: 14px;">
         <!-- 三体系并列切换条：人形帕鲁体系 | 帕鲁体系 | 刷材与爆率 -->
         <div class="wb-team-track-row" role="tablist" :aria-label="isZh ? '1.1 配队与刷材体系' : '1.1 team tracks'">
@@ -895,7 +1261,19 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
               </div>
             </div>
 
-            <div class="wb-team-hero-meta">
+            <div style="display: flex; justify-content: flex-end; margin-top: 8px;">
+              <button
+                type="button"
+                class="wb-link-subtle"
+                style="display: inline-flex; align-items: center; gap: 4px;"
+                @click="showTeamMetaNotes = !showTeamMetaNotes"
+              >
+                <span>{{ showTeamMetaNotes ? (isZh ? '收起乘区、循环与避坑细节' : 'Hide multiplier, rotation & caveat notes') : (isZh ? '展开乘区测算、实战循环与平替避坑' : 'Show multiplier, rotation & caveat notes') }}</span>
+                <component :is="showTeamMetaNotes ? ChevronUp : ChevronDown" :size="13" />
+              </button>
+            </div>
+
+            <div v-if="showTeamMetaNotes" class="wb-team-hero-meta">
               <div class="wb-team-meta-box">
                 <div class="wb-team-meta-label is-math">{{ isZh ? '强度与乘区测算' : 'Multiplier Breakdown' }}</div>
                 <div>{{ isZh ? activeTeamEval.team.mathSummaryZh : (teamEn(activeTeamEval.team.id)?.mathSummary ?? activeTeamEval.team.mathSummaryZh) }}</div>
@@ -1120,7 +1498,7 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
     </template>
 
     <!-- ==================== TAB 2: 三大战场分级备战体检（高难塔主 | 石板团本 | 世界树与【霸】） ==================== -->
-    <template v-else>
+    <template v-else-if="activeSubTab === 'supreme'">
       <div style="display: flex; flex-direction: column; gap: 14px;">
         <!-- 1. 三大战场分类切换 + Boss 选择器 -->
         <section class="wb-card" style="display: flex; flex-direction: column; gap: 12px;">
@@ -1209,10 +1587,17 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
               <PalAvatar :species="speciesMap.get(endgameReport.boss.bossSpeciesId)" :species-id="endgameReport.boss.bossSpeciesId" :size="56" :lang="lang" />
               <div style="flex: 1; min-width: 0;">
                 <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-                  <strong style="font-size: 16px; color: var(--wb-text-strong);">{{ isZh ? endgameReport.boss.fullNameZh : (bossEn(endgameReport.boss.id)?.fullName ?? endgameReport.boss.fullNameZh) }}</strong>
-                  <span class="wb-pill-stat tabular-nums" style="padding: 1px 8px; font-size: 11.5px;">
-                    Lv.{{ endgameReport.tier.bossLevel }}
-                  </span>
+                  <strong style="font-size: 16px; color: var(--wb-text-strong);">
+                    {{
+                      isZh
+                        ? (endgameReport.boss.category === 'tower_hard' && endgameReport.tier.key === 'normal'
+                          ? endgameReport.boss.fullNameZh.replace(/^高难\s*[·・]\s*/, '普通 · ')
+                          : endgameReport.boss.fullNameZh)
+                        : (endgameReport.boss.category === 'tower_hard' && endgameReport.tier.key === 'normal'
+                          ? (bossEn(endgameReport.boss.id)?.fullName ?? endgameReport.boss.fullNameZh).replace(/^Hard\s*[·・:]\s*/i, 'Normal · ')
+                          : (bossEn(endgameReport.boss.id)?.fullName ?? endgameReport.boss.fullNameZh))
+                    }}
+                  </strong>
                   <span
                     class="wb-lv-pill tabular-nums"
                     :style="{
@@ -1227,37 +1612,25 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
                         : `You Lv.${playerLevel} · ${activeBossLevelAssessment.labelEn}`
                     }}
                   </span>
-                  <span class="wb-pill-stat tabular-nums" style="padding: 1px 8px; font-size: 11.5px; color: var(--wb-gold-soft); border-color: var(--wb-gold-border);">
-                    {{ isZh ? '单人 HP ' : 'Solo HP ' }}{{ isZh ? endgameReport.tier.hpLabelZh : (tierEn(endgameReport.boss.id, endgameReport.tier.key)?.hpLabel ?? endgameReport.tier.hpLabelZh) }}
-                  </span>
-                  <span
-                    v-if="endgameReport.tier.damageReductionPct !== undefined && endgameReport.tier.damageReductionPct > 0"
-                    class="wb-pill-stat tabular-nums"
-                    style="padding: 1px 8px; font-size: 11.5px; color: var(--wb-danger); border-color: var(--wb-danger-border);"
-                  >
-                    {{ isZh
-                      ? `减伤 ${endgameReport.tier.damageReductionPct}%${activeEffectiveHpLabel ? ` (等效 ${activeEffectiveHpLabel})` : ''} · 攻 ${endgameReport.tier.attackMultPct}%`
-                      : `DR ${endgameReport.tier.damageReductionPct}%${activeEffectiveHpLabel ? ` (eHP ${activeEffectiveHpLabel})` : ''} · ATK ${endgameReport.tier.attackMultPct}%` }}
-                  </span>
-                  <span
-                    v-if="endgameReport.mode === 'dual_arena'"
-                    class="wb-pill-stat"
-                    style="padding: 1px 8px; font-size: 11px; color: var(--wb-accent-soft); border-color: var(--wb-accent-border);"
-                  >
-                    {{ isZh ? '竞技场双轨：终端 15 帕 + 随身 5 帕' : 'Dual-Track Arena: 15-Pal Palbox + 5-Pal Survival' }}
-                  </span>
                 </div>
 
-                <!-- 1.1 实机单人 vs 多人联机血量倍率条（源自 BP_PalBossBattleManager 解包） -->
-                <div
-                  v-if="activeCoopScaleNote"
-                  class="tabular-nums"
-                  style="margin-top: 6px; font-size: 11.5px; color: var(--wb-sky-soft); display: flex; align-items: center; gap: 6px; flex-wrap: wrap;"
-                >
-                  <span style="padding: 1px 6px; border-radius: 4px; background: var(--wb-sky-bg); color: var(--wb-sky-soft); font-weight: 600; font-size: 10.5px;">
-                    {{ isZh ? '实机联机倍率' : 'Co-op Scaling' }}
-                  </span>
-                  <span>{{ activeCoopScaleNote }}</span>
+                <!-- 收口为清爽的单行中性数值指标（去彩色胶囊堆叠） -->
+                <div class="wb-inline-metrics tabular-nums" style="margin-top: 5px; font-size: 12px;">
+                  <span><b>Lv.{{ endgameReport.tier.bossLevel }}</b></span>
+                  <span class="wb-sep">·</span>
+                  <span>{{ isZh ? '单人 HP ' : 'Solo HP ' }}<b style="color: var(--wb-gold-soft);">{{ isZh ? endgameReport.tier.hpLabelZh : (tierEn(endgameReport.boss.id, endgameReport.tier.key)?.hpLabel ?? endgameReport.tier.hpLabelZh) }}</b></span>
+                  <template v-if="endgameReport.tier.damageReductionPct !== undefined && endgameReport.tier.damageReductionPct > 0">
+                    <span class="wb-sep">·</span>
+                    <span style="color: var(--wb-danger);">
+                      {{ isZh
+                        ? `减伤 ${endgameReport.tier.damageReductionPct}%${activeEffectiveHpLabel ? ` (等效 ${activeEffectiveHpLabel})` : ''} · 攻 ${endgameReport.tier.attackMultPct}%`
+                        : `DR ${endgameReport.tier.damageReductionPct}%${activeEffectiveHpLabel ? ` (eHP ${activeEffectiveHpLabel})` : ''} · ATK ${endgameReport.tier.attackMultPct}%` }}
+                    </span>
+                  </template>
+                  <template v-if="endgameReport.mode === 'dual_arena'">
+                    <span class="wb-sep">·</span>
+                    <span style="color: var(--wb-accent-soft);">{{ isZh ? '双轨：终端 15 帕 + 随身 5 帕' : 'Dual: 15-Pal Box + 5-Pal Party' }}</span>
+                  </template>
                 </div>
 
                 <!-- 属性与二阶段切换 -->
@@ -1320,29 +1693,42 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
             </div>
           </div>
 
-          <!-- 诚实的阶段定位与实档诊断结论 -->
+          <!-- 诚实的阶段定位与实档诊断结论（第一焦点），机制/联机倍率/外部门槛按需展开释放首屏 -->
           <div class="wb-endgame-verdict-strip" :class="`is-${endgameReport.verdictLevel}`">
-            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-              <n-tag size="small" :bordered="false" :type="verdictTagType(endgameReport.verdictLevel)">
-                <template #icon>
-                  <component :is="endgameReport.verdictLevel === 'ready' ? CheckCircle2 : ShieldAlert" :size="13" />
-                </template>
-                {{ activeVerdictDisplay.label }}
-              </n-tag>
-              <span style="font-size: 12.5px; color: var(--wb-text-strong);">{{ activeVerdictDisplay.detail }}</span>
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
+              <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                <n-tag size="small" :bordered="false" :type="verdictTagType(endgameReport.verdictLevel)">
+                  <template #icon>
+                    <component :is="endgameReport.verdictLevel === 'ready' ? CheckCircle2 : ShieldAlert" :size="13" />
+                  </template>
+                  {{ activeVerdictDisplay.label }}
+                </n-tag>
+                <span style="font-size: 12.5px; color: var(--wb-text-strong);">{{ activeVerdictDisplay.detail }}</span>
+              </div>
+              <button
+                type="button"
+                class="wb-link-subtle"
+                style="display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0;"
+                @click="showBossMechanics = !showBossMechanics"
+              >
+                <span>{{ showBossMechanics ? (isZh ? '收起机制与外部门槛' : 'Hide mechanics & checklist') : (isZh ? '展开机制、联机倍率与外部门槛' : 'Mechanics, Co-op & Checklist') }}</span>
+                <component :is="showBossMechanics ? ChevronUp : ChevronDown" :size="13" />
+              </button>
             </div>
-            <div class="wb-muted" style="font-size: 12px; line-height: 1.55; margin-top: 6px; display: flex; flex-direction: column; gap: 3px;">
+
+            <div v-if="showBossMechanics" class="wb-muted" style="font-size: 12px; line-height: 1.55; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--wb-divider); display: flex; flex-direction: column; gap: 5px;">
+              <div v-if="activeCoopScaleNote" class="tabular-nums" style="color: var(--wb-sky-soft);">
+                <strong>{{ isZh ? '实机联机倍率：' : 'Co-op Scaling: ' }}</strong>{{ activeCoopScaleNote }}
+              </div>
               <div><strong style="color: var(--wb-gold-soft);">{{ isZh ? '难度梯度说明：' : 'Tier Note: ' }}</strong>{{ isZh ? endgameReport.tier.stageVerdictZh : (tierEn(endgameReport.boss.id, endgameReport.tier.key)?.stageVerdict ?? endgameReport.tier.stageVerdictZh) }}</div>
               <div><strong style="color: var(--wb-text-soft);">{{ isZh ? '实战机制：' : 'Mechanics: ' }}</strong>{{ isZh ? endgameReport.tier.mechanicsZh : (tierEn(endgameReport.boss.id, endgameReport.tier.key)?.mechanics ?? endgameReport.tier.mechanicsZh) }}</div>
+              <div class="wb-external-check-bar" style="margin-top: 4px;">
+                <span class="wb-external-check-label">{{ isZh ? '实战外部门槛（游戏内自核）' : 'In-Game Checklist (Verify Manually)' }}</span>
+                <ul class="wb-external-check-list">
+                  <li v-for="(item, idx) in activeExternalChecklist" :key="idx">{{ item }}</li>
+                </ul>
+              </div>
             </div>
-          </div>
-
-          <!-- 存档外硬门槛自核清单（满魂 / 金远古甲 / 传奇武器 / 料理） -->
-          <div class="wb-external-check-bar">
-            <span class="wb-external-check-label">{{ isZh ? '实战外部门槛（游戏内自核）' : 'In-Game Checklist (Verify Manually)' }}</span>
-            <ul class="wb-external-check-list">
-              <li v-for="(item, idx) in activeExternalChecklist" :key="idx">{{ item }}</li>
-            </ul>
           </div>
         </section>
 

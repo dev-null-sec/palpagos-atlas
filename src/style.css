@@ -235,11 +235,14 @@ body,
 
 .wb-topbar {
   height: 54px;
+  max-width: var(--wb-shell-max);
+  margin: 0 auto;
+  width: 100%;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 0 12px;
+  padding: 0 24px 0 16px;
 }
 
 .wb-topbar-center {
@@ -832,6 +835,9 @@ body,
   display: flex;
   flex: 1;
   min-height: 0;
+  width: 100%;
+  max-width: var(--wb-shell-max);
+  margin: 0 auto;
 }
 
 /* 左侧极简 SaaS 导航栏（柔和玻璃选中态 + 左侧细指示条，无刺眼外描边） */
@@ -849,6 +855,14 @@ body,
   flex-direction: column;
   justify-content: space-between;
   gap: 16px;
+}
+
+@media (min-width: 1481px) {
+  /* 宽屏居中态：侧栏融入统一深色底板、仅保留右侧细分隔线，避免居中后左侧出现悬空硬切边 */
+  .wb-rail {
+    background: transparent;
+    padding: 16px 12px 16px 6px;
+  }
 }
 
 .wb-rail-groups {
@@ -944,19 +958,18 @@ body,
 
 .wb-main {
   flex: 1;
-  padding: 22px 28px 48px;
+  padding: 22px 24px 48px;
   min-width: 0;
   width: 100%;
 }
 
 .wb-main-inner {
-  max-width: 1360px;
-  margin: 0 auto;
   width: 100%;
+  max-width: none;
 }
 
 .wb-main-inner.is-wide {
-  max-width: 1680px;
+  max-width: none;
 }
 
 .wb-tower-grid {
@@ -985,8 +998,8 @@ body,
 
 .wb-grid-6 {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
 }
 
 .wb-coord-btn {
@@ -1058,7 +1071,7 @@ body,
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 5px 6px;
 }
 
 .wb-atlas-mode-row {
@@ -1090,7 +1103,7 @@ body,
   border-radius: 10px;
   border: 1px solid var(--wb-border);
   background: var(--wb-map-bg);
-  height: clamp(580px, calc(100vh - 196px), 860px);
+  height: clamp(430px, calc(100vh - 304px), 820px);
   width: 100%;
   touch-action: none;
   user-select: none;
@@ -1168,7 +1181,51 @@ body,
   flex-direction: column;
   gap: 10px;
   padding: 14px;
-  height: clamp(580px, calc(100vh - 196px), 860px);
+  height: clamp(430px, calc(100vh - 304px), 820px);
+}
+
+.wb-kbd-hint {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 5px;
+  height: 17px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--wb-muted);
+  background: var(--wb-surface-2);
+  border: 1px solid var(--wb-border);
+  letter-spacing: 0.02em;
+}
+
+.wb-radar-stop-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.wb-radar-check-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--wb-r-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--wb-dim);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: color var(--motion-fast) var(--motion-ease), background-color var(--motion-fast) var(--motion-ease);
+}
+
+.wb-radar-check-btn:hover {
+  color: var(--wb-emerald);
+  background: var(--wb-emerald-bg);
+}
+
+.wb-radar-check-btn.is-done {
+  color: var(--wb-emerald);
 }
 
 .wb-layer-chip {
@@ -1286,15 +1343,9 @@ body,
 
 .wb-preset-strip {
   display: flex;
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  scrollbar-width: none;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  padding-bottom: 2px;
-}
-.wb-preset-strip::-webkit-scrollbar {
-  display: none;
 }
 
 .wb-preset-chip {
@@ -1437,7 +1488,7 @@ body,
 }
 
 .wb-team-hero {
-  border-left: 3px solid var(--wb-accent);
+  border-color: var(--wb-border-strong);
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -2363,12 +2414,21 @@ body,
   position: absolute;
   top: 10px;
   left: 10px;
+  right: 198px;
   z-index: 10;
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
   gap: 4px;
-  max-width: calc(100% - 175px);
-  pointer-events: none;
+  pointer-events: auto;
+  padding-right: 18px;
+  mask-image: linear-gradient(90deg, black 92%, transparent 100%);
+  -webkit-mask-image: linear-gradient(90deg, black 92%, transparent 100%);
+}
+
+.wb-region-bar::-webkit-scrollbar {
+  display: none;
 }
 
 .wb-region-pill {
@@ -2407,9 +2467,6 @@ body,
   .wb-card-grid-4 {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
-  .wb-grid-6 {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
 }
 
 @media (max-width: 1360px) {
@@ -2427,6 +2484,9 @@ body,
   }
   .wb-card-grid-3 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .wb-grid-6 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
@@ -3438,7 +3498,8 @@ body,
   .wb-region-bar {
     top: 8px;
     left: 8px;
-    max-width: calc(100% - 16px);
+    right: 8px;
+    max-width: none;
     flex-wrap: nowrap;
     overflow-x: auto;
     scrollbar-width: none;
@@ -3488,7 +3549,7 @@ body,
     padding: 4px;
   }
   .wb-atlas-viewport {
-    height: min(60dvh, 430px);
+    height: min(64dvh, 490px);
     border-radius: 10px;
   }
   .wb-atlas-viewport.is-fullscreen {
@@ -4636,9 +4697,9 @@ body,
 .wb-stage-goal-foot {
   margin-top: 12px;
   padding: 9px 11px;
-  border-radius: 8px;
-  background: rgba(45, 212, 191, 0.07);
-  border-left: 3px solid var(--wb-accent);
+  border-radius: var(--wb-r-md);
+  background: var(--wb-accent-bg);
+  border: 1px solid var(--wb-accent-border);
   font-size: 12px;
   color: var(--wb-text);
   line-height: 1.5;
@@ -4805,6 +4866,160 @@ body,
 .wb-invest-pill.is-catch {
   background: rgba(148, 163, 184, 0.14);
   color: var(--wb-text-soft);
+}
+
+.wb-invest-pill.is-early-breed {
+  background: var(--wb-sky-bg);
+  color: var(--wb-sky-soft);
+}
+
+/* 前中期抓来即用战力与纯移速坐骑跃迁 */
+.wb-early-pitfall {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: var(--wb-r-md);
+  background: var(--wb-surface);
+  border: 1px solid var(--wb-border);
+  font-size: 12px;
+  color: var(--wb-text-soft);
+  line-height: 1.5;
+}
+
+.wb-early-card {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 13px 14px;
+  border-radius: var(--wb-r-lg);
+  background: var(--wb-surface);
+  border: 1px solid var(--wb-border);
+  transition: border-color var(--motion-fast) var(--motion-ease);
+}
+
+.wb-early-card:hover {
+  border-color: var(--wb-border-strong);
+}
+
+.wb-early-card.is-tier-t0 {
+  border-color: var(--wb-gold-border);
+}
+
+.wb-early-rank-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: var(--wb-r-sm);
+  font-size: 10.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+  border: 1px solid var(--wb-border);
+}
+
+.wb-early-rank-pill.is-t0 {
+  background: var(--wb-gold-bg);
+  color: var(--wb-gold-soft);
+  border-color: var(--wb-gold-border);
+}
+
+.wb-early-rank-pill.is-t1 {
+  background: var(--wb-accent-bg);
+  color: var(--wb-accent-soft);
+  border-color: var(--wb-accent-border);
+}
+
+.wb-early-rank-pill.is-t15 {
+  background: var(--wb-control-fill);
+  color: var(--wb-muted);
+  border-color: var(--wb-border);
+}
+
+.wb-early-role-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: var(--wb-r-sm);
+  font-size: 10.5px;
+  font-weight: 600;
+  background: var(--wb-control-fill);
+  color: var(--wb-text-soft);
+  border: 1px solid var(--wb-border);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.wb-early-role-tag.is-accent {
+  background: var(--wb-accent-bg);
+  color: var(--wb-accent-soft);
+  border-color: var(--wb-accent-border);
+}
+
+.wb-early-skill-line {
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--wb-text);
+  padding: 6px 8px;
+  border-radius: var(--wb-r-sm);
+  background: var(--wb-surface-2);
+}
+
+.wb-early-card-foot {
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px solid var(--wb-border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wb-mount-ladder-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 10px;
+}
+
+.wb-mount-node {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 11px 12px;
+  border-radius: var(--wb-r-md);
+  background: var(--wb-surface-2);
+  border: 1px solid var(--wb-border);
+  cursor: pointer;
+  transition: border-color var(--motion-fast) var(--motion-ease), background-color var(--motion-fast) var(--motion-ease);
+}
+
+.wb-mount-node:hover {
+  border-color: var(--wb-border-strong);
+  background: var(--wb-surface-3);
+}
+
+.wb-mount-node.is-best {
+  border-color: var(--wb-accent-border);
+  background: var(--wb-accent-bg);
+}
+
+.wb-mount-node.is-late {
+  opacity: 0.78;
+}
+
+.wb-mount-node.is-late:hover {
+  opacity: 1;
+}
+
+.wb-mount-speed-val {
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--wb-text-strong);
+}
+
+.wb-mount-node.is-best .wb-mount-speed-val {
+  color: var(--wb-accent-soft);
 }
 
 .wb-invest-pill.is-condense {
@@ -5102,7 +5317,7 @@ body,
 /* 虹色 / 钻石词条（原版实机：冰青极光→蓝紫渐变 + 钻石菱面底纹 + 左侧冰青竖条 + 冰青发光箭头） */
 .wb-passive-rainbow.n-tag {
   border: 1px solid rgba(92, 241, 226, 0.68) !important;
-  border-left: 3px solid var(--wb-badge-rainbow-accent) !important;
+  border-left: 2px solid var(--wb-badge-rainbow-accent) !important;
   background-color: var(--wb-surface) !important;
   background-image:
     linear-gradient(
@@ -5149,7 +5364,7 @@ body,
 /* 金色词条（原版实机：暖金棱面底纹 + 左侧金竖条 + 金色文字与箭头） */
 .wb-passive-gold.n-tag {
   border: 1px solid rgba(255, 216, 63, 0.46) !important;
-  border-left: 3px solid var(--wb-badge-gold-accent) !important;
+  border-left: 2px solid var(--wb-badge-gold-accent) !important;
   background-color: var(--wb-badge-gold-bg) !important;
   background-image:
     linear-gradient(96deg, rgba(255, 214, 51, 0.22) 0%, rgba(234, 179, 52, 0.14) 100%),
@@ -5168,7 +5383,7 @@ body,
 /* 常规白色词条 */
 .wb-passive-white.n-tag {
   border: 1px solid rgba(148, 163, 184, 0.24) !important;
-  border-left: 3px solid rgba(203, 213, 225, 0.65) !important;
+  border-left: 2px solid rgba(203, 213, 225, 0.65) !important;
   background: rgba(20, 26, 32, 0.88) !important;
   color: var(--wb-text) !important;
 }
@@ -5176,7 +5391,7 @@ body,
 /* 负面红色词条 */
 .wb-passive-negative.n-tag {
   border: 1px solid rgba(248, 113, 113, 0.48) !important;
-  border-left: 3px solid var(--wb-danger) !important;
+  border-left: 2px solid var(--wb-danger) !important;
   background: linear-gradient(96deg, rgba(220, 38, 38, 0.22), rgba(127, 29, 29, 0.16)) !important;
   background-color: var(--wb-badge-neg-bg) !important;
   color: var(--wb-danger-soft) !important;
@@ -5189,7 +5404,7 @@ body,
 /* 非原版 MOD 词条（虚线紫边区分） */
 .wb-passive-mod.n-tag {
   border: 1px dashed rgba(167, 139, 250, 0.55) !important;
-  border-left: 3px solid rgba(167, 139, 250, 0.78) !important;
+  border-left: 2px solid rgba(167, 139, 250, 0.78) !important;
   color: var(--wb-violet-soft) !important;
   background: rgba(139, 92, 246, 0.12) !important;
 }
@@ -5330,22 +5545,22 @@ body,
 }
 
 .wb-endgame-verdict-strip.is-ready {
-  border-left: 3px solid var(--wb-emerald);
+  border-top-color: var(--wb-emerald-border);
   background: rgba(52, 211, 153, 0.05);
 }
 
 .wb-endgame-verdict-strip.is-close {
-  border-left: 3px solid var(--wb-sky);
+  border-top-color: var(--wb-sky-border);
   background: rgba(56, 189, 248, 0.04);
 }
 
 .wb-endgame-verdict-strip.is-early {
-  border-left: 3px solid var(--wb-gold);
+  border-top-color: var(--wb-gold-border);
   background: rgba(245, 185, 66, 0.045);
 }
 
 .wb-endgame-verdict-strip.is-far {
-  border-left: 3px solid var(--wb-danger);
+  border-top-color: var(--wb-danger-border);
   background: rgba(248, 113, 113, 0.045);
 }
 
@@ -6157,4 +6372,228 @@ body,
   .wb-action-pal-grid {
     grid-template-columns: 1fr;
   }
+}
+
+/* ==================== 帕鲁箱 5×6 游戏内空间网格视图 ==================== */
+.wb-box-page-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.wb-box-page-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: var(--wb-r-sm);
+  border: 1px solid var(--wb-border);
+  background: var(--wb-surface-2);
+  color: var(--wb-text-soft);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color var(--motion-fast) var(--motion-ease), background-color var(--motion-fast) var(--motion-ease), color var(--motion-fast) var(--motion-ease);
+}
+
+.wb-box-page-btn:hover {
+  border-color: var(--wb-border-strong);
+  color: var(--wb-text-strong);
+}
+
+.wb-box-page-btn.is-empty {
+  opacity: 0.45;
+}
+
+.wb-box-page-btn.has-match {
+  border-color: var(--wb-accent-border);
+  color: var(--wb-accent-soft);
+}
+
+.wb-box-page-btn.is-active {
+  background: var(--wb-accent-bg);
+  border-color: var(--wb-accent);
+  color: var(--wb-accent-soft);
+  opacity: 1;
+}
+
+.wb-box-page-badge {
+  font-size: 10px;
+  padding: 0 4px;
+  border-radius: 99px;
+  background: var(--wb-accent-bg);
+  color: var(--wb-accent-soft);
+}
+
+.wb-box-page-occ {
+  font-size: 10px;
+  color: var(--wb-dim);
+  font-weight: 400;
+}
+
+.wb-palbox-grid-5x6 {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.wb-palbox-slot {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 4px;
+  min-height: 92px;
+  padding: 6px 7px;
+  border-radius: var(--wb-r-md);
+  border: 1px solid var(--wb-border);
+  background: var(--wb-surface-2);
+  color: var(--wb-text);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--motion-fast) var(--motion-ease), background-color var(--motion-fast) var(--motion-ease), opacity var(--motion-fast) var(--motion-ease);
+}
+
+.wb-palbox-slot:hover:not(:disabled) {
+  border-color: var(--wb-border-strong);
+  background: var(--wb-control-hover);
+}
+
+.wb-palbox-slot.is-empty {
+  border-style: dashed;
+  background: transparent;
+  opacity: 0.42;
+  cursor: default;
+}
+
+.wb-palbox-slot.is-dimmed {
+  opacity: 0.24;
+}
+
+.wb-palbox-slot.is-matched {
+  border-color: var(--wb-accent-border);
+  background: var(--wb-accent-bg);
+}
+
+.wb-palbox-slot.is-gem {
+  border-color: var(--wb-gold);
+  background: var(--wb-gold-bg);
+}
+
+.wb-palbox-slot.is-selected {
+  border-color: var(--wb-accent);
+  background: var(--wb-accent-bg);
+  opacity: 1;
+}
+
+.wb-palbox-slot-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 10px;
+  color: var(--wb-dim);
+  width: 100%;
+}
+
+.wb-palbox-slot-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  width: 100%;
+}
+
+.wb-palbox-slot-name {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--wb-text-strong);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: center;
+}
+
+.wb-palbox-slot-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 10px;
+  width: 100%;
+}
+
+.wb-palbox-slot-empty-label {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  color: var(--wb-dim);
+}
+
+.wb-box-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 99px;
+}
+
+.wb-box-dot.is-rainbow {
+  background: var(--wb-violet-soft);
+}
+
+.wb-box-dot.is-gem {
+  background: var(--wb-gold);
+}
+
+.wb-box-lock-icon {
+  color: var(--wb-sky-soft);
+  flex-shrink: 0;
+}
+
+.wb-pal-lock-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: var(--wb-r-sm);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--wb-sky-soft);
+  background: var(--wb-sky-bg);
+  border: 1px solid var(--wb-sky-border);
+  white-space: nowrap;
+}
+
+@media (max-width: 720px) {
+  .wb-palbox-grid-5x6 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* ==================== 据点体检优先整改单行条 ==================== */
+.wb-priority-fix-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-radius: var(--wb-r-md);
+  background: var(--wb-gold-bg);
+  border: 1px solid var(--wb-gold-border);
+}
+
+.wb-priority-fix-strip.is-risk {
+  background: var(--wb-danger-bg);
+  border-color: var(--wb-danger-border);
+}
+
+.wb-priority-fix-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  font-size: 12.5px;
+  color: var(--wb-text-strong);
 }

@@ -1,21 +1,27 @@
 {
-  "version": "1.1.4",
-  "tag": "v1.1.4",
-  "releasedAt": "2026-12-28",
-  "minCliVersion": "1.0.8",
-  "title": "全站视觉体系与去 AI 味全面升级：单一 Token 真源、极简层级与全视图体验打磨",
+  "version": "1.2.0",
+  "tag": "v1.2.0",
+  "releasedAt": "2026-12-29",
+  "minCliVersion": "1.2.0",
+  "title": "v1.2.0 帕鲁箱空间定位与智能保护、全岛 7 类探索新图层、制作缺口与主动技跨代配种大升级",
   "highlights": [
-    "建立全站单一设计真源与动效纪律：抽离统一的四层语义色板、圆角体系、CJK 字阶与单曲线动效（src/styles/tokens.css + theme-tokens.ts），将全站 509 处硬编码色值、16 处 transition: all 与发光霓虹阴影全部清零，补齐 prefers-reduced-motion 无障碍动效兜底，并将视觉规范写入自动化回归测试门禁。",
-    "重塑顶栏与 8 大视图的信息层级：总览移除重复占高的世界档案横幅、将核心世界信息并入页头并补全据点在岗/上限比例与 390px 窄屏防断字；据点页修复「工种与告警」红条进度与异常占比倒置问题并消除 24h 挂机底线重复文案；帕鲁箱将位置升级为分段控件、扁平化卡片工种行并将卡片底部按钮降噪为轻操作；配种预设收拢为清爽单行横向滚动条，配队页将标题区 5 枚彩色药丸收敛为清晰元信息行，攻略与大地图清理多余装饰胶囊、内链箭头并修复右侧补漏清单长名称折行。",
-    "保持 100% 实机功能完整：所有直点属性/工种/夜行/工速筛选、工种联动排序、8K 1600% 精准栖息图与实档自动跟进能力完全保留，整体阅读节奏更安静、焦点更突出，且兼容增量热更新（纯界面升级免重启）。"
+    "帕鲁箱 5×6 实机空间网格、智能保护与锁态直读：桌面端与网页 WASM 双端直读游戏内收藏上锁状态（收藏 I/II/III），新增「值得保护」四层智能识别（已培养、0★ 对口干净胚子、纯净 T0/全档唯一火种、在配半成品与无果实遗传技，自动排除白板头目、纯 IV 与错配杂胚）；支持「排除已上锁」「按帕鲁物种直筛（头像/计数/拼音）」「已装备主动技筛选」与 5×6 空间定位页码条，并将 4★ 浓缩（116 只）账本提至帕鲁箱主栏。",
+    "全岛地图 7 大高频探索图层与一站式百科缺口：补齐 8 座高塔、各地商人（含完整货单与坐标）、帕鲁鉴赏家 NPC（展示帕鲁→技能书）、地下城洞窟、经典建家矿点/三油井、垂钓点、天坠防空塔与自定义大头针，桌面端启用智能空间聚合防重叠并修复弹窗裁切与右侧补漏清单直接打勾；物品图鉴剔除废弃武器残留与金币误标，上线科技树解锁状态与多级递归制作缺口计算器（实时对比背包/据点/公会箱库存），并新增帕鲁蛋孵化表、远征站路线、帕鲁之魂/翠叶鼠捕获率表与世界规则（WorldOption）直查面板。",
+    "主动技能跨代配种、开荒即战推荐与全站操作提速：配种计算器支持指定无果实主动技能跨代遗传并新增持久化「在配任务清单」；新增全站 Ctrl+K 快捷搜索、中英文缩写直搜（SAN/HP/IV/DPS）及宽屏居中防裁切布局；配队与攻略页补充 Lv.1–55「抓来即用战力 + 纯移速坐骑跃迁」榜单并收口重复教程，据点夜班告警区分即时夜行替补与手术台补不眠替补。"
   ],
-  "githubReleaseUrl": "https://github.com/dev-null-sec/palpagos-atlas/releases/tag/v1.1.4",
-  "cnbReleaseUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/releases/tag/v1.1.4",
-  "githubZipUrl": "https://github.com/dev-null-sec/palpagos-atlas/releases/download/v1.1.4/palpagos-atlas-v1.1.4-windows-x64.zip",
-  "cnbZipUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/releases/download/v1.1.4/palpagos-atlas-v1.1.4-windows-x64.zip",
+  "githubReleaseUrl": "https://github.com/dev-null-sec/palpagos-atlas/releases/tag/v1.2.0",
+  "cnbReleaseUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/releases/tag/v1.2.0",
+  "githubZipUrl": "https://github.com/dev-null-sec/palpagos-atlas/releases/download/v1.2.0/palpagos-atlas-v1.2.0-windows-x64.zip",
+  "cnbZipUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/releases/download/v1.2.0/palpagos-atlas-v1.2.0-windows-x64.zip",
   "cnbUpdateManifestUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/git/raw/update-feed/latest/update-manifest.json",
   "githubUpdateManifestUrl": "https://raw.githubusercontent.com/dev-null-sec/palpagos-atlas/update-feed/latest/update-manifest.json",
   "history": [
+    {
+      "version": "1.2.0",
+      "date": "2026-12-29",
+      "title": "帕鲁箱空间定位与智能保护、全岛 7 类探索新图层、制作缺口与主动技跨代配种大升级",
+      "summary": "直读游戏内 FavoriteIndex 收藏锁态并上线帕鲁箱 5×6 实机空间网格、四层智能「值得保护」筛选、「排除已上锁」与「按帕鲁物种直筛」快速定位；全岛地图补齐高塔/商人/鉴赏家/洞窟/建家矿点/垂钓点/防空塔/自定义大头针与桌面空间聚合；上线全局 Ctrl+K 快搜、科技树解锁与递归制作缺口计算器、蛋表/远征/帕鲁魂/世界规则对照表、主动技能跨代遗传与在配任务清单、Lv.1–55 抓来即用战力与纯移速坐骑指南，以及宽屏居中排版与全站多处误导细节修复。"
+    },
     {
       "version": "1.1.4",
       "date": "2026-12-28",

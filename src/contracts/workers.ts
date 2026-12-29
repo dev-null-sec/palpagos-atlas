@@ -31,6 +31,8 @@ export interface BreedingSolveRequest {
   targetSpeciesId: string;
   requiredPassiveIds: string[];
   preferredPassiveIds?: string[];
+  /** 可选：要求跨代遗传 1 个主动技能（如 陨星雨 CommetRain / 极寒双星 DoubleIcicleThrow / 光击阵 HolyBlast） */
+  requiredActiveSkillId?: string;
   inventoryOnly: boolean;
   /** 契约强制上限：最大不超过 4 代，防止 287 物种状态爆炸 */
   maxGenerations: 1 | 2 | 3 | 4;
@@ -51,6 +53,8 @@ export interface BreedingStepNode {
   requiredParentBGender?: 'Male' | 'Female';
   usedUniqueComboId?: string;
   expectedPassives: string[];
+  /** 该节点是否携带/遗传目标主动技能 */
+  inheritsActiveSkill?: boolean;
   estimatedStepProbability: number;
   estimatedCakes: number;
 }

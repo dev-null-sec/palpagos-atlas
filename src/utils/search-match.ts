@@ -30,6 +30,24 @@ const NON_CJK_RUN_RE = /[^\u3400-\u9fff\uf900-\ufaff]+/g;
 const PURE_LATIN_TOKEN_RE = /^[a-z]+$/;
 const HAS_DIGIT_RE = /\d/;
 
+/**
+ * 中文模式下玩家高频输入的游戏英文缩写白名单：
+ * 允许在保持中英文隔离（阻断 Cake/Coal/Rifle 误撞）的前提下，
+ * 搜 SAN / HP / IV / DPS / AOE / CD / ATK / DEF / BOSS 直接命中对应中文词条、属性与说明。
+ */
+const ZH_GAMER_ACRONYM_ALIASES: Record<string, readonly string[]> = {
+  san: ['san', '理智'],
+  hp: ['hp', '血量', '生命'],
+  iv: ['iv', '个体', '个体值'],
+  dps: ['dps', '输出', '秒伤', '伤害'],
+  aoe: ['aoe', '范围', '群体'],
+  cd: ['cd', '冷却'],
+  atk: ['atk', '攻击'],
+  def: ['def', '防御'],
+  boss: ['boss', '头目', '首领', '高塔'],
+  npc: ['npc', '商人', '悬赏'],
+};
+
 interface ZhPinyinEntry {
   rawLower: string;
   /** 仅保留汉字的连续片段（标点/英文转为分隔，彻底阻断中文模式下匹配夹带英文词） */
@@ -220,6 +238,18 @@ export function matchesLocalizedSearch(
   }
 
   return tokens.every((tok) => {
+    const acronymAliases = ZH_GAMER_ACRONYM_ALIASES[tok];
+    if (acronymAliases) {
+      if (
+        zhTexts.some((txt) => {
+          const low = txt.toLowerCase();
+          return acronymAliases.some((a) => low.includes(a));
+        }) ||
+        zhDescLower.some((d) => acronymAliases.some((a) => d.includes(a)))
+      ) {
+        return true;
+      }
+    }
     // 中文模式下，common / zhDesc 仅响应非纯英文词（汉字或含数字/编号），杜绝英文或长句拼音误命中
     if (!PURE_LATIN_TOKEN_RE.test(tok)) {
       if (commonLower.some((c) => includesNormalizedToken(c, tok))) return true;

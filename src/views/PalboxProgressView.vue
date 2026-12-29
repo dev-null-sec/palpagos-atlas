@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue';
-import { NButton, NCollapse, NCollapseItem, NEmpty, NInput, NPagination, NSelect, NSwitch, NTag, NSpace } from 'naive-ui';
-import { ArrowUpDown, BookOpen, Compass, GitFork, Image as ImageIcon, Moon, RotateCcw, Search, Sparkles } from 'lucide-vue-next';
-import type { GameDataBundle, PalElementType, SchematicDef, WorkSuitabilityType } from '@/contracts/game-data';
+import { computed, h, nextTick, onMounted, ref, watch } from 'vue';
+import { NButton, NEmpty, NInput, NPagination, NSelect, NSwitch, NTag, NSpace, type SelectOption } from 'naive-ui';
+import { ArrowUpDown, BookOpen, ChevronDown, ChevronUp, Compass, Crosshair, Filter, GitFork, Image as ImageIcon, Layers, LayoutGrid, List, Lock, LockOpen, Moon, RotateCcw, Search, ShieldCheck, Sparkles, Zap } from 'lucide-vue-next';
+import type { ActiveSkillDef, GameDataBundle, PalElementType, SchematicDef, WorkSuitabilityType } from '@/contracts/game-data';
+import { getCachedEncyclopediaExtra, loadEncyclopediaExtra, type PalExtraInfo } from '@/contracts/encyclopedia';
 import type { GuildSummary, ParsedPalInstance, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
 import { getGlobalStoragePals, getLocalWorldPals } from '@/services/save-scoping';
 import { buildSpeciesLookup } from '@/workers/base-audit.core';
@@ -19,6 +20,12 @@ import {
   type PalEffectiveWorkEntry,
 } from '@/utils/pal-work-metrics';
 import { evaluateUnlockStatus } from '@/utils/level-progression';
+import {
+  buildSaveRareSeedCounts,
+  getPalProtectionReasons,
+  type BreedingQueueTargetRef,
+  type PalProtectionReason,
+} from '@/utils/pal-protection';
 import { useToast } from '@/utils/toast';
 import PassiveBadge from '@/components/PassiveBadge.vue';
 import PalAvatar from '@/components/PalAvatar.vue';
@@ -72,9 +79,13 @@ type PalSortMode = 'iv' | 'work_desc' | 'work_speed_desc' | 'slot' | 'level' | '
 
 const toast = useToast();
 const keyword = ref('');
+const selectedSpeciesId = ref<string | null>(null);
 const locationFilter = ref<'local' | 'palbox' | 'base' | 'party' | 'global_storage'>('local');
+const lockFilter = ref<'all' | 'unlocked' | 'locked'>('all');
 const genderFilter = ref<'all' | 'Male' | 'Female'>('all');
 const passiveTierFilter = ref<'all' | 'rainbow' | 'gold'>('all');
+const selectedPassiveIds = ref<string[]>([]);
+const selectedActiveSkillId = ref<string | null>(null);
 const elementFilters = ref<PalElementType[]>([]);
 const workFilters = ref<WorkSuitabilityType[]>([]);
 const nocturnalOnly = ref(false);
@@ -85,6 +96,40 @@ const endgameOnly = ref(false);
 const luckyOnly = ref(false);
 const fourStarOnly = ref(false);
 const highIvOnly = ref(false);
+const protectOnly = ref(false);
+const protectCategory = ref<'all' | 'invested' | 'clean_build' | 'rare_seed'>('all');
+const palViewMode = ref<'cards' | 'grid'>('cards');
+const boxGridPage = ref(1);
+const selectedGridPalId = ref<string | null>(null);
+const palExtraMap = ref<Record<string, PalExtraInfo>>(getCachedEncyclopediaExtra()?.palExtra ?? {});
+
+function readBreedingQueueTargets(): BreedingQueueTargetRef[] {
+  try {
+    const raw = localStorage.getItem('palpagos_breeding_queue_v1');
+    if (!raw) return [];
+    const arr = JSON.parse(raw);
+    if (!Array.isArray(arr)) return [];
+    return arr
+      .filter((x) => x && typeof x.speciesId === 'string' && Array.isArray(x.passiveIds))
+      .map((x) => ({ speciesId: x.speciesId, passiveIds: x.passiveIds, activeSkillId: x.activeSkillId }));
+  } catch {
+    return [];
+  }
+}
+
+const breedingQueueTargets = ref<BreedingQueueTargetRef[]>(readBreedingQueueTargets());
+
+onMounted(async () => {
+  breedingQueueTargets.value = readBreedingQueueTargets();
+  if (Object.keys(palExtraMap.value).length === 0) {
+    const extra = await loadEncyclopediaExtra();
+    if (extra?.palExtra) {
+      palExtraMap.value = extra.palExtra;
+    }
+  }
+});
+const showAdvancedFilters = ref(false);
+const showCondenseLedger = ref(false);
 const palSortBy = ref<PalSortMode>('iv');
 const sortBeforeWorkAuto = ref<PalSortMode>('iv');
 
@@ -191,30 +236,46 @@ const palSortOptions = computed(() => {
       ];
 });
 
+const advancedFilterCount = computed(() => {
+  let n = 0;
+  if (elementFilters.value.length > 0) n += elementFilters.value.length;
+  if (workFilters.value.length > 0) n += workFilters.value.length;
+  if (selectedPassiveIds.value.length > 0) n += selectedPassiveIds.value.length;
+  if (selectedActiveSkillId.value) n += 1;
+  if (genderFilter.value !== 'all') n += 1;
+  if (lockFilter.value === 'locked') n += 1;
+  if (passiveTierFilter.value !== 'all') n += 1;
+  if (nocturnalOnly.value) n += 1;
+  if (workSpeedOnly.value) n += 1;
+  if (noNegativeOnly.value) n += 1;
+  if (bossOnly.value) n += 1;
+  if (endgameOnly.value) n += 1;
+  if (luckyOnly.value) n += 1;
+  if (fourStarOnly.value) n += 1;
+  if (highIvOnly.value) n += 1;
+  return n;
+});
+
 const hasPalFilters = computed(
   () =>
     keyword.value.trim().length > 0 ||
+    Boolean(selectedSpeciesId.value) ||
     locationFilter.value !== 'local' ||
-    genderFilter.value !== 'all' ||
-    passiveTierFilter.value !== 'all' ||
-    elementFilters.value.length > 0 ||
-    workFilters.value.length > 0 ||
-    nocturnalOnly.value ||
-    workSpeedOnly.value ||
-    noNegativeOnly.value ||
-    bossOnly.value ||
-    endgameOnly.value ||
-    luckyOnly.value ||
-    fourStarOnly.value ||
-    highIvOnly.value ||
+    lockFilter.value !== 'all' ||
+    protectOnly.value ||
+    advancedFilterCount.value > 0 ||
     palSortBy.value !== 'iv'
 );
 
 function resetPalFilters() {
   keyword.value = '';
+  selectedSpeciesId.value = null;
   locationFilter.value = 'local';
+  lockFilter.value = 'all';
   genderFilter.value = 'all';
   passiveTierFilter.value = 'all';
+  selectedPassiveIds.value = [];
+  selectedActiveSkillId.value = null;
   elementFilters.value = [];
   workFilters.value = [];
   nocturnalOnly.value = false;
@@ -225,6 +286,8 @@ function resetPalFilters() {
   luckyOnly.value = false;
   fourStarOnly.value = false;
   highIvOnly.value = false;
+  protectOnly.value = false;
+  protectCategory.value = 'all';
   sortBeforeWorkAuto.value = 'iv';
   palSortBy.value = 'iv';
 }
@@ -263,6 +326,300 @@ const activeWorkSortBanner = computed(() => {
 
 const speciesMap = computed(() => buildSpeciesLookup(props.gameData.species));
 const passiveMap = computed(() => new Map(props.gameData.passives.map((p) => [p.id, p])));
+
+function canonicalSpeciesId(speciesId: string): string {
+  return speciesMap.value.get(speciesId)?.id ?? speciesId;
+}
+
+function isPalLocked(pal: ParsedPalInstance): boolean {
+  return (pal.favoriteIndex ?? 0) > 0;
+}
+
+function formatFavoriteTier(pal: ParsedPalInstance): string {
+  const idx = pal.favoriteIndex ?? 0;
+  if (idx === 1) return 'I';
+  if (idx === 2) return 'II';
+  if (idx === 3) return 'III';
+  return idx > 0 ? String(idx) : '';
+}
+
+function formatLockTooltip(pal: ParsedPalInstance): string {
+  const tier = formatFavoriteTier(pal);
+  return isZh.value
+    ? `游戏内已收藏/上锁（收藏 ${tier}，防浓缩/解体/出售）`
+    : `Favorited / Locked in-game (Fav ${tier} — protected from condensing/butchering)`;
+}
+
+function locationScopedPool(loc: typeof locationFilter.value): ParsedPalInstance[] {
+  if (loc === 'global_storage') return globalPals.value;
+  if (loc === 'local') return localPals.value;
+  return localPals.value.filter((p) => p.location.kind === loc);
+}
+
+interface SpeciesPickerOption extends SelectOption {
+  value: string;
+  label: string;
+  count: number;
+  iconPath?: string;
+  nameZh: string;
+  nameEn: string;
+  zukanIndex?: string;
+}
+
+const speciesSelectOptions = computed<SpeciesPickerOption[]>(() => {
+  const pool = locationScopedPool(locationFilter.value);
+  const counts = new Map<string, number>();
+  for (const p of pool) {
+    const cid = canonicalSpeciesId(p.speciesId);
+    counts.set(cid, (counts.get(cid) ?? 0) + 1);
+  }
+  const ids = new Set<string>(counts.keys());
+  if (selectedSpeciesId.value) ids.add(selectedSpeciesId.value);
+
+  return [...ids]
+    .map((id) => {
+      const sp = speciesMap.value.get(id);
+      const count = counts.get(id) ?? 0;
+      const nameZh = sp?.nameZh ?? id;
+      const nameEn = sp?.nameEn ?? id;
+      const displayName = isZh.value ? nameZh : nameEn;
+      return {
+        value: id,
+        label: `${displayName} (${count})`,
+        count,
+        iconPath: sp?.iconPath,
+        nameZh,
+        nameEn,
+        zukanIndex: sp?.zukanIndex,
+        _sortDex: parseZukanSortKey(sp?.zukanIndex, sp?.indexOrder ?? 9999),
+      };
+    })
+    .sort((a, b) => b.count - a.count || a._sortDex - b._sortDex);
+});
+
+function filterSpeciesOption(pattern: string, option: SelectOption): boolean {
+  const q = pattern.trim();
+  if (!q) return true;
+  const opt = option as SpeciesPickerOption;
+  return matchesLocalizedSearch(
+    q,
+    {
+      zh: [opt.nameZh],
+      en: [opt.nameEn],
+      common: [opt.value, opt.zukanIndex, opt.zukanIndex ? `#${opt.zukanIndex}` : undefined],
+    },
+    props.lang
+  );
+}
+
+function renderSpeciesOptionLabel(option: SelectOption) {
+  const opt = option as SpeciesPickerOption;
+  const name = isZh.value ? opt.nameZh : opt.nameEn;
+  return h(
+    'div',
+    {
+      style: 'display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-width: 0;',
+    },
+    [
+      h('span', { style: 'display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden;' }, [
+        opt.iconPath
+          ? h('img', {
+              src: opt.iconPath,
+              alt: '',
+              style: 'width: 18px; height: 18px; border-radius: 50%; object-fit: cover; flex-shrink: 0; background: var(--wb-surface-2);',
+            })
+          : null,
+        h(
+          'span',
+          { style: 'overflow: hidden; text-overflow: ellipsis; white-space: nowrap;' },
+          name
+        ),
+      ]),
+      h(
+        'span',
+        { class: 'wb-muted tabular-nums', style: 'font-size: 11px; flex-shrink: 0;' },
+        `×${opt.count}`
+      ),
+    ]
+  );
+}
+
+const activeSpeciesScopePool = computed(() => {
+  const base = locationScopedPool(locationFilter.value);
+  if (!selectedSpeciesId.value) return base;
+  const target = selectedSpeciesId.value;
+  return base.filter((p) => canonicalSpeciesId(p.speciesId) === target);
+});
+
+const lockedInScopeCount = computed(() => activeSpeciesScopePool.value.filter(isPalLocked).length);
+
+const selectedSpeciesExtraLocationSummary = computed(() => {
+  if (!selectedSpeciesId.value || locationFilter.value === 'global_storage') return '';
+  const target = selectedSpeciesId.value;
+  let baseCnt = 0;
+  let partyCnt = 0;
+  for (const p of localPals.value) {
+    if (canonicalSpeciesId(p.speciesId) !== target) continue;
+    if (p.location.kind === 'base') baseCnt++;
+    else if (p.location.kind === 'party') partyCnt++;
+  }
+  const parts: string[] = [];
+  if (baseCnt > 0) parts.push(isZh.value ? `${baseCnt} 只在据点` : `${baseCnt} at Base`);
+  if (partyCnt > 0) parts.push(isZh.value ? `${partyCnt} 只在队伍` : `${partyCnt} in Party`);
+  if (parts.length === 0) return '';
+  return isZh.value ? `另有 ${parts.join(' · ')}` : `Also ${parts.join(' · ')}`;
+});
+const activeSkillMap = computed(() => {
+  const map = new Map<string, ActiveSkillDef>();
+  for (const sk of props.gameData.activeSkills ?? []) {
+    map.set(sk.id, sk);
+    map.set(sk.id.toLowerCase(), sk);
+  }
+  return map;
+});
+
+function palEquippedSkillNames(pal: ParsedPalInstance): Array<{ id: string; label: string }> {
+  const out: Array<{ id: string; label: string }> = [];
+  const seen = new Set<string>();
+  for (const rawId of pal.equippedActiveSkills ?? []) {
+    if (!rawId || seen.has(rawId)) continue;
+    seen.add(rawId);
+    const cleaned = rawId.replace(/^EPalWazaID::/i, '');
+    const hit = activeSkillMap.value.get(cleaned) ?? activeSkillMap.value.get(cleaned.toLowerCase());
+    if (hit) {
+      out.push({ id: cleaned, label: isZh.value ? hit.nameZh : hit.nameEn });
+    }
+  }
+  return out;
+}
+
+const passiveSelectOptions = computed(() => {
+  const counts = new Map<string, number>();
+  for (const p of localPals.value) {
+    for (const pid of new Set(p.passiveIds)) {
+      counts.set(pid, (counts.get(pid) ?? 0) + 1);
+    }
+  }
+  const tierRank: Record<string, number> = { rainbow: 0, gold: 1, white: 2, negative: 3 };
+  return props.gameData.passives
+    .filter((p) => (counts.get(p.id) ?? 0) > 0 || selectedPassiveIds.value.includes(p.id))
+    .sort((a, b) => (tierRank[a.tier] ?? 9) - (tierRank[b.tier] ?? 9) || (counts.get(b.id) ?? 0) - (counts.get(a.id) ?? 0))
+    .map((p) => ({
+      label: `${isZh.value ? p.nameZh : p.nameEn} (${counts.get(p.id) ?? 0})`,
+      value: p.id,
+    }));
+});
+
+const activeSkillSelectOptions = computed(() => {
+  const counts = new Map<string, number>();
+  const pool = locationFilter.value === 'global_storage' ? globalPals.value : localPals.value;
+  for (const p of pool) {
+    const seen = new Set<string>();
+    for (const raw of p.equippedActiveSkills ?? []) {
+      const cleaned = raw.replace(/^EPalWazaID::/i, '').toLowerCase();
+      if (!cleaned || seen.has(cleaned)) continue;
+      seen.add(cleaned);
+      counts.set(cleaned, (counts.get(cleaned) ?? 0) + 1);
+    }
+  }
+  return (props.gameData.activeSkills ?? [])
+    .filter((sk) => (counts.get(sk.id.toLowerCase()) ?? 0) > 0 || selectedActiveSkillId.value === sk.id)
+    .sort((a, b) => (counts.get(b.id.toLowerCase()) ?? 0) - (counts.get(a.id.toLowerCase()) ?? 0) || b.power - a.power)
+    .map((sk) => ({
+      label: `${isZh.value ? sk.nameZh : sk.nameEn} (${counts.get(sk.id.toLowerCase()) ?? 0})`,
+      value: sk.id,
+    }));
+});
+
+const saveRareSeedCounts = computed(() => buildSaveRareSeedCounts(localPals.value));
+
+const protectionCtx = computed(() => ({
+  speciesMap: speciesMap.value,
+  palExtraMap: palExtraMap.value,
+  passiveMap: passiveMap.value,
+  activeSkillMap: activeSkillMap.value,
+  saveRareSeedCounts: saveRareSeedCounts.value,
+  breedingQueue: breedingQueueTargets.value,
+}));
+
+const palProtectionCache = computed(() => {
+  const m = new Map<string, PalProtectionReason[]>();
+  const ctx = protectionCtx.value;
+  for (const p of props.save.pals) {
+    const reasons = getPalProtectionReasons(p, ctx);
+    if (reasons.length > 0) m.set(p.instanceId, reasons);
+  }
+  return m;
+});
+
+function getProtectionReasons(p: ParsedPalInstance): PalProtectionReason[] {
+  return palProtectionCache.value.get(p.instanceId) ?? [];
+}
+
+function isWorthProtecting(p: ParsedPalInstance): boolean {
+  return palProtectionCache.value.has(p.instanceId);
+}
+
+function matchesProtectCategory(
+  p: ParsedPalInstance,
+  cat: 'all' | 'invested' | 'clean_build' | 'rare_seed'
+): boolean {
+  const reasons = getProtectionReasons(p);
+  if (reasons.length === 0) return false;
+  if (cat === 'all') return true;
+  const isInvested = reasons.some((r) => r.category === 'invested');
+  if (cat === 'invested') return isInvested;
+  // 「对口干净胚子」与「纯净/唯一火种」聚焦于尚未升星培养的 0★ 隐藏宝藏，避免被几十只已 4★ 老成品淹没
+  if (cat === 'clean_build') return !isInvested && reasons.some((r) => r.category === 'clean_build');
+  return !isInvested && reasons.some((r) => r.category === 'rare_seed' || r.category === 'special');
+}
+
+const protectedCategoryCounts = computed(() => {
+  const basePool = activeSpeciesScopePool.value;
+  const pool =
+    lockFilter.value === 'unlocked'
+      ? basePool.filter((p) => !isPalLocked(p))
+      : lockFilter.value === 'locked'
+        ? basePool.filter(isPalLocked)
+        : basePool;
+  let all = 0;
+  let invested = 0;
+  let cleanBuild = 0;
+  let rareSeed = 0;
+  for (const p of pool) {
+    const rs = getProtectionReasons(p);
+    if (rs.length === 0) continue;
+    all++;
+    const isInv = rs.some((r) => r.category === 'invested');
+    if (isInv) {
+      invested++;
+    } else {
+      if (rs.some((r) => r.category === 'clean_build')) cleanBuild++;
+      if (rs.some((r) => r.category === 'rare_seed' || r.category === 'special')) rareSeed++;
+    }
+  }
+  return { all, invested, cleanBuild, rareSeed };
+});
+
+const protectedPalCount = computed(() => protectedCategoryCounts.value.all);
+
+const ready4StarCount = computed(
+  () => condensationSummary.value.filter((r) => r.fourStarCount === 0 && r.leftForNext4Star === 0).length
+);
+
+function filterToSpeciesInspect(speciesId: string, protectInGrid: boolean, excludeAlreadyLocked = false) {
+  showCondenseLedger.value = false;
+  locationFilter.value = protectInGrid ? 'palbox' : 'local';
+  selectedSpeciesId.value = canonicalSpeciesId(speciesId);
+  keyword.value = '';
+  protectOnly.value = protectInGrid;
+  protectCategory.value = 'all';
+  lockFilter.value = excludeAlreadyLocked ? 'unlocked' : 'all';
+  if (protectInGrid) {
+    palViewMode.value = 'grid';
+  }
+  palPage.value = 1;
+}
 
 const palPage = ref(1);
 const palPageSize = 36;
@@ -308,11 +665,25 @@ const filteredPals = computed(() => {
     ) {
       return false;
     }
+    if (selectedSpeciesId.value && canonicalSpeciesId(p.speciesId) !== selectedSpeciesId.value) return false;
+    if (lockFilter.value === 'unlocked' && isPalLocked(p)) return false;
+    if (lockFilter.value === 'locked' && !isPalLocked(p)) return false;
     if (genderFilter.value !== 'all' && p.gender !== genderFilter.value) return false;
     if (passiveTierFilter.value !== 'all') {
       const want = passiveTierFilter.value;
       if (!p.passiveIds.some((pid) => pMap.get(pid)?.tier === want)) return false;
     }
+    if (selectedPassiveIds.value.length > 0) {
+      if (!selectedPassiveIds.value.every((pid) => p.passiveIds.includes(pid))) return false;
+    }
+    if (selectedActiveSkillId.value) {
+      const wantSk = selectedActiveSkillId.value.toLowerCase();
+      const hasSk = (p.equippedActiveSkills ?? []).some(
+        (raw) => raw.replace(/^EPalWazaID::/i, '').toLowerCase() === wantSk
+      );
+      if (!hasSk) return false;
+    }
+    if (protectOnly.value && !matchesProtectCategory(p, protectCategory.value)) return false;
     if (bossOnly.value && !p.isBoss) return false;
     if (endgameOnly.value && p.awakeningTier === 0 && !p.isMutated) return false;
     if (luckyOnly.value && !p.isLucky) return false;
@@ -334,6 +705,14 @@ const filteredPals = computed(() => {
     if (!kw) return true;
     const passiveZh = p.passiveIds.map((pid) => pMap.get(pid)?.nameZh);
     const passiveEn = p.passiveIds.map((pid) => pMap.get(pid)?.nameEn);
+    const activeSkills = (p.equippedActiveSkills ?? [])
+      .map((raw) => {
+        const cleaned = raw.replace(/^EPalWazaID::/i, '');
+        return activeSkillMap.value.get(cleaned) ?? activeSkillMap.value.get(cleaned.toLowerCase());
+      })
+      .filter((x): x is NonNullable<typeof x> => Boolean(x));
+    const skillZh = activeSkills.map((s) => s.nameZh);
+    const skillEn = activeSkills.map((s) => s.nameEn);
     const locStr = formatLoc(p);
     const slotCode =
       p.location.boxPage != null && p.location.boxSlot != null
@@ -342,8 +721,8 @@ const filteredPals = computed(() => {
     return matchesLocalizedSearch(
       kw,
       {
-        zh: [sp?.nameZh, p.nickname, p.mutationTag, ...passiveZh, isZh.value ? locStr : undefined],
-        en: [sp?.nameEn, p.nickname, p.mutationTag, ...passiveEn, !isZh.value ? locStr : undefined],
+        zh: [sp?.nameZh, p.nickname, p.mutationTag, ...passiveZh, ...skillZh, isZh.value ? locStr : undefined],
+        en: [sp?.nameEn, p.nickname, p.mutationTag, ...passiveEn, ...skillEn, !isZh.value ? locStr : undefined],
         common: [sp?.zukanIndex, sp ? `#${sp.zukanIndex}` : undefined, slotCode],
       },
       props.lang
@@ -430,12 +809,157 @@ const displayedPals = computed(() => {
   return filteredPals.value.slice(start, start + palPageSize);
 });
 
+// ==================== 游戏内 5×6 帕鲁箱空间网格视图（P1-1 ~ P32-30） ====================
+const gridSourcePals = computed(() =>
+  locationFilter.value === 'global_storage'
+    ? globalPals.value
+    : localPals.value.filter((p) => p.location.kind === 'palbox')
+);
+
+const filteredPalIdSet = computed(() => new Set(filteredPals.value.map((p) => p.instanceId)));
+
+const hasGridHighlightFilter = computed(
+  () =>
+    keyword.value.trim().length > 0 ||
+    Boolean(selectedSpeciesId.value) ||
+    lockFilter.value !== 'all' ||
+    protectOnly.value ||
+    advancedFilterCount.value > 0
+);
+
+const hasExtraGridNarrowing = computed(
+  () =>
+    keyword.value.trim().length > 0 ||
+    Boolean(selectedSpeciesId.value) ||
+    protectCategory.value !== 'all' ||
+    lockFilter.value === 'locked' ||
+    advancedFilterCount.value > 0
+);
+
+const gridPageStats = computed(() => {
+  let maxPg = 8;
+  const occ = new Map<number, number>();
+  const mat = new Map<number, number>();
+  const anyProt = new Map<number, number>();
+  const locked = new Map<number, number>();
+  const safeClear = new Map<number, number>();
+  const mSet = filteredPalIdSet.value;
+  for (const p of gridSourcePals.value) {
+    const pg = p.location.boxPage;
+    if (typeof pg !== 'number' || pg < 1) continue;
+    if (pg > maxPg) maxPg = pg;
+    occ.set(pg, (occ.get(pg) ?? 0) + 1);
+    if (mSet.has(p.instanceId)) {
+      mat.set(pg, (mat.get(pg) ?? 0) + 1);
+    }
+    const isProt = isWorthProtecting(p);
+    const isLck = isPalLocked(p);
+    if (isProt) {
+      anyProt.set(pg, (anyProt.get(pg) ?? 0) + 1);
+    }
+    if (isLck) {
+      locked.set(pg, (locked.get(pg) ?? 0) + 1);
+    }
+    if (!isProt && !isLck) {
+      safeClear.set(pg, (safeClear.get(pg) ?? 0) + 1);
+    }
+  }
+  const capped = Math.min(32, maxPg);
+  const out: Array<{
+    page: number;
+    occupied: number;
+    matched: number;
+    totalProtected: number;
+    locked: number;
+    safeClearable: number;
+  }> = [];
+  for (let pg = 1; pg <= capped; pg++) {
+    out.push({
+      page: pg,
+      occupied: occ.get(pg) ?? 0,
+      matched: mat.get(pg) ?? 0,
+      totalProtected: anyProt.get(pg) ?? 0,
+      locked: locked.get(pg) ?? 0,
+      safeClearable: safeClear.get(pg) ?? 0,
+    });
+  }
+  return out;
+});
+
+const currentGridPageStat = computed(
+  () =>
+    gridPageStats.value.find((s) => s.page === boxGridPage.value) ?? {
+      page: boxGridPage.value,
+      occupied: 0,
+      matched: 0,
+      totalProtected: 0,
+      locked: 0,
+      safeClearable: 0,
+    }
+);
+
+const gridMatchedPages = computed(() =>
+  gridPageStats.value.filter((s) => s.matched > 0)
+);
+
+const gridMatchedTotal = computed(() =>
+  gridMatchedPages.value.reduce((acc, s) => acc + s.matched, 0)
+);
+
+const currentGridSlots = computed(() => {
+  const pg = boxGridPage.value;
+  const bySlot = new Map<number, ParsedPalInstance>();
+  for (const p of gridSourcePals.value) {
+    if (p.location.boxPage === pg && typeof p.location.boxSlot === 'number') {
+      bySlot.set(p.location.boxSlot, p);
+    }
+  }
+  const mSet = filteredPalIdSet.value;
+  const pMap = passiveMap.value;
+  const slots: Array<{
+    slot: number;
+    coord: string;
+    pal: ParsedPalInstance | null;
+    isMatched: boolean;
+    isLocked: boolean;
+    protectReasons: PalProtectionReason[];
+    hasRainbow: boolean;
+  }> = [];
+  for (let sl = 1; sl <= 30; sl++) {
+    const pal = bySlot.get(sl) ?? null;
+    slots.push({
+      slot: sl,
+      coord: `P${pg}-${sl}`,
+      pal,
+      isMatched: pal ? mSet.has(pal.instanceId) : false,
+      isLocked: pal ? isPalLocked(pal) : false,
+      protectReasons: pal ? getProtectionReasons(pal) : [],
+      hasRainbow: pal ? pal.passiveIds.some((pid) => pMap.get(pid)?.tier === 'rainbow') : false,
+    });
+  }
+  return slots;
+});
+
+const selectedGridPal = computed<ParsedPalInstance | null>(() => {
+  if (selectedGridPalId.value) {
+    const hit = gridSourcePals.value.find((p) => p.instanceId === selectedGridPalId.value);
+    if (hit) return hit;
+  }
+  const firstMatch = currentGridSlots.value.find((s) => s.pal && s.isMatched)?.pal;
+  if (firstMatch) return firstMatch;
+  return currentGridSlots.value.find((s) => s.pal)?.pal ?? null;
+});
+
 watch(
   [
     keyword,
+    selectedSpeciesId,
     locationFilter,
+    lockFilter,
     genderFilter,
     passiveTierFilter,
+    selectedPassiveIds,
+    selectedActiveSkillId,
     elementFilters,
     workFilters,
     nocturnalOnly,
@@ -446,11 +970,21 @@ watch(
     luckyOnly,
     fourStarOnly,
     highIvOnly,
+    protectOnly,
+    protectCategory,
     palSortBy,
+    palViewMode,
     () => props.save.pals,
   ],
   () => {
     palPage.value = 1;
+    if (palViewMode.value === 'grid') {
+      const curStat = gridPageStats.value.find((s) => s.page === boxGridPage.value);
+      if (!curStat || (hasGridHighlightFilter.value && curStat.matched === 0)) {
+        const firstHit = gridPageStats.value.find((s) => (hasGridHighlightFilter.value ? s.matched > 0 : s.occupied > 0));
+        if (firstHit) boxGridPage.value = firstHit.page;
+      }
+    }
   }
 );
 
@@ -474,6 +1008,10 @@ watch(
     }
     if (idx >= 0) {
       palPage.value = Math.floor(idx / palPageSize) + 1;
+      if (targetPal?.location.boxPage) {
+        boxGridPage.value = targetPal.location.boxPage;
+        selectedGridPalId.value = targetPal.instanceId;
+      }
       void nextTick(() => {
         document.getElementById(`wb-pal-card-${hid}`)?.scrollIntoView({
           behavior: 'smooth',
@@ -629,6 +1167,8 @@ const condensationSummary = computed(() => {
   const counts = new Map<string, number>();
   const fourStars = new Map<string, number>();
   const nonFourWeight = new Map<string, number>();
+  const protectedCounts = new Map<string, number>();
+  const unlockedProtectedCounts = new Map<string, number>();
   for (const p of localPals.value) {
     const key = speciesMap.value.get(p.speciesId)?.id ?? p.speciesId;
     counts.set(key, (counts.get(key) ?? 0) + 1);
@@ -637,6 +1177,12 @@ const condensationSummary = computed(() => {
       fourStars.set(key, (fourStars.get(key) ?? 0) + 1);
     } else {
       nonFourWeight.set(key, (nonFourWeight.get(key) ?? 0) + (STAR_EQUIV_COUNT[star] ?? 1));
+    }
+    if (p.location.kind === 'palbox' && isWorthProtecting(p)) {
+      protectedCounts.set(key, (protectedCounts.get(key) ?? 0) + 1);
+      if (!isPalLocked(p)) {
+        unlockedProtectedCounts.set(key, (unlockedProtectedCounts.get(key) ?? 0) + 1);
+      }
     }
   }
   const captureLower = new Map<string, number>();
@@ -653,6 +1199,8 @@ const condensationSummary = computed(() => {
         species: s,
         owned,
         fourStarCount,
+        protectedCount: protectedCounts.get(s.id) ?? 0,
+        unlockedProtectedCount: unlockedProtectedCounts.get(s.id) ?? 0,
         leftForNext4Star: Math.max(0, 117 - weight),
         captured: props.player.palCaptureCounts[s.id] ?? captureLower.get(s.id.toLowerCase()) ?? 0,
       };
@@ -673,7 +1221,7 @@ const condensationSummary = computed(() => {
         <span>{{ isZh ? '觉醒/突变' : 'Awakened/Mut' }} <b style="color: var(--wb-emerald);">{{ palStats.awakened }}</b></span>
         <template v-if="palStats.globalCount > 0">
           <span class="wb-sep">·</span>
-          <span class="wb-muted">{{ isZh ? '基因终端未取出' : 'Global Box' }} <b style="color: var(--wb-accent);">{{ palStats.globalCount }}</b></span>
+          <span class="wb-muted">{{ isZh ? '跨世界全局箱' : 'Global Box' }} <b style="color: var(--wb-accent);">{{ palStats.globalCount }}</b></span>
         </template>
       </div>
     </div>
@@ -704,29 +1252,93 @@ const condensationSummary = computed(() => {
     </div>
 
     <template v-if="activeSubTab === 'palbox'">
-      <div class="wb-toolbar" style="flex-direction: column; align-items: stretch; gap: 10px;">
-        <!-- Row 1: 搜索 + 排序 + 一键重置 -->
-        <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;">
-          <n-input
-            v-model:value="keyword"
-            size="small"
-            :placeholder="isZh ? '搜帕鲁名 / 拼音 / 词条 / 页格（如 kwl zjjy / 传说）' : 'Search Pal / Passive / Slot (e.g. Anubis Artisan P1-2)'"
-            clearable
-            style="width: min(320px, 100%);"
-          >
-            <template #prefix><Search :size="13" /></template>
-          </n-input>
+      <div class="wb-toolbar" style="flex-direction: column; align-items: stretch; gap: 9px;">
+        <!-- Row 1: 物种直筛 + 关键词搜索 + 视图切换 + 排序 + 更多筛选抽屉 + 4★ 浓缩账本 -->
+        <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;">
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 1; min-width: min(260px, 100%);">
+            <n-select
+              v-model:value="selectedSpeciesId"
+              size="small"
+              filterable
+              clearable
+              :options="speciesSelectOptions"
+              :filter="filterSpeciesOption"
+              :render-label="renderSpeciesOptionLabel"
+              :placeholder="isZh ? '按帕鲁物种直筛…' : 'Filter by Pal species…'"
+              style="width: min(210px, 100%);"
+            />
+            <n-input
+              v-model:value="keyword"
+              size="small"
+              :placeholder="isZh ? '搜词条 / 主动技 / 昵称 / 页格…' : 'Search passive / skill / slot…'"
+              clearable
+              style="flex: 1; min-width: min(190px, 100%); max-width: 268px;"
+            >
+              <template #prefix><Search :size="13" /></template>
+            </n-input>
+          </div>
 
-          <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
+          <div style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center;">
+            <div class="wb-seg-group" role="tablist" :aria-label="isZh ? '帕鲁箱视图模式' : 'Palbox view mode'">
+              <button
+                type="button"
+                role="tab"
+                class="wb-seg-btn"
+                :class="{ 'is-active': palViewMode === 'cards' }"
+                :aria-selected="palViewMode === 'cards'"
+                @click="palViewMode = 'cards'"
+              >
+                <List :size="12" style="vertical-align: -2px; margin-right: 3px;" />
+                {{ isZh ? '列表' : 'List' }}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                class="wb-seg-btn"
+                :class="{ 'is-active': palViewMode === 'grid' }"
+                :aria-selected="palViewMode === 'grid'"
+                :title="isZh ? '按游戏内 5×6 帕鲁箱空间格位查看（P1-1 ~ P32-30）' : 'In-game 5×6 Palbox spatial grid (P1-1 to P32-30)'"
+                @click="palViewMode = 'grid'; if (locationFilter === 'base' || locationFilter === 'party') locationFilter = 'palbox';"
+              >
+                <LayoutGrid :size="12" style="vertical-align: -2px; margin-right: 3px;" />
+                {{ isZh ? '5×6 网格' : '5×6 Grid' }}
+              </button>
+            </div>
             <div style="display: inline-flex; align-items: center; gap: 5px;">
               <ArrowUpDown :size="13" style="color: var(--wb-muted);" />
               <n-select
                 v-model:value="palSortBy"
                 size="small"
-                style="width: 214px;"
+                style="width: 186px;"
                 :options="palSortOptions"
               />
             </div>
+            <button
+              type="button"
+              class="wb-layer-chip"
+              :class="{ 'is-active': showAdvancedFilters || advancedFilterCount > 0 }"
+              style="padding: 4px 10px; font-size: 12px;"
+              @click="showAdvancedFilters = !showAdvancedFilters"
+            >
+              <Filter :size="12" />
+              <span>{{ isZh ? '更多筛选' : 'Filters' }}</span>
+              <span v-if="advancedFilterCount > 0" class="tabular-nums" style="color: var(--wb-accent-soft); font-weight: 700;">({{ advancedFilterCount }})</span>
+              <component :is="showAdvancedFilters ? ChevronUp : ChevronDown" :size="12" />
+            </button>
+            <button
+              type="button"
+              class="wb-layer-chip"
+              :class="{ 'is-active': showCondenseLedger }"
+              style="padding: 4px 10px; font-size: 12px;"
+              :title="isZh ? '查看每个物种 12 捕进度与 4 星浓缩（116 只）狗粮差额' : 'Check 12-capture & 4★ condensation (116 Pals) progress'"
+              @click="showCondenseLedger = !showCondenseLedger"
+            >
+              <Layers :size="12" />
+              <span>{{ isZh ? '4★ 浓缩账本' : '4★ Fodder' }}</span>
+              <span v-if="ready4StarCount > 0" class="tabular-nums" style="color: var(--wb-emerald-soft); font-weight: 700;">
+                {{ isZh ? `${ready4StarCount} 达标` : `${ready4StarCount} Ready` }}
+              </span>
+            </button>
             <n-button v-if="hasPalFilters" size="tiny" quaternary type="info" @click="resetPalFilters">
               <template #icon><RotateCcw :size="12" /></template>
               {{ isZh ? '重置' : 'Reset' }}
@@ -734,259 +1346,431 @@ const condensationSummary = computed(() => {
           </div>
         </div>
 
-        <!-- Row 2: 位置分段控件（与下方透明筛选条形成清晰控件层级） -->
-        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-          <span class="wb-muted" style="font-size: 11.5px; min-width: 30px; flex-shrink: 0;">{{ isZh ? '位置' : 'Loc' }}</span>
-          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: 1; min-width: 0;">
-            <div class="wb-seg-group" role="tablist" :aria-label="isZh ? '存储位置' : 'Storage location'">
+        <!-- Row 2: 位置分段 + 高频 1-click 快捷芯片（默认只占 2 排，大幅释放首屏空间） -->
+        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 7px;">
+          <div class="wb-seg-group" role="tablist" :aria-label="isZh ? '存储位置' : 'Storage location'">
+            <button
+              type="button"
+              role="tab"
+              class="wb-seg-btn tabular-nums"
+              :class="{ 'is-active': locationFilter === 'local' }"
+              :aria-selected="locationFilter === 'local'"
+              @click="locationFilter = 'local'"
+            >
+              {{ isZh ? `本存档 (${palStats.total})` : `Local (${palStats.total})` }}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              class="wb-seg-btn tabular-nums"
+              :class="{ 'is-active': locationFilter === 'palbox' }"
+              :aria-selected="locationFilter === 'palbox'"
+              @click="locationFilter = 'palbox'"
+            >
+              {{ isZh ? `帕鲁箱 (${palStats.palboxCount})` : `Palbox (${palStats.palboxCount})` }}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              class="wb-seg-btn tabular-nums"
+              :class="{ 'is-active': locationFilter === 'base' }"
+              :aria-selected="locationFilter === 'base'"
+              @click="locationFilter = 'base'; if (palViewMode === 'grid') palViewMode = 'cards';"
+            >
+              {{ isZh ? `据点 (${palStats.baseCount})` : `Base (${palStats.baseCount})` }}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              class="wb-seg-btn tabular-nums"
+              :class="{ 'is-active': locationFilter === 'party' }"
+              :aria-selected="locationFilter === 'party'"
+              @click="locationFilter = 'party'; if (palViewMode === 'grid') palViewMode = 'cards';"
+            >
+              {{ isZh ? `队伍 (${palStats.partyCount})` : `Party (${palStats.partyCount})` }}
+            </button>
+          </div>
+
+          <button
+            v-if="palStats.globalCount > 0"
+            type="button"
+            class="wb-layer-chip tabular-nums"
+            :class="{ 'is-active': locationFilter === 'global_storage' }"
+            style="padding: 3px 9px; font-size: 11.5px;"
+            :title="isZh ? '仅查看跨世界全局箱中尚未取出的帕鲁' : 'Inspect un-withdrawn cross-world Global Palbox Pals'"
+            @click="locationFilter = locationFilter === 'global_storage' ? 'local' : 'global_storage'"
+          >
+            {{ isZh ? `全局箱 (${palStats.globalCount})` : `Global (${palStats.globalCount})` }}
+          </button>
+
+          <span class="wb-sep" style="opacity: 0.45;">|</span>
+
+          <button
+            type="button"
+            class="wb-layer-chip tabular-nums"
+            :class="{ 'is-active': protectOnly }"
+            style="padding: 3px 8px; font-size: 11.5px;"
+            :title="isZh ? '智能识别值得锁收藏的帕鲁（①已升星/吃书/觉醒/突变 ②词条干净且契合物种能力的对口胚子 ③纯净T0火种或全档唯一孤本 ④在配半成品与无果实遗传技）；已排除不值钱的头目、纯IV与错配杂胚' : 'Smart protection filter: Built Pals, clean species-matched builds, clean T0 / sole-save seeds, and queue half-breds / breed-only skills (excludes Alpha, raw IV, and mismatched passives)'"
+            @click="protectOnly = !protectOnly; if (!protectOnly) protectCategory = 'all';"
+          >
+            <ShieldCheck :size="12" style="color: var(--wb-gold-soft);" />
+            <span>{{ isZh ? `值得保护 (${protectedPalCount})` : `Keep / Gems (${protectedPalCount})` }}</span>
+          </button>
+          <button
+            type="button"
+            class="wb-layer-chip tabular-nums"
+            :class="{ 'is-active': lockFilter === 'unlocked' }"
+            style="padding: 3px 8px; font-size: 11.5px;"
+            :title="isZh ? '隐藏游戏内已收藏/上锁的帕鲁，配合「值得保护」和「5×6 网格」一眼揪出还没上锁的新胚子' : 'Hide Pals already favorited/locked in-game — pair with Keep / Gems & 5×6 Grid to spot new unlocked gems instantly'"
+            @click="lockFilter = lockFilter === 'unlocked' ? 'all' : 'unlocked'"
+          >
+            <LockOpen :size="11" style="color: var(--wb-sky-soft);" />
+            <span>
+              {{
+                isZh
+                  ? `排除已上锁${lockedInScopeCount > 0 ? ` (已锁 ${lockedInScopeCount})` : ''}`
+                  : `Hide Locked${lockedInScopeCount > 0 ? ` (${lockedInScopeCount})` : ''}`
+              }}
+            </span>
+          </button>
+          <button
+            type="button"
+            class="wb-layer-chip"
+            :class="{ 'is-active': passiveTierFilter === 'rainbow' }"
+            style="padding: 3px 8px; font-size: 11.5px;"
+            @click="passiveTierFilter = passiveTierFilter === 'rainbow' ? 'all' : 'rainbow'"
+          >
+            {{ isZh ? '含虹词条' : 'Rainbow' }}
+          </button>
+          <button
+            type="button"
+            class="wb-layer-chip"
+            :class="{ 'is-active': nocturnalOnly }"
+            style="padding: 3px 8px; font-size: 11.5px;"
+            @click="nocturnalOnly = !nocturnalOnly"
+          >
+            <Moon :size="11" /> {{ isZh ? '夜行' : 'Nocturnal' }}
+          </button>
+          <button
+            type="button"
+            class="wb-layer-chip"
+            :class="{ 'is-active': fourStarOnly }"
+            style="padding: 3px 8px; font-size: 11.5px;"
+            @click="fourStarOnly = !fourStarOnly"
+          >
+            {{ isZh ? '满 4★' : '4★ Max' }}
+          </button>
+          <button
+            type="button"
+            class="wb-layer-chip"
+            :class="{ 'is-active': highIvOnly }"
+            style="padding: 3px 8px; font-size: 11.5px;"
+            @click="highIvOnly = !highIvOnly"
+          >
+            {{ isZh ? '高 IV' : 'High IV' }}
+          </button>
+        </div>
+
+        <!-- 仅在开启「值得保护」时展开的 4 类精准分层快切（方便老存档一键隐藏已 4★ 成品，专揪 0★ 隐藏胚子与火种） -->
+        <div
+          v-if="protectOnly"
+          style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding-top: 8px; border-top: 1px solid var(--wb-border);"
+        >
+          <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+            <span class="wb-muted" style="font-size: 11.5px;">{{ isZh ? '保护分层：' : 'Keep Tier:' }}</span>
+            <button
+              type="button"
+              class="wb-layer-chip tabular-nums"
+              :class="{ 'is-active': protectCategory === 'all' }"
+              style="padding: 2.5px 8px; font-size: 11.5px;"
+              @click="protectCategory = 'all'"
+            >
+              {{ isZh ? `全部必保 (${protectedCategoryCounts.all})` : `All Kept (${protectedCategoryCounts.all})` }}
+            </button>
+            <button
+              type="button"
+              class="wb-layer-chip tabular-nums"
+              :class="{ 'is-active': protectCategory === 'invested' }"
+              style="padding: 2.5px 8px; font-size: 11.5px;"
+              @click="protectCategory = 'invested'"
+            >
+              {{ isZh ? `已培养 (${protectedCategoryCounts.invested})` : `Built (${protectedCategoryCounts.invested})` }}
+            </button>
+            <button
+              type="button"
+              class="wb-layer-chip tabular-nums"
+              :class="{ 'is-active': protectCategory === 'clean_build' }"
+              style="padding: 2.5px 8px; font-size: 11.5px;"
+              :title="isZh ? '仅看尚未升星培养、但词条 100% 干净且对口物种能力的 0★ 潜力胚子' : '0★ unbuilt Pals with 100% clean, species-matched passives'"
+              @click="protectCategory = 'clean_build'"
+            >
+              {{ isZh ? `0★ 对口干净胚子 (${protectedCategoryCounts.cleanBuild})` : `0★ Clean Builds (${protectedCategoryCounts.cleanBuild})` }}
+            </button>
+            <button
+              type="button"
+              class="wb-layer-chip tabular-nums"
+              :class="{ 'is-active': protectCategory === 'rare_seed' }"
+              style="padding: 2.5px 8px; font-size: 11.5px;"
+              :title="isZh ? '仅看 0★ 纯净 T0 稀缺种宠、全档唯一火种、在配半成品或跨代遗传限定技' : '0★ clean T0 seeds, sole-save sparks, queue half-breds, or breed-only skills'"
+              @click="protectCategory = 'rare_seed'"
+            >
+              {{ isZh ? `纯净火种 / 遗传 (${protectedCategoryCounts.rareSeed})` : `Rare Seeds / Bred (${protectedCategoryCounts.rareSeed})` }}
+            </button>
+          </div>
+          <span class="wb-muted" style="font-size: 11px;">
+            {{ isZh ? '已自动排除白板头目、纯 IV、过时「稀有」与错配串味胚子' : 'Excludes Alpha, raw IV, outdated Lucky, and mismatched passives' }}
+          </span>
+        </div>
+
+        <!-- 展开态「更多筛选」：多选被动精准组合 + 属性 + 工种 + 细项筛选 -->
+        <div
+          v-if="showAdvancedFilters"
+          style="display: flex; flex-direction: column; gap: 9px; padding-top: 9px; border-top: 1px solid var(--wb-border);"
+        >
+          <!-- 多选被动词条精准组合 + 已装备主动技能筛选 -->
+          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <span class="wb-muted" style="font-size: 11.5px; min-width: 30px; flex-shrink: 0;">{{ isZh ? '词条' : 'Pass.' }}</span>
+            <n-select
+              v-model:value="selectedPassiveIds"
+              multiple
+              filterable
+              clearable
+              size="small"
+              max-tag-count="responsive"
+              style="flex: 1; min-width: 220px; max-width: 400px;"
+              :options="passiveSelectOptions"
+              :placeholder="isZh ? '多选被动词条组合（如 鬼神 + 传说）' : 'Multi-select passives (ALL)…'"
+            />
+            <n-select
+              v-model:value="selectedActiveSkillId"
+              filterable
+              clearable
+              size="small"
+              style="width: min(220px, 100%);"
+              :options="activeSkillSelectOptions"
+              :placeholder="isZh ? '按已装备主动技筛选（如 光击阵）' : 'Filter by equipped Active Skill…'"
+            />
+            <div style="display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap;">
               <button
                 type="button"
-                role="tab"
-                class="wb-seg-btn tabular-nums"
-                :class="{ 'is-active': locationFilter === 'local' }"
-                :aria-selected="locationFilter === 'local'"
-                @click="locationFilter = 'local'"
+                class="wb-layer-chip"
+                :class="{ 'is-active': genderFilter === 'Male' }"
+                style="padding: 3px 8px; font-size: 11.5px;"
+                @click="genderFilter = genderFilter === 'Male' ? 'all' : 'Male'"
               >
-                {{ isZh ? `本存档 (${palStats.total})` : `Local (${palStats.total})` }}
+                {{ isZh ? '♂ 雄性' : '♂ Male' }}
               </button>
               <button
                 type="button"
-                role="tab"
-                class="wb-seg-btn tabular-nums"
-                :class="{ 'is-active': locationFilter === 'palbox' }"
-                :aria-selected="locationFilter === 'palbox'"
-                @click="locationFilter = 'palbox'"
+                class="wb-layer-chip"
+                :class="{ 'is-active': genderFilter === 'Female' }"
+                style="padding: 3px 8px; font-size: 11.5px;"
+                @click="genderFilter = genderFilter === 'Female' ? 'all' : 'Female'"
               >
-                {{ isZh ? `帕鲁箱 (${palStats.palboxCount})` : `Palbox (${palStats.palboxCount})` }}
+                {{ isZh ? '♀ 雌性' : '♀ Female' }}
               </button>
-              <button
-                type="button"
-                role="tab"
-                class="wb-seg-btn tabular-nums"
-                :class="{ 'is-active': locationFilter === 'base' }"
-                :aria-selected="locationFilter === 'base'"
-                @click="locationFilter = 'base'"
-              >
-                {{ isZh ? `据点 (${palStats.baseCount})` : `Base (${palStats.baseCount})` }}
-              </button>
-              <button
-                type="button"
-                role="tab"
-                class="wb-seg-btn tabular-nums"
-                :class="{ 'is-active': locationFilter === 'party' }"
-                :aria-selected="locationFilter === 'party'"
-                @click="locationFilter = 'party'"
-              >
-                {{ isZh ? `队伍 (${palStats.partyCount})` : `Party (${palStats.partyCount})` }}
-              </button>
-            </div>
-            <template v-if="palStats.globalCount > 0">
               <button
                 type="button"
                 class="wb-layer-chip tabular-nums"
-                :class="{ 'is-active': locationFilter === 'global_storage' }"
-                style="padding: 3px 9px; font-size: 11.5px;"
-                :title="isZh ? '仅查看跨世界基因终端（全局箱）中尚未取出的帕鲁' : 'Inspect un-withdrawn cross-world Global Palbox Pals separately'"
-                @click="locationFilter = 'global_storage'"
+                :class="{ 'is-active': lockFilter === 'locked' }"
+                style="padding: 3px 8px; font-size: 11.5px;"
+                :title="isZh ? '仅查看游戏内已收藏/上锁的帕鲁' : 'Show only Pals favorited/locked in-game'"
+                @click="lockFilter = lockFilter === 'locked' ? 'all' : 'locked'"
               >
-                {{ isZh ? `基因终端 (${palStats.globalCount})` : `Global Box (${palStats.globalCount})` }}
+                <Lock :size="11" style="color: var(--wb-sky-soft);" />
+                <span>{{ isZh ? `仅看已上锁 (${lockedInScopeCount})` : `Locked Only (${lockedInScopeCount})` }}</span>
               </button>
-            </template>
+              <button
+                type="button"
+                class="wb-layer-chip"
+                :class="{ 'is-active': workSpeedOnly }"
+                style="padding: 3px 8px; font-size: 11.5px;"
+                @click="workSpeedOnly = !workSpeedOnly"
+              >
+                {{ isZh ? '工速词条' : 'Work Speed+' }}
+              </button>
+              <button
+                type="button"
+                class="wb-layer-chip"
+                :class="{ 'is-active': noNegativeOnly }"
+                style="padding: 3px 8px; font-size: 11.5px;"
+                @click="noNegativeOnly = !noNegativeOnly"
+              >
+                {{ isZh ? '无负面' : 'No Neg' }}
+              </button>
+              <button
+                type="button"
+                class="wb-layer-chip"
+                :class="{ 'is-active': passiveTierFilter === 'gold' }"
+                style="padding: 3px 8px; font-size: 11.5px;"
+                @click="passiveTierFilter = passiveTierFilter === 'gold' ? 'all' : 'gold'"
+              >
+                {{ isZh ? '含金词条' : 'Gold' }}
+              </button>
+              <button
+                type="button"
+                class="wb-layer-chip"
+                :class="{ 'is-active': bossOnly }"
+                style="padding: 3px 8px; font-size: 11.5px;"
+                @click="bossOnly = !bossOnly"
+              >
+                {{ isZh ? 'α 头目' : 'α Alpha' }}
+              </button>
+              <button
+                type="button"
+                class="wb-layer-chip"
+                :class="{ 'is-active': luckyOnly }"
+                style="padding: 3px 8px; font-size: 11.5px;"
+                @click="luckyOnly = !luckyOnly"
+              >
+                <Sparkles :size="12" /> {{ isZh ? '闪光' : 'Lucky' }}
+              </button>
+              <button
+                type="button"
+                class="wb-layer-chip"
+                :class="{ 'is-active': endgameOnly }"
+                style="padding: 3px 8px; font-size: 11.5px;"
+                @click="endgameOnly = !endgameOnly"
+              >
+                {{ isZh ? '觉醒/突变' : 'Awaken/Mut' }}
+              </button>
+            </div>
           </div>
-        </div>
 
-        <!-- Row 3: 属性直点图标条（与图鉴同款，单点直选，最多 2 项） -->
-        <div style="display: flex; align-items: center; gap: 8px;">
-          <span class="wb-muted" style="font-size: 11.5px; min-width: 30px; flex-shrink: 0;">{{ isZh ? '属性' : 'Elem' }}</span>
-          <div class="wb-chip-strip" style="display: flex; flex-wrap: wrap; align-items: center; gap: 5px; flex: 1; min-width: 0;">
-            <button
-              type="button"
-              class="wb-layer-chip"
-              :class="{ 'is-active': elementFilters.length === 0 }"
-              style="padding: 3px 8px; font-size: 11.5px;"
-              @click="elementFilters = []"
-            >
-              {{ isZh ? '全部' : 'All' }}
-            </button>
-            <button
-              v-for="el in ELEMENT_KEYS"
-              :key="el"
-              type="button"
-              class="wb-layer-chip"
-              :class="{ 'is-active': elementFilters.includes(el) }"
-              style="padding: 3px 8px; font-size: 11.5px;"
-              :style="!elementFilters.includes(el) && elementFilters.length >= 2 ? 'opacity: 0.45;' : ''"
-              @click="toggleElement(el)"
-            >
-              <img :src="getElementIcon(el)" alt="" style="width: 13px; height: 13px;" />
-              <span>{{ getElementLabel(el, lang) }}</span>
-            </button>
-            <span v-if="elementFilters.length >= 1" class="wb-muted" style="font-size: 11px; white-space: nowrap;">
-              {{ isZh ? '同时具备 · 最多 2 项' : 'Match all · max 2' }}
-            </span>
+          <!-- 属性直点图标条（最多 2 项） -->
+          <div style="display: flex; align-items: center; gap: 8px;">
+            <span class="wb-muted" style="font-size: 11.5px; min-width: 30px; flex-shrink: 0;">{{ isZh ? '属性' : 'Elem' }}</span>
+            <div class="wb-chip-strip" style="display: flex; flex-wrap: wrap; align-items: center; gap: 5px; flex: 1; min-width: 0;">
+              <button
+                type="button"
+                class="wb-layer-chip"
+                :class="{ 'is-active': elementFilters.length === 0 }"
+                style="padding: 3px 8px; font-size: 11.5px;"
+                @click="elementFilters = []"
+              >
+                {{ isZh ? '全部' : 'All' }}
+              </button>
+              <button
+                v-for="el in ELEMENT_KEYS"
+                :key="el"
+                type="button"
+                class="wb-layer-chip"
+                :class="{ 'is-active': elementFilters.includes(el) }"
+                style="padding: 3px 8px; font-size: 11.5px;"
+                :style="!elementFilters.includes(el) && elementFilters.length >= 2 ? 'opacity: 0.45;' : ''"
+                @click="toggleElement(el)"
+              >
+                <img :src="getElementIcon(el)" alt="" style="width: 13px; height: 13px;" />
+                <span>{{ getElementLabel(el, lang) }}</span>
+              </button>
+            </div>
           </div>
-        </div>
 
-        <!-- Row 4: 工种直点图标条（与图鉴同款，多选叠加） -->
-        <div style="display: flex; align-items: center; gap: 8px;">
-          <span class="wb-muted" style="font-size: 11.5px; min-width: 30px; flex-shrink: 0;">{{ isZh ? '工种' : 'Work' }}</span>
-          <div class="wb-chip-strip" style="display: flex; flex-wrap: wrap; align-items: center; gap: 5px; flex: 1; min-width: 0;">
-            <button
-              type="button"
-              class="wb-layer-chip"
-              :class="{ 'is-active': workFilters.length === 0 }"
-              style="padding: 3px 8px; font-size: 11.5px;"
-              @click="workFilters = []"
-            >
-              {{ isZh ? '全部' : 'All' }}
-            </button>
-            <button
-              v-for="wk in WORK_KEYS"
-              :key="wk"
-              type="button"
-              class="wb-layer-chip"
-              :class="{ 'is-active': workFilters.includes(wk) }"
-              style="padding: 3px 8px; font-size: 11.5px;"
-              @click="toggleWork(wk)"
-            >
-              <img :src="getWorkIcon(wk)" alt="" style="width: 13px; height: 13px;" />
-              <span>{{ getWorkLabel(wk, lang) }}</span>
-            </button>
-            <span v-if="workFilters.length >= 1" class="wb-muted" style="font-size: 11px; white-space: nowrap;">
-              {{ isZh ? '同时具备 · 自动按该工种排序' : 'Match all · Auto-sorted by work' }}
-            </span>
-          </div>
-        </div>
-
-        <!-- Row 5: 性别 + 打工特性 + 词条品质 + 育成特性直点筛选 -->
-        <div style="display: flex; align-items: center; gap: 8px;">
-          <span class="wb-muted" style="font-size: 11.5px; min-width: 30px; flex-shrink: 0;">{{ isZh ? '筛选' : 'Filter' }}</span>
-          <div class="wb-chip-strip" style="display: flex; flex-wrap: wrap; align-items: center; gap: 5px; flex: 1; min-width: 0;">
-            <button
-              type="button"
-              class="wb-layer-chip"
-              :class="{ 'is-active': genderFilter === 'all' }"
-              style="padding: 3px 8px; font-size: 11.5px;"
-              @click="genderFilter = 'all'"
-            >
-              {{ isZh ? '全部性别' : 'Any Gender' }}
-            </button>
-            <button
-              type="button"
-              class="wb-layer-chip"
-              :class="{ 'is-active': genderFilter === 'Male' }"
-              style="padding: 3px 8px; font-size: 11.5px;"
-              @click="genderFilter = genderFilter === 'Male' ? 'all' : 'Male'"
-            >
-              {{ isZh ? '♂ 雄性' : '♂ Male' }}
-            </button>
-            <button
-              type="button"
-              class="wb-layer-chip"
-              :class="{ 'is-active': genderFilter === 'Female' }"
-              style="padding: 3px 8px; font-size: 11.5px;"
-              @click="genderFilter = genderFilter === 'Female' ? 'all' : 'Female'"
-            >
-              {{ isZh ? '♀ 雌性' : '♀ Female' }}
-            </button>
-            <span class="wb-sep" style="margin: 0 2px;">|</span>
-            <button
-              type="button"
-              class="wb-layer-chip"
-              :class="{ 'is-active': nocturnalOnly }"
-              style="padding: 3px 8px; font-size: 11.5px;"
-              :title="isZh ? '筛选先天夜行或携带不眠/吸血鬼的 24h 不断工帕鲁' : 'Naturally nocturnal or Nocturnal/Vampiric 24h workers'"
-              @click="nocturnalOnly = !nocturnalOnly"
-            >
-              <Moon :size="11" /> {{ isZh ? '夜行不断工' : 'Nocturnal' }}
-            </button>
-            <button
-              type="button"
-              class="wb-layer-chip"
-              :class="{ 'is-active': workSpeedOnly }"
-              style="padding: 3px 8px; font-size: 11.5px;"
-              :title="isZh ? '筛选净工速加成 > 0% 的打工词条帕鲁' : 'Net Work Speed passive bonus > 0%'"
-              @click="workSpeedOnly = !workSpeedOnly"
-            >
-              {{ isZh ? '工速词条' : 'Work Speed+' }}
-            </button>
-            <button
-              type="button"
-              class="wb-layer-chip"
-              :class="{ 'is-active': noNegativeOnly }"
-              style="padding: 3px 8px; font-size: 11.5px;"
-              :title="isZh ? '排除任何带红色负面词条的帕鲁' : 'Exclude Pals with any red negative passive'"
-              @click="noNegativeOnly = !noNegativeOnly"
-            >
-              {{ isZh ? '无负面词条' : 'No Negatives' }}
-            </button>
-            <span class="wb-sep" style="margin: 0 2px;">|</span>
-            <button
-              type="button"
-              class="wb-layer-chip"
-              :class="{ 'is-active': passiveTierFilter === 'rainbow' }"
-              style="padding: 3px 8px; font-size: 11.5px;"
-              @click="passiveTierFilter = passiveTierFilter === 'rainbow' ? 'all' : 'rainbow'"
-            >
-              {{ isZh ? '含虹词条' : 'Rainbow Passive' }}
-            </button>
-            <button
-              type="button"
-              class="wb-layer-chip"
-              :class="{ 'is-active': passiveTierFilter === 'gold' }"
-              style="padding: 3px 8px; font-size: 11.5px;"
-              @click="passiveTierFilter = passiveTierFilter === 'gold' ? 'all' : 'gold'"
-            >
-              {{ isZh ? '含金词条' : 'Gold Passive' }}
-            </button>
-            <button
-              type="button"
-              class="wb-layer-chip"
-              :class="{ 'is-active': highIvOnly }"
-              style="padding: 3px 8px; font-size: 11.5px;"
-              @click="highIvOnly = !highIvOnly"
-            >
-              {{ isZh ? '高 IV (≥90)' : 'High IV (≥90)' }}
-            </button>
-            <button
-              type="button"
-              class="wb-layer-chip"
-              :class="{ 'is-active': fourStarOnly }"
-              style="padding: 3px 8px; font-size: 11.5px;"
-              @click="fourStarOnly = !fourStarOnly"
-            >
-              {{ isZh ? '满 4 星' : '4★ Max' }}
-            </button>
-            <button
-              type="button"
-              class="wb-layer-chip"
-              :class="{ 'is-active': bossOnly }"
-              style="padding: 3px 8px; font-size: 11.5px;"
-              @click="bossOnly = !bossOnly"
-            >
-              {{ isZh ? 'α 头目' : 'α Alpha' }}
-            </button>
-            <button
-              type="button"
-              class="wb-layer-chip"
-              :class="{ 'is-active': luckyOnly }"
-              style="padding: 3px 8px; font-size: 11.5px;"
-              @click="luckyOnly = !luckyOnly"
-            >
-              <Sparkles :size="12" /> {{ isZh ? '闪光' : 'Lucky' }}
-            </button>
-            <button
-              type="button"
-              class="wb-layer-chip"
-              :class="{ 'is-active': endgameOnly }"
-              style="padding: 3px 8px; font-size: 11.5px;"
-              @click="endgameOnly = !endgameOnly"
-            >
-              {{ isZh ? '觉醒/突变' : 'Awakened/Mut' }}
-            </button>
+          <!-- 工种直点图标条（多选叠加，自动切工种排序） -->
+          <div style="display: flex; align-items: center; gap: 8px;">
+            <span class="wb-muted" style="font-size: 11.5px; min-width: 30px; flex-shrink: 0;">{{ isZh ? '工种' : 'Work' }}</span>
+            <div class="wb-chip-strip" style="display: flex; flex-wrap: wrap; align-items: center; gap: 5px; flex: 1; min-width: 0;">
+              <button
+                type="button"
+                class="wb-layer-chip"
+                :class="{ 'is-active': workFilters.length === 0 }"
+                style="padding: 3px 8px; font-size: 11.5px;"
+                @click="workFilters = []"
+              >
+                {{ isZh ? '全部' : 'All' }}
+              </button>
+              <button
+                v-for="wk in WORK_KEYS"
+                :key="wk"
+                type="button"
+                class="wb-layer-chip"
+                :class="{ 'is-active': workFilters.includes(wk) }"
+                style="padding: 3px 8px; font-size: 11.5px;"
+                @click="toggleWork(wk)"
+              >
+                <img :src="getWorkIcon(wk)" alt="" style="width: 13px; height: 13px;" />
+                <span>{{ getWorkLabel(wk, lang) }}</span>
+              </button>
+            </div>
           </div>
         </div>
       </div>
+
+      <!-- 4★ 浓缩（116 只）狗粮账本（已从设计图底部提至帕鲁箱主栏，支持一键筛出该种重复狗粮） -->
+      <section v-if="showCondenseLedger" class="wb-card" style="display: flex; flex-direction: column; gap: 10px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+          <div>
+            <strong style="font-size: 14px; color: var(--wb-text-strong);">
+              {{ isZh ? '12 捕奖励与 4★ 浓缩（116 只）狗粮账本' : '12-Capture & 4★ Condensation (116 Pals) Ledger' }}
+            </strong>
+            <span class="wb-muted" style="font-size: 12px; margin-left: 8px;">
+              {{ isZh ? '先用「锁必保」在 5×6 网格锁定该种少数潜力宠，其余整批放心浓缩' : 'Lock the few gems in 5×6 grid first, then safely mass-condense the rest' }}
+            </span>
+          </div>
+          <n-button size="tiny" quaternary @click="showCondenseLedger = false">{{ isZh ? '收起' : 'Close' }}</n-button>
+        </div>
+        <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(236px, 1fr)); gap: 8px; max-height: 360px; overflow-y: auto; padding-right: 4px;">
+          <div
+            v-for="row in [...condensationSummary].sort((a, b) => a.leftForNext4Star - b.leftForNext4Star || b.owned - a.owned)"
+            :key="row.species.id"
+            role="button"
+            tabindex="0"
+            class="wb-card-interactive"
+            style="padding: 9px 10px; border-radius: 8px; background: var(--wb-surface-2); border: 1px solid var(--wb-border); display: flex; align-items: center; gap: 9px;"
+            @click="filterToSpeciesInspect(row.species.id, false, false)"
+            @keydown.enter.prevent="filterToSpeciesInspect(row.species.id, false, false)"
+          >
+            <PalAvatar :species="row.species" :species-id="row.species.id" :size="32" :show-element="false" :lang="lang" />
+            <div style="flex: 1; min-width: 0;">
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
+                <span class="wb-pal-name-row" style="min-width: 0;">
+                  <PalElementIcons :elements="row.species.elements" :size="12" :lang="lang" />
+                  <strong style="font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                    {{ isZh ? row.species.nameZh : row.species.nameEn }}
+                  </strong>
+                </span>
+                <span class="tabular-nums" :style="{ fontSize: '11px', color: row.captured >= 12 ? 'var(--wb-emerald)' : 'var(--wb-gold)', flexShrink: 0 }">
+                  {{ row.captured }}/12
+                </span>
+              </div>
+              <div class="wb-muted tabular-nums" style="font-size: 11px; margin-top: 2px; display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap;">
+                <span>
+                  <template v-if="row.fourStarCount > 0">
+                    <span style="color: var(--wb-emerald); font-weight: 600;">{{ isZh ? `已满 4★ (×${row.fourStarCount})` : `4★ Max (×${row.fourStarCount})` }}</span>
+                    <span> · {{ isZh ? `现存 ${row.owned} 只` : `${row.owned} owned` }}</span>
+                  </template>
+                  <template v-else-if="row.leftForNext4Star === 0">
+                    <span style="color: var(--wb-emerald-soft); font-weight: 600;">{{ isZh ? `够升 4★！现存 ${row.owned} 只` : `Ready for 4★! (${row.owned})` }}</span>
+                  </template>
+                  <template v-else>
+                    {{ isZh ? `现存 ${row.owned} 只 · 差 ${row.leftForNext4Star} 只满 4★` : `${row.owned} owned · ${row.leftForNext4Star} left` }}
+                  </template>
+                </span>
+                <button
+                  v-if="row.unlockedProtectedCount > 0"
+                  type="button"
+                  class="wb-link-subtle tabular-nums"
+                  style="color: var(--wb-gold-soft); padding: 0 4px;"
+                  :title="isZh ? '直达 5×6 网格定位该物种尚未上锁的必保宠' : 'Locate unlocked gems of this species in 5×6 Grid'"
+                  @click.stop="filterToSpeciesInspect(row.species.id, true, true)"
+                >
+                  {{ isZh ? `待锁必保 ${row.unlockedProtectedCount}` : `Lock ${row.unlockedProtectedCount} Gems` }}
+                </button>
+                <button
+                  v-else-if="row.protectedCount > 0"
+                  type="button"
+                  class="wb-link-subtle tabular-nums"
+                  style="color: var(--wb-emerald-soft); padding: 0 4px;"
+                  :title="isZh ? '该物种箱内必保宠均已在游戏内上锁' : 'All gems of this species in Palbox are already locked'"
+                  @click.stop="filterToSpeciesInspect(row.species.id, true, false)"
+                >
+                  {{ isZh ? `必保已全锁 (${row.protectedCount})` : `All Locked (${row.protectedCount})` }}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
 
       <div
         v-if="locationFilter === 'global_storage'"
@@ -995,7 +1779,7 @@ const condensationSummary = computed(() => {
         <span>
           {{
             isZh
-              ? `当前正在单独查看跨世界「基因终端（全局箱）」中尚未取出的帕鲁（共 ${palStats.globalCount} 只），已默认从本存档统计与查漏中排除。`
+              ? `当前正在单独查看「跨世界全局箱」中尚未取出的帕鲁（共 ${palStats.globalCount} 只），已默认从本存档统计与查漏中排除。`
               : `Viewing un-withdrawn Pals in your cross-world Global Palbox (${palStats.globalCount}). They are excluded from current-save totals by default.`
           }}
         </span>
@@ -1004,6 +1788,378 @@ const condensationSummary = computed(() => {
         </n-button>
       </div>
 
+      <!-- ==================== 视图 A：游戏内 5×6 帕鲁箱空间网格视图（P1-1 ~ P32-30） ==================== -->
+      <template v-if="palViewMode === 'grid'">
+        <section class="wb-card" style="display: flex; flex-direction: column; gap: 12px;">
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
+            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+              <strong style="font-size: 14px; color: var(--wb-text-strong);">
+                {{
+                  locationFilter === 'global_storage'
+                    ? (isZh ? `跨世界全局箱 · 第 ${boxGridPage} 页 (5×6)` : `Global Box · Page ${boxGridPage} (5×6)`)
+                    : (isZh ? `帕鲁箱 · 第 ${boxGridPage} 页 (5×6)` : `Palbox · Page ${boxGridPage} (5×6)`)
+                }}
+              </strong>
+              <span class="wb-muted tabular-nums" style="font-size: 12px;">
+                {{
+                  isZh
+                    ? `本页 ${currentGridPageStat.occupied}/30 格${hasGridHighlightFilter ? ` · 命中 ${currentGridPageStat.matched} 只` : ''}`
+                    : `${currentGridPageStat.occupied}/30 slots${hasGridHighlightFilter ? ` · ${currentGridPageStat.matched} matched` : ''}`
+                }}
+              </span>
+              <span
+                v-if="selectedSpeciesExtraLocationSummary"
+                class="wb-muted tabular-nums"
+                style="font-size: 11.5px;"
+              >
+                ({{ selectedSpeciesExtraLocationSummary }} ·
+                <button
+                  type="button"
+                  class="wb-link-subtle"
+                  style="padding: 0 2px; font-size: 11.5px;"
+                  @click="palViewMode = 'cards'; locationFilter = 'local';"
+                >
+                  {{ isZh ? '切列表看全部' : 'View all in List' }}
+                </button>)
+              </span>
+            </div>
+            <div class="wb-muted" style="display: inline-flex; align-items: center; gap: 10px; font-size: 11px;">
+              <span style="display: inline-flex; align-items: center; gap: 4px;">
+                <Lock :size="10" style="color: var(--wb-sky-soft);" /> {{ isZh ? '已上锁' : 'Locked' }}
+              </span>
+              <span style="display: inline-flex; align-items: center; gap: 4px;">
+                <span class="wb-box-dot is-rainbow" /> {{ isZh ? '含虹词条' : 'Rainbow' }}
+              </span>
+              <span style="display: inline-flex; align-items: center; gap: 4px;">
+                <span class="wb-box-dot is-gem" /> {{ isZh ? '值得保护 / 潜力宠' : 'Keep / Gem' }}
+              </span>
+            </div>
+          </div>
+
+          <!-- 「值得保护」清箱辅助结论：区分已上锁、待锁必保与真正可放心清理的未锁白板 -->
+          <div
+            v-if="protectOnly"
+            class="tabular-nums"
+            style="display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: var(--wb-r-md); font-size: 12px;"
+            :style="
+              currentGridPageStat.matched > 0
+                ? 'background: var(--wb-gold-bg); border: 1px solid var(--wb-gold-border); color: var(--wb-gold-soft);'
+                : 'background: var(--wb-emerald-bg); border: 1px solid var(--wb-emerald-border); color: var(--wb-emerald-soft);'
+            "
+          >
+            <ShieldCheck :size="14" style="flex-shrink: 0;" />
+            <span v-if="hasExtraGridNarrowing">
+              {{
+                isZh
+                  ? `当前筛选在本页命中 ${currentGridPageStat.matched} 只必保宠${
+                      lockFilter === 'unlocked' && currentGridPageStat.locked > 0 ? `（已隐藏本页 ${currentGridPageStat.locked} 只已上锁帕鲁）` : ''
+                    }${
+                      (currentGridPageStat.totalProtected - currentGridPageStat.matched) > 0
+                        ? `；本页共有 ${currentGridPageStat.totalProtected} 只必保宠，整页清仓前请先核对全部必保`
+                        : ''
+                    }`
+                  : `${currentGridPageStat.matched} matching gem(s) on this page${
+                      lockFilter === 'unlocked' && currentGridPageStat.locked > 0 ? ` (${currentGridPageStat.locked} locked hidden)` : ''
+                    }${
+                      (currentGridPageStat.totalProtected - currentGridPageStat.matched) > 0
+                        ? `; ${currentGridPageStat.totalProtected} total protected Pal(s) on this page — verify before mass-clearing`
+                        : ''
+                    }`
+              }}
+            </span>
+            <span v-else-if="lockFilter === 'unlocked'">
+              <template v-if="currentGridPageStat.matched > 0">
+                {{
+                  isZh
+                    ? `本页有 ${currentGridPageStat.matched} 只尚未上锁的必保宠待收藏${currentGridPageStat.locked > 0 ? `（已隐藏 ${currentGridPageStat.locked} 只已上锁帕鲁）` : ''}；锁好这 ${currentGridPageStat.matched} 只后，本页其余 ${currentGridPageStat.safeClearable} 只未锁白板可放心浓缩/解体`
+                    : `${currentGridPageStat.matched} unlocked gem(s) on this page waiting to be favorited${currentGridPageStat.locked > 0 ? ` (${currentGridPageStat.locked} already locked hidden)` : ''} — once locked, ${currentGridPageStat.safeClearable} remaining unlocked Pal(s) are safe to clear`
+                }}
+              </template>
+              <template v-else-if="currentGridPageStat.locked > 0">
+                {{
+                  isZh
+                    ? `本页必保宠已全部上锁（${currentGridPageStat.locked} 只游戏内已锁保护），其余 ${currentGridPageStat.safeClearable} 只未锁帕鲁可放心浓缩/解体`
+                    : `All gems on this page are already locked (${currentGridPageStat.locked} locked in-game) — ${currentGridPageStat.safeClearable} remaining unlocked Pal(s) are safe to clear`
+                }}
+              </template>
+              <template v-else>
+                {{
+                  isZh
+                    ? `本页 ${currentGridPageStat.occupied} 只均未上锁且无养成投入、对口干净胚子或唯一火种，可整页放心浓缩或解体`
+                    : `All ${currentGridPageStat.occupied} Pals on this page are unlocked with no investment, clean build, or rare seed — safe to mass-clear`
+                }}
+              </template>
+            </span>
+            <span v-else-if="currentGridPageStat.matched > 0">
+              {{
+                isZh
+                  ? `本页高亮 ${currentGridPageStat.matched} 只值得保护的帕鲁${currentGridPageStat.locked > 0 ? `（其中 ${currentGridPageStat.locked} 只已在游戏内上锁）` : ''}，锁好收藏后其余 ${currentGridPageStat.safeClearable} 只可放心浓缩/解体`
+                  : `${currentGridPageStat.matched} Pal(s) worth protecting on this page${currentGridPageStat.locked > 0 ? ` (${currentGridPageStat.locked} already locked in-game)` : ''} — ${currentGridPageStat.safeClearable} other unlocked Pal(s) are safe to clear`
+              }}
+            </span>
+            <span v-else-if="currentGridPageStat.locked > 0">
+              {{
+                isZh
+                  ? `本页无算法必保宠，但有 ${currentGridPageStat.locked} 只你手动上锁的帕鲁；其余 ${currentGridPageStat.safeClearable} 只未锁帕鲁可放心浓缩/解体`
+                  : `No algorithmic gems on this page, with ${currentGridPageStat.locked} manually locked Pal(s) — ${currentGridPageStat.safeClearable} other unlocked Pal(s) are safe to clear`
+              }}
+            </span>
+            <span v-else>
+              {{
+                isZh
+                  ? `本页 ${currentGridPageStat.occupied} 只均无养成投入、对口干净胚子或唯一火种，可整页放心浓缩或解体`
+                  : `All ${currentGridPageStat.occupied} Pals on this page have no investment, clean matched build, or rare seed — safe to mass-clear`
+              }}
+            </span>
+          </div>
+
+          <!-- 物种 / 未锁快速定位跳转条（未开「值得保护」但选了物种或筛选条件时，直接列出所有命中页码一键直达） -->
+          <div
+            v-else-if="selectedSpeciesId || lockFilter !== 'all'"
+            class="tabular-nums"
+            style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding: 6px 10px; border-radius: var(--wb-r-md); background: var(--wb-surface-2); border: 1px solid var(--wb-border); font-size: 12px;"
+          >
+            <span style="display: inline-flex; align-items: center; gap: 6px; color: var(--wb-text-soft);">
+              <Crosshair :size="13" style="color: var(--wb-accent-soft); flex-shrink: 0;" />
+              <template v-if="gridMatchedTotal > 0">
+                {{
+                  isZh
+                    ? `箱内定位命中 ${gridMatchedTotal} 只${selectedSpeciesId ? `「${formatSpeciesDisplayName(selectedSpeciesId, speciesMap, lang)}」` : ''}${lockFilter === 'unlocked' ? '（已排除上锁）' : lockFilter === 'locked' ? '（仅已上锁）' : ''}，分布于 ${gridMatchedPages.length} 页：`
+                    : `Located ${gridMatchedTotal} matching Pal(s)${selectedSpeciesId ? ` (${formatSpeciesDisplayName(selectedSpeciesId, speciesMap, lang)})` : ''}${lockFilter === 'unlocked' ? ' (unlocked only)' : lockFilter === 'locked' ? ' (locked only)' : ''} across ${gridMatchedPages.length} page(s):`
+                }}
+              </template>
+              <template v-else-if="lockFilter === 'unlocked' && lockedInScopeCount > 0">
+                {{
+                  isZh
+                    ? `${selectedSpeciesId ? `「${formatSpeciesDisplayName(selectedSpeciesId, speciesMap, lang)}」` : '当前范围内'}共 ${lockedInScopeCount} 只均已在游戏内上锁保护`
+                    : `All ${lockedInScopeCount} ${selectedSpeciesId ? formatSpeciesDisplayName(selectedSpeciesId, speciesMap, lang) : 'matching'} Pal(s) in scope are already locked in-game`
+                }}
+                <button
+                  type="button"
+                  class="wb-link-subtle"
+                  style="padding: 0 4px; font-size: 12px;"
+                  @click="lockFilter = 'all'"
+                >
+                  {{ isZh ? '显示已上锁' : 'Show locked' }}
+                </button>
+              </template>
+              <template v-else>
+                {{
+                  isZh
+                    ? `当前箱内暂无符合条件的${selectedSpeciesId ? `「${formatSpeciesDisplayName(selectedSpeciesId, speciesMap, lang)}」` : '帕鲁'}`
+                    : `No matching ${selectedSpeciesId ? formatSpeciesDisplayName(selectedSpeciesId, speciesMap, lang) : 'Pals'} in Palbox`
+                }}
+              </template>
+            </span>
+            <div v-if="gridMatchedPages.length > 0" style="display: flex; align-items: center; gap: 4px; flex-wrap: wrap;">
+              <button
+                v-for="mp in gridMatchedPages"
+                :key="mp.page"
+                type="button"
+                class="wb-layer-chip tabular-nums"
+                :class="{ 'is-active': boxGridPage === mp.page }"
+                style="padding: 1.5px 7px; font-size: 11px;"
+                @click="boxGridPage = mp.page"
+              >
+                P{{ mp.page }} ({{ mp.matched }})
+              </button>
+            </div>
+          </div>
+
+          <!-- 页码快速切换条（P1..P32，显示占用与筛选命中数） -->
+          <div class="wb-box-page-strip">
+            <button
+              v-for="pg in gridPageStats"
+              :key="pg.page"
+              type="button"
+              class="wb-box-page-btn tabular-nums"
+              :class="{
+                'is-active': boxGridPage === pg.page,
+                'has-match': hasGridHighlightFilter && pg.matched > 0,
+                'is-empty': pg.occupied === 0,
+              }"
+              @click="boxGridPage = pg.page"
+            >
+              <span>P{{ pg.page }}</span>
+              <span v-if="hasGridHighlightFilter && pg.matched > 0" class="wb-box-page-badge">{{ pg.matched }}</span>
+              <span v-else-if="!hasGridHighlightFilter && pg.occupied > 0" class="wb-box-page-occ">{{ pg.occupied }}</span>
+            </button>
+          </div>
+
+          <!-- 精确 5 行 × 6 列空间网格 -->
+          <div class="wb-palbox-grid-5x6">
+            <button
+              v-for="cell in currentGridSlots"
+              :key="cell.coord"
+              type="button"
+              class="wb-palbox-slot"
+              :class="{
+                'is-empty': !cell.pal,
+                'is-selected': cell.pal && selectedGridPal?.instanceId === cell.pal.instanceId,
+                'is-dimmed': cell.pal && hasGridHighlightFilter && !cell.isMatched,
+                'is-matched': cell.pal && hasGridHighlightFilter && cell.isMatched && !protectOnly,
+                'is-gem': cell.pal && protectOnly && cell.isMatched,
+              }"
+              :disabled="!cell.pal"
+              @click="cell.pal && (selectedGridPalId = cell.pal.instanceId)"
+            >
+              <div class="wb-palbox-slot-head tabular-nums">
+                <span style="display: inline-flex; align-items: center; gap: 3px;">
+                  <span>{{ cell.coord }}</span>
+                  <Lock
+                    v-if="cell.pal && cell.isLocked"
+                    :size="10"
+                    class="wb-box-lock-icon"
+                    :title="formatLockTooltip(cell.pal)"
+                  />
+                </span>
+                <span v-if="cell.pal" style="display: inline-flex; align-items: center; gap: 3px;">
+                  <span v-if="cell.hasRainbow" class="wb-box-dot is-rainbow" />
+                  <span v-else-if="cell.protectReasons.length > 0" class="wb-box-dot is-gem" />
+                  <span>{{ cell.pal.gender === 'Male' ? '♂' : cell.pal.gender === 'Female' ? '♀' : '' }}{{ cell.pal.level }}</span>
+                </span>
+              </div>
+              <template v-if="cell.pal">
+                <div class="wb-palbox-slot-body">
+                  <PalAvatar
+                    :species="speciesMap.get(cell.pal.speciesId)"
+                    :species-id="cell.pal.speciesId"
+                    :size="36"
+                    :show-element="false"
+                    :lang="lang"
+                  />
+                  <div class="wb-palbox-slot-name">
+                    {{ formatSpeciesDisplayName(cell.pal.speciesId, speciesMap, lang) }}
+                  </div>
+                </div>
+                <div class="wb-palbox-slot-foot tabular-nums">
+                  <span
+                    v-if="protectOnly && cell.isMatched && cell.protectReasons.length > 0"
+                    style="color: var(--wb-gold-soft); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"
+                  >
+                    {{
+                      isZh
+                        ? (protectCategory === 'clean_build'
+                            ? (cell.protectReasons.find((r) => r.category === 'clean_build') ?? cell.protectReasons[0]).shortZh
+                            : protectCategory === 'rare_seed'
+                              ? (cell.protectReasons.find((r) => r.category === 'rare_seed' || r.category === 'special') ?? cell.protectReasons[0]).shortZh
+                              : cell.protectReasons[0].shortZh)
+                        : (protectCategory === 'clean_build'
+                            ? (cell.protectReasons.find((r) => r.category === 'clean_build') ?? cell.protectReasons[0]).shortEn
+                            : protectCategory === 'rare_seed'
+                              ? (cell.protectReasons.find((r) => r.category === 'rare_seed' || r.category === 'special') ?? cell.protectReasons[0]).shortEn
+                              : cell.protectReasons[0].shortEn)
+                    }}
+                  </span>
+                  <span v-else-if="cell.pal.condensationStar > 0" style="color: var(--wb-gold);">
+                    {{ '★'.repeat(cell.pal.condensationStar) }}
+                  </span>
+                  <span v-else class="wb-muted">IV {{ Math.round(palTotalIv(cell.pal) / 3) }}</span>
+                  <span v-if="cell.pal.isBoss" style="color: var(--wb-danger);">α</span>
+                  <span v-else-if="cell.pal.isLucky" style="color: var(--wb-gold);">✨</span>
+                </div>
+              </template>
+              <div v-else class="wb-palbox-slot-empty-label">—</div>
+            </button>
+          </div>
+        </section>
+
+        <!-- 选中格位原地详情检查面板 -->
+        <section v-if="selectedGridPal" class="wb-card" style="display: flex; flex-direction: column; gap: 10px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
+            <div style="display: flex; align-items: center; gap: 10px; min-width: 0;">
+              <PalAvatar
+                :species="speciesMap.get(selectedGridPal.speciesId)"
+                :species-id="selectedGridPal.speciesId"
+                :size="44"
+                :lang="lang"
+              />
+              <div style="min-width: 0;">
+                <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                  <PalElementIcons :elements="speciesMap.get(selectedGridPal.speciesId)?.elements" :size="13" :lang="lang" />
+                  <strong style="font-size: 14.5px; color: var(--wb-text-strong);">
+                    {{ formatSpeciesDisplayName(selectedGridPal.speciesId, speciesMap, lang) }}
+                  </strong>
+                  <span class="wb-pal-loc-pill tabular-nums" :class="locBadgeClass(selectedGridPal.location.kind)">
+                    {{ formatLoc(selectedGridPal) }}
+                  </span>
+                  <span
+                    v-if="isPalLocked(selectedGridPal)"
+                    class="wb-pal-lock-pill tabular-nums"
+                    :title="formatLockTooltip(selectedGridPal)"
+                  >
+                    <Lock :size="10" />
+                    <span>{{ isZh ? `已上锁 · 收藏 ${formatFavoriteTier(selectedGridPal)}` : `Locked · Fav ${formatFavoriteTier(selectedGridPal)}` }}</span>
+                  </span>
+                  <span
+                    v-if="getProtectionReasons(selectedGridPal).length > 0"
+                    style="display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: var(--wb-gold-soft); font-weight: 600;"
+                  >
+                    <ShieldCheck :size="12" />
+                    {{
+                      isZh
+                        ? `值得保护：${getProtectionReasons(selectedGridPal).map((r) => r.detailZh).join(' · ')}`
+                        : `Keep: ${getProtectionReasons(selectedGridPal).map((r) => r.detailEn).join(' · ')}`
+                    }}
+                  </span>
+                </div>
+                <div class="wb-muted tabular-nums" style="font-size: 12px; margin-top: 2px;">
+                  {{ selectedGridPal.gender === 'Male' ? '♂' : selectedGridPal.gender === 'Female' ? '♀' : '?' }} Lv.{{ selectedGridPal.level }}
+                  · <span style="color: var(--wb-gold);">{{ '★'.repeat(selectedGridPal.condensationStar) }}{{ '☆'.repeat(4 - selectedGridPal.condensationStar) }}</span>
+                  · HP {{ selectedGridPal.ivs.hp }} / ATK {{ Math.max(selectedGridPal.ivs.shot, selectedGridPal.ivs.melee) }} / DEF {{ selectedGridPal.ivs.defense }}
+                </div>
+              </div>
+            </div>
+            <div style="display: flex; gap: 5px; flex-wrap: wrap;">
+              <n-button
+                size="tiny"
+                secondary
+                :type="selectedSpeciesId === canonicalSpeciesId(selectedGridPal.speciesId) ? 'info' : 'default'"
+                @click="selectedSpeciesId = selectedSpeciesId === canonicalSpeciesId(selectedGridPal.speciesId) ? null : canonicalSpeciesId(selectedGridPal.speciesId)"
+              >
+                <template #icon><Crosshair :size="11" /></template>
+                {{
+                  selectedSpeciesId === canonicalSpeciesId(selectedGridPal.speciesId)
+                    ? (isZh ? '取消同类' : 'Clear Filter')
+                    : (isZh ? '只看同类' : 'Same Species')
+                }}
+              </n-button>
+              <n-button size="tiny" secondary @click="emit('export-pal-card', selectedGridPal)">
+                <template #icon><ImageIcon :size="11" /></template>
+                {{ isZh ? '晒卡' : 'Card' }}
+              </n-button>
+              <n-button size="tiny" secondary @click="emit('open-codex', speciesMap.get(selectedGridPal.speciesId)?.id ?? selectedGridPal.speciesId)">
+                <template #icon><BookOpen :size="11" /></template>
+                {{ isZh ? '图鉴' : 'Codex' }}
+              </n-button>
+              <n-button size="tiny" secondary @click="emit('breed-as-parent', speciesMap.get(selectedGridPal.speciesId)?.id ?? selectedGridPal.speciesId)">
+                <template #icon><GitFork :size="11" /></template>
+                {{ isZh ? '当亲代' : 'Parent' }}
+              </n-button>
+              <n-button size="tiny" secondary type="primary" @click="emit('breed-target', speciesMap.get(selectedGridPal.speciesId)?.id ?? selectedGridPal.speciesId)">
+                {{ isZh ? '做目标' : 'Target' }}
+              </n-button>
+            </div>
+          </div>
+
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px;">
+            <n-space v-if="selectedGridPal.passiveIds.length > 0" size="small">
+              <PassiveBadge v-for="pid in selectedGridPal.passiveIds" :key="pid" :skill-id="pid" :skill-map="passiveMap" :lang="lang" />
+            </n-space>
+            <div
+              v-if="palEquippedSkillNames(selectedGridPal).length > 0"
+              class="wb-muted"
+              style="display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px;"
+            >
+              <Zap :size="11" style="color: var(--wb-gold-soft);" />
+              <span>{{ palEquippedSkillNames(selectedGridPal).map((s) => s.label).join(' · ') }}</span>
+            </div>
+          </div>
+        </section>
+      </template>
+
+      <!-- ==================== 视图 B：标准卡片列表视图 ==================== -->
+      <template v-else>
       <div
         v-if="filteredPals.length > 0"
         style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;"
@@ -1078,9 +2234,19 @@ const condensationSummary = computed(() => {
                 </div>
               </div>
             </div>
-            <span class="wb-pal-loc-pill tabular-nums" :class="locBadgeClass(pal.location.kind)">
-              {{ formatLoc(pal) }}
-            </span>
+            <div style="display: inline-flex; flex-direction: column; align-items: flex-end; gap: 3px; flex-shrink: 0;">
+              <span class="wb-pal-loc-pill tabular-nums" :class="locBadgeClass(pal.location.kind)">
+                {{ formatLoc(pal) }}
+              </span>
+              <span
+                v-if="isPalLocked(pal)"
+                class="wb-pal-lock-pill tabular-nums"
+                :title="formatLockTooltip(pal)"
+              >
+                <Lock :size="10" />
+                <span>{{ isZh ? `已锁 ${formatFavoriteTier(pal)}` : `Lock ${formatFavoriteTier(pal)}` }}</span>
+              </span>
+            </div>
           </div>
 
           <!-- 实机有效工作适应性行（自动计入 4★ +1 / 应用技能书 / 牧场词条，选工种时高亮置顶）+ 夜行/工速信号 -->
@@ -1134,6 +2300,16 @@ const condensationSummary = computed(() => {
             <n-tag v-if="pal.isLucky" size="tiny" type="warning" :bordered="false">{{ isZh ? '✨闪光' : '✨ Lucky' }}</n-tag>
           </div>
 
+          <div
+            v-if="protectOnly && getProtectionReasons(pal).length > 0"
+            style="display: flex; align-items: center; gap: 5px; margin-bottom: 8px; padding: 4px 7px; border-radius: var(--wb-r-sm); background: var(--wb-gold-bg); border: 1px solid var(--wb-gold-border); font-size: 11px; color: var(--wb-gold-soft); font-weight: 600;"
+          >
+            <ShieldCheck :size="12" style="flex-shrink: 0;" />
+            <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+              {{ getProtectionReasons(pal).map((r) => (isZh ? r.detailZh : r.detailEn)).join(' · ') }}
+            </span>
+          </div>
+
           <!-- 迷你三项 IV 进度条 -->
           <div class="wb-iv-bar" style="margin-bottom: 10px;">
             <div class="wb-iv-cell">
@@ -1162,6 +2338,20 @@ const condensationSummary = computed(() => {
           <n-space size="small">
             <PassiveBadge v-for="pid in pal.passiveIds" :key="pid" :skill-id="pid" :skill-map="passiveMap" :lang="lang" />
           </n-space>
+
+          <!-- 已装备主动技能速览（方便找携带光击阵/冰极冻域/黑暗之拥等神技的帕鲁） -->
+          <div
+            v-if="palEquippedSkillNames(pal).length > 0"
+            class="wb-muted"
+            style="display: flex; align-items: center; gap: 4px; flex-wrap: wrap; margin-top: 7px; font-size: 11px; line-height: 1.35;"
+          >
+            <Zap :size="11" style="color: var(--wb-gold-soft); flex-shrink: 0;" />
+            <span
+              v-for="(sk, si) in palEquippedSkillNames(pal)"
+              :key="sk.id"
+              style="color: var(--wb-text-soft);"
+            >{{ sk.label }}<template v-if="si < palEquippedSkillNames(pal).length - 1"> · </template></span>
+          </div>
 
           <div
             style="display: flex; justify-content: space-between; align-items: center; gap: 4px; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--wb-border);"
@@ -1203,6 +2393,7 @@ const condensationSummary = computed(() => {
           size="small"
         />
       </div>
+      </template>
     </template>
 
     <template v-else>
@@ -1471,42 +2662,6 @@ const condensationSummary = computed(() => {
           size="small"
         />
       </div>
-
-      <n-collapse>
-        <n-collapse-item :title="isZh ? '次要账本：12 捕奖励与 4 星浓缩（116 只）狗粮统计' : 'Condensation Ledger: 12-Capture & 4★ Fodder (116 Pals)'" name="condense">
-          <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px;">
-            <div
-              v-for="row in condensationSummary"
-              :key="row.species.id"
-              style="padding: 10px; border-radius: 10px; background: var(--wb-surface-2); border: 1px solid var(--wb-border); display: flex; align-items: center; gap: 10px;"
-            >
-              <PalAvatar :species="row.species" :species-id="row.species.id" :size="34" :show-element="false" :lang="lang" />
-              <div style="flex: 1; min-width: 0;">
-                <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
-                  <span class="wb-pal-name-row" style="min-width: 0;">
-                    <PalElementIcons :elements="row.species.elements" :size="13" :lang="lang" />
-                    <strong style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{{ lang === 'zh' ? row.species.nameZh : row.species.nameEn }}</strong>
-                  </span>
-                  <span class="tabular-nums" :style="{ fontSize: '11.5px', color: row.captured >= 12 ? 'var(--wb-emerald)' : 'var(--wb-gold)', flexShrink: 0 }">
-                    {{ row.captured }}/12
-                  </span>
-                </div>
-                <div class="wb-muted" style="margin-top: 3px;">
-                  <template v-if="row.fourStarCount > 0">
-                    <span style="color: var(--wb-emerald); font-weight: 600;">
-                      {{ isZh ? `已满 4★ (×${row.fourStarCount})` : `4★ Max (×${row.fourStarCount})` }}
-                    </span>
-                    <span class="wb-muted"> · {{ isZh ? `现存 ${row.owned} 只` : `${row.owned} owned` }}</span>
-                  </template>
-                  <template v-else>
-                    {{ isZh ? `现存 ${row.owned} 只 · 差 ${row.leftForNext4Star} 只满 4 星` : `${row.owned} owned · ${row.leftForNext4Star} left for 4★` }}
-                  </template>
-                </div>
-              </div>
-            </div>
-          </div>
-        </n-collapse-item>
-      </n-collapse>
     </template>
   </div>
 </template>

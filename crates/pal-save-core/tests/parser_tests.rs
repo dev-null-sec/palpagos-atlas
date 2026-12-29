@@ -1518,3 +1518,41 @@ fn corrupted_single_character_rawdata_degrades_with_warning() {
         "应产出可恢复的 CHAR_RAWDATA_SKIP 告警"
     );
 }
+
+#[test]
+fn parses_favorite_index_and_legacy_is_favorite_pal() {
+    // 1) Palworld 0.4+ / 1.0 / 1.1 FavoriteIndex (ByteProperty 1..3)
+    let mut sp1 = Vec::new();
+    let mut cid = Vec::new();
+    push_fstring_ascii(&mut cid, "Anubis");
+    push_prop_plain(&mut sp1, "CharacterID", "NameProperty", &cid);
+    push_prop_byte(&mut sp1, "FavoriteIndex", 3);
+    push_none(&mut sp1);
+    let parsed1 = parse_save_parameter_props(&sp1).expect("parse FavoriteIndex=3");
+    assert_eq!(parsed1.species_id, "Anubis");
+    assert_eq!(parsed1.favorite_index, 3);
+
+    // 2) Unlocked default (omitted FavoriteIndex -> 0)
+    let mut sp2 = Vec::new();
+    push_prop_plain(&mut sp2, "CharacterID", "NameProperty", &cid);
+    push_none(&mut sp2);
+    let parsed2 = parse_save_parameter_props(&sp2).expect("parse unlocked");
+    assert_eq!(parsed2.favorite_index, 0);
+
+    // 3) Legacy pre-0.4 IsFavoritePal (BoolProperty = true -> favorite_index = 1)
+    let mut sp3 = Vec::new();
+    push_prop_plain(&mut sp3, "CharacterID", "NameProperty", &cid);
+    push_prop_bool(&mut sp3, "IsFavoritePal", true);
+    push_none(&mut sp3);
+    let parsed3 = parse_save_parameter_props(&sp3).expect("parse IsFavoritePal=true");
+    assert_eq!(parsed3.favorite_index, 1);
+
+    // 4) FavoriteIndex=2 takes precedence even if legacy IsFavoritePal=true also appears
+    let mut sp4 = Vec::new();
+    push_prop_plain(&mut sp4, "CharacterID", "NameProperty", &cid);
+    push_prop_byte(&mut sp4, "FavoriteIndex", 2);
+    push_prop_bool(&mut sp4, "IsFavoritePal", true);
+    push_none(&mut sp4);
+    let parsed4 = parse_save_parameter_props(&sp4).expect("parse FavoriteIndex=2 + legacy");
+    assert_eq!(parsed4.favorite_index, 2);
+}

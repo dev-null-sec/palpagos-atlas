@@ -51,8 +51,14 @@ assert(bossLinkedSchems.length >= 20, `Expected >=20 Boss-marker-linked schemati
 assert(Array.isArray(bundle.markers) && bundle.markers.length >= 580, `Expected >=580 markers, got ${bundle.markers?.length}`);
 const predatorMarkers = bundle.markers.filter((m) => m.type === 'predator_boss');
 const bountyMarkers = bundle.markers.filter((m) => m.type === 'bounty_target');
+const towerMarkers = bundle.markers.filter((m) => m.type === 'tower_boss');
 assert(predatorMarkers.length >= 25, `Expected >=25 predator markers, got ${predatorMarkers.length}`);
 assert(bountyMarkers.length >= 30, `Expected >=30 bounty markers, got ${bountyMarkers.length}`);
+assert(towerMarkers.length === 8, `Expected exact 8 Tower Boss markers, got ${towerMarkers.length}`);
+for (const tm of towerMarkers) {
+  assert(typeof tm.recommendedLevel === 'number' && tm.recommendedLevel >= 10 && tm.recommendedLevel <= 70, `Invalid tower level: ${tm.nameZh}`);
+  assert(Boolean(tm.speciesId) && Boolean(tm.iconPath), `Tower marker missing partner Pal species/icon: ${tm.nameZh}`);
+}
 const wtMarkers = bundle.markers.filter((m) => m.regionEn === 'World Tree');
 assert(wtMarkers.length >= 40, `Expected >=40 World Tree markers, got ${wtMarkers.length}`);
 assert(!wtMarkers.some((m) => m.pixelX <= 0 || m.pixelX >= 2048 || m.pixelY <= 0 || m.pixelY >= 2048), 'Found edge-clamped World Tree marker (check FootOfWorldTree)');
@@ -86,6 +92,16 @@ checkRelAsset('./data/game/tree_map.webp');
 checkRelAsset('./data/game/demo_save.json');
 checkRelAsset('./data/game/habitats.json');
 checkRelAsset('./data/game/encyclopedia_extra.json');
+checkRelAsset('./data/game/wave2_reference.json');
+
+const wave2Ref = JSON.parse(fs.readFileSync(path.join(PUBLIC_DIR, 'data', 'game', 'wave2_reference.json'), 'utf8'));
+assert(Object.keys(wave2Ref.merchantShops || {}).length >= 9, 'Expected >=9 merchant shops in wave2_reference.json');
+assert(Object.keys(wave2Ref.palCritics || {}).length === 9, 'Expected all 9 Pal Critic NPCs (A-I) in wave2_reference.json');
+assert((wave2Ref.eggGroups || []).length >= 9, 'Expected >=9 Egg groups in wave2_reference.json');
+assert((wave2Ref.expeditions || []).length >= 19, 'Expected all 19 1.1 expeditions in wave2_reference.json');
+assert((wave2Ref.palSoulUpgrades || []).length === 20, 'Expected all 20 Pal Soul upgrade ranks in wave2_reference.json');
+assert((wave2Ref.effigyRanks || []).length === 15, 'Expected all 15 Lifmunk Effigy ranks in wave2_reference.json');
+for (const eg of wave2Ref.eggGroups || []) checkRelAsset(eg.iconPath);
 
 const extra = JSON.parse(fs.readFileSync(path.join(PUBLIC_DIR, 'data', 'game', 'encyclopedia_extra.json'), 'utf8'));
 assert(extra.palExtra && Object.keys(extra.palExtra).length >= 285, `Expected >=285 palExtra entries, got ${Object.keys(extra.palExtra || {}).length}`);
@@ -103,11 +119,19 @@ assert(extraMissingIconCount === 0, `Expected 100% item sprite coverage in encyc
 const leakedDummyItems = extra.items.filter(
   (it) =>
     it.rarity >= 90 ||
+    it.id === 'SniperRifle_Default' ||
+    it.id === 'SkillUnlock_BlackFurDragon' ||
+    /^Relic_\d+$/.test(it.id) ||
     String(it.descZh || '').includes('#N/A') ||
     String(it.descZh || '').includes('zh Hans Text') ||
     String(it.descZh || '').includes('COMMON_STATUS_RANGE_')
 );
 assert(leakedDummyItems.length === 0, `Found leaked dummy/placeholder items in encyclopedia_extra.json: ${leakedDummyItems.map((x) => x.id).join(', ')}`);
+const badCurrencyMerchants = extra.items.filter(
+  (it) => ['Money', 'DogCoin', 'BountyProof_1'].includes(it.id) && Array.isArray(it.merchants) && it.merchants.length > 0
+);
+assert(badCurrencyMerchants.length === 0, `Currency items must not be tagged as buyable from merchants: ${badCurrencyMerchants.map((x) => x.id).join(', ')}`);
+assert(extra.palExtra.SheepBall?.isRideable === false && extra.palExtra.JetDragon?.isRideable === true, 'palExtra must carry accurate isRideable flags');
 const unexpandedDescItems = extra.items.filter((it) =>
   /\b(NightLady Dark|KingBahamut Dragon|SweetsSheep Ground|WeaselDragon Fire|Kitsunebi Ice)\b/.test(
     `${it.descZh || ''} ${it.descEn || ''}`

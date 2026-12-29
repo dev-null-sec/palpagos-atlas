@@ -31,6 +31,37 @@ pub struct LoadedSaveParts {
     pub has_world_option_sav: bool,
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveWorldOptions {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub exp_rate: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pal_capture_rate: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pal_spawn_num_rate: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub collection_drop_rate: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub enemy_drop_item_rate: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub death_penalty: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub enable_invader_enemy: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub base_camp_max_num_in_guild: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub day_time_speed_rate: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub night_time_speed_rate: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pal_stamina_decrease_rate: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pal_stomach_decrease_rate: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub allow_client_mod: Option<bool>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SaveWorldMeta {
@@ -43,6 +74,8 @@ pub struct SaveWorldMeta {
     pub parse_duration_ms: u64,
     pub base_camp_worker_max_num: Option<u32>,
     pub pal_egg_default_hatching_time_hours: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub world_options: Option<SaveWorldOptions>,
     #[serde(default)]
     pub saved_using_mod: bool,
     pub loaded_parts: LoadedSaveParts,
@@ -134,6 +167,10 @@ pub struct PalLocationRef {
     pub container_id: Option<String>,
 }
 
+fn is_zero_u8(v: &u8) -> bool {
+    *v == 0
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ParsedPalInstance {
@@ -148,6 +185,9 @@ pub struct ParsedPalInstance {
     pub mutation_tag: Option<String>,
     pub is_lucky: bool,
     pub is_boss: bool,
+    /// 游戏内收藏/上锁档位（0 = 未上锁，1/2/3 = 收藏 I/II/III 已上锁）
+    #[serde(default, skip_serializing_if = "is_zero_u8")]
+    pub favorite_index: u8,
     pub ivs: PalIvs,
     pub equipped_active_skills: Vec<String>,
     pub passive_ids: Vec<String>,

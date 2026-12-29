@@ -32,6 +32,7 @@ import {
   MoreHorizontal,
   Radio,
   RefreshCw,
+  Search,
   SlidersHorizontal,
   Swords,
   Upload,
@@ -78,6 +79,7 @@ import WikiCodexView from '@/views/WikiCodexView.vue';
 import PosterExportModal from '@/components/PosterExportModal.vue';
 import PalQuickPreviewModal from '@/components/PalQuickPreviewModal.vue';
 import ItemQuickPreviewModal from '@/components/ItemQuickPreviewModal.vue';
+import GlobalQuickSearch, { type QuickSearchResultAction } from '@/components/GlobalQuickSearch.vue';
 import ChangelogModal, { type VersionManifest } from '@/components/ChangelogModal.vue';
 import SaveRootModal from '@/components/SaveRootModal.vue';
 import ToastHost from '@/components/ToastHost.vue';
@@ -96,7 +98,7 @@ import {
   type NavTabId,
 } from '@/utils/navigation-history';
 
-const APP_VERSION = '1.1.4';
+const APP_VERSION = '1.2.0';
 const REMOTE_VERSION_ENDPOINTS: Array<{ label: string; url: string }> = [
   { label: '本地清单', url: './version.json' },
   { label: 'GitHub Pages', url: 'https://dev-null-sec.github.io/palpagos-atlas/version.json' },
@@ -122,7 +124,7 @@ const breedingPresetPassives = ref<string[] | undefined>(undefined);
 const breedingSubTab = ref<'breeding' | 'lookup' | undefined>(undefined);
 const breedingLookupMode = ref<'reverse' | 'forward' | 'chain' | undefined>(undefined);
 const breedingLookupSpeciesId = ref<string | undefined>(undefined);
-const teamsSubTab = ref<'teams' | 'supreme' | undefined>(undefined);
+const teamsSubTab = ref<'early' | 'teams' | 'supreme' | undefined>(undefined);
 const teamsInitialBossId = ref<string | undefined>(undefined);
 const teamsInitialTierKey = ref<EndgameDifficultyKey | undefined>(undefined);
 const guideSubTab = ref<GuideChapterId | undefined>(undefined);
@@ -236,9 +238,9 @@ function setSubTabRefFor(tab: NavTabId, subTab: string | undefined) {
   if (tab === 'breeding') {
     breedingSubTab.value = subTab === 'lookup' ? 'lookup' : 'breeding';
   } else if (tab === 'teams') {
-    teamsSubTab.value = subTab === 'supreme' ? 'supreme' : 'teams';
+    teamsSubTab.value = subTab === 'supreme' ? 'supreme' : subTab === 'early' ? 'early' : 'teams';
   } else if (tab === 'guide') {
-    const valid: GuideChapterId[] = ['roadmap', 'resource_plan', 'breeding_pipeline', 'combat_matrix', 'base_books'];
+    const valid: GuideChapterId[] = ['roadmap', 'resource_plan', 'breeding_pipeline', 'combat_matrix', 'base_books', 'reference_tables'];
     guideSubTab.value = valid.includes(subTab as GuideChapterId) ? (subTab as GuideChapterId) : 'roadmap';
   } else if (tab === 'palbox') {
     palboxSubTab.value = subTab === 'schematics' ? 'schematics' : 'palbox';
@@ -1372,6 +1374,45 @@ function sanitizeIdleNaiveSuffixA11y(root: ParentNode = document) {
   });
 }
 
+const showQuickSearch = ref(false);
+
+function handleGlobalKeydown(e: KeyboardEvent) {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+    e.preventDefault();
+    showQuickSearch.value = !showQuickSearch.value;
+  }
+}
+
+function handleQuickSearchSelect(action: QuickSearchResultAction) {
+  if (action.kind === 'pal') {
+    handleOpenCodexSpecies(action.speciesId);
+    return;
+  }
+  if (action.kind === 'item') {
+    handleOpenCodexItem(action.itemId);
+    return;
+  }
+  if (action.kind === 'marker') {
+    commitNav({ tab: 'atlas', atlasFocusMarkerGuid: action.guid, overlay: null }, { isCrossJump: true, resetScroll: true });
+    return;
+  }
+  if (action.kind === 'boss') {
+    handleOpenBossAudit({ bossId: action.bossId, tierKey: action.tierKey });
+    return;
+  }
+  if (action.kind === 'passive') {
+    commitNav({ tab: 'codex', subTab: 'passive', overlay: null }, { isCrossJump: true, resetScroll: true });
+    return;
+  }
+  if (action.kind === 'skill') {
+    commitNav({ tab: 'codex', subTab: 'active', overlay: { kind: 'codex_skill', skillId: action.skillId } }, { isCrossJump: true, resetScroll: true });
+    return;
+  }
+  if (action.kind === 'route') {
+    commitNav({ tab: action.tab, subTab: action.subTab, overlay: null }, { isCrossJump: true, resetScroll: true });
+  }
+}
+
 onMounted(async () => {
   if (typeof window !== 'undefined') {
     if ('scrollRestoration' in window.history) {
@@ -1396,6 +1437,7 @@ onMounted(async () => {
       // ignore
     }
     window.addEventListener('popstate', handlePopState);
+    window.addEventListener('keydown', handleGlobalKeydown);
     window.addEventListener('scroll', onWindowScrollRecord, { passive: true });
     window.addEventListener('wheel', cancelScrollRestoreOnUserInput, { passive: true });
     window.addEventListener('touchstart', cancelScrollRestoreOnUserInput, { passive: true });
@@ -1741,6 +1783,18 @@ function handleOpenCodexCatchable() {
     {
       tab: 'codex',
       subTab: 'paldex',
+      overlay: null,
+    },
+    { isCrossJump: true, resetScroll: true }
+  );
+}
+
+function handleOpenEarlyPicks() {
+  crossNavTick.value++;
+  commitNav(
+    {
+      tab: 'teams',
+      subTab: 'early',
       overlay: null,
     },
     { isCrossJump: true, resetScroll: true }
@@ -2269,6 +2323,7 @@ async function onGlobalDrop(e: DragEvent) {
 onBeforeUnmount(() => {
   if (typeof window !== 'undefined') {
     window.removeEventListener('popstate', handlePopState);
+    window.removeEventListener('keydown', handleGlobalKeydown);
     window.removeEventListener('scroll', onWindowScrollRecord);
     window.removeEventListener('wheel', cancelScrollRestoreOnUserInput);
     window.removeEventListener('touchstart', cancelScrollRestoreOnUserInput);
@@ -2661,6 +2716,18 @@ onBeforeUnmount(() => {
 
             <button
               type="button"
+              class="wb-tool-btn is-ghost"
+              :title="isZh ? '全站快捷搜索 (Ctrl+K)' : 'Global Quick Search (Ctrl+K)'"
+              :aria-label="isZh ? '全站快捷搜索' : 'Global Quick Search'"
+              @click="showQuickSearch = true"
+            >
+              <Search :size="13" />
+              <span class="wb-desktop-only">{{ isZh ? '快搜' : 'Search' }}</span>
+              <span class="wb-desktop-only wb-kbd-hint">Ctrl K</span>
+            </button>
+
+            <button
+              type="button"
               class="wb-tool-btn is-ghost wb-desktop-only"
               @click="openRanchPoster"
             >
@@ -2915,6 +2982,7 @@ onBeforeUnmount(() => {
             @open-boss-audit="handleOpenBossAudit"
             @locate-marker="(guid) => commitNav({ tab: 'atlas', atlasFocusMarkerGuid: guid, overlay: null }, { isCrossJump: true, resetScroll: true })"
             @open-codex-catchable="handleOpenCodexCatchable"
+            @open-early-picks="handleOpenEarlyPicks"
           />
           <BreedingLabView
             v-else-if="activeTab === 'breeding'"
@@ -2971,6 +3039,7 @@ onBeforeUnmount(() => {
             :navigation-tick="crossNavTick"
             :lang="lang"
             @navigate-base="(campId) => commitNav({ tab: 'base', baseCampId: campId || undefined, overlay: null }, { isCrossJump: true, resetScroll: true })"
+            @open-boss-audit="handleOpenBossAudit"
           />
           <StrategyGuideView
             v-else-if="activeTab === 'guide'"
@@ -3034,6 +3103,14 @@ onBeforeUnmount(() => {
           </div>
         </main>
       </div>
+
+      <GlobalQuickSearch
+        :show="showQuickSearch"
+        :game-data="gameData"
+        :lang="lang"
+        @update:show="(v) => { showQuickSearch = v; }"
+        @select="handleQuickSearchSelect"
+      />
 
       <PalQuickPreviewModal
         :show="activeOverlay?.kind === 'pal'"

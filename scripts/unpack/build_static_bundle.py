@@ -751,6 +751,40 @@ def main():
                 "recommendedLevel": s_lv,
             })
 
+        # 7f. 8 座主线高塔首领标点（严格复用 1.1 实机高塔入口坐标，挂接搭档帕鲁头像与普通/高难等级）
+        ft_by_guid = {m["guid"].upper(): m for m in markers_list if m.get("type") == "fast_travel" and m.get("guid")}
+        tower_boss_specs = [
+            ("TOWER_GrassBoss", "603ED0CD4CFB9AFDC9E11F805594CCE5", "雷恩盗猎集团的高塔 · 佐伊 & 暴电熊", "Rayne Syndicate Tower · Zoe & Grizzbolt", 10, "ElecPanda", "普通 Lv.10 / 高难 Lv.72 · 弱地"),
+            ("TOWER_Lily", "A51FC0C147435750046C48B254793A8B", "帕鲁保护团体的高塔 · 莉莉 & 百合女王", "Free Pal Alliance Tower · Lily & Lyleen", 20, "LilyQueen", "普通 Lv.20 / 高难 Lv.74 · 弱火"),
+            ("TOWER_ElectricBoss", "5970E8E648D2A83AFDFF7C9151D9BEF5", "永炎同心会的高塔 · 阿克塞尔 & 波鲁杰克斯", "Brothers of the Eternal Pyre Tower · Axel & Orserk", 30, "ThunderDragonMan", "普通 Lv.30 / 高难 Lv.76 · 弱冰/地"),
+            ("TOWER_DesertBoss", "65B10BB14ABDA9C2109167B21901D195", "自卫队的高塔 · 马库斯 & 荷鲁斯", "PIDF Tower · Marcus & Faleris", 40, "Horus", "普通 Lv.40 / 高难 Lv.78 · 弱水"),
+            ("TOWER_SnowBoss", "E0819EFB41581AEAC3A029B0EE2FE195", "基因研究部队的高塔 · 维克多 & 异构格里芬", "PAL Genetic Research Unit Tower · Victor & Shadowbeak", 50, "BlackGriffon", "普通 Lv.50 / 高难 Lv.80 · 弱龙"),
+            ("TOWER_SakurajimaBoss", "49C3516D459F15C70ABEE88CD7F4D331", "月花众的高塔 · 纱夜 & 辉月伊", "Moonflower Tower · Saya & Selyne", 55, "MoonQueen", "普通 Lv.55 / 高难 Lv.80 · 弱龙/暗"),
+            ("TOWER_VikingBoss", "9521FEBF4A6D0D02AE9F80AE9513B99C", "天坠之塔 · 比约恩 & 霜牙王", "Feybreak Tower · Bjorn & Bastigor", 60, "SnowTigerBeastMan", "普通 Lv.60 / 高难 Lv.80 · 弱火"),
+            ("TOWER_SorajimaBoss", "AEBCC3FF41ACF9252B3499A89E0BAD55", "盟约之塔 · 苍璃 & 霄龙", "Azure Covenant Tower · Auri & Shaolong", 68, "BlueSkyDragon", "普通 Lv.68 / 高难 Lv.80 · 弱冰/雷"),
+        ]
+        for t_guid, ft_guid, t_zh, t_en, t_lv, t_sp, t_note in tower_boss_specs:
+            anchor = ft_by_guid.get(ft_guid)
+            if not anchor:
+                continue
+            sp_icon = species_icon_lookup.get(t_sp.lower(), "")
+            markers_list.append({
+                "guid": t_guid,
+                "type": "tower_boss",
+                "nameZh": t_zh,
+                "nameEn": t_en,
+                "regionZh": anchor["regionZh"],
+                "regionEn": anchor["regionEn"],
+                "pixelX": anchor["pixelX"],
+                "pixelY": anchor["pixelY"],
+                "gameX": anchor["gameX"],
+                "gameY": anchor["gameY"],
+                "recommendedLevel": t_lv,
+                "speciesId": t_sp,
+                "iconPath": sp_icon,
+                "note": t_note,
+            })
+
     # 8. 1.1 高塔首领招募 & 世界树任务链（对照 questdata.json 实机 ID）
     quest_chains = [
         {

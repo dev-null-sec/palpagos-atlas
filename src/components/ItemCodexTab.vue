@@ -1,13 +1,16 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
-import { NButton, NEmpty, NInput, NPagination, NSelect, NTag } from 'naive-ui';
+import { computed, onMounted, ref, watch } from 'vue';
+import { NButton, NEmpty, NInput, NInputNumber, NPagination, NSelect, NTag } from 'naive-ui';
 import {
+  Calculator,
+  CheckCircle2,
   CircleDot,
   Coins,
   Flame,
   GitFork,
   Hammer,
   KeyRound,
+  Lock,
   Package,
   RotateCcw,
   Search,
@@ -24,7 +27,13 @@ import type {
 } from '@/contracts/encyclopedia';
 import type { PalSpecies } from '@/contracts/game-data';
 import type { GuildSummary, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
+import {
+  getCachedWave2Reference,
+  loadWave2Reference,
+  type Wave2ReferenceBundle,
+} from '@/contracts/wave2-reference';
 import type { SpeciesLookup } from '@/workers/base-audit.core';
+import { computeCraftShortage } from '@/utils/crafting-calculator';
 import { buildInventoryCountsMap, formatCompactStock } from '@/utils/save-inventory';
 import { matchesLocalizedSearch } from '@/utils/search-match';
 import PalAvatar from '@/components/PalAvatar.vue';
@@ -49,6 +58,36 @@ const emit = defineEmits<{
 
 const isZh = computed(() => props.lang === 'zh');
 const inventoryIndex = computed(() => buildInventoryCountsMap(props.save, props.player, props.guild));
+const wave2Ref = ref<Wave2ReferenceBundle | null>(getCachedWave2Reference());
+
+onMounted(async () => {
+  if (!wave2Ref.value) {
+    wave2Ref.value = await loadWave2Reference();
+  }
+});
+
+const unlockedRecipeSet = computed(() => {
+  const set = new Set<string>();
+  for (const r of props.player?.unlockedRecipes ?? []) {
+    set.add(r.toLowerCase());
+  }
+  return set;
+});
+
+function isItemTechUnlocked(it: Pick<ItemCodexEntry, 'id' | 'techId'>): boolean {
+  if (unlockedRecipeSet.value.size === 0) return false;
+  if (unlockedRecipeSet.value.has(it.id.toLowerCase())) return true;
+  if (it.techId && unlockedRecipeSet.value.has(it.techId.toLowerCase())) return true;
+  return false;
+}
+
+const hasPlayerTechData = computed(
+  () =>
+    Boolean(props.save?.worldMeta.loadedParts.hasPlayerSav) ||
+    (props.player?.unlockedRecipes?.length ?? 0) > 0 ||
+    (props.player?.technologyPoints ?? 0) > 0 ||
+    (props.player?.ancientTechnologyPoints ?? 0) > 0
+);
 
 function itemStock(itemId: string): number {
   return inventoryIndex.value.getCount(itemId);
@@ -56,12 +95,15 @@ function itemStock(itemId: string): number {
 
 const search = ref('');
 const categoryFilter = ref<'all' | ItemEncyclopediaCategory>('all');
-const quickFilter = ref<'all' | 'in_save' | 'has_drop' | 'has_ranch' | 'has_recipe' | 'has_buff' | 'has_merchant'>('all');
-const sortBy = ref<'default' | 'stock_desc' | 'rarity_desc' | 'price_desc' | 'name'>('default');
+const quickFilter = ref<'all' | 'in_save' | 'has_drop' | 'has_ranch' | 'has_recipe' | 'has_buff' | 'has_merchant' | 'ancient_tech'>('all');
+const sortBy = ref<'default' | 'stock_desc' | 'tech_asc' | 'rarity_desc' | 'price_desc' | 'name'>('default');
 const page = ref(1);
 const PAGE_SIZE = 28;
 const focusedItemId = ref('');
 const showSpecialSources = ref(false);
+const craftQty = ref(1);
+const craftRecipeIdx = ref(0);
+const deductIntermediate = ref(true);
 
 const CATEGORY_TABS: Array<{ id: 'all' | ItemEncyclopediaCategory; zh: string; en: string }> = [
   { id: 'all', zh: '全部物品', en: 'All' },
@@ -84,6 +126,7 @@ const QUICK_FILTERS = computed<Array<{ id: typeof quickFilter.value; zh: string;
     { id: 'has_ranch', zh: '牧场可产出', en: 'Ranch Output' },
     { id: 'has_buff', zh: '含料理增益', en: 'Food Buffs' },
     { id: 'has_recipe', zh: '可工作台合成', en: 'Craftable' },
+    { id: 'ancient_tech', zh: '古代科技', en: 'Ancient Tech' },
     { id: 'has_merchant', zh: '商人可直买', en: 'Buyable' }
   );
   return list;
@@ -240,6 +283,7 @@ const filteredItems = computed(() => {
     if (quickFilter.value === 'has_drop' && !(idx.normalDrops.get(it.id)?.length || idx.specialDrops.get(it.id)?.length)) return false;
     if (quickFilter.value === 'has_ranch' && !idx.ranchPals.get(it.id)?.length) return false;
     if (quickFilter.value === 'has_recipe' && !it.recipes?.length) return false;
+    if (quickFilter.value === 'ancient_tech' && !it.isAncientTech) return false;
     if (quickFilter.value === 'has_buff' && !it.buffEffects?.length) return false;
     if (quickFilter.value === 'has_merchant' && !it.merchants?.length) return false;
 
@@ -265,6 +309,12 @@ const filteredItems = computed(() => {
       const diff = inv.getCount(b.id) - inv.getCount(a.id);
       if (diff !== 0) return diff;
       return b.rarity - a.rarity || b.price - a.price;
+    }
+    if (sortBy.value === 'tech_asc') {
+      const la = a.techLevel ?? 999;
+      const lb = b.techLevel ?? 999;
+      if (la !== lb) return la - lb;
+      return b.rarity - a.rarity;
     }
     if (sortBy.value === 'rarity_desc') return b.rarity - a.rarity || b.price - a.price;
     if (sortBy.value === 'price_desc') return b.price - a.price || b.rarity - a.rarity;
@@ -340,6 +390,53 @@ const focusedItem = computed(() => itemMap.value.get(focusedItemId.value) ?? nul
 
 watch(focusedItemId, () => {
   showSpecialSources.value = false;
+  craftQty.value = 1;
+  craftRecipeIdx.value = 0;
+});
+
+const craftShortage = computed(() => {
+  const it = focusedItem.value;
+  if (!it || !it.recipes?.length) return null;
+  return computeCraftShortage({
+    targetItem: it,
+    quantity: craftQty.value,
+    recipeIndex: craftRecipeIdx.value,
+    itemMap: itemMap.value,
+    getStock: (id) => inventoryIndex.value.getCount(id),
+    deductIntermediateStock: deductIntermediate.value,
+  });
+});
+
+interface ExactShopOffer {
+  shopId: string;
+  titleZh: string;
+  titleEn: string;
+  price: number;
+  currencyZh: string;
+  currencyEn: string;
+  currencyItemId: string;
+}
+
+const focusedExactShopOffers = computed<ExactShopOffer[]>(() => {
+  const it = focusedItem.value;
+  const refData = wave2Ref.value;
+  if (!it || !refData || it.isCurrency) return [];
+  const low = it.id.toLowerCase();
+  const out: ExactShopOffer[] = [];
+  for (const shop of Object.values(refData.merchantShops)) {
+    const match = shop.items.find((x) => x.itemId.toLowerCase() === low);
+    if (!match) continue;
+    out.push({
+      shopId: shop.shopId,
+      titleZh: shop.titleZh,
+      titleEn: shop.titleEn,
+      price: match.price,
+      currencyZh: shop.currencyZh,
+      currencyEn: shop.currencyEn,
+      currencyItemId: shop.currencyItemId,
+    });
+  }
+  return out;
 });
 
 const focusedNormalDrops = computed(() =>
@@ -406,6 +503,17 @@ function resetFilters() {
             <template #prefix><Search :size="13" /></template>
           </n-input>
           <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <span
+              v-if="hasPlayerTechData && player"
+              class="wb-pill-stat tabular-nums"
+              style="font-size: 11.5px; padding: 2px 8px;"
+            >
+              {{
+                isZh
+                  ? `科技点 ${player.technologyPoints} · 古代点 ${player.ancientTechnologyPoints} · 已解锁 ${player.unlockedRecipes.length} 项`
+                  : `Tech ${player.technologyPoints} · Ancient ${player.ancientTechnologyPoints} · ${player.unlockedRecipes.length} Unlocked`
+              }}
+            </span>
             <span class="wb-muted tabular-nums" style="font-size: 12px;">
               {{ isZh ? '匹配' : 'Matched' }} <b style="color: var(--wb-text);">{{ filteredItems.length }}</b> {{ isZh ? '项' : 'items' }}
             </span>
@@ -416,12 +524,14 @@ function resetFilters() {
               :options="isZh ? [
                 { label: '官方默认排序', value: 'default' },
                 ...(inventoryIndex.hasAnyInventory ? [{ label: '存档持有最多', value: 'stock_desc' }] : []),
+                { label: '科技等级升序', value: 'tech_asc' },
                 { label: '品质从高到低', value: 'rarity_desc' },
                 { label: '售价从高到低', value: 'price_desc' },
                 { label: '按名称排序', value: 'name' },
               ] : [
                 { label: 'Default Order', value: 'default' },
                 ...(inventoryIndex.hasAnyInventory ? [{ label: 'In-Save Stock Desc', value: 'stock_desc' }] : []),
+                { label: 'Tech Level Asc', value: 'tech_asc' },
                 { label: 'Rarity Desc', value: 'rarity_desc' },
                 { label: 'Price Desc', value: 'price_desc' },
                 { label: 'Name A–Z', value: 'name' },
@@ -521,8 +631,17 @@ function resetFilters() {
                   <span v-if="it.recipes?.length" class="wb-item-micro-tag is-craft">
                     {{ isZh ? '可合成' : 'Craft' }}
                   </span>
-                  <span v-if="it.merchants?.length" class="wb-item-micro-tag is-shop">
+                  <span v-if="it.isCurrency" class="wb-item-micro-tag is-buff">
+                    {{ isZh ? '通用货币' : 'Currency' }}
+                  </span>
+                  <span v-else-if="it.merchants?.length" class="wb-item-micro-tag is-shop">
                     {{ isZh ? '可直买' : 'Shop' }}
+                  </span>
+                  <span v-if="typeof it.techLevel === 'number'" class="wb-item-micro-tag tabular-nums" :class="it.isAncientTech ? 'is-buff' : 'is-craft'">
+                    {{ it.isAncientTech ? (isZh ? `古代 Lv.${it.techLevel}` : `Anc. Lv.${it.techLevel}`) : `Lv.${it.techLevel}` }}
+                  </span>
+                  <span v-if="isItemTechUnlocked(it)" class="wb-item-micro-tag is-ranch">
+                    {{ isZh ? '已解锁' : 'Unlocked' }}
                   </span>
                 </div>
               </div>
@@ -562,6 +681,52 @@ function resetFilters() {
                     :style="{ color: rarityInfo(focusedItem.rarity).color, background: rarityInfo(focusedItem.rarity).bg, borderColor: rarityInfo(focusedItem.rarity).border }"
                   >
                     {{ isZh ? rarityInfo(focusedItem.rarity).zh : rarityInfo(focusedItem.rarity).en }}
+                  </span>
+                  <span
+                    v-if="focusedItem.isCurrency"
+                    class="wb-rarity-pill"
+                    style="color: var(--wb-gold-soft); background: var(--wb-gold-bg); border-color: var(--wb-gold-border);"
+                  >
+                    {{ isZh ? '通用交易货币' : 'Currency' }}
+                  </span>
+                  <span
+                    v-if="typeof focusedItem.techLevel === 'number'"
+                    class="wb-rarity-pill tabular-nums"
+                    :style="
+                      focusedItem.isAncientTech
+                        ? { color: 'var(--wb-violet-soft)', background: 'var(--wb-violet-bg)', borderColor: 'var(--wb-violet-border)' }
+                        : { color: 'var(--wb-sky-soft)', background: 'var(--wb-sky-bg)', borderColor: 'var(--wb-sky-border)' }
+                    "
+                  >
+                    {{
+                      focusedItem.isAncientTech
+                        ? (isZh ? `古代科技 Lv.${focusedItem.techLevel} · 耗 ${focusedItem.techCost ?? 1} 点` : `Ancient Tech Lv.${focusedItem.techLevel} (${focusedItem.techCost ?? 1} pt)`)
+                        : (isZh ? `科技树 Lv.${focusedItem.techLevel} · 耗 ${focusedItem.techCost ?? 1} 点` : `Tech Lv.${focusedItem.techLevel} (${focusedItem.techCost ?? 1} pt)`)
+                    }}
+                  </span>
+                  <span
+                    v-if="isItemTechUnlocked(focusedItem)"
+                    class="wb-rarity-pill"
+                    style="color: var(--wb-emerald-soft); background: var(--wb-emerald-bg); border-color: var(--wb-emerald-border); display: inline-flex; align-items: center; gap: 3px;"
+                  >
+                    <CheckCircle2 :size="11" />
+                    {{ isZh ? '当前档已解锁' : 'Unlocked in Save' }}
+                  </span>
+                  <span
+                    v-else-if="typeof focusedItem.techLevel === 'number' && player"
+                    class="wb-rarity-pill tabular-nums"
+                    :style="
+                      player.level >= focusedItem.techLevel
+                        ? { color: 'var(--wb-gold-soft)', background: 'var(--wb-gold-bg)', borderColor: 'var(--wb-gold-border)', display: 'inline-flex', alignItems: 'center', gap: '3px' }
+                        : { color: 'var(--wb-muted)', background: 'var(--wb-surface-2)', borderColor: 'var(--wb-border)', display: 'inline-flex', alignItems: 'center', gap: '3px' }
+                    "
+                  >
+                    <Lock :size="10" />
+                    {{
+                      player.level >= focusedItem.techLevel
+                        ? (isZh ? '已达等级 · 科技树未点' : 'Eligible · Not Unlocked')
+                        : (isZh ? `需人物 Lv.${focusedItem.techLevel}` : `Requires Lv.${focusedItem.techLevel}`)
+                    }}
                   </span>
                   <span
                     v-if="inventoryIndex.hasAnyInventory"
@@ -630,13 +795,26 @@ function resetFilters() {
               </div>
             </div>
 
-            <!-- 4. 商人购买渠道 -->
-            <div v-if="focusedItem.merchants?.length" class="wb-item-section-box">
+            <!-- 4. 商人购买渠道（精确列出具体聚落/商人名 + 货币与参考价） -->
+            <div v-if="focusedExactShopOffers.length > 0 || (focusedItem.merchants?.length && !focusedItem.isCurrency)" class="wb-item-section-box">
               <div style="font-size: 12.5px; font-weight: 600; color: var(--wb-text); display: flex; align-items: center; gap: 6px; margin-bottom: 6px;">
                 <Store :size="13" style="color: var(--wb-gold-soft);" />
-                {{ isZh ? '商人直买渠道' : 'Available from Merchants' }}
+                {{ isZh ? '商人直买渠道与报价' : 'Exact Merchant Shops & Prices' }}
               </div>
-              <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+              <div v-if="focusedExactShopOffers.length > 0" style="display: flex; flex-direction: column; gap: 5px;">
+                <div
+                  v-for="off in focusedExactShopOffers"
+                  :key="off.shopId"
+                  style="display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 8px; border-radius: 6px; background: var(--wb-surface-2); font-size: 12px;"
+                >
+                  <span style="color: var(--wb-text-soft);">{{ isZh ? off.titleZh : off.titleEn }}</span>
+                  <span class="tabular-nums" style="color: var(--wb-gold-soft); font-weight: 600; flex-shrink: 0;">
+                    <Coins :size="11" style="vertical-align: -1px; margin-right: 3px;" />
+                    {{ off.price > 0 ? `${off.price.toLocaleString()} ${isZh ? off.currencyZh : off.currencyEn}` : (isZh ? '按基准价' : 'Base Price') }}
+                  </span>
+                </div>
+              </div>
+              <div v-else style="display: flex; gap: 6px; flex-wrap: wrap;">
                 <span
                   v-for="m in focusedItem.merchants"
                   :key="m"
@@ -649,20 +827,69 @@ function resetFilters() {
               </div>
             </div>
 
-            <!-- 5. 合成配方（点击原料直接下钻） -->
+            <!-- 5. 合成配方 + 递归底层原料缺口计算器 -->
             <div v-if="focusedItem.recipes?.length" class="wb-item-section-box">
-              <div style="font-size: 12.5px; font-weight: 600; color: var(--wb-text); display: flex; align-items: center; gap: 6px; margin-bottom: 8px;">
-                <Hammer :size="13" style="color: var(--wb-accent-soft);" />
-                {{ isZh ? '合成配方（点原料直接跳转）' : 'Crafting Recipes (Click ingredient to inspect)' }}
+              <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 8px;">
+                <div style="font-size: 12.5px; font-weight: 600; color: var(--wb-text); display: flex; align-items: center; gap: 6px;">
+                  <Hammer :size="13" style="color: var(--wb-accent-soft);" />
+                  {{ isZh ? '合成配方与制作缺口计算' : 'Recipe & Craft Shortage Calculator' }}
+                </div>
+                <div style="display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap;">
+                  <span class="wb-muted" style="font-size: 11px;">{{ isZh ? '制作数量' : 'Qty' }}</span>
+                  <n-input-number
+                    v-model:value="craftQty"
+                    size="tiny"
+                    :min="1"
+                    :max="9999"
+                    :show-button="false"
+                    style="width: 64px;"
+                  />
+                  <button
+                    v-for="preset in [1, 10, 50, 100]"
+                    :key="preset"
+                    type="button"
+                    class="wb-layer-chip tabular-nums"
+                    :class="{ 'is-active': craftQty === preset }"
+                    style="padding: 1px 6px; font-size: 11px;"
+                    @click="craftQty = preset"
+                  >
+                    ×{{ preset }}
+                  </button>
+                </div>
               </div>
-              <div style="display: flex; flex-direction: column; gap: 8px;">
-                <div v-for="(rec, rIdx) in focusedItem.recipes" :key="rIdx" class="wb-recipe-block">
-                  <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 11.5px;">
-                    <span class="wb-muted">{{ isZh ? '设施：' : 'Station: ' }}<b style="color: var(--wb-text-soft);">{{ isZh ? rec.stationZh : rec.stationEn }}</b></span>
-                    <span class="tabular-nums" style="color: var(--wb-accent-soft); font-weight: 600;">{{ isZh ? `产出 ×${rec.count}` : `Yield ×${rec.count}` }}</span>
+
+              <div v-if="focusedItem.recipes.length > 1" style="display: flex; gap: 5px; flex-wrap: wrap; margin-bottom: 8px;">
+                <button
+                  v-for="(rec, rIdx) in focusedItem.recipes"
+                  :key="rIdx"
+                  type="button"
+                  class="wb-layer-chip"
+                  :class="{ 'is-active': craftRecipeIdx === rIdx }"
+                  style="padding: 2px 8px; font-size: 11px;"
+                  @click="craftRecipeIdx = rIdx"
+                >
+                  {{ isZh ? `配方 ${rIdx + 1} · ${rec.stationZh}` : `Recipe ${rIdx + 1} · ${rec.stationEn}` }}
+                </button>
+              </div>
+
+              <div v-if="craftShortage" style="display: flex; flex-direction: column; gap: 10px;">
+                <!-- 一级直接原料 -->
+                <div class="wb-recipe-block">
+                  <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 11.5px; flex-wrap: wrap;">
+                    <span class="wb-muted">
+                      {{ isZh ? '设施：' : 'Station: ' }}
+                      <b style="color: var(--wb-text-soft);">{{ isZh ? focusedItem.recipes[craftShortage.recipeIndex].stationZh : focusedItem.recipes[craftShortage.recipeIndex].stationEn }}</b>
+                    </span>
+                    <span class="tabular-nums" style="color: var(--wb-accent-soft); font-weight: 600;">
+                      {{
+                        isZh
+                          ? `做 ${craftShortage.batches} 批 · 实产 ×${craftShortage.actualOutput.toLocaleString()}`
+                          : `${craftShortage.batches} batch(es) · Yield ×${craftShortage.actualOutput.toLocaleString()}`
+                      }}
+                    </span>
                   </div>
                   <div style="display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px;">
-                    <template v-for="mat in rec.materials" :key="mat.itemId">
+                    <template v-for="mat in craftShortage.directMaterials" :key="mat.itemId">
                       <button
                         v-if="itemMap.get(mat.itemId)"
                         type="button"
@@ -676,9 +903,18 @@ function resetFilters() {
                           style="width: 16px; height: 16px; object-fit: contain; flex-shrink: 0;"
                         />
                         <span>{{ materialDisplayName(mat.itemId) }}</span>
-                        <b class="tabular-nums" style="color: var(--wb-accent-soft);">×{{ mat.count }}</b>
-                        <span v-if="itemStock(mat.itemId) > 0" class="wb-inline-stock tabular-nums">
-                          {{ isZh ? `库 ${formatCompactStock(itemStock(mat.itemId), 'zh')}` : `×${formatCompactStock(itemStock(mat.itemId), 'en')}` }}
+                        <b class="tabular-nums" style="color: var(--wb-accent-soft);">×{{ mat.needed.toLocaleString() }}</b>
+                        <span
+                          v-if="inventoryIndex.hasAnyInventory"
+                          class="tabular-nums"
+                          style="font-size: 10.5px; font-weight: 600;"
+                          :style="{ color: mat.deficit === 0 ? 'var(--wb-emerald-soft)' : 'var(--wb-gold-soft)' }"
+                        >
+                          {{
+                            mat.deficit === 0
+                              ? (isZh ? `✓ 库 ${formatCompactStock(mat.stock, 'zh')}` : `✓ ${formatCompactStock(mat.stock, 'en')}`)
+                              : (isZh ? `差 ${mat.deficit.toLocaleString()}` : `-${mat.deficit.toLocaleString()}`)
+                          }}
                         </span>
                       </button>
                       <span
@@ -687,12 +923,90 @@ function resetFilters() {
                         style="cursor: default; opacity: 0.78;"
                       >
                         <span>{{ materialDisplayName(mat.itemId) }}</span>
-                        <b class="tabular-nums" style="color: var(--wb-accent-soft);">×{{ mat.count }}</b>
-                        <span v-if="itemStock(mat.itemId) > 0" class="wb-inline-stock tabular-nums">
-                          {{ isZh ? `库 ${formatCompactStock(itemStock(mat.itemId), 'zh')}` : `×${formatCompactStock(itemStock(mat.itemId), 'en')}` }}
-                        </span>
+                        <b class="tabular-nums" style="color: var(--wb-accent-soft);">×{{ mat.needed.toLocaleString() }}</b>
                       </span>
                     </template>
+                  </div>
+                </div>
+
+                <!-- 二/三级递归底层基础原料与库存缺口 -->
+                <div
+                  v-if="craftShortage.rawMaterials.length > 0 && (craftShortage.directMaterials.some((d) => d.hasSubRecipe) || craftQty > 1)"
+                  style="padding: 9px 10px; border-radius: 8px; background: var(--wb-surface-2); border: 1px solid var(--wb-border); display: flex; flex-direction: column; gap: 7px;"
+                >
+                  <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
+                    <span style="display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; color: var(--wb-text);">
+                      <Calculator :size="12" style="color: var(--wb-accent-soft);" />
+                      {{ isZh ? '递归展开底层基础原料' : 'Base Raw Materials Breakdown' }}
+                      <span
+                        v-if="inventoryIndex.hasAnyInventory"
+                        class="tabular-nums"
+                        style="font-size: 11px; font-weight: 600;"
+                        :style="{ color: craftShortage.allRawSufficient ? 'var(--wb-emerald-soft)' : 'var(--wb-gold-soft)' }"
+                      >
+                        ·
+                        {{
+                          craftShortage.allRawSufficient
+                            ? (isZh ? '箱子库存已全部充足' : 'All materials covered')
+                            : (isZh ? `还缺 ${craftShortage.rawDeficitKinds} 种原料` : `${craftShortage.rawDeficitKinds} shortage(s)`)
+                        }}
+                      </span>
+                    </span>
+                    <button
+                      v-if="inventoryIndex.hasAnyInventory && craftShortage.directMaterials.some((d) => d.hasSubRecipe)"
+                      type="button"
+                      class="wb-layer-chip"
+                      :class="{ 'is-active': deductIntermediate }"
+                      style="padding: 1px 7px; font-size: 10.5px;"
+                      @click="deductIntermediate = !deductIntermediate"
+                    >
+                      {{
+                        deductIntermediate
+                          ? (isZh ? '已扣减箱内半成品' : 'Net of Intermediates')
+                          : (isZh ? '从零全量展开' : 'Gross Raw Total')
+                      }}
+                    </button>
+                  </div>
+
+                  <div
+                    v-if="deductIntermediate && craftShortage.usedIntermediateStock.length > 0"
+                    class="wb-muted tabular-nums"
+                    style="font-size: 11px;"
+                  >
+                    {{ isZh ? '已优先抵扣箱内现有半成品：' : 'Offset by existing intermediates: ' }}
+                    {{ craftShortage.usedIntermediateStock.map((u) => `${materialDisplayName(u.itemId)} ×${u.used.toLocaleString()}`).join(' · ') }}
+                  </div>
+
+                  <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 5px;">
+                    <button
+                      v-for="rm in craftShortage.rawMaterials"
+                      :key="rm.itemId"
+                      type="button"
+                      class="wb-list-item-interactive"
+                      style="display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 5px 8px; text-align: left;"
+                      @click="focusItemById(rm.itemId)"
+                    >
+                      <span style="display: inline-flex; align-items: center; gap: 5px; min-width: 0;">
+                        <img
+                          v-if="itemMap.get(rm.itemId)?.iconPath"
+                          :src="itemMap.get(rm.itemId)!.iconPath"
+                          alt=""
+                          style="width: 16px; height: 16px; object-fit: contain; flex-shrink: 0;"
+                        />
+                        <span style="font-size: 12px; color: var(--wb-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                          {{ materialDisplayName(rm.itemId) }}
+                        </span>
+                      </span>
+                      <span class="tabular-nums" style="font-size: 11.5px; flex-shrink: 0; display: inline-flex; align-items: center; gap: 5px;">
+                        <span class="wb-muted">{{ isZh ? `需 ${rm.needed.toLocaleString()}` : `×${rm.needed.toLocaleString()}` }}</span>
+                        <b
+                          v-if="inventoryIndex.hasAnyInventory"
+                          :style="{ color: rm.deficit === 0 ? 'var(--wb-emerald-soft)' : 'var(--wb-danger)' }"
+                        >
+                          {{ rm.deficit === 0 ? (isZh ? '✓ 够' : '✓ OK') : (isZh ? `缺 ${rm.deficit.toLocaleString()}` : `-${rm.deficit.toLocaleString()}`) }}
+                        </b>
+                      </span>
+                    </button>
                   </div>
                 </div>
               </div>
