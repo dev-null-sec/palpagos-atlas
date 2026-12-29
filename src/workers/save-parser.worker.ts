@@ -19,6 +19,7 @@ export interface SaveParserWorkerResponse {
   contract?: ParsedSaveContract;
   errorCode?: 'WASM_NOT_BUILT' | 'WASM_SCHEMA_OUTDATED' | 'PARSE_FAILED';
   errorMessage?: string;
+  fatalWasmTrap?: boolean;
 }
 
 export interface WasmSaveBundleInstance {
@@ -104,6 +105,7 @@ workerScope.onmessage = async (event: MessageEvent<SaveParserWorkerRequest>) => 
     const mod = await loadWasmModule(wasmBaseUrl);
     const WasmBundleCtor = mod.WasmSaveBundle!;
     const wasmBundle = new WasmBundleCtor();
+    let trapped = false;
     try {
       if (bundle.levelSav) wasmBundle.set_level_sav(bundle.levelSav);
       if (bundle.levelMetaSav) wasmBundle.set_level_meta_sav(bundle.levelMetaSav);
@@ -118,16 +120,36 @@ workerScope.onmessage = async (event: MessageEvent<SaveParserWorkerRequest>) => 
       const contract = JSON.parse(jsonStr) as ParsedSaveContract;
       contract.worldMeta.parseDurationMs = Math.max(1, Math.round(performance.now() - t0));
       workerScope.postMessage({ requestId, contract });
+    } catch (innerErr) {
+      if (typeof WebAssembly !== 'undefined' && innerErr instanceof WebAssembly.RuntimeError) {
+        trapped = true;
+        cachedWasmPromise = null;
+        cachedBaseUrl = '';
+      }
+      throw innerErr;
     } finally {
-      wasmBundle.free();
+      if (!trapped) {
+        try {
+          wasmBundle.free();
+        } catch {
+          // 防止 wasmBundle.free() 二次异常覆盖真实解析错误
+        }
+      }
     }
   } catch (err) {
+    const fatalWasmTrap =
+      typeof WebAssembly !== 'undefined' && err instanceof WebAssembly.RuntimeError;
+    if (fatalWasmTrap) {
+      cachedWasmPromise = null;
+      cachedBaseUrl = '';
+    }
     const code =
       (err as { code?: SaveParserWorkerResponse['errorCode'] })?.code ?? 'PARSE_FAILED';
     workerScope.postMessage({
       requestId,
       errorCode: code,
       errorMessage: err instanceof Error ? err.message : String(err),
+      fatalWasmTrap,
     });
   }
 };

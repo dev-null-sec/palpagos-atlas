@@ -86,19 +86,20 @@ export async function collectSaveBundleFromDataTransfer(
   const levelCandidates = allFiles.filter(
     ({ file }) => file.name.toLowerCase() === 'level.sav'
   );
-  let targetWorldPrefix: string | null = null;
+  let targetWorldDir: string | null = null;
   if (levelCandidates.length > 1) {
     levelCandidates.sort((a, b) => {
       const depthA = a.relPath.split('/').length;
       const depthB = b.relPath.split('/').length;
       return (b.file.lastModified ?? 0) - (a.file.lastModified ?? 0) || depthA - depthB;
     });
-    targetWorldPrefix = dirOf(levelCandidates[0].relPath).toLowerCase();
+    targetWorldDir = dirOf(levelCandidates[0].relPath).toLowerCase();
   }
 
   for (const { relPath, file } of allFiles) {
     const lower = file.name.toLowerCase();
     const pathLower = relPath.toLowerCase();
+    const fileDir = dirOf(pathLower);
     if (!lower.endsWith('.sav')) continue;
     // 跳过专属服务器 1.0/1.1 维度帕鲁终端伴生档（*_dps.sav），避免被当成玩家个人存档报错
     if (lower.endsWith('_dps.sav')) continue;
@@ -109,8 +110,19 @@ export async function collectSaveBundleFromDataTransfer(
       continue;
     }
 
-    if (targetWorldPrefix && !pathLower.startsWith(targetWorldPrefix)) {
-      continue;
+    const isWorldRootFile =
+      lower === 'level.sav' || lower === 'levelmeta.sav' || lower === 'worldoption.sav';
+    const isPlayerCandidate =
+      pathLower.includes('players/') || /^[0-9a-f]{32}\.sav$/i.test(file.name);
+
+    if (targetWorldDir !== null) {
+      if (isWorldRootFile) {
+        if (fileDir !== targetWorldDir) continue;
+      } else if (isPlayerCandidate) {
+        if (fileDir !== targetWorldDir && fileDir !== `${targetWorldDir}players/`) continue;
+      } else {
+        continue;
+      }
     }
 
     if (lower === 'level.sav') {
@@ -122,7 +134,7 @@ export async function collectSaveBundleFromDataTransfer(
     } else if (lower === 'worldoption.sav') {
       bundle.worldOptionSav = file;
       detectedNames.push(relPath);
-    } else if (pathLower.includes('players/') || /^[0-9a-f]{32}\.sav$/i.test(file.name)) {
+    } else if (isPlayerCandidate) {
       const idx = bundle.playerSavs.findIndex(
         (p) => p.fileName.toLowerCase() === lower
       );
@@ -174,7 +186,10 @@ export function groupMarkersByFastTravel(req: FastTravelGroupRequest): FastTrave
     const key = bestAnchor?.guid ?? bestAnchor?.nameZh ?? 'no_anchor';
     const unlocked = Boolean(bestAnchor?.guid && unlockedSet.has(bestAnchor.guid.toLowerCase()));
     const existing = groupMap.get(key) ?? { anchor: bestAnchor, unlocked, stops: [] };
-    existing.stops.push({ marker: m, distanceFromAnchorPx: Math.round(bestDist) });
+    existing.stops.push({
+      marker: m,
+      distanceFromAnchorPx: Number.isFinite(bestDist) ? Math.round(bestDist) : 0,
+    });
     groupMap.set(key, existing);
   }
 

@@ -11,7 +11,7 @@ import type {
 } from '../data/endgame-bosses.ts';
 import { getElementLabel } from './work-icons.ts';
 
-const TRAP_SKILL_ID_SET = new Set<string>(TRAP_SKILL_LIST.map((s) => s.id));
+const TRAP_SKILL_ID_SET = new Set<string>(TRAP_SKILL_LIST.map((s) => s.id.toLowerCase()));
 
 /** 主C真战斗输出/生存词条（严格剔除打工/移速/省粮虹词） */
 const DPS_COMBAT_PASSIVES = new Set<string>([
@@ -47,15 +47,12 @@ const DPS_COMBAT_PASSIVES = new Set<string>([
   'Alien',
 ]);
 
-/** 人形帕鲁体系后台拐词条（突袭/铁壁/装填/特殊体质/移速保命） */
+/** 人形帕鲁体系后台拐词条（突袭/铁壁/装填/特殊体质） */
 const PLAYER_BUFFER_PASSIVES = new Set<string>([
   'TrainerATK_UP_1',
   'TrainerDEF_UP_1',
   'ReloadSpeedUp_Passive',
   'MutationPal_Mutant',
-  'TrainerWorkSpeed_UP_1',
-  'TrainerMining_up1',
-  'TrainerLogging_up1',
 ]);
 
 /** 纯打工工速词条集合（携 ≥2 条视为基地打工胚子，严禁误判为团本/终局战斗主力达标！） */
@@ -131,19 +128,23 @@ const GIANT_BOSS_MULTI_HIT_SKILLS = new Set<string>([
   'Unique_IceHorse_IceBladeAttack',
 ]);
 
+/** 非战斗/对帕鲁负收益词条（如「保护执行」对帕鲁 -999% 伤害、「受虐狂」攻击 -15%） */
+const NON_DPS_SPECIAL_PASSIVES = new Set<string>(['ForestBoss', 'PAL_masochist']);
+
 function isDpsCombatPassive(pid: string, passiveMap: Map<string, PassiveSkill>): boolean {
-  if (WORK_ONLY_PASSIVES.has(pid)) return false;
+  if (WORK_ONLY_PASSIVES.has(pid) || NON_DPS_SPECIAL_PASSIVES.has(pid)) return false;
   if (DPS_COMBAT_PASSIVES.has(pid)) return true;
   if (pid.startsWith('ElementBoost_') || pid.startsWith('ElementResist_')) return true;
-  const pk = passiveMap.get(pid);
+  const pk = passiveMap.get(pid) ?? passiveMap.get(pid.toLowerCase());
   if (!pk || pk.tier === 'negative') return false;
   if (pk.tags.includes('work_speed') && !pk.tags.includes('attack')) return false;
+  if ((pk.effects?.attackPct ?? 0) < 0) return false;
   return pk.tags.includes('attack') || pk.tags.includes('defense');
 }
 
 function isRainbowCombatPassive(pid: string, passiveMap: Map<string, PassiveSkill>): boolean {
   if (!isDpsCombatPassive(pid, passiveMap)) return false;
-  return passiveMap.get(pid)?.tier === 'rainbow';
+  return (passiveMap.get(pid) ?? passiveMap.get(pid.toLowerCase()))?.tier === 'rainbow';
 }
 
 function avgPalIv(pal: ParsedPalInstance): number {
@@ -240,7 +241,7 @@ function gradePalForRole(
 
   const cleanSkills = cleanActiveSkills(pal);
   for (const skId of cleanSkills) {
-    if (TRAP_SKILL_ID_SET.has(skId)) trapSkillIds.push(skId);
+    if (TRAP_SKILL_ID_SET.has(skId.toLowerCase())) trapSkillIds.push(skId);
   }
 
   if (role === 'dps_pal') {
@@ -321,7 +322,7 @@ function gradePalForRole(
       score = Math.max(0, score - 32);
     }
 
-    const minReadyIv = Math.max(40, tier.minDpsIv - 20);
+    const minReadyIv = Math.min(tier.minDpsIv, Math.max(40, tier.minDpsIv - 20));
     const ready =
       !isWorkerBuild &&
       score >= 82 &&
@@ -408,7 +409,12 @@ export function auditEndgameBoss(
 ): EndgameBossAuditReport {
   const tier = boss.tiers.find((t) => t.key === tierKey) ?? boss.tiers[0];
   const spMap = buildSpeciesLookup(gameData.species);
-  const passiveMap = new Map((gameData.passives ?? []).map((p) => [p.id, p]));
+  const passiveMap = new Map(
+    (gameData.passives ?? []).flatMap((p) => [
+      [p.id, p] as const,
+      [p.id.toLowerCase(), p] as const,
+    ])
+  );
   const activeSkillMap = new Map(
     (gameData.activeSkills ?? []).flatMap((s) => [
       [s.id, s] as const,
@@ -419,7 +425,7 @@ export function auditEndgameBoss(
   const dedupedPals = Array.from(
     ownedPals
       .reduce((acc, pal) => {
-        const key = pal.instanceId || `${pal.speciesId}:${acc.size}`;
+        const key = (pal.instanceId || `${pal.speciesId}:${acc.size}`).toLowerCase();
         const existing = acc.get(key);
         if (!existing || (existing.location?.kind === 'global_storage' && pal.location?.kind !== 'global_storage')) {
           acc.set(key, pal);
@@ -725,16 +731,18 @@ export function auditEndgameBoss(
       }
 
       for (const skId of skills) {
-        if (TRAP_SKILL_ID_SET.has(skId)) trapSkillIds.push(skId);
+        if (TRAP_SKILL_ID_SET.has(skId.toLowerCase())) trapSkillIds.push(skId);
       }
       if (trapSkillIds.length > 0) {
-        const names = trapSkillIds.map((id) => activeSkillMap.get(id)?.nameZh ?? id).join('、');
+        const names = trapSkillIds
+          .map((id) => activeSkillMap.get(id)?.nameZh ?? activeSkillMap.get(id.toLowerCase())?.nameZh ?? id)
+          .join('、');
         gaps.push(`含陷阱技（${names}）`);
         score = Math.max(0, score - 14 * trapSkillIds.length);
       }
 
       const capped = Math.min(100, score);
-      const minArmyReadyIv = Math.max(40, tier.minDpsIv - 20);
+      const minArmyReadyIv = Math.min(tier.minDpsIv, Math.max(40, tier.minDpsIv - 20));
       const isReady =
         !isWorkerBuild &&
         capped >= 78 &&

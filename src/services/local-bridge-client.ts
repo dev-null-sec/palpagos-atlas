@@ -656,8 +656,9 @@ export class LocalBridgeWatcher {
     }
   }
 
-  /** 手动刷新或外部切目录后同步当前已知世界与指纹，避免下次轮询重复拉取同一份存档。 */
+  /** 手动刷新或外部切目录后同步当前已知世界与指纹，并使之前在途的旧轮询失效，避免旧响应回退覆盖。 */
   syncFingerprint(worldId: string | undefined, fingerprint: string): void {
+    this.seq++;
     if (worldId) {
       this.worldId = worldId;
     }

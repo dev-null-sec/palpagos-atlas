@@ -73,7 +73,9 @@ const showUpdateProgress = computed(
 
 const progressPercent = computed(() => {
   if (props.updateError) return 100;
-  return Math.max(0, Math.min(100, props.updateStatus?.percent ?? (props.updateApplying ? 8 : 0)));
+  const st = props.updateStatus;
+  if (st?.stage === 'done' || st?.stage === 'up_to_date') return 100;
+  return Math.max(0, Math.min(100, st?.percent ?? (props.updateApplying ? 8 : 0)));
 });
 
 const isZh = computed(() => props.lang !== 'en');
@@ -140,8 +142,14 @@ interface FormattedHighlight {
 }
 
 function parseHighlight(raw: string): FormattedHighlight {
-  const colonIdx = raw.indexOf('：') > 0 ? raw.indexOf('：') : raw.indexOf(': ');
-  const leadLen = raw.indexOf('：') > 0 && raw.indexOf('：') <= 24 ? raw.indexOf('：') + 1 : colonIdx > 0 && colonIdx <= 42 ? colonIdx + 2 : 0;
+  const zhColon = raw.indexOf('：');
+  const enColon = raw.indexOf(': ');
+  const leadLen =
+    zhColon > 0 && zhColon <= 42
+      ? zhColon + 1
+      : enColon > 0 && enColon <= 42
+        ? enColon + 2
+        : 0;
   const lead = leadLen > 0 ? raw.slice(0, leadLen) : '';
   const body = lead ? raw.slice(leadLen) : raw;
   const segments: FormattedSegment[] = [];
@@ -239,8 +247,8 @@ function openExternal(url: string) {
           <template v-else-if="bridgeConnected && !bridgeSupportsSelfUpdate">
             {{
               isZh
-                ? `当前本机程序（v${bridgeVersion}）旁边未找到更新脚本（scripts/update-workbench.ps1），暂时无法弹窗一键更新。请将完整压缩包解压到同一目录后再运行（勿只单拖 exe），或从下方下载最新便携包替换。`
-                : `Local bridge (v${bridgeVersion}) did not find scripts/update-workbench.ps1 next to the executable, so in-app updating is unavailable. Extract the full portable zip into one folder (do not move only the .exe) or download the latest bundle below.`
+                ? `当前本机程序（v${bridgeVersion ?? '?'}）旁边未找到更新脚本（scripts/update-workbench.ps1），暂时无法弹窗一键更新。请将完整压缩包解压到同一目录后再运行（勿只单拖 exe），或从下方下载最新便携包替换。`
+                : `Local bridge (v${bridgeVersion ?? '?'}) did not find scripts/update-workbench.ps1 next to the executable, so in-app updating is unavailable. Extract the full portable zip into one folder (do not move only the .exe) or download the latest bundle below.`
             }}
           </template>
           <template v-else>

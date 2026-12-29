@@ -54,13 +54,14 @@ const props = defineProps<{
   save: ParsedSaveContract;
   player: PlayerProgressSummary;
   guild?: GuildSummary;
+  serverWide?: boolean;
   gameData: GameDataBundle;
   initialSubTab?: GuideChapterId;
   lang: 'zh' | 'en';
 }>();
 
 const emit = defineEmits<{
-  (e: 'navigate', tab: WorkbenchTab): void;
+  (e: 'navigate', tab: WorkbenchTab, subTab?: string): void;
   (e: 'open-codex', speciesId: string): void;
   (e: 'open-codex-item', itemId: string): void;
   (e: 'open-map-layer', layer: MapMarkerType): void;
@@ -118,13 +119,20 @@ const preWorldTreeStages = computed(() => STAGE_PLANS.filter((s) => s.era === 'p
 const postWorldTreeStages = computed(() => STAGE_PLANS.filter((s) => s.era === 'post_world_tree'));
 
 const currentPlayerStageId = computed(() => {
-  const lv = props.player.level ?? 1;
+  const lv = Math.max(1, props.player.level ?? 1);
   const hit = STAGE_PLANS.find((s) => lv >= s.minLv && lv <= s.maxLv);
   return hit?.id ?? STAGE_PLANS[STAGE_PLANS.length - 1].id;
 });
 
 const selectedStageId = ref<string>(currentPlayerStageId.value);
 const userPinnedStage = ref(false);
+watch(
+  () => [props.save, props.player.playerUid] as const,
+  () => {
+    userPinnedStage.value = false;
+    selectedStageId.value = currentPlayerStageId.value;
+  }
+);
 watch(currentPlayerStageId, (next) => {
   if (!userPinnedStage.value) selectedStageId.value = next;
 });
@@ -157,13 +165,13 @@ const defeatedBossSet = computed(
 );
 
 function getCaptureCount(speciesId: string): number {
-  const direct = props.player.palCaptureCounts[speciesId];
-  if (typeof direct === 'number') return direct;
+  const counts = props.player.palCaptureCounts ?? {};
   const low = speciesId.toLowerCase();
-  for (const [k, v] of Object.entries(props.player.palCaptureCounts)) {
-    if (k.toLowerCase() === low) return v;
+  let best = 0;
+  for (const [k, v] of Object.entries(counts)) {
+    if (k.toLowerCase() === low && typeof v === 'number' && v > best) best = v;
   }
-  return 0;
+  return best;
 }
 
 function getOwnedBest(speciesId: string): { count: number; maxStar: number } {
@@ -178,8 +186,8 @@ function isSingleTargetCleared(target: {
 }): boolean {
   if (target.saveBossAliases?.some((a) => defeatedBossSet.value.has(a.toLowerCase()))) return true;
   if (target.saveQuestId) {
-    const qp = props.player.questProgress[target.saveQuestId];
-    if (qp && (qp.status === 'completed' || qp.completedStepIds.includes('defeat_tower'))) return true;
+    const qp = props.player.questProgress?.[target.saveQuestId];
+    if (qp && (qp.status === 'completed' || (qp.completedStepIds ?? []).includes('defeat_tower'))) return true;
   }
   if (target.checkOwnedSpeciesId) {
     if (getCaptureCount(target.checkOwnedSpeciesId) > 0 || getOwnedBest(target.checkOwnedSpeciesId).count > 0) return true;
@@ -382,7 +390,7 @@ const COMBAT_ARCHETYPES = [
                 v-if="act.jumpTab"
                 type="button"
                 class="wb-action-jump"
-                @click="emit('navigate', act.jumpTab)"
+                @click="emit('navigate', act.jumpTab, act.jumpSubTab)"
               >
                 {{ isZh ? act.jumpLabel : (stageEn(activeStage.id)?.actions[actIdx]?.jumpLabel ?? act.jumpLabel) }}
               </button>
@@ -565,10 +573,11 @@ const COMBAT_ARCHETYPES = [
         :save="save"
         :player="player"
         :guild="guild"
+        :server-wide="serverWide"
         :game-data="gameData"
         :species-map="speciesMap"
         :lang="lang"
-        @navigate="(tab) => emit('navigate', tab)"
+        @navigate="(tab, subTab) => emit('navigate', tab, subTab)"
         @open-codex="(id) => emit('open-codex', id)"
         @open-codex-item="(id) => emit('open-codex-item', id)"
         @open-map-layer="(layer) => emit('open-map-layer', layer)"
@@ -805,7 +814,7 @@ const COMBAT_ARCHETYPES = [
                 alt=""
                 style="width: 13px; height: 13px;"
               />
-              <b>{{ isZh ? activeSkillMap.get(m.id)?.nameZh : (activeSkillMap.get(m.id)?.nameEn ?? m.id) }}</b>
+              <b>{{ isZh ? (activeSkillMap.get(m.id)?.nameZh ?? m.id) : (activeSkillMap.get(m.id)?.nameEn ?? m.id) }}</b>
             </span>
           </div>
         </div>

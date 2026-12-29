@@ -47,14 +47,17 @@ pub fn detect_container_magic(bytes: &[u8]) -> Result<(&'static str, u8), ParseE
     }
 }
 
-fn zlib_decompress(input: &[u8], expected_hint: Option<usize>) -> Result<Vec<u8>, ParseError> {
-    let mut decoder = ZlibDecoder::new(input);
+fn zlib_decompress_reader<R: Read>(
+    reader: R,
+    expected_hint: Option<usize>,
+    input_len_hint: usize,
+) -> Result<Vec<u8>, ParseError> {
     let init_cap = expected_hint
         .unwrap_or(0)
-        .min(input.len().saturating_mul(4).max(4096))
+        .min(input_len_hint.saturating_mul(4).max(4096))
         .min(INITIAL_ZLIB_CAPACITY_CAP);
     let mut out = Vec::with_capacity(init_cap);
-    let mut limited = decoder.by_ref().take((MAX_UNCOMPRESSED_BYTES + 1) as u64);
+    let mut limited = reader.take((MAX_UNCOMPRESSED_BYTES + 1) as u64);
     limited
         .read_to_end(&mut out)
         .map_err(|e| ParseError::DecompressFailed(format!("Zlib 解压失败: {e}")))?;
@@ -64,6 +67,10 @@ fn zlib_decompress(input: &[u8], expected_hint: Option<usize>) -> Result<Vec<u8>
         ));
     }
     Ok(out)
+}
+
+fn zlib_decompress(input: &[u8], expected_hint: Option<usize>) -> Result<Vec<u8>, ParseError> {
+    zlib_decompress_reader(ZlibDecoder::new(input), expected_hint, input.len())
 }
 
 /// 若 Oodle Kraken 实际写入字节数少于存档头声明的 `declared_uncompressed_len`，
@@ -147,10 +154,13 @@ pub fn decompress_sav(bytes: &[u8]) -> Result<DecompressedSave, ParseError> {
             ("PlZ_0x31", out)
         }
         (b"PlZ", 0x32) => {
-            let second = {
-                let first = zlib_decompress(payload, None)?;
-                zlib_decompress(&first, Some(uncompressed_len))?
-            };
+            // 流式嵌套双层 Zlib 解压，避免同时持有两份最高 512 MiB 缓冲区导致 WASM32 OOM
+            let first = ZlibDecoder::new(payload).take((MAX_UNCOMPRESSED_BYTES + 1) as u64);
+            let second = zlib_decompress_reader(
+                ZlibDecoder::new(first),
+                Some(uncompressed_len),
+                payload.len(),
+            )?;
             if second.len() != uncompressed_len {
                 warnings.push(ParseWarning {
                     code: "ZLIB_LENGTH_MISMATCH".to_string(),
@@ -184,7 +194,13 @@ pub fn decompress_sav(bytes: &[u8]) -> Result<DecompressedSave, ParseError> {
                     payload.len()
                 )));
             }
-            let mut out = vec![0u8; uncompressed_len];
+            let mut out = Vec::new();
+            out.try_reserve_exact(uncompressed_len).map_err(|_| {
+                ParseError::DecompressFailed(format!(
+                    "Oodle 解压缓冲区分配失败（请求 {uncompressed_len} 字节，超出可用内存）"
+                ))
+            })?;
+            out.resize(uncompressed_len, 0);
             let mut extractor = oozextract::Extractor::new();
             let written = extractor
                 .read_from_slice(payload, &mut out)

@@ -35,8 +35,10 @@ const props = defineProps<{
   save: ParsedSaveContract;
   player: PlayerProgressSummary;
   guild?: GuildSummary;
+  serverWide?: boolean;
   gameData: GameDataBundle;
   highlightedPalId?: string;
+  navigationTick?: number;
   initialSubTab?: 'palbox' | 'schematics';
   lang: 'zh' | 'en';
 }>();
@@ -804,8 +806,19 @@ function locBadgeClass(kind: ParsedPalInstance['location']['kind']): string {
   return 'is-box';
 }
 
+function palCardKey(p: ParsedPalInstance): string {
+  return `${p.instanceId}::${p.location.kind}::${p.location.containerId ?? ''}::${p.location.boxPage ?? ''}::${p.location.boxSlot ?? ''}`;
+}
+
+function clampStar(n: number | undefined): number {
+  return Math.max(0, Math.min(4, Math.floor(n ?? 0)));
+}
+
+const palMaxPage = computed(() => Math.max(1, Math.ceil(filteredPals.value.length / palPageSize)));
+const safePalPage = computed(() => Math.max(1, Math.min(palPage.value, palMaxPage.value)));
+
 const displayedPals = computed(() => {
-  const start = (palPage.value - 1) * palPageSize;
+  const start = (safePalPage.value - 1) * palPageSize;
   return filteredPals.value.slice(start, start + palPageSize);
 });
 
@@ -950,6 +963,8 @@ const selectedGridPal = computed<ParsedPalInstance | null>(() => {
   return currentGridSlots.value.find((s) => s.pal)?.pal ?? null;
 });
 
+let suppressPalPageReset = false;
+
 watch(
   [
     keyword,
@@ -977,6 +992,7 @@ watch(
     () => props.save.pals,
   ],
   () => {
+    if (suppressPalPageReset) return;
     palPage.value = 1;
     if (palViewMode.value === 'grid') {
       const curStat = gridPageStats.value.find((s) => s.page === boxGridPage.value);
@@ -989,8 +1005,8 @@ watch(
 );
 
 watch(
-  () => props.highlightedPalId,
-  (hid) => {
+  () => [props.highlightedPalId, props.navigationTick] as const,
+  ([hid]) => {
     if (!hid) return;
     if (activeSubTab.value !== 'palbox') {
       syncingSubTabProp = true;
@@ -1000,11 +1016,15 @@ watch(
     let idx = filteredPals.value.findIndex((p) => p.instanceId === hid);
     const targetPal = props.save.pals.find((p) => p.instanceId === hid);
     if (idx < 0 && targetPal) {
+      suppressPalPageReset = true;
       resetPalFilters();
       if (targetPal.location.kind === 'global_storage') {
         locationFilter.value = 'global_storage';
       }
       idx = filteredPals.value.findIndex((p) => p.instanceId === hid);
+      void nextTick(() => {
+        suppressPalPageReset = false;
+      });
     }
     if (idx >= 0) {
       palPage.value = Math.floor(idx / palPageSize) + 1;
@@ -1012,8 +1032,12 @@ watch(
         boxGridPage.value = targetPal.location.boxPage;
         selectedGridPalId.value = targetPal.instanceId;
       }
+      const domId =
+        targetPal?.location.kind === 'global_storage'
+          ? `wb-pal-card-global-${hid}`
+          : `wb-pal-card-${hid}`;
       void nextTick(() => {
-        document.getElementById(`wb-pal-card-${hid}`)?.scrollIntoView({
+        document.getElementById(domId)?.scrollIntoView({
           behavior: 'smooth',
           block: 'center',
         });
@@ -1099,14 +1123,34 @@ const filteredSchematics = computed(() => {
   });
 });
 
+const schematicMaxPage = computed(() =>
+  Math.max(1, Math.ceil(filteredSchematics.value.length / schematicPageSize))
+);
+const safeSchematicPage = computed(() =>
+  Math.max(1, Math.min(schematicPage.value, schematicMaxPage.value))
+);
+
 const displayedSchematics = computed(() => {
-  const start = (schematicPage.value - 1) * schematicPageSize;
+  const start = (safeSchematicPage.value - 1) * schematicPageSize;
   return filteredSchematics.value.slice(start, start + schematicPageSize);
 });
 
-watch([schematicKeyword, schematicFilter, schematicRarity, schematicSlot, schematicSourceGroup, schematicUsableOnly, schematicSortBy], () => {
-  schematicPage.value = 1;
-});
+watch(
+  [
+    schematicKeyword,
+    schematicFilter,
+    schematicRarity,
+    schematicSlot,
+    schematicSourceGroup,
+    schematicUsableOnly,
+    schematicSortBy,
+    () => props.player.level,
+    () => props.save,
+  ],
+  () => {
+    schematicPage.value = 1;
+  }
+);
 
 function slotLabel(slot: SchematicDef['slotType']): string {
   switch (slot) {
@@ -1202,7 +1246,7 @@ const condensationSummary = computed(() => {
         protectedCount: protectedCounts.get(s.id) ?? 0,
         unlockedProtectedCount: unlockedProtectedCounts.get(s.id) ?? 0,
         leftForNext4Star: Math.max(0, 117 - weight),
-        captured: props.player.palCaptureCounts[s.id] ?? captureLower.get(s.id.toLowerCase()) ?? 0,
+        captured: props.player.palCaptureCounts?.[s.id] ?? captureLower.get(s.id.toLowerCase()) ?? 0,
       };
     })
     .filter((x) => x.owned > 0 || x.captured > 0);
@@ -1730,7 +1774,7 @@ const condensationSummary = computed(() => {
                   </strong>
                 </span>
                 <span class="tabular-nums" :style="{ fontSize: '11px', color: row.captured >= 12 ? 'var(--wb-emerald)' : 'var(--wb-gold)', flexShrink: 0 }">
-                  {{ row.captured }}/12
+                  {{ Math.min(12, row.captured) }}/12
                 </span>
               </div>
               <div class="wb-muted tabular-nums" style="font-size: 11px; margin-top: 2px; display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap;">
@@ -2051,8 +2095,8 @@ const condensationSummary = computed(() => {
                               : cell.protectReasons[0].shortEn)
                     }}
                   </span>
-                  <span v-else-if="cell.pal.condensationStar > 0" style="color: var(--wb-gold);">
-                    {{ '★'.repeat(cell.pal.condensationStar) }}
+                  <span v-else-if="clampStar(cell.pal.condensationStar) > 0" style="color: var(--wb-gold);">
+                    {{ '★'.repeat(clampStar(cell.pal.condensationStar)) }}
                   </span>
                   <span v-else class="wb-muted">IV {{ Math.round(palTotalIv(cell.pal) / 3) }}</span>
                   <span v-if="cell.pal.isBoss" style="color: var(--wb-danger);">α</span>
@@ -2105,7 +2149,7 @@ const condensationSummary = computed(() => {
                 </div>
                 <div class="wb-muted tabular-nums" style="font-size: 12px; margin-top: 2px;">
                   {{ selectedGridPal.gender === 'Male' ? '♂' : selectedGridPal.gender === 'Female' ? '♀' : '?' }} Lv.{{ selectedGridPal.level }}
-                  · <span style="color: var(--wb-gold);">{{ '★'.repeat(selectedGridPal.condensationStar) }}{{ '☆'.repeat(4 - selectedGridPal.condensationStar) }}</span>
+                  · <span style="color: var(--wb-gold);">{{ '★'.repeat(clampStar(selectedGridPal.condensationStar)) }}{{ '☆'.repeat(4 - clampStar(selectedGridPal.condensationStar)) }}</span>
                   · HP {{ selectedGridPal.ivs.hp }} / ATK {{ Math.max(selectedGridPal.ivs.shot, selectedGridPal.ivs.melee) }} / DEF {{ selectedGridPal.ivs.defense }}
                 </div>
               </div>
@@ -2168,10 +2212,10 @@ const condensationSummary = computed(() => {
           <span class="wb-muted" style="font-size: 12px;">
             <template v-if="isZh">
               筛选 <b class="tabular-nums" style="color: var(--wb-text);">{{ filteredPals.length }}</b> 只
-              <template v-if="filteredPals.length > palPageSize"> · 第 {{ (palPage - 1) * palPageSize + 1 }}–{{ Math.min(palPage * palPageSize, filteredPals.length) }} 只</template>
+              <template v-if="filteredPals.length > palPageSize"> · 第 {{ (safePalPage - 1) * palPageSize + 1 }}–{{ Math.min(safePalPage * palPageSize, filteredPals.length) }} 只</template>
             </template>
             <template v-else>
-              <template v-if="filteredPals.length > palPageSize">Showing {{ (palPage - 1) * palPageSize + 1 }}–{{ Math.min(palPage * palPageSize, filteredPals.length) }} of </template>
+              <template v-if="filteredPals.length > palPageSize">Showing {{ (safePalPage - 1) * palPageSize + 1 }}–{{ Math.min(safePalPage * palPageSize, filteredPals.length) }} of </template>
               <b class="tabular-nums" style="color: var(--wb-text);">{{ filteredPals.length }}</b>{{ filteredPals.length <= palPageSize ? ' Pals' : '' }}
             </template>
           </span>
@@ -2202,8 +2246,8 @@ const condensationSummary = computed(() => {
       <div v-else class="wb-card-grid-4">
         <div
           v-for="pal in displayedPals"
-          :id="`wb-pal-card-${pal.instanceId}`"
-          :key="pal.instanceId"
+          :id="pal.location.kind === 'global_storage' ? `wb-pal-card-global-${pal.instanceId}` : `wb-pal-card-${pal.instanceId}`"
+          :key="palCardKey(pal)"
           class="wb-card"
           :class="{ 'is-highlighted': highlightedPalId === pal.instanceId }"
           style="padding: 13px 14px;"
@@ -2229,7 +2273,7 @@ const condensationSummary = computed(() => {
                 <div class="wb-muted" style="display: flex; align-items: center; gap: 5px; flex-wrap: nowrap; white-space: nowrap; margin-top: 2px; font-size: 11.5px;">
                   <span class="tabular-nums">{{ pal.gender === 'Male' ? '♂' : pal.gender === 'Female' ? '♀' : '?' }} Lv.{{ pal.level }}</span>
                   <span style="font-size: 10.5px; color: var(--wb-gold); letter-spacing: 0.5px;">
-                    {{ '★'.repeat(pal.condensationStar) }}{{ '☆'.repeat(4 - pal.condensationStar) }}
+                    {{ '★'.repeat(clampStar(pal.condensationStar)) }}{{ '☆'.repeat(4 - clampStar(pal.condensationStar)) }}
                   </span>
                 </div>
               </div>
@@ -2402,7 +2446,11 @@ const condensationSummary = computed(() => {
           <div class="wb-inline-metrics">
             <span>{{ isZh ? '已持有' : 'Owned' }} <b style="color: var(--wb-gold);">{{ ownedSchematicCount }}</b> / {{ gameData.schematics.length }}</span>
             <span class="wb-sep">·</span>
-            <span>{{ isZh ? `合并「个人背包 + ${(!guild?.guildName || guild.guildName === '无名公会' || guild.guildName === 'Unnamed Guild') ? '个人默认公会' : guild.guildName}储物箱」` : `Bag + ${(!guild?.guildName || guild.guildName === '无名公会' || guild.guildName === 'Unnamed Guild') ? 'Solo Guild' : guild.guildName} chests` }}</span>
+            <span>{{
+              serverWide
+                ? (isZh ? '合并「全服所有背包 + 公会与据点储物箱」' : 'All bags + guild & base chests (Server-wide)')
+                : (isZh ? `合并「个人背包 + ${(!guild?.guildName || guild.guildName === '无名公会' || guild.guildName === 'Unnamed Guild') ? '个人默认公会' : guild.guildName}储物箱」` : `Bag + ${(!guild?.guildName || guild.guildName === '无名公会' || guild.guildName === 'Unnamed Guild') ? 'Solo Guild' : guild.guildName} chests`)
+            }}</span>
             <span class="wb-sep">·</span>
             <span>{{ isZh ? '命中' : 'Matched' }} <b>{{ filteredSchematics.length }}</b>{{ isZh ? ' 张' : '' }}</span>
           </div>
@@ -2546,8 +2594,8 @@ const condensationSummary = computed(() => {
         style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;"
       >
         <span class="wb-muted" style="font-size: 12px;">
-          <template v-if="isZh">第 {{ (schematicPage - 1) * schematicPageSize + 1 }}–{{ Math.min(schematicPage * schematicPageSize, filteredSchematics.length) }} 张 / 共 {{ filteredSchematics.length }} 张</template>
-          <template v-else>{{ (schematicPage - 1) * schematicPageSize + 1 }}–{{ Math.min(schematicPage * schematicPageSize, filteredSchematics.length) }} of {{ filteredSchematics.length }}</template>
+          <template v-if="isZh">第 {{ (safeSchematicPage - 1) * schematicPageSize + 1 }}–{{ Math.min(safeSchematicPage * schematicPageSize, filteredSchematics.length) }} 张 / 共 {{ filteredSchematics.length }} 张</template>
+          <template v-else>{{ (safeSchematicPage - 1) * schematicPageSize + 1 }}–{{ Math.min(safeSchematicPage * schematicPageSize, filteredSchematics.length) }} of {{ filteredSchematics.length }}</template>
         </span>
         <n-pagination
           v-model:page="schematicPage"
@@ -2652,8 +2700,8 @@ const condensationSummary = computed(() => {
         style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; padding-top: 4px;"
       >
         <span class="wb-muted" style="font-size: 12px;">
-          <template v-if="isZh">第 {{ (schematicPage - 1) * schematicPageSize + 1 }}–{{ Math.min(schematicPage * schematicPageSize, filteredSchematics.length) }} 张 / 共 {{ filteredSchematics.length }} 张</template>
-          <template v-else>{{ (schematicPage - 1) * schematicPageSize + 1 }}–{{ Math.min(schematicPage * schematicPageSize, filteredSchematics.length) }} of {{ filteredSchematics.length }}</template>
+          <template v-if="isZh">第 {{ (safeSchematicPage - 1) * schematicPageSize + 1 }}–{{ Math.min(safeSchematicPage * schematicPageSize, filteredSchematics.length) }} 张 / 共 {{ filteredSchematics.length }} 张</template>
+          <template v-else>{{ (safeSchematicPage - 1) * schematicPageSize + 1 }}–{{ Math.min(safeSchematicPage * schematicPageSize, filteredSchematics.length) }} of {{ filteredSchematics.length }}</template>
         </span>
         <n-pagination
           v-model:page="schematicPage"

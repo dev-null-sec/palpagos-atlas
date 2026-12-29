@@ -5,7 +5,7 @@ mod imp {
     use std::path::PathBuf;
     use std::ptr::{null, null_mut};
     use std::sync::atomic::{AtomicIsize, AtomicU64, Ordering};
-    use std::sync::{Arc, OnceLock};
+    use std::sync::{Arc, Mutex, OnceLock};
     use std::thread;
     use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -20,6 +20,7 @@ mod imp {
     const WM_USER: u32 = 0x0400;
     const WM_TRAYICON: u32 = WM_USER + 1;
     const WM_TRAY_REFRESH: u32 = WM_USER + 2;
+    const WM_TRAY_BALLOON: u32 = WM_USER + 3;
 
     const NIM_ADD: u32 = 0x00000000;
     const NIM_MODIFY: u32 = 0x00000001;
@@ -198,6 +199,7 @@ mod imp {
         owns_icon: bool,
         taskbar_created_msg: u32,
         last_open_ms: AtomicU64,
+        pending_balloon: Mutex<Option<(String, String)>>,
     }
 
     static TRAY_CTX: OnceLock<Arc<TrayContext>> = OnceLock::new();
@@ -208,6 +210,22 @@ mod imp {
         if hwnd != 0 {
             unsafe {
                 let _ = PostMessageW(hwnd, WM_TRAY_REFRESH, 0, 0);
+            }
+        }
+    }
+
+    fn post_tray_balloon(ctx: &TrayContext, title: String, body: String) {
+        {
+            let mut slot = ctx
+                .pending_balloon
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            *slot = Some((title, body));
+        }
+        let hwnd = TRAY_HWND.load(Ordering::SeqCst);
+        if hwnd != 0 {
+            unsafe {
+                let _ = PostMessageW(hwnd, WM_TRAY_BALLOON, 0, 0);
             }
         }
     }
@@ -225,9 +243,18 @@ mod imp {
 
     fn copy_wide_fixed<const N: usize>(dst: &mut [u16; N], s: &str) {
         dst.fill(0);
-        let max_chars = N.saturating_sub(1);
-        for (idx, code) in s.encode_utf16().take(max_chars).enumerate() {
-            dst[idx] = code;
+        let max_units = N.saturating_sub(1);
+        let mut idx = 0usize;
+        let mut buf = [0u16; 2];
+        for ch in s.chars() {
+            let encoded = ch.encode_utf16(&mut buf);
+            if idx + encoded.len() > max_units {
+                break;
+            }
+            for &unit in encoded.iter() {
+                dst[idx] = unit;
+                idx += 1;
+            }
         }
     }
 
@@ -387,14 +414,21 @@ mod imp {
                                         "所选目录未找到 Level.sav，已保留原存档目录（请选到 SaveGames\\0 或含 Level.sav 的文件夹）。".to_string(),
                                     )
                                 };
-                                update_tray_balloon(hwnd, &ctx_bg, title, &msg);
+                                post_tray_balloon(&ctx_bg, title.to_string(), msg);
                             }
                             Some(Err(err)) => {
-                                update_tray_balloon(hwnd, &ctx_bg, "切换存档目录失败", &err);
+                                post_tray_balloon(&ctx_bg, "切换存档目录失败".to_string(), err);
                             }
                             None => {}
                         }
                     });
+                } else {
+                    update_tray_balloon(
+                        hwnd,
+                        ctx,
+                        "文件夹选择窗口已打开",
+                        "已有文件夹选择窗口正在等待操作，请切换到该窗口完成选择或取消。",
+                    );
                 }
             }
             MENU_OPEN_APP_DIR => (ctx.callbacks.open_app_dir)(),
@@ -413,6 +447,17 @@ mod imp {
             }
             if msg == WM_TRAY_REFRESH {
                 update_tray_tooltip_only(hwnd, ctx);
+                return 0;
+            }
+            if msg == WM_TRAY_BALLOON {
+                let pending = ctx
+                    .pending_balloon
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .take();
+                if let Some((title, body)) = pending {
+                    update_tray_balloon(hwnd, ctx, &title, &body);
+                }
                 return 0;
             }
             if msg == WM_TRAYICON {
@@ -499,6 +544,7 @@ mod imp {
                 owns_icon,
                 taskbar_created_msg,
                 last_open_ms: AtomicU64::new(0),
+                pending_balloon: Mutex::new(None),
             });
             let _ = TRAY_CTX.set(Arc::clone(&ctx));
 

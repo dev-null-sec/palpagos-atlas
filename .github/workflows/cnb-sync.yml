@@ -145,6 +145,9 @@ jobs:
               url = url_or_path if url_or_path.startswith("http") else f"{api_base}{url_or_path}"
               headers = {"Accept": "application/json", "User-Agent": "palpagos-atlas-cnb-sync"}
               if use_auth:
+                  parsed_url = urllib.parse.urlparse(url)
+                  if parsed_url.scheme != "https" or (parsed_url.hostname or "").lower() not in ("api.cnb.cool", "cnb.cool"):
+                      raise RuntimeError(f"Refused to send CNB Bearer token to untrusted host: {parsed_url.netloc}")
                   headers["Authorization"] = f"Bearer {token}"
               data = None
               if payload is not None:

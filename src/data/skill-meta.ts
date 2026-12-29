@@ -153,6 +153,18 @@ export const ACTIVE_SKILL_META: ActiveSkillMeta[] = [
     verdictZh: '面板 P1200 看似炸裂，实则释放后直接濒死离场，高难战斗严禁给主力携带。',
   },
   {
+    id: 'SelfDestruct',
+    tier: 'trap',
+    badgeZh: '陷阱·自爆',
+    verdictZh: '释放后直接陷入无法战斗状态，且存在技能果实易误装，高难战斗严禁给主力携带。',
+  },
+  {
+    id: 'SelfDestruct_Bee',
+    tier: 'trap',
+    badgeZh: '陷阱·自爆',
+    verdictZh: '骑士蜂系专属自毁技，释放后直接濒死离场，严禁作为主力输出技保留。',
+  },
+  {
     id: 'HyperBeam',
     tier: 'trap',
     badgeZh: '陷阱·僵直',

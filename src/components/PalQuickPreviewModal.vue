@@ -4,9 +4,17 @@ import type { HabitatDataset } from '@/components/PalHabitatMap.vue';
 let cachedHabitatsPromise: Promise<HabitatDataset | null> | null = null;
 function loadHabitatsCached(): Promise<HabitatDataset | null> {
   if (!cachedHabitatsPromise) {
-    cachedHabitatsPromise = fetch('./data/game/habitats.json')
+    const p = fetch('./data/game/habitats.json')
       .then((r) => (r.ok ? (r.json() as Promise<HabitatDataset>) : null))
-      .catch(() => null);
+      .catch(() => null)
+      .then((data) => {
+        // 请求失败或返回空时不永久缓存 null，允许下次打开弹窗自动重试
+        if (!data && cachedHabitatsPromise === p) {
+          cachedHabitatsPromise = null;
+        }
+        return data;
+      });
+    cachedHabitatsPromise = p;
   }
   return cachedHabitatsPromise;
 }
@@ -189,20 +197,26 @@ watch(
   async ([open]) => {
     if (!open) return;
     showSpecialDrops.value = false;
-    if (!extraData.value) {
-      extraData.value = await loadEncyclopediaExtra();
-    }
-    if (!habitatDataset.value) {
-      habitatLoading.value = true;
-      try {
-        habitatDataset.value = await loadHabitatsCached();
-      } finally {
-        habitatLoading.value = false;
-      }
+    const needExtra = !extraData.value;
+    const needHabitats = !habitatDataset.value;
+    if (needHabitats) habitatLoading.value = true;
+    try {
+      const [ex, hab] = await Promise.all([
+        needExtra ? loadEncyclopediaExtra() : Promise.resolve(extraData.value),
+        needHabitats ? loadHabitatsCached() : Promise.resolve(habitatDataset.value),
+      ]);
+      if (needExtra && ex) extraData.value = ex;
+      if (needHabitats && hab) habitatDataset.value = hab;
+    } finally {
+      if (needHabitats) habitatLoading.value = false;
     }
   },
   { immediate: true }
 );
+
+function clampStar(n: number | undefined): number {
+  return Math.max(0, Math.min(4, Math.floor(n ?? 0)));
+}
 
 function formatDropQty(minQty: number, maxQty: number): string {
   return minQty === maxQty ? `×${minQty}` : `${minQty}–${maxQty}`;
@@ -393,7 +407,7 @@ function formatLoc(pal: ParsedPalInstance): string {
           </span>
         </div>
 
-        <div v-if="palExtra.drops.length > 0" style="display: flex; flex-wrap: wrap; gap: 6px;">
+        <div v-if="(palExtra.drops?.length ?? 0) > 0" style="display: flex; flex-wrap: wrap; gap: 6px;">
           <button
             v-for="(d, idx) in palExtra.drops"
             :key="`${d.itemId}-${idx}`"
@@ -521,7 +535,7 @@ function formatLoc(pal: ParsedPalInstance): string {
               </span>
               <n-tag v-if="pal.isBoss" size="tiny" type="error" :bordered="false">{{ isZh ? 'α头目' : 'α' }}</n-tag>
               <span style="font-size: 11px; color: var(--wb-gold);">
-                {{ '★'.repeat(pal.condensationStar) }}{{ '☆'.repeat(4 - pal.condensationStar) }}
+                {{ '★'.repeat(clampStar(pal.condensationStar)) }}{{ '☆'.repeat(4 - clampStar(pal.condensationStar)) }}
               </span>
               <span
                 v-if="getPalWorkBookBonusTotal(pal) > 0"

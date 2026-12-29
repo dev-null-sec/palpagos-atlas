@@ -412,9 +412,9 @@ pub fn read_prop_i32(prop: &RawProperty<'_>) -> Result<i32, ParseError> {
     let mut c = CursorReader::new(prop.payload);
     match prop.prop_type.as_str() {
         "IntProperty" => c.read_i32(),
-        "UInt32Property" => Ok(c.read_u32()? as i32),
-        "Int64Property" => Ok(c.read_i64()? as i32),
-        "UInt64Property" => Ok(c.read_u64()? as i32),
+        "UInt32Property" => Ok(i32::try_from(c.read_u32()?).unwrap_or(i32::MAX)),
+        "Int64Property" => Ok(c.read_i64()?.clamp(i32::MIN as i64, i32::MAX as i64) as i32),
+        "UInt64Property" => Ok(i32::try_from(c.read_u64()?).unwrap_or(i32::MAX)),
         "Int16Property" => Ok(c.read_i16()? as i32),
         "UInt16Property" => Ok(c.read_u16()? as i32),
         "Int8Property" => Ok(c.read_i8()? as i32),
@@ -640,9 +640,12 @@ pub fn ue_to_game_coords(world_x: f64, world_y: f64) -> (f32, f32) {
         return (0.0, 0.0);
     }
     // Palworld UI 右下角实机坐标公式（与 scripts/unpack/build_static_bundle.py 实机校准一致）
-    let gx = ((world_y - 157_664.0) / 459.0).round();
-    let gy = ((world_x + 123_888.0) / 459.0).round();
-    (gx as f32, gy as f32)
+    let gx = ((world_y - 157_664.0) / 459.0).round() as f32;
+    let gy = ((world_x + 123_888.0) / 459.0).round() as f32;
+    if !gx.is_finite() || !gy.is_finite() {
+        return (0.0, 0.0);
+    }
+    (gx, gy)
 }
 
 #[cfg(test)]

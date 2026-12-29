@@ -752,7 +752,7 @@ onBeforeUnmount(() => {
             type="button"
             class="wb-hab-seg-btn"
             :class="{ 'is-active': activeLayer === 'world' }"
-            @click="activeLayer = 'world'; resetView(true)"
+            @click="activeLayer = 'world'; hoveredBoss = null; hoveredWaypoint = null; resetView(true)"
           >
             {{ isZh ? '主岛' : 'Main' }}
           </button>
@@ -760,7 +760,7 @@ onBeforeUnmount(() => {
             type="button"
             class="wb-hab-seg-btn is-tree"
             :class="{ 'is-active': activeLayer === 'tree' }"
-            @click="activeLayer = 'tree'; resetView(true)"
+            @click="activeLayer = 'tree'; hoveredBoss = null; hoveredWaypoint = null; resetView(true)"
           >
             {{ isZh ? '世界树' : 'Tree' }}
           </button>

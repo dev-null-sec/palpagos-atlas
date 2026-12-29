@@ -14,9 +14,12 @@ $ErrorActionPreference = 'Stop'
 if ([string]::IsNullOrWhiteSpace($RepoRoot)) {
     $RepoRoot = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 }
+$RepoRoot = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($RepoRoot)
 if ([string]::IsNullOrWhiteSpace($TargetDir)) {
     $TargetDir = Join-Path $RepoRoot 'target\release'
 }
+$TargetDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($TargetDir)
+$ExeSourcePath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ExeSourcePath)
 
 $distDir = Join-Path $RepoRoot 'dist'
 if (-not (Test-Path -LiteralPath $ExeSourcePath)) { throw "找不到主程序：$ExeSourcePath" }
@@ -58,7 +61,7 @@ try {
         -FeedBranch 'update-feed' `
         -FeedPath 'latest' | Out-Null
 
-    # 2. 安全停掉运行在 TargetDir 下的旧 palpagos-atlas.exe（轮询等待彻底释放句柄，不误伤其他实例）
+    # 2. 先礼貌通知关闭托盘窗口（避免任务栏残留幽灵图标），再兜底强停运行在 TargetDir 下的旧 palpagos-atlas.exe
     $targetExeFull = [System.IO.Path]::GetFullPath((Join-Path $TargetDir 'palpagos-atlas.exe'))
     $stoppedPids = @()
     Get-CimInstance Win32_Process -Filter "Name='palpagos-atlas.exe'" -ErrorAction SilentlyContinue |
@@ -67,10 +70,27 @@ try {
             ([System.IO.Path]::GetFullPath($_.ExecutablePath).Equals($targetExeFull, [System.StringComparison]::OrdinalIgnoreCase))
         } |
         ForEach-Object {
-            $stoppedPids += [int]$_.ProcessId
-            Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
+            $procId = [int]$_.ProcessId
+            $stoppedPids += $procId
+            $procObj = Get-Process -Id $procId -ErrorAction SilentlyContinue
+            if ($procObj) {
+                try { [void]$procObj.CloseMainWindow() } catch {}
+            }
         }
     if ($stoppedPids.Count -gt 0) {
+        for ($w = 0; $w -lt 10; $w++) {
+            $alive = $false
+            foreach ($spid in $stoppedPids) {
+                if (Get-Process -Id $spid -ErrorAction SilentlyContinue) { $alive = $true; break }
+            }
+            if (-not $alive) { break }
+            Start-Sleep -Milliseconds 120
+        }
+        foreach ($spid in $stoppedPids) {
+            if (Get-Process -Id $spid -ErrorAction SilentlyContinue) {
+                Stop-Process -Id $spid -Force -ErrorAction SilentlyContinue
+            }
+        }
         for ($w = 0; $w -lt 25; $w++) {
             $alive = $false
             foreach ($spid in $stoppedPids) {
@@ -81,21 +101,35 @@ try {
         }
     }
 
-    # 3. 同步至 target\release（保留玩家已记住的 save-root.txt 等个人配置文件）
+    # 3. 同步至 target\release（先替换主程序并备份 web/scripts，异常时回滚，保留 save-root.txt 等个人配置）
     New-Item -ItemType Directory -Force -Path $TargetDir | Out-Null
+    $exeBak = Join-Path $tempBase 'orig-palpagos-atlas.exe'
+    $webBak = Join-Path $tempBase 'orig-web'
+    $scriptsBak = Join-Path $tempBase 'orig-scripts'
     $targetWeb = Join-Path $TargetDir 'web'
-    if (Test-Path -LiteralPath $targetWeb) { Remove-Item -LiteralPath $targetWeb -Recurse -Force }
-    Copy-Item -LiteralPath (Join-Path $stageDir 'web') -Destination $targetWeb -Recurse -Force
     $targetScripts = Join-Path $TargetDir 'scripts'
-    if (Test-Path -LiteralPath $targetScripts) { Remove-Item -LiteralPath $targetScripts -Recurse -Force }
-    Copy-Item -LiteralPath (Join-Path $stageDir 'scripts') -Destination $targetScripts -Recurse -Force
-    Copy-Item -LiteralPath (Join-Path $stageDir 'palpagos-atlas.exe') -Destination $targetExeFull -Force
-    Copy-Item -LiteralPath (Join-Path $stageDir '一键更新工作台.bat') -Destination (Join-Path $TargetDir '一键更新工作台.bat') -Force
-    if (Test-Path -LiteralPath (Join-Path $stageDir 'README.md')) {
-        Copy-Item -LiteralPath (Join-Path $stageDir 'README.md') -Destination (Join-Path $TargetDir 'README.md') -Force
-    }
-    if (Test-Path -LiteralPath (Join-Path $stageDir 'LICENSE')) {
-        Copy-Item -LiteralPath (Join-Path $stageDir 'LICENSE') -Destination (Join-Path $TargetDir 'LICENSE') -Force
+    try {
+        if (Test-Path -LiteralPath $targetExeFull) { Copy-Item -LiteralPath $targetExeFull -Destination $exeBak -Force }
+        Copy-Item -LiteralPath (Join-Path $stageDir 'palpagos-atlas.exe') -Destination $targetExeFull -Force
+
+        if (Test-Path -LiteralPath $targetWeb) { Move-Item -LiteralPath $targetWeb -Destination $webBak -Force }
+        Copy-Item -LiteralPath (Join-Path $stageDir 'web') -Destination $targetWeb -Recurse -Force
+
+        if (Test-Path -LiteralPath $targetScripts) { Move-Item -LiteralPath $targetScripts -Destination $scriptsBak -Force }
+        Copy-Item -LiteralPath (Join-Path $stageDir 'scripts') -Destination $targetScripts -Recurse -Force
+
+        Copy-Item -LiteralPath (Join-Path $stageDir '一键更新工作台.bat') -Destination (Join-Path $TargetDir '一键更新工作台.bat') -Force
+        if (Test-Path -LiteralPath (Join-Path $stageDir 'README.md')) {
+            Copy-Item -LiteralPath (Join-Path $stageDir 'README.md') -Destination (Join-Path $TargetDir 'README.md') -Force
+        }
+        if (Test-Path -LiteralPath (Join-Path $stageDir 'LICENSE')) {
+            Copy-Item -LiteralPath (Join-Path $stageDir 'LICENSE') -Destination (Join-Path $TargetDir 'LICENSE') -Force
+        }
+    } catch {
+        if (Test-Path -LiteralPath $exeBak) { Copy-Item -LiteralPath $exeBak -Destination $targetExeFull -Force -ErrorAction SilentlyContinue }
+        if ((Test-Path -LiteralPath $webBak) -and -not (Test-Path -LiteralPath $targetWeb)) { Move-Item -LiteralPath $webBak -Destination $targetWeb -Force -ErrorAction SilentlyContinue }
+        if ((Test-Path -LiteralPath $scriptsBak) -and -not (Test-Path -LiteralPath $targetScripts)) { Move-Item -LiteralPath $scriptsBak -Destination $targetScripts -Force -ErrorAction SilentlyContinue }
+        throw
     }
 
     Write-Host "[sync-local-release] OK: $TargetDir (v$ver player-identical bundle)"

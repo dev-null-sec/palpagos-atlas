@@ -563,7 +563,7 @@ const activeArmyTrack = computed(() => {
 });
 
 watch(
-  () => [selectedEndgameBossId.value, selectedTierKey.value, activePartyTrack.value?.bestCompIndex ?? 0],
+  () => [selectedEndgameBossId.value, selectedTierKey.value, activePartyTrack.value?.bestCompIndex ?? 0, userPickedComp.value],
   () => {
     if (activePartyTrack.value && !userPickedComp.value) {
       selectedCompIdx.value = activePartyTrack.value.bestCompIndex;

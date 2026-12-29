@@ -122,8 +122,10 @@ const leakedDummyItems = extra.items.filter(
     it.id === 'SniperRifle_Default' ||
     it.id === 'SkillUnlock_BlackFurDragon' ||
     /^Relic_\d+$/.test(it.id) ||
+    String(it.nameZh || '').trim().toLowerCase() === 'zh-hans text' ||
+    String(it.nameEn || '').trim().toLowerCase() === 'en text' ||
     String(it.descZh || '').includes('#N/A') ||
-    String(it.descZh || '').includes('zh Hans Text') ||
+    /zh[- ]hans text/i.test(String(it.descZh || '')) ||
     String(it.descZh || '').includes('COMMON_STATUS_RANGE_')
 );
 assert(leakedDummyItems.length === 0, `Found leaked dummy/placeholder items in encyclopedia_extra.json: ${leakedDummyItems.map((x) => x.id).join(', ')}`);

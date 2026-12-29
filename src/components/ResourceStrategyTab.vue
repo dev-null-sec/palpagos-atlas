@@ -33,13 +33,14 @@ const props = defineProps<{
   save: ParsedSaveContract;
   player?: PlayerProgressSummary;
   guild?: GuildSummary;
+  serverWide?: boolean;
   gameData: GameDataBundle;
   speciesMap: SpeciesLookup;
   lang: 'zh' | 'en';
 }>();
 
 const emit = defineEmits<{
-  (e: 'navigate', tab: WorkbenchTab): void;
+  (e: 'navigate', tab: WorkbenchTab, subTab?: string): void;
   (e: 'open-codex', speciesId: string): void;
   (e: 'open-codex-item', itemId: string): void;
   (e: 'open-map-layer', layer: MapMarkerType): void;
@@ -51,7 +52,9 @@ const playerLevel = computed(
   () => props.player?.level ?? props.save.players[0]?.level ?? props.save.worldMeta.hostPlayerLevel ?? 1
 );
 const passiveMap = computed(() => new Map(props.gameData.passives.map((p) => [p.id, p])));
-const inventoryIndex = computed(() => buildInventoryCountsMap(props.save, props.player, props.guild));
+const inventoryIndex = computed(() =>
+  buildInventoryCountsMap(props.save, props.player, props.guild, { unscoped: Boolean(props.serverWide) })
+);
 
 const coreStockRows = computed(() => {
   const inv = inventoryIndex.value;
@@ -134,7 +137,7 @@ function handleScarceJump(item: ScarceBottleneckGuide) {
     return;
   }
   if (item.jumpTab) {
-    emit('navigate', item.jumpTab);
+    emit('navigate', item.jumpTab, item.jumpSubTab);
   }
 }
 </script>
