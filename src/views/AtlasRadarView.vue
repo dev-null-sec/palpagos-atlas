@@ -1045,6 +1045,10 @@ function isSaveCollected(m: MapMarker): boolean {
   if (m.type === 'fast_travel') return unlockedFastTravelSet.value.has(g);
   if (m.type === 'note') return obtainedNoteSet.value.has(g);
   if (m.type === 'field_boss') return defeatedBossSet.value.has(g);
+  if (m.type === 'bounty_target') {
+    const normalized = g.replace(/^BOUNTY_\d+_/, '');
+    return defeatedBossSet.value.has(g) || defeatedBossSet.value.has(normalized);
+  }
   return false;
 }
 
@@ -1543,7 +1547,13 @@ function markerStatusInfo(m: MapMarker): { text: string; color: string; hint?: s
   }
   if (m.type === 'field_boss') {
     if (isSaveCollected(m)) {
-      return { text: isZh.value ? '已击败（可重复挑战）' : 'Defeated (Repeatable)', color: 'var(--wb-accent-soft)' };
+      return {
+        text: isZh.value ? '已击败（可重复挑战）' : 'Defeated (Repeatable)',
+        color: 'var(--wb-accent-soft)',
+        hint: isZh.value
+          ? '存档已记录该头目首通，开启「隐藏已收集」会自动隐藏；头目会定时刷新，仍可重复挑战刷图纸与古代部件。'
+          : 'First clear recorded in save (hidden when "Hide collected" is on); respawns for repeat farming.',
+      };
     }
     const capLower = m.speciesId ? m.speciesId.toLowerCase() : '';
     let captured = m.speciesId ? (props.player.palCaptureCounts[m.speciesId] ?? 0) : 0;
@@ -1556,14 +1566,14 @@ function markerStatusInfo(m: MapMarker): { text: string; color: string; hint?: s
     }
     const text =
       captured > 0
-        ? (isZh.value ? `可重复挑战 · 该物种已收图鉴 ${captured} 只` : `Repeatable · ${captured} captured`)
-        : (isZh.value ? `可重复挑战${m.recommendedLevel ? ` · Lv.${m.recommendedLevel}` : ''}` : `Repeatable${m.recommendedLevel ? ` · Lv.${m.recommendedLevel}` : ''}`);
+        ? (isZh.value ? `未击败 · 该物种图鉴已抓 ${captured} 只` : `Uncleared · ${captured} captured`)
+        : (isZh.value ? `未击败 · 可重复挑战${m.recommendedLevel ? ` · Lv.${m.recommendedLevel}` : ''}` : `Uncleared · Repeatable${m.recommendedLevel ? ` · Lv.${m.recommendedLevel}` : ''}`);
     return {
       text,
       color: 'var(--wb-danger)',
       hint: isZh.value
-        ? '1.0/1.1 存档不再单独写入单个野外头目击败状态，挑战后不会自动隐藏。'
-        : '1.0/1.1 saves no longer flag individual field boss clears, so pins stay visible.',
+        ? '首次击败或捕获后存档会自动记为「已击败」（开「隐藏已收集」将自动隐藏）；之后仍可重复挑战拿掉落。'
+        : 'First clear is saved automatically (auto-hides with "Hide collected" on); stays farmable afterward.',
     };
   }
   if (m.type === 'predator_boss') {
@@ -1573,19 +1583,28 @@ function markerStatusInfo(m: MapMarker): { text: string; color: string; hint?: s
         : `Uncatchable · Predator Core${m.recommendedLevel ? ` · Lv.${m.recommendedLevel}` : ''}`,
       color: 'var(--wb-orange)',
       hint: isZh.value
-        ? '捕食者帕鲁不可捕获，击败后必定掉落捕食者核心（用于制作大容量背包袋等高阶配件）。'
-        : 'Predator Pals cannot be captured; defeat to obtain Predator Cores for large inventory pouches.',
+        ? '捕食者帕鲁不可捕获且存档不记录单点首杀，击败后必定掉落捕食者核心（用于制作大容量背包袋等高阶配件）。'
+        : 'Predator Pals cannot be captured and are not per-pin tracked in saves; defeat for Predator Cores.',
     };
   }
   if (m.type === 'bounty_target') {
+    if (isSaveCollected(m)) {
+      return {
+        text: isZh.value ? '已讨伐（可重复刷令牌）' : 'Cleared (Repeatable)',
+        color: 'var(--wb-accent-soft)',
+        hint: isZh.value
+          ? '存档已记录该通缉犯首通，开启「隐藏已收集」会自动隐藏；仍可重复讨伐刷悬赏令牌换手术台永久芯片。'
+          : 'First clear recorded in save (hidden when "Hide collected" is on); repeatable for Bounty Tokens.',
+      };
+    }
     return {
       text: isZh.value
-        ? `掉落通缉犯讨伐证明${m.recommendedLevel ? ` · Lv.${m.recommendedLevel}` : ''}`
-        : `Drops Bounty Token${m.recommendedLevel ? ` · Lv.${m.recommendedLevel}` : ''}`,
+        ? `未讨伐 · 掉通缉犯讨伐证明${m.recommendedLevel ? ` · Lv.${m.recommendedLevel}` : ''}`
+        : `Uncleared · Drops Bounty Token${m.recommendedLevel ? ` · Lv.${m.recommendedLevel}` : ''}`,
       color: 'var(--wb-gold-soft)',
       hint: isZh.value
-        ? '击败或捕获后获得通缉犯讨伐证明，可交给小型聚落/渔村悬赏官兑换手术台永久词条芯片。'
-        : 'Defeat or capture for Bounty Tokens; exchange with Vigilante Bounty Officers for permanent Surgery Implants.',
+        ? '首次击败或捕获后存档会自动记为「已讨伐」（开「隐藏已收集」将自动隐藏）；讨伐证明可找小型聚落/渔村悬赏官换手术台永久芯片。'
+        : 'First clear is saved automatically (auto-hides with "Hide collected" on); exchange tokens for Surgery Implants.',
     };
   }
   if (m.type === 'skill_fruit_tree') {

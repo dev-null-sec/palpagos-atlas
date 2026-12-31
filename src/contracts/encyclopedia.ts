@@ -15,8 +15,11 @@ export interface PalDropEntry {
 
 export interface PalExtraInfo {
   isRideable?: boolean;
+  isWaterMount?: boolean;
   runSpeed?: number;
   rideSprintSpeed?: number;
+  swimSpeed?: number;
+  swimDashSpeed?: number;
   transportSpeed?: number;
   stamina?: number;
   size?: string;

@@ -629,7 +629,7 @@ export const STAGE_PLANS: GuideStagePlan[] = [
     ],
     keyPals: [
       { speciesId: 'JetDragon', roleZh: '3300 冲刺全图最快空骑 + 传说词条源（Lv.70 头目）', investment: 'breed_4_passives', presetId: 'mount_jet_dragon' },
-      { speciesId: 'PoseidonOrca', roleZh: '1120 冲刺水骑之王 + 外海磁力打捞刷技能书', investment: 'breed_4_passives', presetId: 'mount_poseidon_orca' },
+      { speciesId: 'PoseidonOrca', roleZh: '2000 水冲无限耐水骑之王 + 外海磁力打捞刷技能书', investment: 'breed_4_passives', presetId: 'mount_poseidon_orca' },
       { speciesId: 'SakuraSaurus_Water', roleZh: '捡蛋 55% 变头目蛋（Lv.51 野外直抓）', investment: 'condense_4' },
       { speciesId: 'JellyfishGhost', roleZh: '海上打捞 +95%（刷书搭档）', investment: 'condense_4' },
     ],

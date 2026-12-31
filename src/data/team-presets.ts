@@ -55,7 +55,7 @@ export interface FarmingUtilityEntry {
   categoryZh: '配种与捡蛋必备' | '解体与特产' | '钓鱼与打捞' | '探索与减重';
   roleTagZh: string;
   effectZh: string;
-  investmentZh: '抓/生满 4★ 浓缩即可' | '抓满 4★ 浓缩即可' | '单只即用，无需浓缩' | '4★ + 育婴师/吸血鬼' | '可兼打工/坐骑';
+  investmentZh: '抓/生满 4★ 浓缩即可' | '抓满 4★ 浓缩即可' | '单只即用，无需浓缩' | '4★ + 育婴师/不眠' | '可兼打工/坐骑';
 }
 
 export const TEAM_TRACK_META: Record<TeamTrack, { label: string; desc: string }> = {
@@ -174,14 +174,14 @@ export const FARMING_UTILITY_PALS: FarmingUtilityEntry[] = [
     categoryZh: '配种与捡蛋必备',
     roleTagZh: '据点产蛋速度 +50%',
     effectZh: '放在配种据点内即令所有配种牧场产蛋速度加快 20~50%（不可叠加），洗上「育婴师」可再叠全据点 +30% 产蛋与孵化！',
-    investmentZh: '4★ + 育婴师/吸血鬼',
+    investmentZh: '4★ + 育婴师/不眠',
   },
   {
     speciesId: 'ThunderFluffyBird',
     categoryZh: '配种与捡蛋必备',
     roleTagZh: '据点孵蛋速度 +40%',
     effectZh: '放在配种据点内即令所有孵蛋器孵化速度加快 20~40%（不可叠加），联机/官服非 0 秒孵蛋档必配。',
-    investmentZh: '4★ + 育婴师/吸血鬼',
+    investmentZh: '4★ + 育婴师/不眠',
   },
   {
     speciesId: 'GrimGirl',
@@ -256,7 +256,8 @@ export const FARMING_UTILITY_PALS: FarmingUtilityEntry[] = [
 ];
 
 const PLAYER_GUN_PASSIVES = ['TrainerATK_UP_1', 'TrainerDEF_UP_1', 'ReloadSpeedUp_Passive', 'MutationPal_Mutant'];
-const PAL_SUPPORT_DEF_PASSIVES = ['WorldTree_DEF', 'Deffence_up3', 'MutationPal_Mutant', 'TrainerDEF_UP_1'];
+/** 纯在队后台保命挂件词条（不下场抗伤，严禁打仅对自身生效的防御词条，也不混入玩家输出词；前 3 条均可在手术台直接植入） */
+const PAL_SUPPORT_DEF_PASSIVES = ['TrainerDEF_UP_1', 'PlayerSP_DecreaseRate_Passive', 'AutoHPRegeneRate_Passive', 'MutationPal_Mutant'];
 
 /** 后台挂件通用补刀果实组合（零陷阱、出手快、无需强刷原生技能） */
 const UTILITY_BACKLINE_SKILLS = ['HolyBlast', 'FlameFunnel', 'AirBlade'];

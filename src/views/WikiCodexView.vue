@@ -1499,12 +1499,15 @@ const learnersOfSelectedSkill = computed(() => {
               {{ isZh ? `血量 ${selectedSpecies.baseHp ?? '--'} · 攻击 ${selectedSpecies.baseAttack ?? '--'} · 防御 ${selectedSpecies.baseDefense ?? '--'} · 食量 ${selectedSpecies.foodAmount}` : `HP ${selectedSpecies.baseHp ?? '--'} · ATK ${selectedSpecies.baseAttack ?? '--'} · DEF ${selectedSpecies.baseDefense ?? '--'} · Food ${selectedSpecies.foodAmount}` }}
             </div>
             <div
-              v-if="selectedSpeciesExtra && (selectedSpeciesExtra.runSpeed || (selectedSpeciesExtra.isRideable && selectedSpeciesExtra.rideSprintSpeed) || selectedSpeciesExtra.stamina || selectedSpeciesExtra.size)"
+              v-if="selectedSpeciesExtra && (selectedSpeciesExtra.runSpeed || (selectedSpeciesExtra.isRideable && (selectedSpeciesExtra.rideSprintSpeed || selectedSpeciesExtra.swimDashSpeed)) || selectedSpeciesExtra.stamina || selectedSpeciesExtra.size)"
               class="wb-muted tabular-nums"
               style="font-size: 11.5px; margin-top: 4px; display: flex; flex-wrap: wrap; gap: 8px;"
             >
+              <span v-if="selectedSpeciesExtra.swimDashSpeed">
+                {{ isZh ? '水冲' : 'Swim Dash' }} <b style="color: var(--wb-sky-soft);">{{ selectedSpeciesExtra.swimDashSpeed }}</b><template v-if="selectedSpeciesExtra.swimSpeed"> ({{ isZh ? '游' : 'Swim' }} {{ selectedSpeciesExtra.swimSpeed }})</template><span v-if="selectedSpeciesExtra.isWaterMount" style="color: var(--wb-emerald-soft); font-weight: 600;"> · {{ isZh ? '水上不耗耐' : '∞ Water Sta' }}</span>
+              </span>
               <span v-if="selectedSpeciesExtra.isRideable && selectedSpeciesExtra.rideSprintSpeed">
-                {{ isZh ? '骑乘冲刺' : 'Sprint' }} <b style="color: var(--wb-accent-soft);">{{ selectedSpeciesExtra.rideSprintSpeed }}</b>
+                {{ selectedSpeciesExtra.isWaterMount ? (isZh ? '陆冲' : 'Land Sprint') : (isZh ? '骑乘冲刺' : 'Sprint') }} <b style="color: var(--wb-accent-soft);">{{ selectedSpeciesExtra.rideSprintSpeed }}</b>
               </span>
               <span v-if="selectedSpeciesExtra.runSpeed">
                 {{ isZh ? '跑速' : 'Run' }} <b style="color: var(--wb-text-soft);">{{ selectedSpeciesExtra.runSpeed }}</b>
@@ -1513,7 +1516,7 @@ const learnersOfSelectedSkill = computed(() => {
                 {{ isZh ? '搬运速' : 'Transport' }} <b style="color: var(--wb-text-soft);">{{ selectedSpeciesExtra.transportSpeed }}</b>
               </span>
               <span v-if="selectedSpeciesExtra.stamina">
-                {{ isZh ? '耐力' : 'Stamina' }} <b style="color: var(--wb-text-soft);">{{ selectedSpeciesExtra.stamina }}</b>
+                {{ selectedSpeciesExtra.isWaterMount ? (isZh ? '陆地耐力' : 'Land Stamina') : (isZh ? '耐力' : 'Stamina') }} <b style="color: var(--wb-text-soft);">{{ selectedSpeciesExtra.stamina }}</b>
               </span>
               <span v-if="selectedSpeciesExtra.size">
                 {{ isZh ? '体格' : 'Size' }} <b style="color: var(--wb-text-soft);">{{ selectedSpeciesExtra.size }}</b>

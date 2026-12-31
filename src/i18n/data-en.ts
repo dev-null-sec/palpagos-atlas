@@ -107,27 +107,27 @@ export const BREEDING_PRESET_EN: Record<string, { label: string; roleTag: string
   breed_plesiosaur_egg_speed: {
     label: 'Egg Rate · Braloha',
     roleTag: 'Base Egg +50% · Babysitter',
-    tip: 'Speeds up all Breeding Farms in base by +50% (4★). Pair Babysitter (+30% egg/hatch), Vampiric, Mastery of Fasting/Serene Mind, and World Tree Nursery.',
+    tip: 'Speeds up all Breeding Farms in base by +50% (4★). Breed Babysitter (+30% egg/hatch), Serene Mind, and World Tree Nursery, then implant default Nocturnal at the Surgery Table (skip Vampiric on non-combat base Pals).',
   },
   breed_thunder_fluffy_hatch: {
     label: 'Hatch Speed · Dynamoff',
     roleTag: 'Base Hatch +40% · Babysitter',
-    tip: 'Speeds up all Egg Incubators in base by +40% (4★). Essential on official/co-op servers without instant hatch timers.',
+    tip: 'Speeds up all Egg Incubators in base by +40% (4★). Pair Babysitter, Serene Mind, and World Tree Nursery with Surgery Table Nocturnal—essential on servers without instant hatch.',
   },
   breed_cowpal_ranch: {
     label: 'Cake Milk · Mozzarina',
-    roleTag: 'Ranch Master + Demon Hand',
-    tip: 'Cake foundation (Milk): Ranch Master, Demon Hand, Remarkable Craftsmanship, and Vampiric for nonstop 24/7 Milk supply.',
+    roleTag: 'Ranch Master + Demon Hand + Nocturnal',
+    tip: 'Cake foundation (Milk): breed Ranch Master, Demon Hand, and Remarkable Craftsmanship, then implant Surgery Table Nocturnal for 24/7 Milk without wasting a rainbow slot on Vampiric.',
   },
   breed_chicken_ranch: {
     label: 'Cake Eggs · Chikipi',
-    roleTag: 'Ranch Master + Demon Hand',
-    tip: 'Cake foundation (Eggs): Ranch Master, Demon Hand, Remarkable Craftsmanship, and Vampiric for nonstop 24/7 Egg supply.',
+    roleTag: 'Ranch Master + Demon Hand + Nocturnal',
+    tip: 'Cake foundation (Eggs): breed Ranch Master, Demon Hand, and Remarkable Craftsmanship, then implant Surgery Table Nocturnal for nonstop Egg supply.',
   },
   breed_soldier_bee_ranch: {
     label: 'Cake Honey · Beegarde',
-    roleTag: 'Ranch Master + Demon Hand',
-    tip: 'Cake foundation (Honey): Ranch Master, Demon Hand, Remarkable Craftsmanship, and Vampiric so cake ovens never stall.',
+    roleTag: 'Ranch Master + Demon Hand + Nocturnal',
+    tip: 'Cake foundation (Honey): breed Ranch Master, Demon Hand, and Remarkable Craftsmanship, then implant Surgery Table Nocturnal so cake ovens never stall.',
   },
   breed_naughty_cat_double_egg: {
     label: 'Double Egg · Grintale',
@@ -140,19 +140,49 @@ export const BREEDING_PRESET_EN: Record<string, { label: string; roleTag: string
     tip: '55% chance picked-up eggs upgrade to Alpha eggs (higher HP). Best carried alongside Grintale; just implant Philanthropist and condense to 4★.',
   },
   mount_jet_dragon: {
-    label: 'Air Mount · Jetragon',
-    roleTag: 'Fastest Flyer',
-    tip: 'Dimensional Leap + Swift + Legend delivers +100% move speed with Eternal Engine (+75% stamina). The open-world flight king.',
+    label: 'Speed Flyer · Jetragon',
+    roleTag: '3300 Burst · 110 Sta Needs Engine',
+    tip: 'Fastest short-burst flyer (3300 sprint, native Legend): Dimensional Leap + Swift + Legend gives +100% speed, while Eternal Engine (+75% stamina) rescues its tiny 110 stamina bar (swap Engine for Runner only for short sprints).',
+  },
+  mount_xenolord: {
+    label: 'Endurance Flyer · Xenolord',
+    roleTag: '2700 Sprint · 300 Sta King',
+    tip: '1.1 long-distance flyer king: 2700 sprint with 300 stamina (~3× Jetragon) and mounted gunplay! Self-breed raid bosses lack native Legend, so Arena-chip Runner matches its +20% speed for free alongside Eternal Engine (525 max stamina; swap to disposable Legend later if desired).',
+  },
+  mount_ghost_dragon: {
+    label: 'Supersonic Flyer · Eidrolon',
+    roleTag: '2750 Sprint · Cross-Breedable',
+    tip: '2750 sprint plus stacking Dragon/Dark party speed—and unlike Jetragon/Xenolord, Eidrolon allows full regular cross-breeding so you can inherit Legend, Dimensional Leap, Swift, and Eternal Engine without rare implants.',
   },
   mount_legend_deer: {
     label: 'Shield Mount · Hartalis',
-    roleTag: 'Barrier · Triple Jump',
-    tip: 'Sacred Shield blocks attacks and grants triple jump. Dimensional Leap, Swift, Legend, and Eternal Engine dominate World Tree & dungeon traversal.',
+    roleTag: '1900 Sprint · Shield · 5 Jumps',
+    tip: '1900 sprint + 400 ground stamina (no need to waste a slot on Eternal Engine!): Dimensional Leap + Swift + Surgery Table Runner (+100% speed without burning a disposable Legend) plus Air Walk (+2 jumps → 5-jump mountain climber with invincible shield).',
+  },
+  mount_saint_centaur: {
+    label: 'Triple-Jump · Paladius',
+    roleTag: '400 Sta · Native Legend',
+    tip: '1800 sprint + 400 ground stamina + native triple jump & Legend: stack all 4 speed passives (+120% with Surgery Table Runner; swap Runner for Air Walk for 5 jumps, or pick Necromus for 1900 base sprint).',
+  },
+  mount_fenglope_dungeon: {
+    label: 'Dungeon King · Fenglope',
+    roleTag: 'Size-S · Cross-Breedable',
+    tip: 'Compact Size-S frame with huge double jump—never snags on dungeon doors like Hartalis or Centaurs! Fully cross-breedable for +120% speed (swap Runner for Air Walk if you want quad jumps, or use Fenglope Lux for Water drops).',
   },
   mount_poseidon_orca: {
-    label: 'Water Mount · Neptilius',
-    roleTag: 'Max Swim · Salvage',
-    tip: 'Dimensional Leap, King of the Waves, Eternal Engine, and Sleek Stroke (Surgery Table). Essential for ocean salvaging and Oil Rig runs.',
+    label: 'Water King · Neptilius',
+    roleTag: '2000 Swim · ∞ Stamina',
+    tip: 'True water mounts consume zero stamina while swimming or dashing (skip Eternal Engine!). Stack all 4 speed traits: Dimensional Leap, King of the Waves, Swift, and Arena-chip Ace Swimmer for +170% swim speed (swap Swift for Legend if fighting on water).',
+  },
+  mount_umihebi_water: {
+    label: 'Mid-Late Water · Jormuntide',
+    roleTag: '1800 Swim · Lv.40 Cross-Breed',
+    tip: 'Fastest raw swim dash (1800) before Lv.64 Neptilius saddle—with zero water stamina drain and full regular cross-breeding! Skip Eternal Engine and stack all 4 speed traits (+170%) for early ocean salvage.',
+  },
+  mount_galeclaw_glider: {
+    label: 'Gun Glider · Galeclaw',
+    roleTag: 'Speed Passives Do Nothing · 4 Auras',
+    tip: 'Anti-trap: movement speed passives do NOT affect glider speed (only 4★ condensation scales glide!), and gliding drains player stamina. Fill all 4 slots with Surgery Table player auras: Vanguard, Stronghold Strategist, Reload Master, and Motivational Leader/Fine Furs—or swap Overwork Guard for Mutant regen.',
   },
   support_king_whale_turret: {
     label: 'Raid Turret · Panthalus',
@@ -162,17 +192,17 @@ export const BREEDING_PRESET_EN: Record<string, { label: string; roleTag: string
   support_monochrome_buff: {
     label: 'Human Core · Solenne',
     roleTag: 'Player ATK +80% · 4 Auras',
-    tip: '+80% Player ATK with 5 unique species in party! Breed all 4 player auras: Vanguard, Stronghold Strategist, Reload Master, and Mutant.',
+    tip: '+80% Player ATK with 5 unique species in party! Run all 4 player auras (Vanguard, Stronghold Strategist, and Reload Master are all Surgery Table chips; breed only Mutant).',
   },
   support_shark_blue_buff: {
     label: 'Player Buffer · Gobfin',
     roleTag: 'Player ATK +20% · 4 Auras',
-    tip: 'Counts as a distinct species from Gobfin Ignis so Solenne stays active. Run Vanguard, Stronghold Strategist, Reload Master, and Mutant.',
+    tip: 'Counts as a distinct species from Gobfin Ignis so Solenne stays active. Breed Mutant and implant Vanguard, Stronghold Strategist, and Reload Master at the Surgery Table.',
   },
   support_shark_red_buff: {
     label: 'Player Buffer · Gobfin Ignis',
     roleTag: 'Fire Variant +20% · 4 Auras',
-    tip: 'Distinct species from regular Gobfin; completes the +120% player ATK base with all 4 player aura passives.',
+    tip: 'Distinct species from regular Gobfin; completes the +120% player ATK base. Breed Mutant and add the other 3 via Surgery Table chips.',
   },
   support_snow_peafowl_reload: {
     label: 'Reload Buffer · Frostplume',
@@ -181,13 +211,13 @@ export const BREEDING_PRESET_EN: Record<string, { label: string; roleTag: string
   },
   support_orserk_stack: {
     label: 'Pal Stacker · Orserk',
-    roleTag: 'Partner ATK/DEF +150%',
-    tip: 'Bullets or Terraprisma hits stack up to 30 for +150% ATK & DEF on active Pals. Keep pure survival passives (Guardian Aegis, Diamond Body, Mutant, Stronghold Strategist).',
+    roleTag: 'In-Party 30 Stacks · +150%',
+    tip: 'Pure in-party passive slot (never summoned to tank—self-defense passives do nothing in party!): bullets/Terraprisma stack up to +150% ATK & DEF on active Pals, paired with 4 pure player survival auras (Stronghold Strategist, Overwork Guard, Recovery Coach, and Mutant).',
   },
   support_leaf_momonga: {
     label: 'Supreme Revive · Herbil',
-    roleTag: 'Auto-Revive 60% HP',
-    tip: 'Supreme arena lifesaver: automatically revives a downed player at 30–60% max HP while in party! Condense to 4★ with pure defensive passives.',
+    roleTag: 'In-Party Auto-Revive 60% HP',
+    tip: 'Pure in-party Supreme arena lifesaver (self-defense passives do nothing while stowed!): auto-revives downed players at 60% HP at 4★, paired with 4 pure player survival auras (Stronghold Strategist, Overwork Guard, Recovery Coach, and Mutant).',
   },
 };
 
@@ -478,7 +508,7 @@ export const FARMING_INVEST_EN: Record<string, string> = {
   '抓/生满 4★ 浓缩即可': 'Catch/hatch to 4★ only',
   '抓满 4★ 浓缩即可': 'Catch & condense to 4★',
   '单只即用，无需浓缩': '1 copy works (no condensing)',
-  '4★ + 育婴师/吸血鬼': '4★ + Babysitter/Vampiric',
+  '4★ + 育婴师/不眠': '4★ + Babysitter/Nocturnal',
   '可兼打工/坐骑': 'Doubles as worker/mount',
 };
 
@@ -1746,7 +1776,7 @@ export const GUIDE_STAGE_EN: Record<string, GuideStageEnEntry> = {
       { title: 'Clear Normal Ryu/Xenolord + Auri (Lv.68)', cue: 'Disable Feybreak AA guns & Covenant defense modules first; collect Eternal Flame & Invader', jumpLabel: 'Teams' },
       { title: 'Blow Echo Flute for Panthalus (Lv.70)', cue: 'Fly past the red wall north of Sakurajima with Panthalus + flyer' },
     ],
-    keyPals: ['3300 sprint fastest flyer + Legend gene (Lv.70 Alpha)', '1120 sprint water king + ocean salvage book farming', '55% Alpha egg pickup (Lv.51 wild)', '+95% salvage loot partner'],
+    keyPals: ['3300 sprint fastest flyer + Legend gene (Lv.70 Alpha)', '2000 swim-dash ocean king (∞ water stamina) + salvage book farming', '55% Alpha egg pickup (Lv.51 wild)', '+95% salvage loot partner'],
     bosses: {
       boss_bjorn_legends: {
         name: 'Bjorn (Feybreak) & The Four Legends',

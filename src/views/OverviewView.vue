@@ -237,7 +237,18 @@ const currentLevelTargets = computed<ActionTargetItem[]>(() => {
     });
   }
 
-  // 2) 当前适级野外头目 / 捕食者 / 通缉犯（优先未抓满 12 捕的头目和适级捕食者）
+  // 2) 当前适级野外头目 / 捕食者 / 通缉犯（优先未首通头目/通缉犯与未抓满 12 捕目标）
+  const defeatedBossUpper = new Set((props.player.defeatedBossIds ?? []).map((id) => id.toUpperCase()));
+  const isMarkerDefeated = (m: { type: string; guid?: string }) => {
+    if (!m.guid) return false;
+    const g = m.guid.toUpperCase();
+    if (m.type === 'field_boss') return defeatedBossUpper.has(g);
+    if (m.type === 'bounty_target') {
+      const normalized = g.replace(/^BOUNTY_\d+_/, '');
+      return defeatedBossUpper.has(g) || defeatedBossUpper.has(normalized);
+    }
+    return false;
+  };
   const mapTargets = props.gameData.markers
     .filter(
       (m) =>
@@ -249,15 +260,17 @@ const currentLevelTargets = computed<ActionTargetItem[]>(() => {
     .map((m) => {
       const lv = m.recommendedLevel ?? pLv;
       const cap = m.speciesId ? getCaptureCount(m.speciesId) : 0;
+      const defeated = isMarkerDefeated(m);
       const priorityBonus =
-        m.type === 'field_boss' && cap === 0
-          ? -5
-          : m.type === 'predator_boss'
-            ? -2
-            : 0;
+        m.type === 'field_boss'
+          ? (!defeated ? -6 : cap === 0 ? -4 : 4)
+          : m.type === 'bounty_target'
+            ? (!defeated ? -3 : 6)
+            : -2;
       return {
         marker: m,
         lv,
+        defeated,
         score: Math.abs(lv - pLv) + priorityBonus,
       };
     })
@@ -278,26 +291,46 @@ const currentLevelTargets = computed<ActionTargetItem[]>(() => {
     const linkedDrops = m.guid ? (schematicByMarkerGuid.value.get(m.guid.toUpperCase()) ?? []) : [];
     const statusZh =
       m.type === 'field_boss'
-        ? cap >= 12
-          ? '已满 12 捕'
+        ? row.defeated
+          ? cap >= 12
+            ? '已首通 · 满12捕'
+            : cap > 0
+              ? `已首通 · ${cap}/12`
+              : '已首通'
           : cap > 0
-            ? `已抓 ${cap}/12`
-            : '未抓'
+            ? `未首通 · ${cap}/12`
+            : '未首通'
         : m.type === 'predator_boss'
           ? '可反复刷'
-          : '可讨伐';
+          : row.defeated
+            ? '已讨伐'
+            : '未讨伐';
     const statusEn =
       m.type === 'field_boss'
-        ? cap >= 12
-          ? '12/12 Done'
+        ? row.defeated
+          ? cap >= 12
+            ? 'Cleared · 12/12'
+            : 'Cleared'
           : cap > 0
-            ? `${cap}/12 Cap`
-            : 'Uncaught'
+            ? `Uncleared · ${cap}/12`
+            : 'Uncleared'
         : m.type === 'predator_boss'
           ? 'Repeatable'
-          : 'Bounty';
+          : row.defeated
+            ? 'Cleared'
+            : 'Uncleared';
     const statusTone: 'done' | 'todo' | 'warn' =
-      m.type === 'field_boss' ? (cap >= 12 ? 'done' : cap > 0 ? 'warn' : 'todo') : 'warn';
+      m.type === 'field_boss'
+        ? row.defeated
+          ? 'done'
+          : cap > 0
+            ? 'warn'
+            : 'todo'
+        : m.type === 'bounty_target'
+          ? row.defeated
+            ? 'done'
+            : 'todo'
+          : 'warn';
     const rewardZh =
       m.type === 'predator_boss'
         ? '掉捕食者核心（扩充背包袋）'

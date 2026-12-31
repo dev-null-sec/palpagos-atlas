@@ -941,11 +941,28 @@ const totalEndgameBossCount = ENDGAME_BOSS_CATALOG.length;
                   </div>
 
                   <div style="display: flex; align-items: baseline; justify-content: space-between; gap: 8px; width: 100%; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--wb-border-subtle);">
-                    <div class="tabular-nums" style="display: flex; align-items: baseline; gap: 6px;">
-                      <span class="wb-mount-speed-val">{{ node.sprintSpeed }}</span>
-                      <span class="wb-muted" style="font-size: 11px;">
-                        {{ isZh ? `冲刺 · 耐${node.stamina}` : `sprint · ${node.stamina} sta` }}
-                      </span>
+                    <div class="tabular-nums" style="display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap;">
+                      <template v-if="track.id === 'water'">
+                        <span class="wb-mount-speed-val">{{ node.sprintSpeed }}</span>
+                        <span class="wb-muted" style="font-size: 11px;">
+                          {{
+                            isZh
+                              ? `水冲${node.swimSpeed ? ` · 游${node.swimSpeed}` : ''}${node.noWaterStaminaDrain ? ' · 不耗耐' : ''}`
+                              : `swim dash${node.swimSpeed ? ` · ${node.swimSpeed} cruise` : ''}${node.noWaterStaminaDrain ? ' · ∞ sta' : ''}`
+                          }}
+                        </span>
+                      </template>
+                      <template v-else-if="track.id === 'glider'">
+                        <span style="font-size: 12.5px; font-weight: 600; color: var(--wb-accent-soft);">
+                          {{ isZh ? '滑翔伞替换' : 'Glider Swap' }}
+                        </span>
+                      </template>
+                      <template v-else>
+                        <span class="wb-mount-speed-val">{{ node.sprintSpeed }}</span>
+                        <span class="wb-muted" style="font-size: 11px;">
+                          {{ isZh ? `冲刺 · 耐${node.stamina}` : `sprint · ${node.stamina} sta` }}
+                        </span>
+                      </template>
                     </div>
                     <span
                       class="tabular-nums"

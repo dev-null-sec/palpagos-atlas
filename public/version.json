@@ -1,21 +1,27 @@
 {
-  "version": "1.2.0",
-  "tag": "v1.2.0",
-  "releasedAt": "2026-12-29",
-  "minCliVersion": "1.2.0",
-  "title": "v1.2.0 帕鲁箱空间定位与智能保护、全岛 7 类探索新图层、制作缺口与主动技跨代配种大升级",
+  "version": "1.2.1",
+  "tag": "v1.2.1",
+  "releasedAt": "2026-12-31",
+  "minCliVersion": "1.2.1",
+  "title": "v1.2.1 配种流水线重构、水骑独立水速与 9 套海陆空毕业坐骑、全站反无效词条清洗与地图头目/通缉犯首通追踪",
   "highlights": [
-    "帕鲁箱 5×6 实机空间网格、智能保护与锁态直读：桌面端与网页 WASM 双端直读游戏内收藏上锁状态（收藏 I/II/III），新增「值得保护」四层智能识别（已培养、0★ 对口干净胚子、纯净 T0/全档唯一火种、在配半成品与无果实遗传技，自动排除白板头目、纯 IV 与错配杂胚）；支持「排除已上锁」「按帕鲁物种直筛（头像/计数/拼音）」「已装备主动技筛选」与 5×6 空间定位页码条，并将 4★ 浓缩（116 只）账本提至帕鲁箱主栏。",
-    "全岛地图 7 大高频探索图层与一站式百科缺口：补齐 8 座高塔、各地商人（含完整货单与坐标）、帕鲁鉴赏家 NPC（展示帕鲁→技能书）、地下城洞窟、经典建家矿点/三油井、垂钓点、天坠防空塔与自定义大头针，桌面端启用智能空间聚合防重叠并修复弹窗裁切与右侧补漏清单直接打勾；物品图鉴剔除废弃武器残留与金币误标，上线科技树解锁状态与多级递归制作缺口计算器（实时对比背包/据点/公会箱库存），并新增帕鲁蛋孵化表、远征站路线、帕鲁之魂/翠叶鼠捕获率表与世界规则（WorldOption）直查面板。",
-    "主动技能跨代配种、开荒即战推荐与全站操作提速：配种计算器支持指定无果实主动技能跨代遗传并新增持久化「在配任务清单」；新增全站 Ctrl+K 快捷搜索、中英文缩写直搜（SAN/HP/IV/DPS）及宽屏居中防裁切布局；配队与攻略页补充 Lv.1–55「抓来即用战力 + 纯移速坐骑跃迁」榜单并收口重复教程，据点夜班告警区分即时夜行替补与手术台补不眠替补。"
+    "配种路线按牧场步骤流水线重构：告别左侧 G0 堆塔与大片留白，改为每步一行 [亲代 A] × [亲代 B] → [本步子代] 直观排布；仓库亲代位置与「定位」按钮落在真正上阵的步骤中，链式中间产物左置虚线标出「← 第 X 步产出」，并自动推演提示「留 ♂ 雄性 / 留 ♀ 雌性 / ♂/♀ 互补」，窄屏与手机端自动纵向堆叠。",
+    "1.1 水骑机制纠偏、毕业坐骑扩充与全站反无效词条重构：补齐 14 只水骑/两栖种实机独立「水游 / 水冲」数值与水上不耗耐力机制（水骑跃迁修正为 滑水蛇 1440 → 冥灯鱼 1350+ → 覆海龙 1800 → 海皇鲸 2000，图鉴/快览拆分水冲与陆冲）；修正杰诺多兰（2700 冲刺 / 300 耐）与枯星龙（3000 冲刺）实机数据，「海陆空坐骑」预设从 3 套扩至 9 套（新增耐力空骑杰诺多兰、灵曦龙、圣光骑士、云海鹿、覆海龙与防踩坑天擒鸟）并常驻选中配招思路；全面清理全站 41 套配种预设、配队/备战纯后台挂件与好胚子保护中的无效词条（水骑/高耐地骑去冗余耐力、纯据点/牧场宠改用手术台免费不眠替代废吸血鬼、纯在队挂件改用玩家在队保命光环，并加入自动化门禁）。",
+    "全岛地图野外头目 & 通缉犯首通联动 + 社区 PR #8 健壮性修复：移除与实机存档矛盾的“野外头目不自动隐藏”过时提示，新增 33 个通缉犯首通自动识别（支持「隐藏已收集」自动隐藏并同步至牧场总览目标推荐）；吸收社区 PR #8 修复 1.1 图鉴掉落/文案误差、配种与据点体检计算边界、全局箱去重与本机伴侣托盘/热更新稳定性。"
   ],
-  "githubReleaseUrl": "https://github.com/dev-null-sec/palpagos-atlas/releases/tag/v1.2.0",
-  "cnbReleaseUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/releases/tag/v1.2.0",
-  "githubZipUrl": "https://github.com/dev-null-sec/palpagos-atlas/releases/download/v1.2.0/palpagos-atlas-v1.2.0-windows-x64.zip",
-  "cnbZipUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/releases/download/v1.2.0/palpagos-atlas-v1.2.0-windows-x64.zip",
+  "githubReleaseUrl": "https://github.com/dev-null-sec/palpagos-atlas/releases/tag/v1.2.1",
+  "cnbReleaseUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/releases/tag/v1.2.1",
+  "githubZipUrl": "https://github.com/dev-null-sec/palpagos-atlas/releases/download/v1.2.1/palpagos-atlas-v1.2.1-windows-x64.zip",
+  "cnbZipUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/releases/download/v1.2.1/palpagos-atlas-v1.2.1-windows-x64.zip",
   "cnbUpdateManifestUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/git/raw/update-feed/latest/update-manifest.json",
   "githubUpdateManifestUrl": "https://raw.githubusercontent.com/dev-null-sec/palpagos-atlas/update-feed/latest/update-manifest.json",
   "history": [
+    {
+      "version": "1.2.1",
+      "date": "2026-12-31",
+      "title": "配种流水线重构、水骑独立水速与 9 套海陆空毕业坐骑、全站反无效词条清洗与地图头目/通缉犯首通追踪",
+      "summary": "配种路线重构为按牧场步骤的 [亲代A] × [亲代B] → [子代] 流水线并自动提示中间代留公/留母；全面接入水骑独立水游/水冲速度与水上无限耐力机制，修正杰诺多兰（2700/300耐）与枯星龙（3000）实机移速，将海陆空坐骑预设扩充至 9 套（补齐杰诺多兰/灵曦龙/圣光骑士/云海鹿/覆海龙/天擒鸟）并清零全站配种预设与配队后台挂件中的无效词条；修复全岛地图野外头目过时提示并补齐 33 个通缉犯自动首通追踪与隐藏，同步整合社区 PR #8 的 1.1 数据、解析与热更新稳定性修复。"
+    },
     {
       "version": "1.2.0",
       "date": "2026-12-29",

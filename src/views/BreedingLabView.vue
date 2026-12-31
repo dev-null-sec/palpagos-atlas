@@ -1,6 +1,6 @@
 ﻿<script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { NAlert, NButton, NEmpty, NInput, NPagination, NRadioButton, NRadioGroup, NSelect, NSwitch, NTag, NSpace } from 'naive-ui';
+import { NAlert, NButton, NEmpty, NInput, NPagination, NRadioButton, NRadioGroup, NSelect, NSwitch, NTag } from 'naive-ui';
 import { ArrowLeftRight, ArrowRight, ArrowUpDown, BookmarkPlus, CheckCircle2, ChevronDown, Filter, GitFork, ListChecks, Plus, Search, SlidersHorizontal, Sparkles, Trash2, X, Zap } from 'lucide-vue-next';
 import type { GameDataBundle, PalSpecies, WorkSuitabilityType } from '@/contracts/game-data';
 import type { GuildSummary, ParsedPalInstance, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
@@ -276,6 +276,10 @@ function isPresetActive(preset: BreedingPreset): boolean {
   if (requiredPassiveIds.value.length !== preset.passiveIds.length) return false;
   return preset.passiveIds.every((pid) => requiredPassiveIds.value.includes(pid));
 }
+
+const activeMatchedPreset = computed<BreedingPreset | null>(
+  () => BREEDING_PRESETS.find((p) => isPresetActive(p)) ?? null
+);
 
 const hoveredPreset = ref<BreedingPreset | null>(null);
 const hoveredPresetPos = ref<{ left: number; top: number } | null>(null);
@@ -893,28 +897,116 @@ watch(
   { immediate: true }
 );
 
-function groupNodesByGen(nodes: BreedingStepNode[]): Array<{ gen: number; items: BreedingStepNode[] }> {
-  const map = new Map<number, BreedingStepNode[]>();
-  for (const n of nodes) {
-    const arr = map.get(n.generation) ?? [];
-    arr.push(n);
-    map.set(n.generation, arr);
-  }
-  return Array.from(map.entries())
-    .sort((a, b) => a[0] - b[0])
-    .map(([gen, items]) => ({ gen, items }));
+type HatchGenderHint = 'Male' | 'Female' | 'Opposite' | null;
+
+interface BreedingStepSlot {
+  node: BreedingStepNode;
+  fromStepNum: number | null;
+  requiredGender: 'Male' | 'Female' | null;
 }
 
-function nodeParentNames(node: BreedingStepNode, allNodes: BreedingStepNode[]): string | null {
-  if (!node.parentAStepId || !node.parentBStepId) return null;
-  const pa = allNodes.find((x) => x.stepId === node.parentAStepId);
-  const pb = allNodes.find((x) => x.stepId === node.parentBStepId);
-  if (!pa || !pb) return null;
-  const ga = node.requiredParentAGender === 'Male' ? '♂ ' : node.requiredParentAGender === 'Female' ? '♀ ' : '';
-  const gb = node.requiredParentBGender === 'Male' ? '♂ ' : node.requiredParentBGender === 'Female' ? '♀ ' : '';
-  const na = `${ga}${formatSpeciesDisplayName(pa.speciesId, speciesMap.value, props.lang)}`;
-  const nb = `${gb}${formatSpeciesDisplayName(pb.speciesId, speciesMap.value, props.lang)}`;
-  return `${na} × ${nb}`;
+interface BreedingStepRow {
+  stepNum: number;
+  generation: number;
+  isFinal: boolean;
+  parentLeft: BreedingStepSlot;
+  parentRight: BreedingStepSlot;
+  child: BreedingStepNode;
+  keepGender: HatchGenderHint;
+  feedsStepNum: number | null;
+  hasGenderConstraint: boolean;
+}
+
+function buildRouteSteps(nodes: BreedingStepNode[]): BreedingStepRow[] {
+  const nodeById = new Map(nodes.map((n) => [n.stepId, n]));
+  const offspring = nodes
+    .filter((n) => n.generation > 0)
+    .sort((a, b) => a.generation - b.generation || a.stepId.localeCompare(b.stepId));
+
+  const stepNumById = new Map<string, number>();
+  offspring.forEach((n, idx) => stepNumById.set(n.stepId, idx + 1));
+
+  const keepGenderById = new Map<string, HatchGenderHint>();
+  const feedsStepById = new Map<string, number>();
+
+  const inferChildGender = (
+    childNode: BreedingStepNode,
+    mateNode: BreedingStepNode | undefined,
+    explicitReq: 'Male' | 'Female' | undefined
+  ) => {
+    if (explicitReq === 'Male' || explicitReq === 'Female') {
+      keepGenderById.set(childNode.stepId, explicitReq);
+      return;
+    }
+    const existing = keepGenderById.get(childNode.stepId);
+    if (existing === 'Male' || existing === 'Female') return;
+    if (mateNode?.sourcePal?.gender === 'Male') {
+      keepGenderById.set(childNode.stepId, 'Female');
+    } else if (mateNode?.sourcePal?.gender === 'Female') {
+      keepGenderById.set(childNode.stepId, 'Male');
+    } else if (mateNode && mateNode.generation > 0) {
+      keepGenderById.set(childNode.stepId, 'Opposite');
+    }
+  };
+
+  for (const step of offspring) {
+    const stepNum = stepNumById.get(step.stepId)!;
+    const pa = step.parentAStepId ? nodeById.get(step.parentAStepId) : undefined;
+    const pb = step.parentBStepId ? nodeById.get(step.parentBStepId) : undefined;
+    if (pa && pa.generation > 0) {
+      feedsStepById.set(pa.stepId, stepNum);
+      inferChildGender(pa, pb, step.requiredParentAGender);
+    }
+    if (pb && pb.generation > 0) {
+      feedsStepById.set(pb.stepId, stepNum);
+      inferChildGender(pb, pa, step.requiredParentBGender);
+    }
+  }
+
+  return offspring.reduce<BreedingStepRow[]>((acc, child, idx) => {
+    const pa = child.parentAStepId ? nodeById.get(child.parentAStepId) : undefined;
+    const pb = child.parentBStepId ? nodeById.get(child.parentBStepId) : undefined;
+    if (!pa || !pb) return acc;
+
+    const slotA: BreedingStepSlot = {
+      node: pa,
+      fromStepNum: stepNumById.get(pa.stepId) ?? null,
+      requiredGender:
+        child.requiredParentAGender ??
+        (pa.generation > 0 && (keepGenderById.get(pa.stepId) === 'Male' || keepGenderById.get(pa.stepId) === 'Female')
+          ? (keepGenderById.get(pa.stepId) as 'Male' | 'Female')
+          : null),
+    };
+    const slotB: BreedingStepSlot = {
+      node: pb,
+      fromStepNum: stepNumById.get(pb.stepId) ?? null,
+      requiredGender:
+        child.requiredParentBGender ??
+        (pb.generation > 0 && (keepGenderById.get(pb.stepId) === 'Male' || keepGenderById.get(pb.stepId) === 'Female')
+          ? (keepGenderById.get(pb.stepId) as 'Male' | 'Female')
+          : null),
+    };
+
+    // 若其中一位亲代衔接自上一步子代，统一放在左侧，让多代配种流水线顺眼连贯
+    const shouldSwap = slotA.fromStepNum === null && slotB.fromStepNum !== null;
+    const parentLeft = shouldSwap ? slotB : slotA;
+    const parentRight = shouldSwap ? slotA : slotB;
+    const stepNum = idx + 1;
+    const isFinal = idx === offspring.length - 1;
+
+    acc.push({
+      stepNum,
+      generation: child.generation,
+      isFinal,
+      parentLeft,
+      parentRight,
+      child,
+      keepGender: isFinal ? null : (keepGenderById.get(child.stepId) ?? null),
+      feedsStepNum: isFinal ? null : (feedsStepById.get(child.stepId) ?? null),
+      hasGenderConstraint: Boolean(child.requiredParentAGender || child.requiredParentBGender),
+    });
+    return acc;
+  }, []);
 }
 
 function formatLocation(pal: ParsedPalInstance): string {
@@ -1075,6 +1167,16 @@ const isPartialPassiveResult = computed(() => {
                 />
                 <span class="wb-preset-chip-name">{{ presetLabel(preset) }}</span>
               </button>
+            </div>
+
+            <div
+              v-if="activeMatchedPreset"
+              style="font-size: 11.5px; color: var(--wb-muted); line-height: 1.5;"
+            >
+              <strong style="color: var(--wb-text-soft); font-weight: 600;">
+                {{ presetRoleTag(activeMatchedPreset) }}：
+              </strong>
+              <span>{{ presetTip(activeMatchedPreset) }}</span>
             </div>
 
             <Teleport to="body">
@@ -1535,109 +1637,198 @@ const isPartialPassiveResult = computed(() => {
               </div>
             </div>
 
-            <!-- 分代繁育树（桌面横向展开，手机端自动纵向顺排免横滑） -->
-            <div class="wb-breeding-tree" style="display: flex; gap: 8px; overflow-x: auto; align-items: stretch; padding-bottom: 4px;">
-              <template v-for="(col, cIdx) in groupNodesByGen(route.nodes)" :key="col.gen">
-                <div class="wb-breeding-tree-col" style="min-width: 196px; flex: 1 1 200px; display: flex; flex-direction: column; gap: 8px;">
-                  <div class="wb-muted" style="font-weight: 600; font-size: 12px; letter-spacing: 0.3px;">
+            <!-- 分步配种牧场流水线（每步一行：亲代 A × 亲代 B → 子代，零留白空洞 + 自动标注中间代需留公母） -->
+            <div class="wb-breed-pipeline">
+              <div
+                v-for="step in buildRouteSteps(route.nodes)"
+                :key="step.child.stepId"
+                class="wb-breed-step"
+                :class="{ 'is-final': step.isFinal }"
+              >
+                <div class="wb-breed-step-head">
+                  <div style="display: flex; align-items: center; gap: 7px; flex-wrap: wrap;">
+                    <span class="wb-breed-step-badge tabular-nums" :class="{ 'is-final': step.isFinal }">
+                      {{
+                        step.isFinal
+                          ? (isZh ? `第 ${step.stepNum} 步 · 终代目标` : `Step ${step.stepNum} · Final Target`)
+                          : (isZh ? `第 ${step.stepNum} 步 · G${step.generation}` : `Step ${step.stepNum} · G${step.generation}`)
+                      }}
+                    </span>
+                    <span
+                      v-if="step.feedsStepNum && step.feedsStepNum !== step.stepNum + 1"
+                      class="wb-muted tabular-nums"
+                      style="font-size: 11px;"
+                    >
+                      {{ isZh ? `→ 供第 ${step.feedsStepNum} 步使用` : `→ Feeds Step ${step.feedsStepNum}` }}
+                    </span>
+                    <span
+                      v-if="step.hasGenderConstraint"
+                      class="wb-breed-gender-chip is-warn"
+                    >
+                      {{ isZh ? '性别限定配方' : 'Gender-locked' }}
+                    </span>
+                  </div>
+                  <div class="wb-muted tabular-nums" style="font-size: 11.5px;">
                     {{
-                      col.gen === 0
-                        ? col.items.some((n) => !n.sourcePal)
-                          ? (isZh ? 'G0 · 亲代来源（含补抓）' : 'G0 · Parents (w/ wild)')
-                          : (isZh ? 'G0 · 仓库现成亲代' : 'G0 · Box Parents')
-                        : (isZh ? `G${col.gen} · 合成子代` : `G${col.gen} · Offspring`)
+                      isZh
+                        ? `单步遗传 ~${Math.round(step.child.estimatedStepProbability * 100)}% · 约 ${step.child.estimatedCakes} 蛋糕`
+                        : `Step odds ~${Math.round(step.child.estimatedStepProbability * 100)}% · ~${step.child.estimatedCakes} cakes`
                     }}
                   </div>
-                  <div
-                    v-for="node in col.items"
-                    :key="node.stepId"
-                    style="padding: 10px; border-radius: 10px; background: var(--wb-surface-2); border: 1px solid var(--wb-border);"
-                    :style="
-                      node.generation === 0 && !node.sourcePal
-                        ? 'border-color: rgba(245, 158, 11, 0.5);'
-                        : !node.sourcePal
-                          ? 'border-color: rgba(52, 211, 153, 0.42);'
-                          : ''
-                    "
-                  >
-                    <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 7px;">
+                </div>
+
+                <div class="wb-breed-step-grid">
+                  <!-- 亲代 A / B -->
+                  <template v-for="(slot, sIdx) in [step.parentLeft, step.parentRight]" :key="`${step.child.stepId}-p-${sIdx}`">
+                    <div
+                      class="wb-breed-slot"
+                      :class="{
+                        'is-chained': slot.fromStepNum !== null,
+                        'is-wild': slot.fromStepNum === null && !slot.node.sourcePal,
+                      }"
+                    >
+                      <div class="wb-breed-slot-top">
+                        <PalAvatar
+                          :species="speciesMap.get(slot.node.speciesId)"
+                          :species-id="slot.node.speciesId"
+                          :size="34"
+                          :show-element="false"
+                          :lang="lang"
+                        />
+                        <div style="flex: 1; min-width: 0;">
+                          <div style="display: flex; align-items: center; gap: 5px; flex-wrap: wrap;">
+                            <span class="wb-pal-name-row" style="min-width: 0;">
+                              <PalElementIcons :elements="speciesMap.get(slot.node.speciesId)?.elements" :size="12" :gap="1" :lang="lang" />
+                              <strong style="font-size: 13px; color: var(--wb-text-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                                {{ formatSpeciesDisplayName(slot.node.speciesId, speciesMap, lang) }}
+                              </strong>
+                            </span>
+                            <span v-if="slot.node.sourcePal" class="wb-muted tabular-nums" style="font-size: 11px;">
+                              {{ slot.node.sourcePal.gender === 'Male' ? '♂' : slot.node.sourcePal.gender === 'Female' ? '♀' : '' }} Lv.{{ slot.node.sourcePal.level }}
+                            </span>
+                            <span v-else-if="slot.requiredGender" class="wb-breed-gender-chip" :class="slot.requiredGender === 'Male' ? 'is-male' : 'is-female'">
+                              {{ slot.requiredGender === 'Male' ? '♂' : '♀' }}
+                            </span>
+                          </div>
+
+                          <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 2px;">
+                            <span v-if="slot.fromStepNum !== null" class="wb-breed-chain-tag tabular-nums">
+                              {{ isZh ? `← 第 ${slot.fromStepNum} 步产出` : `← From Step ${slot.fromStepNum}` }}
+                            </span>
+                            <span v-else-if="slot.node.sourcePal" class="wb-muted tabular-nums" style="font-size: 11px;">
+                              {{ formatLocation(slot.node.sourcePal) }}
+                            </span>
+                            <span v-else class="wb-muted" style="color: var(--wb-gold-soft); font-size: 11px;">
+                              {{ isZh ? '野外补抓 · 任意白板' : 'Wild catch · blank' }}
+                            </span>
+
+                            <button
+                              v-if="slot.node.sourcePal"
+                              type="button"
+                              class="wb-breed-locate-btn"
+                              @click="emit('locate-pal', slot.node.sourcePal)"
+                            >
+                              {{ isZh ? '定位' : 'Locate' }}
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div v-if="slot.node.expectedPassives.length > 0 || (slot.node.inheritsActiveSkill && selectedActiveSkillObj)" class="wb-breed-slot-tags">
+                        <PassiveBadge
+                          v-for="pid in slot.node.expectedPassives"
+                          :key="pid"
+                          :skill-id="pid"
+                          :skill-map="passiveMap"
+                          :lang="lang"
+                        />
+                        <span
+                          v-if="slot.node.inheritsActiveSkill && selectedActiveSkillObj"
+                          class="wb-breed-skill-chip"
+                        >
+                          <Zap :size="10" />
+                          <span>{{ isZh ? selectedActiveSkillObj.nameZh : selectedActiveSkillObj.nameEn }}</span>
+                        </span>
+                      </div>
+                    </div>
+
+                    <div v-if="sIdx === 0" class="wb-breed-op" aria-hidden="true">×</div>
+                  </template>
+
+                  <div class="wb-breed-op is-arrow" aria-hidden="true">
+                    <ArrowRight :size="15" />
+                  </div>
+
+                  <!-- 本步产出子代 -->
+                  <div class="wb-breed-slot is-child" :class="{ 'is-final': step.isFinal }">
+                    <div class="wb-breed-slot-top">
                       <PalAvatar
-                        :species="speciesMap.get(node.speciesId)"
-                        :species-id="node.speciesId"
+                        :species="speciesMap.get(step.child.speciesId)"
+                        :species-id="step.child.speciesId"
                         :size="36"
+                        :show-element="false"
                         :lang="lang"
                       />
                       <div style="flex: 1; min-width: 0;">
-                        <div style="display: flex; align-items: center; gap: 5px; flex-wrap: wrap; font-weight: 600; font-size: 13.5px; line-height: 1.25;">
-                          <span class="wb-pal-name-row">
-                            <PalElementIcons :elements="speciesMap.get(node.speciesId)?.elements" :size="12" :gap="1" :lang="lang" />
-                            <span>{{ formatSpeciesDisplayName(node.speciesId, speciesMap, lang) }}</span>
+                        <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap;">
+                          <span class="wb-pal-name-row" style="min-width: 0;">
+                            <PalElementIcons :elements="speciesMap.get(step.child.speciesId)?.elements" :size="12" :gap="1" :lang="lang" />
+                            <strong style="font-size: 13.5px; color: var(--wb-text-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                              {{ formatSpeciesDisplayName(step.child.speciesId, speciesMap, lang) }}
+                            </strong>
                           </span>
-                          <span v-if="node.sourcePal" class="wb-muted" style="font-size: 11.5px; font-weight: 400;">
-                            ({{ node.sourcePal.gender === 'Male' ? '♂' : '♀' }} Lv.{{ node.sourcePal.level }})
+
+                          <span v-if="step.isFinal" class="wb-breed-gender-chip is-goal">
+                            {{ isZh ? '目标成品' : 'Target' }}
+                          </span>
+                          <span
+                            v-else-if="step.keepGender === 'Male'"
+                            class="wb-breed-gender-chip is-male"
+                            :title="isZh ? '下一步需与仓库雌性配对，本步请保留雄性子代' : 'Next step pairs with a Female—keep a Male hatchling'"
+                          >
+                            {{ isZh ? '留 ♂ 雄性' : 'Keep ♂' }}
+                          </span>
+                          <span
+                            v-else-if="step.keepGender === 'Female'"
+                            class="wb-breed-gender-chip is-female"
+                            :title="isZh ? '下一步需与仓库雄性配对，本步请保留雌性子代' : 'Next step pairs with a Male—keep a Female hatchling'"
+                          >
+                            {{ isZh ? '留 ♀ 雌性' : 'Keep ♀' }}
+                          </span>
+                          <span
+                            v-else-if="step.keepGender === 'Opposite'"
+                            class="wb-breed-gender-chip is-pair"
+                            :title="isZh ? '与另一支线子代配对，一公一母互补即可' : 'Pairs with the other branch—keep one ♂ and one ♀'"
+                          >
+                            {{ isZh ? '♂/♀ 互补' : '♂/♀ Pair' }}
                           </span>
                         </div>
-                        <div v-if="nodeParentNames(node, route.nodes)" class="wb-muted" style="color: var(--wb-emerald); font-size: 11.5px;">
-                          {{ isZh ? '配方：' : 'Pair: ' }}{{ nodeParentNames(node, route.nodes) }}
-                        </div>
-                        <div v-else-if="node.sourcePal" class="wb-muted" style="font-size: 11.5px;">
-                          {{ formatLocation(node.sourcePal) }}
-                        </div>
-                        <div v-else-if="node.generation === 0" class="wb-muted" style="color: var(--wb-gold); font-size: 11.5px;">
-                          {{ isZh ? '野外补抓 · 抓任意白板亲代' : 'Wild catch · any blank parent' }}
+
+                        <div v-if="step.child.expectedPassives.length === 0 && !(step.child.inheritsActiveSkill && selectedActiveSkillObj)" class="wb-muted" style="font-size: 11px; margin-top: 2px;">
+                          {{ isZh ? '物种桥接子代（无必带词条约束）' : 'Species bridge (any passives)' }}
                         </div>
                       </div>
                     </div>
 
-                    <n-space v-if="node.expectedPassives.length > 0" size="small" style="margin-bottom: 7px;">
-                      <PassiveBadge v-for="pid in node.expectedPassives" :key="pid" :skill-id="pid" :skill-map="passiveMap" :lang="lang" />
-                    </n-space>
-
-                    <div
-                      v-if="node.inheritsActiveSkill && selectedActiveSkillObj"
-                      style="display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; margin-bottom: 7px; border-radius: 5px; font-size: 11px; font-weight: 600; background: var(--wb-gold-bg); border: 1px solid var(--wb-gold-border); color: var(--wb-gold-soft);"
-                    >
-                      <Zap :size="11" />
-                      <span>
-                        {{
-                          node.sourcePal
-                            ? (isZh ? `携带：${selectedActiveSkillObj.nameZh}` : `Carries: ${selectedActiveSkillObj.nameEn}`)
-                            : node.generation === 0
-                              ? (isZh ? `原生习得：${selectedActiveSkillObj.nameZh}` : `Learns: ${selectedActiveSkillObj.nameEn}`)
-                              : (isZh ? `遗传：${selectedActiveSkillObj.nameZh}` : `Inherits: ${selectedActiveSkillObj.nameEn}`)
-                        }}
+                    <div v-if="step.child.expectedPassives.length > 0 || (step.child.inheritsActiveSkill && selectedActiveSkillObj)" class="wb-breed-slot-tags">
+                      <PassiveBadge
+                        v-for="pid in step.child.expectedPassives"
+                        :key="pid"
+                        :skill-id="pid"
+                        :skill-map="passiveMap"
+                        :lang="lang"
+                      />
+                      <span
+                        v-if="step.child.inheritsActiveSkill && selectedActiveSkillObj"
+                        class="wb-breed-skill-chip"
+                      >
+                        <Zap :size="10" />
+                        <span>{{ isZh ? `遗传：${selectedActiveSkillObj.nameZh}` : `Inherit: ${selectedActiveSkillObj.nameEn}` }}</span>
                       </span>
-                    </div>
-
-                    <div v-if="node.sourcePal" style="display: flex; justify-content: flex-end;">
-                      <n-button size="tiny" quaternary type="info" @click="emit('locate-pal', node.sourcePal)">
-                        {{ isZh ? '箱内定位' : 'Locate in Box' }}
-                      </n-button>
-                    </div>
-                    <div v-else-if="node.generation === 0" class="wb-muted" style="font-size: 11.5px;">
-                      {{ isZh ? '缺少该亲代物种，野外捕捉 1~2 只即可开孵' : 'Missing species—catch 1–2 in the wild to start' }}
-                    </div>
-                    <div v-else class="wb-muted" style="font-size: 11.5px;">
-                      {{
-                        isZh
-                          ? `单步遗传 ~${Math.round(node.estimatedStepProbability * 100)}% · 约 ${node.estimatedCakes} 蛋糕`
-                          : `Step odds ~${Math.round(node.estimatedStepProbability * 100)}% · ~${node.estimatedCakes} cakes`
-                      }}
                     </div>
                   </div>
                 </div>
-
-                <div
-                  v-if="cIdx < groupNodesByGen(route.nodes).length - 1"
-                  class="wb-breeding-tree-arrow"
-                  style="display: flex; align-items: center; justify-content: center; flex-shrink: 0;"
-                >
-                  <svg width="22" height="20" viewBox="0 0 22 20" fill="none" aria-hidden="true">
-                    <path d="M1 10H18" stroke="var(--wb-accent-border)" stroke-width="1.8" stroke-linecap="round" stroke-dasharray="3 3" />
-                    <path d="M13 5L19 10L13 15" stroke="var(--wb-accent)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
-                  </svg>
-                </div>
-              </template>
+              </div>
             </div>
           </div>
         </div>

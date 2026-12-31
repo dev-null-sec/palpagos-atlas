@@ -305,13 +305,16 @@ function formatLoc(pal: ParsedPalInstance): string {
             <span>HP <b>{{ species.baseHp ?? '-' }}</b></span>
             <span>{{ isZh ? '攻' : 'ATK' }} <b>{{ species.baseAttack ?? '-' }}</b></span>
             <span>{{ isZh ? '防' : 'DEF' }} <b>{{ species.baseDefense ?? '-' }}</b></span>
-            <span v-if="palExtra?.rideSprintSpeed">
-              {{ isZh ? '冲刺' : 'Sprint' }} <b style="color: var(--wb-sky-soft);">{{ palExtra.rideSprintSpeed }}</b>
+            <span v-if="palExtra?.swimDashSpeed">
+              {{ isZh ? '水冲' : 'Swim' }} <b style="color: var(--wb-sky-soft);">{{ palExtra.swimDashSpeed }}</b><span v-if="palExtra.isWaterMount" style="color: var(--wb-emerald-soft); font-size: 11px;"> ({{ isZh ? '不耗耐' : '∞ sta' }})</span>
             </span>
-            <span v-else-if="palExtra?.runSpeed">
+            <span v-if="palExtra?.isRideable && palExtra?.rideSprintSpeed">
+              {{ palExtra.isWaterMount ? (isZh ? '陆冲' : 'Land') : (isZh ? '冲刺' : 'Sprint') }} <b style="color: var(--wb-accent-soft);">{{ palExtra.rideSprintSpeed }}</b>
+            </span>
+            <span v-else-if="!palExtra?.swimDashSpeed && palExtra?.runSpeed">
               {{ isZh ? '跑速' : 'Run' }} <b style="color: var(--wb-sky-soft);">{{ palExtra.runSpeed }}</b>
             </span>
-            <span v-if="palExtra?.stamina">
+            <span v-if="palExtra?.stamina && !palExtra?.isWaterMount">
               {{ isZh ? '耐力' : 'Stamina' }} <b style="color: var(--wb-emerald-soft);">{{ palExtra.stamina }}</b>
             </span>
           </div>

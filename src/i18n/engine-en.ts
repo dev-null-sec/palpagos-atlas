@@ -1086,19 +1086,38 @@ export function localizeEndgameVerdictEn(
 }
 
 export function getEnglishVersionManifest(appVersion: string, base: VersionManifest): VersionManifest {
-  if (base.version === '1.2.0') {
+  if (base.version === '1.2.1' || base.version === '1.2.0') {
+    const is121 = base.version === '1.2.1';
     return {
       ...base,
-      title: 'v1.2.0 Palbox 5×6 Spatial Locator & Smart Protection, 7 New Atlas Map Layers, Crafting Gap & Active-Skill Breeding',
-      highlights: [
-        'Palbox 5×6 Spatial Grid, In-Game Lock Parsing & Smart Protection: Parses real in-game Favorite locks (Fav I/II/III) in both desktop CLI and browser WASM; adds 4-layer smart "Keep / Gems" detection (Built Pals, 0★ clean species-matched builds, clean T0 & sole-save seeds, breeding queue half-breds & breed-only skills — excluding Alpha, raw IV, and mismatched passives); combines "Hide Locked", searchable Species Picker (avatars, owned counts & pinyin), equipped Active Skill filter, and 4★ Condensation Ledger directly inside Palbox.',
-        '7 New Atlas Map Layers & One-Stop Reference Suite: Adds all 8 Towers, Merchants (with full stock & prices), Pal Critics (exact Pal-to-Work-Book trades), Dungeons, Classic Ore/Triple-Oil Base sites, Fishing Spots, Feybreak AA Towers, and Custom User Pins with desktop spatial clustering, viewport-safe detail cards, and one-click checklist marking; cleans abandoned test weapons & Coin mislabeling from Item Codex while adding Tech Tree unlock status, Recursive Crafting Gap Calculator vs live save inventory, Pal Egg Hatching table, Expeditions, Pal Souls & Lifmunk Effigy capture table, and live World Rules (WorldOption.sav).',
-        'Active-Skill Cross-Breeding, Early/Mid Transition Picks & Faster Navigation: Adds cross-generation Active Skill inheritance and persistent multi-target Breeding Task Queue; launches global Ctrl+K Quick Search, English abbreviation matching (SAN/HP/IV/DPS) in Chinese mode, centered wide-screen layout, Lv.1–55 Catch-&-Use Combat + Pure-Speed Mount guides, clearer BaseOps nocturnal vs surgery-needed standby recommendations, and streamlined Teams/Guide views.',
-      ],
+      title: is121
+        ? 'v1.2.1 Step-by-Step Breeding Pipeline, Dedicated Water Mount Speeds, 9 Endgame Mount Presets, Anti-Dead-Passive Audit & Map Boss/Bounty Clear Sync'
+        : 'v1.2.0 Palbox 5×6 Spatial Locator & Smart Protection, 7 New Atlas Map Layers, Crafting Gap & Active-Skill Breeding',
+      highlights: is121
+        ? [
+            'Step-by-Step Breeding Pipeline & Auto Gender Guidance: Replaces the dead-space G0 column tower with compact per-farm [Parent A] × [Parent B] → [Child] rows, placing every G0 parent location & Locate button in the exact step it pairs, chaining intermediate hatches on the left ("← Step X hatch"), and automatically calling out which gender to keep (Keep ♂ / Keep ♀ / ♂/♀ Pair) with clean mobile vertical stacking.',
+            'Dedicated Water Mount Speeds, 9 Endgame Mounts & Sitewide Anti-Dead-Passive Overhaul: Populates real Palworld 1.1 swimSpeed/swimDashSpeed & zero water stamina drain across 14 water/hybrid species (water ladder corrected to Surfent 1440 → Ghangler 1350+ → Jormuntide 1800 → Neptilius 2000; Codex & Quick Preview split water dash vs land sprint); fixes Xenolord (2700 sprint / 300 sta) & Astralym (3000 sprint) data, expands Mount presets from 3 to 9 (adding Xenolord, Eidrolon, Paladius, Fenglope, Jormuntide & anti-trap Galeclaw), and eliminates dead passives across all 41 presets, team backline slots, and Palbox protection (removing stamina on water/high-sta ground mounts, replacing Vampiric with Surgery Table Nocturnal on non-combat base Pals, and replacing self-defense passives with active player survival auras on stowed party buffers).',
+            'Atlas Field Boss & Bounty First-Clear Auto-Sync + Community PR #8 Hardening: Removes the stale misleading hint claiming saves do not track Field Boss clears, adds BOUNTY_XX_ normalization so all 33 Bounty Targets auto-track & auto-hide with "Hide collected" (and sync to Overview targets), and ships selectively ported PR #8 fixes for 1.1 drop/copy accuracy, solver/audit edge cases, Global Palbox dedup, and desktop tray/updater stability.',
+          ]
+        : [
+            'Palbox 5×6 Spatial Grid, In-Game Lock Parsing & Smart Protection: Parses real in-game Favorite locks (Fav I/II/III) in both desktop CLI and browser WASM; adds 4-layer smart "Keep / Gems" detection (Built Pals, 0★ clean species-matched builds, clean T0 & sole-save seeds, breeding queue half-breds & breed-only skills — excluding Alpha, raw IV, and mismatched passives); combines "Hide Locked", searchable Species Picker (avatars, owned counts & pinyin), equipped Active Skill filter, and 4★ Condensation Ledger directly inside Palbox.',
+            '7 New Atlas Map Layers & One-Stop Reference Suite: Adds all 8 Towers, Merchants (with full stock & prices), Pal Critics (exact Pal-to-Work-Book trades), Dungeons, Classic Ore/Triple-Oil Base sites, Fishing Spots, Feybreak AA Towers, and Custom User Pins with desktop spatial clustering, viewport-safe detail cards, and one-click checklist marking; cleans abandoned test weapons & Coin mislabeling from Item Codex while adding Tech Tree unlock status, Recursive Crafting Gap Calculator vs live save inventory, Pal Egg Hatching table, Expeditions, Pal Souls & Lifmunk Effigy capture table, and live World Rules (WorldOption.sav).',
+            'Active-Skill Cross-Breeding, Early/Mid Transition Picks & Faster Navigation: Adds cross-generation Active Skill inheritance and persistent multi-target Breeding Task Queue; launches global Ctrl+K Quick Search, English abbreviation matching (SAN/HP/IV/DPS) in Chinese mode, centered wide-screen layout, Lv.1–55 Catch-&-Use Combat + Pure-Speed Mount guides, clearer BaseOps nocturnal vs surgery-needed standby recommendations, and streamlined Teams/Guide views.',
+          ],
       history: [
+        ...(is121
+          ? [
+              {
+                version: '1.2.1',
+                date: base.releasedAt || '2026-12-31',
+                title: 'Step-by-Step Breeding Pipeline, Water Mount Speeds, 9 Endgame Mounts, Anti-Dead-Passive Audit & Map Boss/Bounty Clear Sync',
+                summary: 'Redesigned Breeding routes into compact per-pen [Parent A] × [Parent B] → [Child] pipelines with automatic hatch gender hints; fixed dedicated swimSpeed/swimDashSpeed & zero water stamina drain across 14 water mounts plus Xenolord (2700/300) & Astralym (3000) speed data; expanded Mount presets to 9 and removed dead passives across all 41 presets & backline team slots; fixed Field Boss popup copy, added automatic first-clear tracking & auto-hide for all 33 Bounty Targets, and integrated PR #8 stability/data fixes.',
+              },
+            ]
+          : []),
         {
           version: '1.2.0',
-          date: base.releasedAt || '2026-12-29',
+          date: is121 ? '2026-12-29' : (base.releasedAt || '2026-12-29'),
           title: 'Palbox 5×6 Spatial Locator & Smart Protection, 7 New Atlas Map Layers, Crafting Gap & Active-Skill Breeding',
           summary: 'Added in-game FavoriteIndex lock parsing, 5×6 Palbox spatial grid, 4-layer smart Keep/Gems protection, Hide Locked & searchable Species Picker; 7 new Atlas exploration layers with desktop clustering & custom pins; Ctrl+K global quick search, Tech Tree + recursive crafting gap calculator, Egg/Expedition/Soul/WorldOption reference tables, Active-Skill cross-breeding + task queue, Lv.1–55 catch-&-use combat & mount guides, and sitewide accuracy/layout fixes.',
         },

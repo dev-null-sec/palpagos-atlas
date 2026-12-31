@@ -151,7 +151,7 @@ const TRACK_META: Record<BuildTrackId, { zh: string; en: string; passives: Set<s
     passives: new Set([
       'SwimSpeed_up_3', 'SwimSpeed_up_2', 'SwimSpeed_up_1',
       'WorldTree_MoveSpeed', 'MoveSpeed_up_3', 'MoveSpeed_up_2',
-      'Legend', 'Stamina_Up_3',
+      'Legend',
     ]),
   },
   support: {
@@ -214,7 +214,7 @@ function isPassiveSurgeryDirect(pid: string): boolean {
   return SURGERY_DIRECT_IDS.has(pid);
 }
 
-/** 物种 × 词条对口核查：拦截牧场词给非牧场宠、坐骑词给不可骑宠、属性词错配、暗系打不眠等废词条 */
+/** 物种 × 词条对口核查：拦截牧场词给非牧场宠、坐骑词给不可骑宠、水骑打耐力、空/水骑打连跳、属性词错配、暗系打不眠等废词条 */
 function passiveFitsSpeciesOnTrack(
   pid: string,
   sp: PalSpecies,
@@ -226,6 +226,8 @@ function passiveFitsSpeciesOnTrack(
     ([wk, lv]) => wk !== 'MonsterFarm' && (lv ?? 0) > 0
   );
   const isRideable = extra ? Boolean(extra.isRideable) : Boolean(sp.saddleTechLevel);
+  const isWaterMount = Boolean(extra?.isWaterMount);
+  const isFlyingMount = (sp.partnerSkillDescZh ?? '').includes('在空中飞行');
 
   if (pid === 'WorkSuitabilityAddRank_MonsterFarm_2' || pid === 'WorkSuitabilityAddRank_MonsterFarm_1') {
     return hasRanch;
@@ -237,10 +239,18 @@ function passiveFitsSpeciesOnTrack(
   if (track === 'work' || track === 'ranch' || track === 'breed_helper') {
     if (pid === 'Nocturnal' && sp.isNocturnal) return false;
   }
+  if (pid === 'Stamina_Up_3' || pid === 'Stamina_Up_1' || pid === 'Stamina_Up_2') {
+    // 专属水骑水上不耗耐力，耐力词条属于无效槽位
+    if (!isRideable || isWaterMount) return false;
+  }
+  if (pid === 'RideJumpCount_Increase2' || pid === 'RideJumpCount_Increase1') {
+    // 连续跳跃仅对陆地坐骑有效，空骑/水骑/不可骑宠均无效
+    if (!isRideable || isWaterMount || isFlyingMount) return false;
+  }
   if (track === 'ranch') return hasRanch;
   if (track === 'work') return hasNonRanchWork;
   if (track === 'mount') return isRideable;
-  if (track === 'swim_mount') return isRideable && sp.elements.includes('Water');
+  if (track === 'swim_mount') return isWaterMount || (isRideable && sp.elements.includes('Water'));
   return true;
 }
 

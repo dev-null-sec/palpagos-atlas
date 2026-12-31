@@ -1654,11 +1654,82 @@ test('1.1 配队与【霸】Boss 双轨备战审计：10 套配队合法性、�
       }
     }
   }
+  const extraPalMap = JSON.parse(
+    fs.readFileSync(path.resolve(repoRoot, 'public/data/game/encyclopedia_extra.json'), 'utf-8')
+  ).palExtra;
+  const spObjMap = new Map(gameData.species.map((s) => [s.id, s]));
+  const elemBoostReq = {
+    Witch: ['Dark', 'Ice'],
+    EternalFlame: ['Fire', 'Electricity'],
+    Invader: ['Dark', 'Dragon'],
+    Salvation: ['Normal', 'Leaf'],
+    Nushi: ['Water', 'Ice'],
+  };
+  const gliderIds = new Set(['Eagle', 'FlyingManta', 'WindChimes', 'WindChimes_Ice']);
   for (const bp of BREEDING_PRESETS) {
     assert.ok(spSet.has(bp.speciesId), `BREEDING_PRESETS 无效物种 ${bp.speciesId}`);
     for (const pid of bp.passiveIds) assert.ok(pvSet.has(pid), `BREEDING_PRESETS 无效词条 ${pid}`);
     assert.ok(BREEDING_PRESET_EN[bp.id], `BREEDING_PRESET_EN 缺少 ${bp.id}`);
+
+    // 反无效词条硬门禁：严禁耐力给非骑乘/水骑、游泳给非水骑、连跳给空/水骑、不眠给暗系、吸血鬼给纯据点非战宠、移速给滑翔宠、自身防御给纯后台挂件、属性增伤错配
+    const sp = spObjMap.get(bp.speciesId);
+    const ex = extraPalMap[bp.speciesId] ?? {};
+    const isRideable = Boolean(ex.isRideable);
+    const isWaterMount = Boolean(ex.isWaterMount);
+    const isFlying = (sp.partnerSkillDescZh ?? '').includes('在空中飞行');
+    const isGlider = gliderIds.has(bp.speciesId);
+    const isInPartyPassiveBot =
+      bp.category === 'support' && (sp.partnerSkillDescZh ?? '').includes('若它在队伍中');
+
+    for (const pid of bp.passiveIds) {
+      if (pid.startsWith('Stamina_Up_')) {
+        assert.ok(isRideable && !isWaterMount, `${bp.id}(${sp.nameZh}) 不得携带无效耐力词条 ${pid}`);
+      }
+      if (pid.startsWith('SwimSpeed_up_')) {
+        assert.ok(isWaterMount, `${bp.id}(${sp.nameZh}) 非专属水骑不得携带水速词条 ${pid}`);
+      }
+      if (pid.startsWith('RideJumpCount_Increase')) {
+        assert.ok(isRideable && !isWaterMount && !isFlying, `${bp.id}(${sp.nameZh}) 非陆地坐骑不得携带连跳词条 ${pid}`);
+      }
+      if (pid === 'Nocturnal' || pid === 'Vampire') {
+        assert.equal(sp.isNocturnal, false, `${bp.id}(${sp.nameZh}) 天生暗系夜行不得携带 ${pid}`);
+      }
+      if (pid === 'Vampire') {
+        assert.notEqual(bp.category, 'work', `${bp.id} 非战斗打工宠不得浪费虹位带吸血鬼`);
+        assert.notEqual(bp.category, 'breeding_farm', `${bp.id} 纯据点/牧场宠应改用手术台免费不眠而非吸血鬼`);
+      }
+      if (pid.startsWith('WorkSuitabilityAddRank_MonsterFarm_')) {
+        assert.ok((sp.workSuitability?.MonsterFarm ?? 0) > 0, `${bp.id}(${sp.nameZh}) 无牧场适应性不得携带牧场词条 ${pid}`);
+      }
+      if (elemBoostReq[pid]) {
+        assert.ok(
+          sp.elements.some((el) => elemBoostReq[pid].includes(el)),
+          `${bp.id}(${sp.nameZh}) 属性与 ${pid} 错配`
+        );
+      }
+      if (isGlider) {
+        assert.equal(
+          pid.startsWith('MoveSpeed_up_') || pid === 'WorldTree_MoveSpeed',
+          false,
+          `${bp.id}(${sp.nameZh}) 滑翔速度不吃移速词条，不得携带 ${pid}`
+        );
+      }
+      if (isInPartyPassiveBot) {
+        assert.equal(
+          pid === 'WorldTree_DEF' || pid === 'Deffence_up3',
+          false,
+          `${bp.id}(${sp.nameZh}) 纯在队后台挂件不得携带仅对自身生效的防御词条 ${pid}`
+        );
+      }
+    }
   }
+  const mountPresetSpecies = new Set(BREEDING_PRESETS.filter((p) => p.category === 'mount').map((p) => p.speciesId));
+  for (const reqMount of ['JetDragon', 'DarkMechaDragon', 'GhostDragon', 'LegendDeer', 'SaintCentaur', 'FengyunDeeper', 'PoseidonOrca', 'Umihebi', 'Eagle']) {
+    assert.ok(mountPresetSpecies.has(reqMount), `海陆空坐骑预设缺少关键毕业坐骑 ${reqMount}`);
+  }
+  assert.equal(extraPalMap.DarkMechaDragon?.rideSprintSpeed, 2700, '杰诺多兰 rideSprintSpeed 应修正为 1.1 实机 2700');
+  assert.equal(extraPalMap.DarkMechaDragon?.stamina, 300, '杰诺多兰 stamina 应为 300');
+  assert.equal(extraPalMap.WorldTreeDragon?.rideSprintSpeed, 3000, '枯星龙 rideSprintSpeed 应修正为 1.1 实机 3000');
 
   // 3) 双【霸】Boss 实机解包血量/减伤校验 + dual_arena 双轨体检验证（含无弱点枯星龙 + 启示录/恒稳态/金刚之躯识别）
   const whale = ENDGAME_BOSS_CATALOG.find((b) => b.id === 'endgame_king_whale');
@@ -1702,21 +1773,21 @@ test('1.1 配队与【霸】Boss 双轨备战审计：10 套配队合法性、�
       speciesId: 'WhiteShieldDragon',
       level: 80,
       condensationStar: 4,
-      passiveIds: ['WorldTree_DEF', 'Deffence_up3', 'MutationPal_Mutant', 'TrainerDEF_UP_1'],
+      passiveIds: ['TrainerDEF_UP_1', 'PlayerSP_DecreaseRate_Passive', 'AutoHPRegeneRate_Passive', 'MutationPal_Mutant'],
     }),
     makePal({
       instanceId: 'REVIVE_1',
       speciesId: 'LeafMomonga',
       level: 80,
       condensationStar: 4,
-      passiveIds: ['WorldTree_DEF', 'Deffence_up3', 'MutationPal_Mutant', 'TrainerDEF_UP_1'],
+      passiveIds: ['TrainerDEF_UP_1', 'PlayerSP_DecreaseRate_Passive', 'AutoHPRegeneRate_Passive', 'MutationPal_Mutant'],
     }),
     makePal({
       instanceId: 'BAKEMI_1',
       speciesId: 'OniGhostGirl',
       level: 80,
       condensationStar: 4,
-      passiveIds: ['WorldTree_DEF', 'Deffence_up3', 'MutationPal_Mutant', 'TrainerDEF_UP_1'],
+      passiveIds: ['TrainerDEF_UP_1', 'PlayerSP_DecreaseRate_Passive', 'AutoHPRegeneRate_Passive', 'MutationPal_Mutant'],
     }),
   ];
 
@@ -2632,7 +2703,7 @@ test('v1.1.5 游玩攻略 1.1 实机等级一致性、抓来即用战力/纯移�
     }
   }
 
-  // 3) 纯移速坐骑跃迁线：速度与鞍具等级严格对齐 1.1 .pak，且空/陆/水速度阶梯单调非递减（绝不塞慢速高阶坑）
+  // 3) 纯移速坐骑跃迁线：空/陆按 rideSprintSpeed、水骑按独立实机 swimDashSpeed/swimSpeed + 水上无限耐力严格核验
   for (const track of SPEED_MOUNT_TRACKS) {
     assert.equal(cjkRe.test(`${track.titleEn} ${track.ruleSummaryEn} ${track.pitfallNoteEn}`), false, `EN mount track ${track.id} leaked CJK`);
     let prevSpeed = 0;
@@ -2640,9 +2711,16 @@ test('v1.1.5 游玩攻略 1.1 实机等级一致性、抓来即用战力/纯移�
       const sp = spById.get(node.speciesId);
       const ex = palExtra[node.speciesId];
       assert.ok(sp && ex, `SPEED_MOUNT_TRACKS.${track.id} 缺少物种数据 ${node.speciesId}`);
-      assert.equal(node.sprintSpeed, ex.rideSprintSpeed, `${sp.nameZh} 冲刺移速应与 1.1 实机数据一致`);
+      if (track.id === 'water') {
+        assert.equal(node.sprintSpeed, ex.swimDashSpeed, `${sp.nameZh} 水面冲刺应与 1.1 实机 swimDashSpeed 一致`);
+        assert.equal(node.swimSpeed, ex.swimSpeed, `${sp.nameZh} 常态游速应与 1.1 实机 swimSpeed 一致`);
+        assert.equal(node.noWaterStaminaDrain, true, `${sp.nameZh} 作为专属水骑应标记水上不耗耐力`);
+        assert.equal(ex.isWaterMount, true, `${sp.nameZh} 在 encyclopedia_extra 中应标记 isWaterMount=true`);
+      } else {
+        assert.equal(node.sprintSpeed, ex.rideSprintSpeed, `${sp.nameZh} 冲刺移速应与 1.1 实机数据一致`);
+      }
       assert.equal(node.saddleLv, sp.saddleTechLevel ?? null, `${sp.nameZh} 鞍具等级应与 1.1 实机数据一致`);
-      if (track.id === 'air' || track.id === 'land_speed' || track.id === 'water') {
+      if (track.id === 'air' || track.id === 'land_speed') {
         assert.ok(
           node.sprintSpeed >= prevSpeed,
           `${track.id} 移速阶梯出现倒退：${sp.nameZh}(${node.sprintSpeed}) < 前一档(${prevSpeed})`
@@ -2683,6 +2761,14 @@ test('v1.1.5 游玩攻略 1.1 实机等级一致性、抓来即用战力/纯移�
   assert.equal(extraFull.palExtra.JetDragon?.isRideable, true, '空涡龙应标为可骑乘');
   const regionBarBlock = styleCss.slice(styleCss.indexOf('.wb-region-bar {'), styleCss.indexOf('.wb-region-bar {') + 300);
   assert.ok(regionBarBlock.includes('flex-wrap: nowrap') && regionBarBlock.includes('right: 198px'), '桌面端地图区域条必须单行横向滚动并避让右上角缩放条');
+
+  // 7) 野外头目与通缉犯首通追踪回归门禁（33 个通缉犯剥离 BOUNTY_XX_ 前缀后无重名冲突 + 清除过时误导文案）
+  const bountyMarkers = gameData.markers.filter((m) => m.type === 'bounty_target');
+  const bountyStrippedSet = new Set(bountyMarkers.map((m) => m.guid.toUpperCase().replace(/^BOUNTY_\d+_/, '')));
+  assert.equal(bountyStrippedSet.size, bountyMarkers.length, '通缉犯剥离 BOUNTY_XX_ 前缀后不得出现重名冲突');
+  const atlasSrc = fs.readFileSync(path.resolve(repoRoot, 'src/views/AtlasRadarView.vue'), 'utf-8');
+  assert.equal(atlasSrc.includes('不再单独写入单个野外头目击败状态'), false, '不得残留与实机存档矛盾的“不写入野外头目击败状态”文案');
+  assert.ok(atlasSrc.includes("m.type === 'bounty_target'") && atlasSrc.includes('replace(/^BOUNTY_\\d+_/, \'\')'), '地图必须同步识别通缉犯首通状态');
 });
 
 test('Wave 2 实机地图点位、科技树解锁、递归制作缺口计算器、蛋表/远征/帕鲁魂/雕像全量核验', () => {

@@ -109,7 +109,8 @@ export const ENDGAME_CATEGORY_META: Record<
 };
 
 const PLAYER_GUN_PASSIVES = ['TrainerATK_UP_1', 'TrainerDEF_UP_1', 'ReloadSpeedUp_Passive', 'MutationPal_Mutant'];
-const PAL_SUPPORT_DEF_PASSIVES = ['WorldTree_DEF', 'Deffence_up3', 'MutationPal_Mutant', 'TrainerDEF_UP_1'];
+/** 纯在队后台保命挂件词条（不下场抗伤，避免仅对自身生效的防御词条，也不混入玩家输出词；前 3 条手术台永久芯片直打） */
+const PAL_SUPPORT_DEF_PASSIVES = ['TrainerDEF_UP_1', 'PlayerSP_DecreaseRate_Passive', 'AutoHPRegeneRate_Passive', 'MutationPal_Mutant'];
 const DPS_ENDGAME_PASSIVES = ['WorldTree_ATK', 'PAL_ALLAttack_up3', 'MutationPal_Immortal', 'CoolTimeReduction_Up_1'];
 /** 1.1 高压【极】/【霸】终端站桩军团抗秒杀词条（避免双刃圣剑 -30% 防被 AOE 集体融化） */
 const ARMY_SURVIVE_PASSIVES = ['Deffence_up3', 'PAL_ALLAttack_up3', 'MutationPal_Immortal', 'Legend'];
