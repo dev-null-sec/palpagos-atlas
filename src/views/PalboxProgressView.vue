@@ -1872,6 +1872,9 @@ const condensationSummary = computed(() => {
                 <Lock :size="10" style="color: var(--wb-sky-soft);" /> {{ isZh ? '已上锁' : 'Locked' }}
               </span>
               <span style="display: inline-flex; align-items: center; gap: 4px;">
+                <Compass :size="10" style="color: var(--wb-violet-soft);" /> {{ isZh ? '远征中' : 'Expedition' }}
+              </span>
+              <span style="display: inline-flex; align-items: center; gap: 4px;">
                 <span class="wb-box-dot is-rainbow" /> {{ isZh ? '含虹词条' : 'Rainbow' }}
               </span>
               <span style="display: inline-flex; align-items: center; gap: 4px;">
@@ -2056,6 +2059,12 @@ const condensationSummary = computed(() => {
                     class="wb-box-lock-icon"
                     :title="formatLockTooltip(cell.pal)"
                   />
+                  <Compass
+                    v-if="cell.pal && cell.pal.isOnExpedition"
+                    :size="10"
+                    class="wb-box-expedition-icon"
+                    :title="isZh ? '正在远征中（领奖或取消前无法取出配种）' : 'On Expedition (locked until claimed or cancelled)'"
+                  />
                 </span>
                 <span v-if="cell.pal" style="display: inline-flex; align-items: center; gap: 3px;">
                   <span v-if="cell.hasRainbow" class="wb-box-dot is-rainbow" />
@@ -2134,6 +2143,14 @@ const condensationSummary = computed(() => {
                   >
                     <Lock :size="10" />
                     <span>{{ isZh ? `已上锁 · 收藏 ${formatFavoriteTier(selectedGridPal)}` : `Locked · Fav ${formatFavoriteTier(selectedGridPal)}` }}</span>
+                  </span>
+                  <span
+                    v-if="selectedGridPal.isOnExpedition"
+                    class="wb-pal-expedition-pill"
+                    :title="isZh ? '正在帕鲁远征站执行远征（结束或取消前无法取出配种）' : 'Assigned to Pal Expedition Station (unavailable for breeding until claimed/cancelled)'"
+                  >
+                    <Compass :size="10" />
+                    <span>{{ isZh ? '远征中' : 'On Expedition' }}</span>
                   </span>
                   <span
                     v-if="getProtectionReasons(selectedGridPal).length > 0"
@@ -2289,6 +2306,14 @@ const condensationSummary = computed(() => {
               >
                 <Lock :size="10" />
                 <span>{{ isZh ? `已锁 ${formatFavoriteTier(pal)}` : `Lock ${formatFavoriteTier(pal)}` }}</span>
+              </span>
+              <span
+                v-if="pal.isOnExpedition"
+                class="wb-pal-expedition-pill"
+                :title="isZh ? '正在帕鲁远征站执行远征（结束或取消前无法取出配种）' : 'Assigned to Pal Expedition Station (unavailable for breeding until claimed/cancelled)'"
+              >
+                <Compass :size="10" />
+                <span>{{ isZh ? '远征中' : 'Expedition' }}</span>
               </span>
             </div>
           </div>

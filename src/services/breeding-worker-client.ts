@@ -30,6 +30,7 @@ function stripReactivity(req: BreedingSolveRequest): BreedingSolveRequest {
       isLucky: p.isLucky,
       isBoss: p.isBoss,
       favoriteIndex: p.favoriteIndex,
+      isOnExpedition: p.isOnExpedition,
       ivs: {
         hp: p.ivs.hp,
         shot: p.ivs.shot,

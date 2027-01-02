@@ -20,6 +20,7 @@ pub struct RawSaveParameter {
     pub is_lucky: bool,
     pub is_boss: bool,
     pub favorite_index: u8,
+    pub is_on_expedition: bool,
     pub ivs: PalIvs,
     pub equipped_active_skills: Vec<String>,
     pub passive_ids: Vec<String>,
@@ -46,6 +47,7 @@ impl Default for RawSaveParameter {
             is_lucky: false,
             is_boss: false,
             favorite_index: 0,
+            is_on_expedition: false,
             ivs: PalIvs {
                 hp: 0,
                 shot: 0,
@@ -357,6 +359,16 @@ pub fn parse_save_parameter_props(payload: &[u8]) -> Result<RawSaveParameter, Pa
                     if let Ok(raw) = gc.read_guid_raw() {
                         if !is_zero_guid(&raw) {
                             out.owner_player_uid = Some(format_ue_guid_upper(&raw));
+                        }
+                    }
+                }
+            }
+            "MapObjectConcreteInstanceIdAssignedToExpedition" => {
+                if prop.payload.len() == 16 {
+                    let mut gc = CursorReader::new(prop.payload);
+                    if let Ok(raw) = gc.read_guid_raw() {
+                        if !is_zero_guid(&raw) {
+                            out.is_on_expedition = true;
                         }
                     }
                 }
@@ -836,4 +848,55 @@ pub fn guild_member_name_map(guild: &RawGuild) -> HashMap<String, String> {
         }
     }
     m
+}
+
+#[cfg(test)]
+mod expedition_parse_tests {
+    use super::*;
+
+    fn push_fstring(buf: &mut Vec<u8>, s: &str) {
+        let len = (s.len() + 1) as i32;
+        buf.extend_from_slice(&len.to_le_bytes());
+        buf.extend_from_slice(s.as_bytes());
+        buf.push(0);
+    }
+
+    fn build_guid_struct_prop(name: &str, guid: [u8; 16]) -> Vec<u8> {
+        let mut buf = Vec::new();
+        push_fstring(&mut buf, name);
+        push_fstring(&mut buf, "StructProperty");
+        buf.extend_from_slice(&16i32.to_le_bytes()); // size
+        buf.extend_from_slice(&0i32.to_le_bytes()); // array_index
+        push_fstring(&mut buf, "Guid");
+        buf.extend_from_slice(&[0u8; 16]); // struct_id
+        buf.push(0); // has_property_guid = false
+        buf.extend_from_slice(&guid);
+        push_fstring(&mut buf, "None");
+        buf
+    }
+
+    #[test]
+    fn parses_non_zero_expedition_guid_as_on_expedition() {
+        let guid = [
+            0xE9, 0xD2, 0x0A, 0x19, 0x31, 0xB4, 0xF6, 0x4F, 0xBE, 0x22, 0xB3, 0xFB, 0x37, 0xC5,
+            0xB5, 0x93,
+        ];
+        let payload =
+            build_guid_struct_prop("MapObjectConcreteInstanceIdAssignedToExpedition", guid);
+        let param = parse_save_parameter_props(&payload).expect("parse props");
+        assert!(param.is_on_expedition);
+    }
+
+    #[test]
+    fn treats_zero_or_absent_expedition_guid_as_not_on_expedition() {
+        let zero_payload =
+            build_guid_struct_prop("MapObjectConcreteInstanceIdAssignedToExpedition", [0u8; 16]);
+        let param_zero = parse_save_parameter_props(&zero_payload).expect("parse zero");
+        assert!(!param_zero.is_on_expedition);
+
+        let mut empty_payload = Vec::new();
+        push_fstring(&mut empty_payload, "None");
+        let param_empty = parse_save_parameter_props(&empty_payload).expect("parse empty");
+        assert!(!param_empty.is_on_expedition);
+    }
 }

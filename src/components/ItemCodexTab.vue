@@ -19,11 +19,12 @@ import {
   Swords,
   Utensils,
 } from 'lucide-vue-next';
-import type {
-  EncyclopediaExtraBundle,
-  ItemCodexEntry,
-  ItemEncyclopediaCategory,
-  MerchantSourceType,
+import {
+  isItemButcherBanned,
+  type EncyclopediaExtraBundle,
+  type ItemCodexEntry,
+  type ItemEncyclopediaCategory,
+  type MerchantSourceType,
 } from '@/contracts/encyclopedia';
 import type { PalSpecies } from '@/contracts/game-data';
 import type { GuildSummary, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
@@ -226,6 +227,8 @@ interface PalDropSource {
   rate: number;
   expected: number;
   condition?: 'alpha' | 'awakening' | 'world_tree_70';
+  noButcher?: boolean;
+  levelScaled?: boolean;
 }
 
 const reverseIndex = computed(() => {
@@ -241,19 +244,67 @@ const reverseIndex = computed(() => {
     const sp = props.speciesMap.get(spId);
     if (!sp) continue;
 
-    for (const d of info.drops ?? []) {
-      const avg = (d.minQty + d.maxQty) / 2;
-      const expected = avg * (d.rate / 100);
-      const list = normalDrops.get(d.itemId) ?? [];
-      list.push({ sp, minQty: d.minQty, maxQty: d.maxQty, rate: d.rate, expected });
-      normalDrops.set(d.itemId, list);
+    // 若物种按等级分档（如旺财 Lv.1~80），汇总展示全等级区间而非只报最低档或拆成 8 条假头目
+    if (info.levelTiers && info.levelTiers.length > 0) {
+      const byItem = new Map<string, { minQty: number; maxQty: number; maxRate: number; noButcher: boolean }>();
+      for (const tier of info.levelTiers) {
+        for (const d of tier.drops) {
+          const cur = byItem.get(d.itemId);
+          const nb = Boolean(d.noButcher) || isItemButcherBanned(d.itemId, extra);
+          if (!cur) {
+            byItem.set(d.itemId, { minQty: d.minQty, maxQty: d.maxQty, maxRate: d.rate, noButcher: nb });
+          } else {
+            cur.minQty = Math.min(cur.minQty, d.minQty);
+            cur.maxQty = Math.max(cur.maxQty, d.maxQty);
+            cur.maxRate = Math.max(cur.maxRate, d.rate);
+            cur.noButcher = cur.noButcher || nb;
+          }
+        }
+      }
+      for (const [itemId, agg] of byItem.entries()) {
+        const expected = ((agg.minQty + agg.maxQty) / 2) * (agg.maxRate / 100);
+        const list = normalDrops.get(itemId) ?? [];
+        list.push({
+          sp,
+          minQty: agg.minQty,
+          maxQty: agg.maxQty,
+          rate: agg.maxRate,
+          expected,
+          noButcher: agg.noButcher,
+          levelScaled: true,
+        });
+        normalDrops.set(itemId, list);
+      }
+    } else {
+      for (const d of info.drops ?? []) {
+        const avg = (d.minQty + d.maxQty) / 2;
+        const expected = avg * (d.rate / 100);
+        const list = normalDrops.get(d.itemId) ?? [];
+        list.push({
+          sp,
+          minQty: d.minQty,
+          maxQty: d.maxQty,
+          rate: d.rate,
+          expected,
+          noButcher: Boolean(d.noButcher) || isItemButcherBanned(d.itemId, extra),
+        });
+        normalDrops.set(d.itemId, list);
+      }
     }
 
     for (const d of info.specialDrops ?? []) {
       const avg = (d.minQty + d.maxQty) / 2;
       const expected = avg * (d.rate / 100);
       const list = specialDrops.get(d.itemId) ?? [];
-      list.push({ sp, minQty: d.minQty, maxQty: d.maxQty, rate: d.rate, expected, condition: d.condition });
+      list.push({
+        sp,
+        minQty: d.minQty,
+        maxQty: d.maxQty,
+        rate: d.rate,
+        expected,
+        condition: d.condition,
+        noButcher: Boolean(d.noButcher) || isItemButcherBanned(d.itemId, extra),
+      });
       specialDrops.set(d.itemId, list);
     }
 
@@ -485,10 +536,14 @@ function formatQty(minQty: number, maxQty: number): string {
 }
 
 function conditionLabel(cond?: string): string {
-  if (cond === 'awakening') return isZh.value ? '觉醒/头目' : 'Awakening';
+  if (cond === 'awakening') return isZh.value ? '世界树 Lv.80 觉醒' : 'World Tree Lv.80';
   if (cond === 'world_tree_70') return isZh.value ? '世界树 Lv.70+' : 'World Tree 70+';
-  return isZh.value ? '头目额外' : 'Alpha';
+  return isZh.value ? 'α 头目专属' : 'Alpha';
 }
+
+const focusedItemButcherBanned = computed(() =>
+  focusedItem.value ? (Boolean(focusedItem.value.noButcher) || isItemButcherBanned(focusedItem.value.id, props.extra)) : false
+);
 
 function resetFilters() {
   search.value = '';
@@ -1049,12 +1104,21 @@ function resetFilters() {
               </div>
             </div>
 
-            <!-- 7. 常规击杀 / 捕获 / 解体掉落帕鲁（按期望产量降序） -->
+            <!-- 7. 常规击杀 / 捕获 / 解体掉落帕鲁（官方禁解体物品明确标注不可解体） -->
             <div v-if="focusedNormalDrops.length > 0" class="wb-item-section-box">
               <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 8px; flex-wrap: wrap;">
-                <strong style="font-size: 12.5px; color: var(--wb-text); display: inline-flex; align-items: center; gap: 6px;">
+                <strong style="font-size: 12.5px; color: var(--wb-text); display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap;">
                   <Flame :size="13" style="color: var(--wb-danger);" />
-                  {{ isZh ? `击杀 / 捕获 / 解体掉落帕鲁（共 ${focusedNormalDrops.length} 种 · 按产量排序）` : `Drop / Butcher Pals (${focusedNormalDrops.length} · Highest Yield First)` }}
+                  <span>
+                    {{
+                      focusedItemButcherBanned
+                        ? (isZh ? `仅野外击杀 / 捕获掉落（共 ${focusedNormalDrops.length} 种）` : `Wild Kill / Capture Only (${focusedNormalDrops.length})`)
+                        : (isZh ? `击杀 / 捕获 / 解体掉落帕鲁（共 ${focusedNormalDrops.length} 种 · 按产量排序）` : `Drop / Butcher Pals (${focusedNormalDrops.length} · Highest Yield First)`)
+                    }}
+                  </span>
+                  <span v-if="focusedItemButcherBanned" class="wb-drop-nobutcher-tag">
+                    {{ isZh ? '官方禁解体 · 切肉刀/解体流水线不掉' : 'No Butcher / Disassembly' }}
+                  </span>
                 </strong>
               </div>
               <div style="display: flex; flex-direction: column; gap: 5px; max-height: 290px; overflow-y: auto;">
@@ -1068,12 +1132,21 @@ function resetFilters() {
                     <PalElementIcons :elements="row.sp.elements" :size="12" :gap="1" :lang="lang" />
                     <strong style="font-size: 12.5px; color: var(--wb-text-strong);">{{ isZh ? row.sp.nameZh : row.sp.nameEn }}</strong>
                     <span class="wb-muted tabular-nums" style="font-size: 11px;">#{{ row.sp.zukanIndex }}</span>
+                    <span v-if="row.levelScaled" class="wb-muted" style="font-size: 10.5px;">
+                      {{ isZh ? '按野生等级 Lv.1–80 递增' : 'Scales Lv.1–80' }}
+                    </span>
                   </button>
                   <div style="display: flex; align-items: center; gap: 8px; flex-shrink: 0;">
                     <span class="tabular-nums" style="font-size: 12px; font-weight: 600;" :style="{ color: row.rate >= 100 ? 'var(--wb-emerald)' : 'var(--wb-gold-soft)' }">
-                      {{ formatQty(row.minQty, row.maxQty) }} · {{ row.rate }}%
+                      {{ formatQty(row.minQty, row.maxQty) }} · {{ row.rate >= 100 ? (isZh ? '必掉' : '100%') : `${row.rate}%` }}
                     </span>
-                    <n-button size="tiny" quaternary type="info" @click="emit('breed-target', row.sp.id)">
+                    <n-button
+                      v-if="!row.noButcher"
+                      size="tiny"
+                      quaternary
+                      type="info"
+                      @click="emit('breed-target', row.sp.id)"
+                    >
                       <template #icon><GitFork :size="11" /></template>
                       {{ isZh ? '配种' : 'Breed' }}
                     </n-button>
@@ -1082,11 +1155,14 @@ function resetFilters() {
               </div>
             </div>
 
-            <!-- 8. 头目 / 觉醒 / 世界树 Lv.70+ 特殊掉落来源 -->
+            <!-- 8. 世界树 Lv.70+ / Lv.80 觉醒 / 头目追加掉落来源 -->
             <div v-if="focusedSpecialDrops.length > 0" class="wb-item-section-box">
               <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
-                <strong style="font-size: 12px; color: var(--wb-text-soft);">
-                  {{ isZh ? `头目 / 觉醒 / 世界树 Lv.70+ 特殊掉落 (${focusedSpecialDrops.length} 条)` : `Alpha / Awakening / World Tree 70+ Drops (${focusedSpecialDrops.length})` }}
+                <strong style="font-size: 12px; color: var(--wb-text-soft); display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                  <span>{{ isZh ? `世界树 Lv.70+ / Lv.80 觉醒追加掉落 (${focusedSpecialDrops.length} 条)` : `World Tree 70+ / Lv.80 Endgame Drops (${focusedSpecialDrops.length})` }}</span>
+                  <span v-if="focusedItemButcherBanned" class="wb-drop-nobutcher-tag">
+                    {{ isZh ? '仅击杀/捕获 · 不可解体' : 'Kill/Capture Only · No Butcher' }}
+                  </span>
                 </strong>
                 <n-button size="tiny" quaternary type="info" @click="showSpecialSources = !showSpecialSources">
                   {{ showSpecialSources ? (isZh ? '收起' : 'Hide') : (isZh ? '展开' : 'Show') }}
@@ -1104,7 +1180,7 @@ function resetFilters() {
                     <n-tag size="tiny" :bordered="false" type="warning">{{ conditionLabel(row.condition) }}</n-tag>
                   </button>
                   <span class="tabular-nums" style="font-size: 11.5px; color: var(--wb-gold-soft); flex-shrink: 0;">
-                    {{ formatQty(row.minQty, row.maxQty) }} · {{ row.rate }}%
+                    {{ formatQty(row.minQty, row.maxQty) }} · {{ row.rate >= 100 ? (isZh ? '必掉' : '100%') : `${row.rate}%` }}
                   </span>
                 </div>
               </div>

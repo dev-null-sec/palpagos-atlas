@@ -1,7 +1,7 @@
 ﻿<script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { NAlert, NButton, NEmpty, NInput, NPagination, NRadioButton, NRadioGroup, NSelect, NSwitch, NTag } from 'naive-ui';
-import { ArrowLeftRight, ArrowRight, ArrowUpDown, BookmarkPlus, CheckCircle2, ChevronDown, Filter, GitFork, ListChecks, Plus, Search, SlidersHorizontal, Sparkles, Trash2, X, Zap } from 'lucide-vue-next';
+import { ArrowLeftRight, ArrowRight, ArrowUpDown, BookmarkPlus, CheckCircle2, ChevronDown, Compass, Filter, GitFork, ListChecks, Plus, Search, SlidersHorizontal, Sparkles, Trash2, X, Zap } from 'lucide-vue-next';
 import type { GameDataBundle, PalSpecies, WorkSuitabilityType } from '@/contracts/game-data';
 import type { GuildSummary, ParsedPalInstance, ParsedSaveContract, PlayerProgressSummary } from '@/contracts/save-schema';
 import type { BreedingSolveResult, BreedingStepNode } from '@/contracts/workers';
@@ -121,6 +121,7 @@ const requiredPassiveIds = ref<string[]>(['CraftSpeed_up2', 'CraftSpeed_up3']);
 const requiredActiveSkillId = ref<string | null>(null);
 const inventoryOnly = ref(true);
 const includeGlobalBox = ref(false);
+const excludeExpedition = ref(true);
 const prioritizeHighIv = ref(false);
 const maxGenerations = ref<2 | 3 | 4>(3);
 const showPalPicker = ref(false);
@@ -375,7 +376,13 @@ const filteredSpeciesList = computed(() => props.gameData.species);
 
 const localPals = computed(() => getLocalWorldPals(props.save.pals));
 const globalBoxCount = computed(() => getGlobalStoragePals(props.save.pals).length);
-const breedingPoolPals = computed(() => (includeGlobalBox.value ? props.save.pals : localPals.value));
+const baseBreedingPoolPals = computed(() => (includeGlobalBox.value ? props.save.pals : localPals.value));
+const expeditionPalCount = computed(() => baseBreedingPoolPals.value.filter((p) => Boolean(p.isOnExpedition)).length);
+const breedingPoolPals = computed(() =>
+  excludeExpedition.value
+    ? baseBreedingPoolPals.value.filter((p) => !p.isOnExpedition)
+    : baseBreedingPoolPals.value
+);
 
 const ownedSpeciesCounts = computed(() => {
   const map: Record<string, number> = {};
@@ -802,6 +809,9 @@ const evaluatedBreedingQueue = computed(() =>
   breedingQueue.value.map((task) => {
     const sp = speciesMap.value.get(task.speciesId);
     const canonId = sp?.id ?? task.speciesId;
+    const allTargetPals = baseBreedingPoolPals.value.filter(
+      (p) => (speciesMap.value.get(p.speciesId)?.id ?? p.speciesId) === canonId
+    );
     const targetPals = breedingPoolPals.value.filter(
       (p) => (speciesMap.value.get(p.speciesId)?.id ?? p.speciesId) === canonId
     );
@@ -812,12 +822,19 @@ const evaluatedBreedingQueue = computed(() =>
     let semiFemales = 0;
     const semiMinPassives = reqP.length <= 1 ? reqP.length : Math.max(2, reqP.length - 1);
 
-    for (const p of targetPals) {
+    for (const p of allTargetPals) {
       const hitP = reqP.filter((pid) => p.passiveIds.includes(pid)).length;
       const hitSk = !reqSk || palCarriesActiveSkill(p, reqSk);
       if (hitP === reqP.length && hitSk) {
         finishedCount++;
-      } else if (hitP >= semiMinPassives || (reqSk && hitSk && hitP >= Math.max(1, semiMinPassives - 1))) {
+      }
+    }
+
+    for (const p of targetPals) {
+      const hitP = reqP.filter((pid) => p.passiveIds.includes(pid)).length;
+      const hitSk = !reqSk || palCarriesActiveSkill(p, reqSk);
+      if (hitP === reqP.length && hitSk) continue;
+      if (hitP >= semiMinPassives || (reqSk && hitSk && hitP >= Math.max(1, semiMinPassives - 1))) {
         if (p.gender === 'Male') semiMales++;
         else if (p.gender === 'Female') semiFemales++;
       }
@@ -906,6 +923,7 @@ watch(
     requiredActiveSkillId.value ?? '',
     inventoryOnly.value,
     includeGlobalBox.value,
+    excludeExpedition.value,
     prioritizeHighIv.value,
     maxGenerations.value,
     props.save.pals,
@@ -1088,7 +1106,12 @@ const isPartialPassiveResult = computed(() => {
     <div class="wb-page-header" style="margin-bottom: 0;">
       <h1 class="wb-page-title">{{ isZh ? '配种计算器' : 'Breeding Calculator' }}</h1>
       <div class="wb-inline-metrics">
-        <span>{{ isZh ? '仓库' : 'Box' }} <b>{{ breedingPoolPals.length }}</b> {{ isZh ? '只可配' : 'Pals' }}</span>
+        <span>
+          {{ isZh ? '仓库' : 'Box' }} <b>{{ breedingPoolPals.length }}</b> {{ isZh ? '只可配' : 'Pals' }}
+          <span v-if="excludeExpedition && expeditionPalCount > 0" class="wb-muted tabular-nums" style="font-size: 11px;">
+            {{ isZh ? `（已排 ${expeditionPalCount} 远征）` : `(${expeditionPalCount} on expedition)` }}
+          </span>
+        </span>
         <template v-if="inventoryIndex.hasAnyInventory">
           <span class="wb-sep">·</span>
           <span :title="cakeBreakdownDetail || undefined">
@@ -1535,6 +1558,21 @@ const isPartialPassiveResult = computed(() => {
                 <span class="wb-muted" style="font-size: 12px;">{{ isZh ? `含全局箱 (${globalBoxCount})` : `Include Global (${globalBoxCount})` }}</span>
               </span>
 
+              <span
+                class="wb-switch-row"
+                :title="isZh ? '排除当前在帕鲁远征站执行任务的帕鲁（游戏内远征期间无法取出配种）' : 'Exclude Pals currently assigned to a Pal Expedition Station (locked in-game until claimed or cancelled)'"
+                @click="excludeExpedition = !excludeExpedition"
+              >
+                <n-switch :value="excludeExpedition" size="small" @update:value="(v) => (excludeExpedition = v)" @click.stop />
+                <span class="wb-muted" style="font-size: 12px;">
+                  {{
+                    expeditionPalCount > 0
+                      ? (isZh ? `排除远征 (${expeditionPalCount})` : `Exclude Expedition (${expeditionPalCount})`)
+                      : (isZh ? '排除远征' : 'Exclude Expedition')
+                  }}
+                </span>
+              </span>
+
               <span class="wb-switch-row" @click="prioritizeHighIv = !prioritizeHighIv">
                 <n-switch :value="prioritizeHighIv" size="small" @update:value="(v) => (prioritizeHighIv = v)" @click.stop />
                 <span class="wb-muted" style="font-size: 12px;">{{ isZh ? '优先高个体值（IV）' : 'Prioritize high IV' }}</span>
@@ -1677,15 +1715,26 @@ const isPartialPassiveResult = computed(() => {
             <span>
               {{ displayResultNote }} ({{ result.elapsedMs }} ms{{ result.truncatedByBudget ? (isZh ? ' · 已返回当前最优方案' : ' · best found') : '' }})
             </span>
-            <n-button
-              v-if="inventoryOnly && (result.routes.length === 0 || isPartialPassiveResult)"
-              size="tiny"
-              secondary
-              type="warning"
-              @click="inventoryOnly = false"
-            >
-              {{ isZh ? '允许野外补抓重试' : 'Allow wild Pals & retry' }}
-            </n-button>
+            <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+              <n-button
+                v-if="excludeExpedition && expeditionPalCount > 0 && (result.routes.length === 0 || isPartialPassiveResult)"
+                size="tiny"
+                secondary
+                type="info"
+                @click="excludeExpedition = false"
+              >
+                {{ isZh ? `含 ${expeditionPalCount} 只远征帕鲁重试` : `Include ${expeditionPalCount} Expedition Pals` }}
+              </n-button>
+              <n-button
+                v-if="inventoryOnly && (result.routes.length === 0 || isPartialPassiveResult)"
+                size="tiny"
+                secondary
+                type="warning"
+                @click="inventoryOnly = false"
+              >
+                {{ isZh ? '允许野外补抓重试' : 'Allow wild Pals & retry' }}
+              </n-button>
+            </div>
           </div>
         </n-alert>
         <div
@@ -1806,8 +1855,18 @@ const isPartialPassiveResult = computed(() => {
                             <span v-if="slot.fromStepNum !== null" class="wb-breed-chain-tag tabular-nums">
                               {{ isZh ? `← 第 ${slot.fromStepNum} 步产出` : `← From Step ${slot.fromStepNum}` }}
                             </span>
-                            <span v-else-if="slot.node.sourcePal" class="wb-muted tabular-nums" style="font-size: 11px;">
-                              {{ formatLocation(slot.node.sourcePal) }}
+                            <span v-else-if="slot.node.sourcePal" style="display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap;">
+                              <span class="wb-muted tabular-nums" style="font-size: 11px;">
+                                {{ formatLocation(slot.node.sourcePal) }}
+                              </span>
+                              <span
+                                v-if="slot.node.sourcePal.isOnExpedition"
+                                class="wb-pal-expedition-pill"
+                                :title="isZh ? '正在帕鲁远征站执行远征，领奖或取消前无法取出配种' : 'Currently on an expedition; claim or cancel before breeding'"
+                              >
+                                <Compass :size="10" />
+                                <span>{{ isZh ? '远征中' : 'Expedition' }}</span>
+                              </span>
                             </span>
                             <span v-else class="wb-muted" style="color: var(--wb-gold-soft); font-size: 11px;">
                               {{ isZh ? '野外补抓 · 任意白板' : 'Wild catch · blank' }}

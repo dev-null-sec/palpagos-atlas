@@ -108,6 +108,8 @@ function makePal(overrides) {
     isMutated: overrides.isMutated ?? false,
     isLucky: overrides.isLucky ?? false,
     isBoss: overrides.isBoss ?? false,
+    favoriteIndex: overrides.favoriteIndex,
+    isOnExpedition: overrides.isOnExpedition,
     ivs: overrides.ivs ?? { hp: 70, shot: 70, melee: 70, defense: 70 },
     equippedActiveSkills: overrides.equippedActiveSkills ?? [],
     passiveIds: overrides.passiveIds ?? [],
@@ -3384,4 +3386,105 @@ test('PR #8 移植回归：炸蛋鸟掉落、配种单调性、据点防重扣�
   assert.equal(demoSave.pals.length, 326);
   assert.equal(dedupedDemo.length, 319, 'demo_save 含 7 组全局箱重复 instanceId，去重后应为 319');
   assert.equal(dedupedDemo.filter((p) => p.condensationStar >= 4).length, 83);
+});
+
+test('远征帕鲁排除：排除远征中亲代后求解器只选用闲置帕鲁，且 worker-client 与视图完整透传 isOnExpedition', () => {
+  const expeditionPal = makePal({
+    instanceId: 'EXP_ANUBIS_M',
+    speciesId: 'Anubis',
+    gender: 'Male',
+    passiveIds: ['CraftSpeed_up3', 'CraftSpeed_up2'],
+    isOnExpedition: true,
+    location: { kind: 'palbox', boxPage: 1, boxSlot: 1 },
+  });
+  const idleMale = makePal({
+    instanceId: 'IDLE_ANUBIS_M',
+    speciesId: 'Anubis',
+    gender: 'Male',
+    passiveIds: ['CraftSpeed_up3'],
+    isOnExpedition: false,
+    location: { kind: 'palbox', boxPage: 1, boxSlot: 2 },
+  });
+  const idleFemale = makePal({
+    instanceId: 'IDLE_ANUBIS_F',
+    speciesId: 'Anubis',
+    gender: 'Female',
+    passiveIds: ['CraftSpeed_up2'],
+    isOnExpedition: false,
+    location: { kind: 'palbox', boxPage: 1, boxSlot: 3 },
+  });
+
+  const allPals = [expeditionPal, idleMale, idleFemale];
+  const filteredPool = allPals.filter((p) => !p.isOnExpedition);
+
+  const excludedRes = solveBreedingCore({
+    targetSpeciesId: 'Anubis',
+    requiredPassiveIds: ['CraftSpeed_up3', 'CraftSpeed_up2'],
+    inventoryOnly: true,
+    maxGenerations: 2,
+    prioritizeHighIv: false,
+    ownedPals: filteredPool,
+    speciesList: gameData.species,
+    uniqueCombos: gameData.uniqueCombos,
+  });
+  assert.ok(excludedRes.routes.length > 0, '排除远征中帕鲁后仍应利用其余闲置亲代算出路线');
+  const usedIds = excludedRes.routes[0].nodes
+    .map((n) => n.sourcePal?.instanceId)
+    .filter(Boolean);
+  assert.ok(!usedIds.includes('EXP_ANUBIS_M'), '排除远征开关开启时绝不可选中远征中帕鲁作为亲代');
+  assert.ok(usedIds.includes('IDLE_ANUBIS_M') && usedIds.includes('IDLE_ANUBIS_F'));
+
+  const workerClientSrc = fs.readFileSync(
+    path.join(repoRoot, 'src/services/breeding-worker-client.ts'),
+    'utf-8'
+  );
+  assert.ok(
+    workerClientSrc.includes('isOnExpedition: p.isOnExpedition'),
+    'breeding-worker-client stripReactivity 必须保留 isOnExpedition 字段'
+  );
+
+  const breedingViewSrc = fs.readFileSync(
+    path.join(repoRoot, 'src/views/BreedingLabView.vue'),
+    'utf-8'
+  );
+  assert.ok(breedingViewSrc.includes('const excludeExpedition = ref(true);'));
+  assert.ok(breedingViewSrc.includes('排除远征'));
+});
+
+test('1.1 百科掉落与解体防误导：15 项官方禁解体标记、旺财 9 档野生等级表与全物种零错位校验', () => {
+  const extra = JSON.parse(
+    fs.readFileSync(path.join(repoRoot, 'public/data/game/encyclopedia_extra.json'), 'utf-8')
+  );
+  const itemIds = new Set(extra.items.map((it) => it.id));
+  const banned = new Set(extra.exceptMeatCutItemIds ?? []);
+
+  assert.equal(banned.size, 15, 'BP_PalGameSetting.ExceptMeatCutItemList 应精确包含 15 种官方禁解体物品');
+  assert.ok(banned.has('DogCoin'), '汪汪币必须在官方禁解体清单中');
+  assert.ok(banned.has('PalAwakening_Material_Dark') && banned.has('WorldTreeRelic_05'));
+
+  const mimic = extra.palExtra.MimicDog;
+  assert.ok(!mimic.specialDrops || mimic.specialDrops.length === 0, '旺财不得再把 9 档野生等级误标成 19 条 [头目] 追加掉落');
+  assert.equal(mimic.levelTiers?.length, 9, '旺财应完整保留 Lv.1–9 至 Lv.80 共 9 档野生掉落');
+  assert.equal(mimic.drops.find((d) => d.itemId === 'DogCoin')?.noButcher, true, '旺财汪汪币必须标记 noButcher=true');
+  assert.equal(mimic.drops.find((d) => d.itemId === 'Money')?.noButcher, undefined, '旺财金币允许解体掉落');
+  assert.equal(mimic.levelTiers[0].drops.find((d) => d.itemId === 'ExpBoost_04')?.rate, 20);
+  assert.equal(mimic.levelTiers[1].drops.find((d) => d.itemId === 'ExpBoost_04')?.rate, 30);
+  const lv80Dog = mimic.levelTiers[8].drops.find((d) => d.itemId === 'DogCoin');
+  assert.deepEqual([lv80Dog?.minQty, lv80Dog?.maxQty, lv80Dog?.noButcher], [170, 250, true]);
+
+  // 全物种所有掉落 itemId 大小写精准命中物品表，且禁解体物品 100% 带 noButcher 标记
+  for (const [sid, info] of Object.entries(extra.palExtra)) {
+    const allEntries = [
+      ...(info.drops ?? []),
+      ...(info.specialDrops ?? []),
+      ...((info.levelTiers ?? []).flatMap((t) => t.drops)),
+    ];
+    for (const d of allEntries) {
+      assert.ok(itemIds.has(d.itemId), `${sid} 掉落物品 ${d.itemId} 未精准命中 encyclopedia_extra.items`);
+      if (banned.has(d.itemId)) {
+        assert.equal(d.noButcher, true, `${sid} 的官方禁解体掉落 ${d.itemId} 缺少 noButcher=true`);
+      }
+      assert.ok(d.rate > 0 && d.rate <= 100, `${sid} 掉落 ${d.itemId} 掉率越界: ${d.rate}`);
+    }
+  }
 });

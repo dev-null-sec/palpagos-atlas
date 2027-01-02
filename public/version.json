@@ -1,21 +1,27 @@
 {
-  "version": "1.2.2",
-  "tag": "v1.2.2",
+  "version": "1.2.3",
+  "tag": "v1.2.3",
   "releasedAt": "2027-01-02",
-  "minCliVersion": "1.2.2",
-  "title": "v1.2.2 配种预设全面校准至 1.1 最优解：11 工种夜行/光环打工、刷钱与终局牧场全补齐、配种页直显工作适应性等级",
+  "minCliVersion": "1.2.3",
+  "title": "v1.2.3 配种亲代排除远征 + 远征状态直读、帕鲁 1.1 实机击杀/解体掉落严格分离与旺财 9 档等级掉落表重构",
   "highlights": [
-    "配种与配队词条数学与 1.1 实机最优解升级：补回混沌骑士/圣光骑士遗漏的「沉着冷静（-30% CD）」、丹烽改为鬼神+金刚+不死+沉着避免 +210% 攻区稀释与 -30% 防暴毙，常规高难主 C 默认用不死之身替换脆皮双刃圣剑（竞速换法保留说明）；海皇鲸/覆海龙改推手术台免费「悠然泳姿」以 2 条手术台直打省下大量自交蛋糕且同达 +170% 水速；天擒鸟升级后台可叠「特殊体质」；梁叶龙/雷云鹫改推零负面「仙人（-50% SAN）」，波霸牛/皮皮鸡/骑士蜂改双牧场+3 省书流并醒目提示 Lv.10 溢出红线。",
-    "「夜行与光环打工」扩充至 18 套（补齐此前缺失的采集与制药，全覆盖 11 个非牧场工种）：新增农田增产真神梅莉姆（+35% 作物收获）+ 搭档春彩娘（+70% 生长）、暗系 Lv.7 制药黑月女王、纯采集夜冥驹/唤夜兽、中期手药幽恋娜、全据点生火+1 炽巫猫与护 SAN 菇波；删除前期不值得花蛋糕配的 2 级霜歌龙，改为「免书高基数冷却 · 冰姬灵（冷却 5 + 免费不眠）」过渡与「吃书终局冷却光环 · 冬丸（XS 体型 + 全据点冷却 +1）」，并为墨罗娜/魔渊龙/灵曦龙/织夜鹿/黑月女王全部写清世界树前提前跨配路线；游玩攻略页同步升级为 11 工种快捷卡。",
-    "「配种与牧场」扩充至 14 套并新增配种页全链路工作适应性显示：补齐 1.1 刷钱第一神宠梆梆鲶（零蛋糕博爱+不眠蔬菜蛋糕卖活宠）、终局百万金蛋黄金皮皮鸡（同步接入帕鲁箱强制防误拆/误卖保护）、全据点牧场+1 幻悦蝶、豪华蛋糕刚需棉花糖、营养剂刚需可可棉花糖与菇咚（洞穴蘑菇）以及暗系夜行挖骨恐炬灵；配种预设按钮、悬停浮层与目标子代卡片全面直显实机工作适应性图标/基础等级与天生夜行/昼行标记（无工种终局战宠自动展示基础三维）。"
+    "配种亲代支持「排除远征」与全链路实机远征态识别：桌面端 Rust 与网页端 WASM 同步解码存档字段 MapObjectConcreteInstanceIdAssignedToExpedition，实时识别正在帕鲁远征站外出执行任务的帕鲁；配种计算器默认开启「排除远征（N）」开关，不再把远征中的亲代排进配方，缺方案时支持一键「含远征帕鲁重试」，关闭开关时路线卡片自动标注「远征中」；帕鲁箱列表卡片、5×6 空间网格（紫罗兰指南针角标与图例）及网格详情同步显示远征状态。",
+    "基于 Palworld 1.1 实机 .pak 重构击杀/解体掉落展示，彻底消除误导：直接提取 BP_PalGameSetting 官方 ExceptMeatCutItemList（15 项禁解体物品：汪汪币、9 种唤醒结晶、5 种世界树圣遗物），帕鲁百科与快捷浮窗将「野外击杀 / 捕获」与「切肉刀 / 解体流水线产出」分栏展示——汪汪币、唤醒结晶等明确标出「不可解体 / 官方禁解体」，物品图鉴反查页同步拦截禁解体物品的误导性解体/配种提示。",
+    "全量重解 DT_PalDropItem 1,031 行掉落表，彻底清理旺财 19 项伪「头目」与 100% 刷屏：将旺财误标为头目掉落的 19 条杂乱胶囊重构为清晰紧凑的 9 档野外等级收益表（Lv.1–9 至 Lv.80，直观展示各等级段金币/汪汪币/特大修炼之书数量与概率）；将其余 101 种帕鲁的特殊掉落按「α 头目 / 世界树 Lv.70+ / 世界树 Lv.80 高阶/觉醒」归组，并用「必掉」取代冗余的 100% 字样，同步修复赤焰花丽娜物品 ID 大小写偏差。"
   ],
-  "githubReleaseUrl": "https://github.com/dev-null-sec/palpagos-atlas/releases/tag/v1.2.2",
-  "cnbReleaseUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/releases/tag/v1.2.2",
-  "githubZipUrl": "https://github.com/dev-null-sec/palpagos-atlas/releases/download/v1.2.2/palpagos-atlas-v1.2.2-windows-x64.zip",
-  "cnbZipUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/releases/download/v1.2.2/palpagos-atlas-v1.2.2-windows-x64.zip",
+  "githubReleaseUrl": "https://github.com/dev-null-sec/palpagos-atlas/releases/tag/v1.2.3",
+  "cnbReleaseUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/releases/tag/v1.2.3",
+  "githubZipUrl": "https://github.com/dev-null-sec/palpagos-atlas/releases/download/v1.2.3/palpagos-atlas-v1.2.3-windows-x64.zip",
+  "cnbZipUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/releases/download/v1.2.3/palpagos-atlas-v1.2.3-windows-x64.zip",
   "cnbUpdateManifestUrl": "https://cnb.cool/dev-null-sec/palpagos-atlas/-/git/raw/update-feed/latest/update-manifest.json",
   "githubUpdateManifestUrl": "https://raw.githubusercontent.com/dev-null-sec/palpagos-atlas/update-feed/latest/update-manifest.json",
   "history": [
+    {
+      "version": "1.2.3",
+      "date": "2027-01-02",
+      "title": "配种亲代排除远征、远征态实时解析与 1.1 实机击杀/解体掉落严格分离重构",
+      "summary": "桌面端 CLI 与浏览器 WASM 同步解析存档远征状态，配种计算器新增默认开启的「排除远征」筛选与一键含远征重试，帕鲁箱列表及 5×6 网格实时标注远征帕鲁；基于 1.1 实机 .pak 官方 15 项禁解体名单与全部 1,031 行掉落表重构百科及物品反查，严格区分野外击杀/捕获与切肉刀/解体流水线产出（明确汪汪币/唤醒结晶/圣遗物不可解体），将旺财 19 项误标重构为 9 档等级掉落表并将 101 种帕鲁特殊掉落按场景分组、以「必掉」替换 100% 刷屏。"
+    },
     {
       "version": "1.2.2",
       "date": "2027-01-02",

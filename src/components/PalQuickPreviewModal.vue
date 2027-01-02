@@ -51,6 +51,7 @@ import PalAvatar from '@/components/PalAvatar.vue';
 import PalElementIcons from '@/components/PalElementIcons.vue';
 import PassiveBadge from '@/components/PassiveBadge.vue';
 import PalHabitatMap, { type SpeciesHabitatRecord } from '@/components/PalHabitatMap.vue';
+import PalDropsPanel from '@/components/PalDropsPanel.vue';
 
 const props = defineProps<{
   show: boolean;
@@ -82,7 +83,6 @@ const passiveMap = computed(() => new Map(props.gameData.passives.map((p) => [p.
 const extraData = ref<EncyclopediaExtraBundle | null>(getCachedEncyclopediaExtra());
 const habitatDataset = ref<HabitatDataset | null>(null);
 const habitatLoading = ref(false);
-const showSpecialDrops = ref(false);
 
 const cachedSpeciesId = ref<string | null>(props.speciesId);
 watch(
@@ -196,7 +196,6 @@ watch(
   [() => props.show, () => props.speciesId],
   async ([open]) => {
     if (!open) return;
-    showSpecialDrops.value = false;
     const needExtra = !extraData.value;
     const needHabitats = !habitatDataset.value;
     if (needHabitats) habitatLoading.value = true;
@@ -216,16 +215,6 @@ watch(
 
 function clampStar(n: number | undefined): number {
   return Math.max(0, Math.min(4, Math.floor(n ?? 0)));
-}
-
-function formatDropQty(minQty: number, maxQty: number): string {
-  return minQty === maxQty ? `×${minQty}` : `${minQty}–${maxQty}`;
-}
-
-function formatDropCond(cond?: string): string {
-  if (cond === 'awakening') return isZh.value ? '觉醒/头目' : 'Awakening';
-  if (cond === 'world_tree_70') return isZh.value ? '世界树 Lv.70+' : 'World Tree 70+';
-  return isZh.value ? '头目额外' : 'Alpha';
 }
 
 function formatLoc(pal: ParsedPalInstance): string {
@@ -396,98 +385,16 @@ function formatLoc(pal: ParsedPalInstance): string {
         </div>
       </div>
 
-      <!-- 3. 掉落 / 解体 / 牧场（带实机雪碧图，点击原地切换至物品快查） -->
-      <div
-        v-if="palExtra && ((palExtra.drops?.length ?? 0) > 0 || (palExtra.ranchDrops?.length ?? 0) > 0 || (palExtra.specialDrops?.length ?? 0) > 0)"
-        style="padding: 10px 12px; border-radius: var(--wb-r-lg); background: var(--wb-surface-2); border: 1px solid var(--wb-border); display: flex; flex-direction: column; gap: 8px;"
-      >
-        <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
-          <strong style="font-size: 12.5px; color: var(--wb-text);">
-            {{ isZh ? '击杀 / 解体掉落与牧场产出' : 'Drops, Butcher Yields & Ranch' }}
-          </strong>
-          <span class="wb-muted" style="font-size: 11px;">
-            {{ isZh ? '点击物品原地查看配方与库存' : 'Click item to inspect in place' }}
-          </span>
-        </div>
-
-        <div v-if="(palExtra.drops?.length ?? 0) > 0" style="display: flex; flex-wrap: wrap; gap: 6px;">
-          <button
-            v-for="(d, idx) in palExtra.drops"
-            :key="`${d.itemId}-${idx}`"
-            type="button"
-            class="wb-mat-chip"
-            @click="emit('open-item', d.itemId)"
-          >
-            <img
-              v-if="extraItemMap.get(d.itemId)?.iconPath"
-              :src="extraItemMap.get(d.itemId)!.iconPath"
-              alt=""
-              style="width: 16px; height: 16px; object-fit: contain; flex-shrink: 0;"
-            />
-            <span>{{ extraItemMap.get(d.itemId) ? (isZh ? extraItemMap.get(d.itemId)!.nameZh : extraItemMap.get(d.itemId)!.nameEn) : d.itemId }}</span>
-            <b class="tabular-nums" :style="{ color: d.rate >= 100 ? 'var(--wb-emerald)' : 'var(--wb-gold-soft)' }">
-              {{ formatDropQty(d.minQty, d.maxQty) }} · {{ d.rate }}%
-            </b>
-          </button>
-        </div>
-
-        <div
-          v-if="palExtra.ranchDrops && palExtra.ranchDrops.length > 0"
-          style="display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding-top: 6px; border-top: 1px solid rgba(255,255,255,0.06);"
-        >
-          <span class="wb-item-micro-tag is-ranch" style="font-size: 11px; padding: 2px 7px;">
-            {{ isZh ? '家畜牧场产出' : 'Ranch Output' }}
-          </span>
-          <button
-            v-for="rid in palExtra.ranchDrops"
-            :key="rid"
-            type="button"
-            class="wb-mat-chip"
-            @click="emit('open-item', rid)"
-          >
-            <img
-              v-if="extraItemMap.get(rid)?.iconPath"
-              :src="extraItemMap.get(rid)!.iconPath"
-              alt=""
-              style="width: 16px; height: 16px; object-fit: contain; flex-shrink: 0;"
-            />
-            <span>{{ extraItemMap.get(rid) ? (isZh ? extraItemMap.get(rid)!.nameZh : extraItemMap.get(rid)!.nameEn) : rid }}</span>
-          </button>
-        </div>
-
-        <div
-          v-if="palExtra.specialDrops && palExtra.specialDrops.length > 0"
-          style="padding-top: 6px; border-top: 1px solid rgba(255,255,255,0.06);"
-        >
-          <div style="display: flex; align-items: center; justify-content: space-between;">
-            <span class="wb-muted" style="font-size: 11.5px;">
-              {{ isZh ? `头目 / 觉醒 / 世界树 Lv.70+ 追加掉落（${palExtra.specialDrops.length} 项）` : `Alpha / Awakening / Tree 70+ Extra Drops (${palExtra.specialDrops.length})` }}
-            </span>
-            <n-button size="tiny" quaternary type="info" @click="showSpecialDrops = !showSpecialDrops">
-              {{ showSpecialDrops ? (isZh ? '收起' : 'Hide') : (isZh ? '展开' : 'Show') }}
-            </n-button>
-          </div>
-          <div v-if="showSpecialDrops" style="display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px;">
-            <button
-              v-for="(d, sIdx) in palExtra.specialDrops"
-              :key="`sp-${d.itemId}-${sIdx}`"
-              type="button"
-              class="wb-mat-chip"
-              @click="emit('open-item', d.itemId)"
-            >
-              <img
-                v-if="extraItemMap.get(d.itemId)?.iconPath"
-                :src="extraItemMap.get(d.itemId)!.iconPath"
-                alt=""
-                style="width: 16px; height: 16px; object-fit: contain; flex-shrink: 0;"
-              />
-              <span class="wb-muted" style="font-size: 10.5px;">[{{ formatDropCond(d.condition) }}]</span>
-              <span>{{ extraItemMap.get(d.itemId) ? (isZh ? extraItemMap.get(d.itemId)!.nameZh : extraItemMap.get(d.itemId)!.nameEn) : d.itemId }}</span>
-              <b class="tabular-nums" style="color: var(--wb-gold-soft);">{{ formatDropQty(d.minQty, d.maxQty) }} · {{ d.rate }}%</b>
-            </button>
-          </div>
-        </div>
-      </div>
+      <!-- 3. 掉落 / 解体分流 / 野生等级分档 / 牧场（点击原地切换至物品快查） -->
+      <PalDropsPanel
+        :pal-extra="palExtra"
+        :item-map="extraItemMap"
+        :species-key="species.id"
+        hint-zh="点击物品原地查看配方与库存"
+        hint-en="Click item to inspect in place"
+        :lang="lang"
+        @open-item="emit('open-item', $event)"
+      />
 
       <!-- 4. 8K 精准栖息地分布地图 -->
       <PalHabitatMap

@@ -6550,6 +6550,11 @@ body,
   flex-shrink: 0;
 }
 
+.wb-box-expedition-icon {
+  color: var(--wb-violet-soft);
+  flex-shrink: 0;
+}
+
 .wb-pal-lock-pill {
   display: inline-flex;
   align-items: center;
@@ -6563,6 +6568,204 @@ body,
   background: var(--wb-sky-bg);
   border: 1px solid var(--wb-sky-border);
   white-space: nowrap;
+}
+
+.wb-pal-expedition-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: var(--wb-r-sm);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--wb-violet-soft);
+  background: var(--wb-violet-bg);
+  border: 1px solid var(--wb-violet-border);
+  white-space: nowrap;
+}
+
+/* ==================== 帕鲁百科 · 掉落/解体分流与等级分档表 ==================== */
+.wb-drops-panel {
+  padding: 10px 12px;
+  border-radius: var(--wb-r-lg);
+  background: var(--wb-surface-2);
+  border: 1px solid var(--wb-border);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.wb-drops-panel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.wb-drops-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wb-drops-divider {
+  padding-top: 8px;
+  border-top: 1px solid var(--wb-border-subtle);
+}
+
+.wb-drops-row-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--wb-text-soft);
+}
+
+.wb-drops-row-label.is-kill {
+  color: var(--wb-gold-soft);
+}
+
+.wb-drops-row-label.is-butcher {
+  color: var(--wb-sky-soft);
+}
+
+.wb-drops-row-label.is-both {
+  color: var(--wb-emerald-soft);
+}
+
+.wb-drops-row-label.is-tier {
+  color: var(--wb-accent-soft);
+}
+
+.wb-drops-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.wb-drop-nobutcher-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 5px;
+  border-radius: var(--wb-r-sm);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--wb-danger);
+  background: var(--wb-danger-bg);
+  border: 1px solid var(--wb-danger-border);
+  white-space: nowrap;
+}
+
+.wb-drop-nobutcher-note {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--wb-danger);
+}
+
+.wb-drop-tier-table-wrap {
+  margin-top: 7px;
+  overflow-x: auto;
+  border-radius: var(--wb-r-md);
+  border: 1px solid var(--wb-border-subtle);
+  background: var(--wb-surface);
+}
+
+.wb-drop-tier-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.wb-drop-tier-table th,
+.wb-drop-tier-table td {
+  padding: 5px 10px;
+  text-align: left;
+  border-bottom: 1px solid var(--wb-border-subtle);
+  white-space: nowrap;
+}
+
+.wb-drop-tier-table thead th {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--wb-text-soft);
+  background: var(--wb-surface-2);
+}
+
+.wb-drop-tier-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.wb-drop-tier-table tbody tr:hover td {
+  background: var(--wb-surface-2);
+}
+
+.wb-drop-col-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--wb-text);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.wb-drop-col-btn:hover {
+  color: var(--wb-accent-soft);
+}
+
+.wb-drop-tier-lv {
+  font-weight: 600;
+  color: var(--wb-text-strong);
+}
+
+.wb-drop-tier-qty {
+  color: var(--wb-text);
+  font-weight: 500;
+}
+
+.wb-drop-tier-qty.is-highlight {
+  color: var(--wb-gold-soft);
+  font-weight: 700;
+}
+
+.wb-drop-tier-rate {
+  margin-left: 4px;
+  font-size: 11px;
+  color: var(--wb-gold-soft);
+}
+
+.wb-drops-special-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.wb-drops-special-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px 9px;
+  border-radius: var(--wb-r-md);
+  background: var(--wb-surface);
+  border: 1px solid var(--wb-border-subtle);
+}
+
+.wb-drops-special-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 @media (max-width: 720px) {

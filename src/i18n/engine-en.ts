@@ -1086,17 +1086,26 @@ export function localizeEndgameVerdictEn(
 }
 
 export function getEnglishVersionManifest(appVersion: string, base: VersionManifest): VersionManifest {
-  if (base.version === '1.2.2' || base.version === '1.2.1' || base.version === '1.2.0') {
+  if (base.version === '1.2.3' || base.version === '1.2.2' || base.version === '1.2.1' || base.version === '1.2.0') {
+    const is123 = base.version === '1.2.3';
     const is122 = base.version === '1.2.2';
     const is121 = base.version === '1.2.1';
     return {
       ...base,
-      title: is122
+      title: is123
+        ? 'v1.2.3 Breeding Expedition Exclusion, Live Expedition Parsing & 1.1 Pak Kill-vs-Butcher Drop Overhaul'
+        : is122
         ? 'v1.2.2 1.1 Meta Breeding Preset Overhaul: 11-Job Nocturnal/Aura Workers, Gold & Endgame Ranch Lines & Live Work-Level Badges'
         : is121
         ? 'v1.2.1 Step-by-Step Breeding Pipeline, Dedicated Water Mount Speeds, 9 Endgame Mount Presets, Anti-Dead-Passive Audit & Map Boss/Bounty Clear Sync'
         : 'v1.2.0 Palbox 5×6 Spatial Locator & Smart Protection, 7 New Atlas Map Layers, Crafting Gap & Active-Skill Breeding',
-      highlights: is122
+      highlights: is123
+        ? [
+            'Exclude Expedition Parents & Live Expedition Parsing: Both the desktop Rust CLI and browser WASM now decode MapObjectConcreteInstanceIdAssignedToExpedition directly from saves to detect Pals deployed on Pal Expeditions; Breeding Calculator enables "Exclude Expedition (N)" by default with a one-click retry-with-expedition recovery CTA and route badges when disabled; Palbox list cards, 5×6 spatial grid (violet compass badge & legend), and grid inspector all flag expedition Pals live.',
+            'Strict Wild Kill/Capture vs Butcher Drop Separation from Palworld 1.1 .pak: Extracted all 15 official ExceptMeatCutItemList items (Dog Coin, 9 Awakening Materials, 5 World Tree Relics) from BP_PalGameSetting; Pal Codex and Quick Preview now separate Wild Kill / Capture drops from Meat Cleaver / Disassembly Conveyor yields (explicitly calling out Butcher-Banned items), while Item Codex reverse lookup stops suggesting breeding/butchering for butcher-banned items.',
+            'Complete DT_PalDropItem 1,031-Row Rebuild & Mimog 9-Tier Level Table: Replaced Mimog’s 19 mislabeled "[Alpha]" 100%-spam badges with a clean 9-tier wild level scaling table (Lv.1–9 through Lv.80 showing exact Gold, Dog Coin, and XL Training Manual yields); grouped special drops across 101 other species by α Alpha / World Tree Lv.70+ / World Tree Lv.80 Awakening, replaced redundant 100% labels with Guaranteed, and canonicalized FlowerDoll_Fire drop item casing.',
+          ]
+        : is122
         ? [
             '1.1 Combat, Mount & Ranch Passive Math Overhaul: Restores missing Serenity (-30% CD) on Necromus/Paladius, upgrades Knocklem Ignis to Demon God + Diamond Body + Immortal + Serenity (avoiding +210% ATK dilution & -30% DEF fragility), switches endgame carries from glass-cannon Double-Edged Blade to Immortal by default; replaces rainbow Swift on Neptilius/Jormuntide with free Surgery Table Sleek Stroke for the exact same +170% swim speed while saving cakes; upgrades Galeclaw to stackable Mutant, Braloha/Dynamoff to zero-downside Hermit (-50% SAN), and Mozzarina/Chikipi/Beegarde to book-saving Dual Ranch (+3 Lv) with an explicit Lv.10 cap overflow warning.',
             '18 Nocturnal & Aura Worker Presets Covering All 11 Non-Ranch Jobs: Fills missing Medicine (Lyleen Noct Lv.7, pre-World-Tree cross-breedable) and Gathering (Starryon 900-SPD / Frostallion Noct Lv.7); replaces World-Tree-locked Planting with Prunelia (+35% crop yield) + Lullu (+70% growth) while marking Dandilord post-World-Tree; drops early Lv.2 Vanwyrm Cryst in favor of no-book Icelyn (Cool 5 + free Nocturnal) transitioning into book-maxed XS Smokie Cryst (Base Cooling +1); adds Splatterina, Katress Ignis (+1 Kindling), and Shroomer Noct (-15% SAN), with pre-World-Tree cross-breeding paths noted across all endgame Dark workers and Strategy Guide synced to 11 jobs.',
@@ -1114,17 +1123,27 @@ export function getEnglishVersionManifest(appVersion: string, base: VersionManif
             'Active-Skill Cross-Breeding, Early/Mid Transition Picks & Faster Navigation: Adds cross-generation Active Skill inheritance and persistent multi-target Breeding Task Queue; launches global Ctrl+K Quick Search, English abbreviation matching (SAN/HP/IV/DPS) in Chinese mode, centered wide-screen layout, Lv.1–55 Catch-&-Use Combat + Pure-Speed Mount guides, clearer BaseOps nocturnal vs surgery-needed standby recommendations, and streamlined Teams/Guide views.',
           ],
       history: [
-        ...(is122
+        ...(is123
+          ? [
+              {
+                version: '1.2.3',
+                date: base.releasedAt || '2027-01-02',
+                title: 'Breeding Expedition Exclusion, Live Expedition Parsing & 1.1 Pak Kill-vs-Butcher Drop Overhaul',
+                summary: 'Decoded MapObjectConcreteInstanceIdAssignedToExpedition in both desktop CLI and browser WASM, added default-ON Exclude Expedition filtering and retry CTA in Breeding Calculator plus live Expedition badges in Palbox list & 5×6 grid; rebuilt Pal & Item Codex drops from Palworld 1.1 .pak (15 official butcher-banned items + all 1,031 DT_PalDropItem rows), separating Wild Kill/Capture from Butcher yields, replacing Mimog’s 19 bogus Alpha badges with a 9-tier wild level table, and grouping special drops across 101 species.',
+              },
+            ]
+          : []),
+        ...(is123 || is122
           ? [
               {
                 version: '1.2.2',
-                date: base.releasedAt || '2027-01-02',
+                date: is122 ? (base.releasedAt || '2027-01-02') : '2027-01-02',
                 title: '1.1 Meta Breeding Preset Overhaul: 11-Job Nocturnal/Aura Workers, Gold & Endgame Ranch Lines & Live Work-Level Badges',
                 summary: 'Upgraded combat/mount/ranch passives to 1.1 optimal math (Serenity on Necromus/Paladius, Immortal over glass-cannon Double-Edged Blade, free Surgery Sleek Stroke on water mounts, Mutant on Galeclaw, Hermit on Braloha/Dynamoff, Dual Ranch + Lv.10 cap hint); expanded Workers to 18 covering all 11 non-ranch jobs (adding Lyleen Noct, Starryon, Frostallion Noct, Prunelia, Lullu, Splatterina, Katress Ignis, Shroomer Noct, and replacing Lv.2 Vanwyrm Cryst with no-book Icelyn + book-maxed Smokie Cryst); expanded Breeding & Ranch to 14 (Dumud Gild, Golden Chikipi + Palbox lock guard, Cinnamoth, Woolipop, Woolipop Terra, Shroomer, nocturnal Sootseer) and surfaced live work levels & nocturnal tags directly in the Breeding Calculator.',
               },
             ]
           : []),
-        ...(is122 || is121
+        ...(is123 || is122 || is121
           ? [
               {
                 version: '1.2.1',
@@ -1136,7 +1155,7 @@ export function getEnglishVersionManifest(appVersion: string, base: VersionManif
           : []),
         {
           version: '1.2.0',
-          date: (is122 || is121) ? '2026-12-29' : (base.releasedAt || '2026-12-29'),
+          date: (is123 || is122 || is121) ? '2026-12-29' : (base.releasedAt || '2026-12-29'),
           title: 'Palbox 5×6 Spatial Locator & Smart Protection, 7 New Atlas Map Layers, Crafting Gap & Active-Skill Breeding',
           summary: 'Added in-game FavoriteIndex lock parsing, 5×6 Palbox spatial grid, 4-layer smart Keep/Gems protection, Hide Locked & searchable Species Picker; 7 new Atlas exploration layers with desktop clustering & custom pins; Ctrl+K global quick search, Tech Tree + recursive crafting gap calculator, Egg/Expedition/Soul/WorldOption reference tables, Active-Skill cross-breeding + task queue, Lv.1–55 catch-&-use combat & mount guides, and sitewide accuracy/layout fixes.',
         },

@@ -123,6 +123,8 @@ export interface ParsedPalInstance {
   isBoss: boolean;
   /** 游戏内收藏/上锁档位（0 或未填 = 未上锁；1/2/3 = 收藏 I/II/III 已上锁） */
   favoriteIndex?: number;
+  /** 是否正被派往帕鲁远征站执行远征（期间在帕鲁箱灰显锁定，无法取出参与配种） */
+  isOnExpedition?: boolean;
   ivs: {
     hp: number;
     shot: number;

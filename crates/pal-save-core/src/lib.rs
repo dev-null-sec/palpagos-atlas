@@ -171,6 +171,10 @@ fn is_zero_u8(v: &u8) -> bool {
     *v == 0
 }
 
+fn is_false(v: &bool) -> bool {
+    !*v
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ParsedPalInstance {
@@ -188,6 +192,9 @@ pub struct ParsedPalInstance {
     /// 游戏内收藏/上锁档位（0 = 未上锁，1/2/3 = 收藏 I/II/III 已上锁）
     #[serde(default, skip_serializing_if = "is_zero_u8")]
     pub favorite_index: u8,
+    /// 是否正被派往帕鲁远征站执行远征（期间在帕鲁箱灰显锁定，无法取出参与配种）
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub is_on_expedition: bool,
     pub ivs: PalIvs,
     pub equipped_active_skills: Vec<String>,
     pub passive_ids: Vec<String>,
