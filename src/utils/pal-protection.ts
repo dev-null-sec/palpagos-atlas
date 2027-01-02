@@ -161,7 +161,7 @@ const TRACK_META: Record<BuildTrackId, { zh: string; en: string; passives: Set<s
       'TrainerATK_UP_1', 'TrainerDEF_UP_1', 'ReloadSpeedUp_Passive',
       'PlayerSP_DecreaseRate_Passive', 'TrainerMining_up1', 'TrainerLogging_up1',
       'TrainerWorkSpeed_UP_1', 'AutoHPRegeneRate_Passive',
-      'SalePrice_Up_1', 'MutationPal_Mutant',
+      'SalePrice_Up_1', 'SalePrice_Up_2', 'MutationPal_Mutant',
       'PAL_FullStomach_Down_3', 'PAL_FullStomach_Down_2',
     ]),
   },
@@ -170,7 +170,9 @@ const TRACK_META: Record<BuildTrackId, { zh: string; en: string; passives: Set<s
     en: 'Breed',
     passives: new Set([
       'MutationPal_Babysitter', 'Test_PalEgg_HatchingSpeed_Up',
-      'Vampire', 'Nocturnal', 'PAL_FullStomach_Down_3', 'PAL_Sanity_Down_3',
+      'Vampire', 'Nocturnal',
+      'WorldTree_Sanity', 'WorldTree_FullStomach',
+      'PAL_FullStomach_Down_3', 'PAL_Sanity_Down_3',
     ]),
   },
 };
@@ -397,7 +399,16 @@ export function getPalProtectionReasons(
     }
   }
 
-  // ==================== 层 4：在配清单干净半成品 & 高威力无果实跨代遗传技 ====================
+  // ==================== 层 4：不可复制极稀有变体、在配清单干净半成品 & 跨代遗传技 ====================
+  if (sp.id === 'ChickenPal_Gold') {
+    reasons.push({
+      category: 'special',
+      shortZh: '黄金变体·切勿拆卖',
+      shortEn: 'Golden Variant',
+      detailZh: '仅闪耀突变蛋极低概率产出、不可自交复制，放牧产 100 万金蛋，务必锁死保护',
+      detailEn: 'Ultra-rare Radiant Mutated Egg variant (lays 1M Gold Eggs, cannot breed-clone)—keep locked',
+    });
+  }
   if (!hasNegative && ctx.breedingQueue && ctx.breedingQueue.length > 0) {
     for (const task of ctx.breedingQueue) {
       const taskSp = ctx.speciesMap.get(task.speciesId) ?? ctx.speciesMap.get(task.speciesId.toLowerCase());

@@ -1086,14 +1086,23 @@ export function localizeEndgameVerdictEn(
 }
 
 export function getEnglishVersionManifest(appVersion: string, base: VersionManifest): VersionManifest {
-  if (base.version === '1.2.1' || base.version === '1.2.0') {
+  if (base.version === '1.2.2' || base.version === '1.2.1' || base.version === '1.2.0') {
+    const is122 = base.version === '1.2.2';
     const is121 = base.version === '1.2.1';
     return {
       ...base,
-      title: is121
+      title: is122
+        ? 'v1.2.2 1.1 Meta Breeding Preset Overhaul: 11-Job Nocturnal/Aura Workers, Gold & Endgame Ranch Lines & Live Work-Level Badges'
+        : is121
         ? 'v1.2.1 Step-by-Step Breeding Pipeline, Dedicated Water Mount Speeds, 9 Endgame Mount Presets, Anti-Dead-Passive Audit & Map Boss/Bounty Clear Sync'
         : 'v1.2.0 Palbox 5×6 Spatial Locator & Smart Protection, 7 New Atlas Map Layers, Crafting Gap & Active-Skill Breeding',
-      highlights: is121
+      highlights: is122
+        ? [
+            '1.1 Combat, Mount & Ranch Passive Math Overhaul: Restores missing Serenity (-30% CD) on Necromus/Paladius, upgrades Knocklem Ignis to Demon God + Diamond Body + Immortal + Serenity (avoiding +210% ATK dilution & -30% DEF fragility), switches endgame carries from glass-cannon Double-Edged Blade to Immortal by default; replaces rainbow Swift on Neptilius/Jormuntide with free Surgery Table Sleek Stroke for the exact same +170% swim speed while saving cakes; upgrades Galeclaw to stackable Mutant, Braloha/Dynamoff to zero-downside Hermit (-50% SAN), and Mozzarina/Chikipi/Beegarde to book-saving Dual Ranch (+3 Lv) with an explicit Lv.10 cap overflow warning.',
+            '18 Nocturnal & Aura Worker Presets Covering All 11 Non-Ranch Jobs: Fills missing Medicine (Lyleen Noct Lv.7, pre-World-Tree cross-breedable) and Gathering (Starryon 900-SPD / Frostallion Noct Lv.7); replaces World-Tree-locked Planting with Prunelia (+35% crop yield) + Lullu (+70% growth) while marking Dandilord post-World-Tree; drops early Lv.2 Vanwyrm Cryst in favor of no-book Icelyn (Cool 5 + free Nocturnal) transitioning into book-maxed XS Smokie Cryst (Base Cooling +1); adds Splatterina, Katress Ignis (+1 Kindling), and Shroomer Noct (-15% SAN), with pre-World-Tree cross-breeding paths noted across all endgame Dark workers and Strategy Guide synced to 11 jobs.',
+            '14 Breeding & Ranch Presets + Live Work Suitability Display in Breeding Calculator: Adds 1.1 top gold printer Dumud Gild (0-cake Surgery Philanthropist + Nocturnal), Golden Chikipi (plus mandatory Palbox protection against accidental butcher/sale), Cinnamoth (Base Ranch +1 aura), Woolipop (Luxury Cake), Woolipop Terra (Supplements / -25% hunger), Shroomer (Cavern Mushrooms), and naturally nocturnal Sootseer (Bones); renders real work icons, base suitability levels, and Nocturnal/Daytime tags directly on preset chips, hover tooltips, and the Target Child Pal card (showing base stats for 0-work combat Pals).',
+          ]
+        : is121
         ? [
             'Step-by-Step Breeding Pipeline & Auto Gender Guidance: Replaces the dead-space G0 column tower with compact per-farm [Parent A] × [Parent B] → [Child] rows, placing every G0 parent location & Locate button in the exact step it pairs, chaining intermediate hatches on the left ("← Step X hatch"), and automatically calling out which gender to keep (Keep ♂ / Keep ♀ / ♂/♀ Pair) with clean mobile vertical stacking.',
             'Dedicated Water Mount Speeds, 9 Endgame Mounts & Sitewide Anti-Dead-Passive Overhaul: Populates real Palworld 1.1 swimSpeed/swimDashSpeed & zero water stamina drain across 14 water/hybrid species (water ladder corrected to Surfent 1440 → Ghangler 1350+ → Jormuntide 1800 → Neptilius 2000; Codex & Quick Preview split water dash vs land sprint); fixes Xenolord (2700 sprint / 300 sta) & Astralym (3000 sprint) data, expands Mount presets from 3 to 9 (adding Xenolord, Eidrolon, Paladius, Fenglope, Jormuntide & anti-trap Galeclaw), and eliminates dead passives across all 41 presets, team backline slots, and Palbox protection (removing stamina on water/high-sta ground mounts, replacing Vampiric with Surgery Table Nocturnal on non-combat base Pals, and replacing self-defense passives with active player survival auras on stowed party buffers).',
@@ -1105,11 +1114,21 @@ export function getEnglishVersionManifest(appVersion: string, base: VersionManif
             'Active-Skill Cross-Breeding, Early/Mid Transition Picks & Faster Navigation: Adds cross-generation Active Skill inheritance and persistent multi-target Breeding Task Queue; launches global Ctrl+K Quick Search, English abbreviation matching (SAN/HP/IV/DPS) in Chinese mode, centered wide-screen layout, Lv.1–55 Catch-&-Use Combat + Pure-Speed Mount guides, clearer BaseOps nocturnal vs surgery-needed standby recommendations, and streamlined Teams/Guide views.',
           ],
       history: [
-        ...(is121
+        ...(is122
+          ? [
+              {
+                version: '1.2.2',
+                date: base.releasedAt || '2027-01-02',
+                title: '1.1 Meta Breeding Preset Overhaul: 11-Job Nocturnal/Aura Workers, Gold & Endgame Ranch Lines & Live Work-Level Badges',
+                summary: 'Upgraded combat/mount/ranch passives to 1.1 optimal math (Serenity on Necromus/Paladius, Immortal over glass-cannon Double-Edged Blade, free Surgery Sleek Stroke on water mounts, Mutant on Galeclaw, Hermit on Braloha/Dynamoff, Dual Ranch + Lv.10 cap hint); expanded Workers to 18 covering all 11 non-ranch jobs (adding Lyleen Noct, Starryon, Frostallion Noct, Prunelia, Lullu, Splatterina, Katress Ignis, Shroomer Noct, and replacing Lv.2 Vanwyrm Cryst with no-book Icelyn + book-maxed Smokie Cryst); expanded Breeding & Ranch to 14 (Dumud Gild, Golden Chikipi + Palbox lock guard, Cinnamoth, Woolipop, Woolipop Terra, Shroomer, nocturnal Sootseer) and surfaced live work levels & nocturnal tags directly in the Breeding Calculator.',
+              },
+            ]
+          : []),
+        ...(is122 || is121
           ? [
               {
                 version: '1.2.1',
-                date: base.releasedAt || '2026-12-31',
+                date: is121 ? (base.releasedAt || '2026-12-31') : '2026-12-31',
                 title: 'Step-by-Step Breeding Pipeline, Water Mount Speeds, 9 Endgame Mounts, Anti-Dead-Passive Audit & Map Boss/Bounty Clear Sync',
                 summary: 'Redesigned Breeding routes into compact per-pen [Parent A] × [Parent B] → [Child] pipelines with automatic hatch gender hints; fixed dedicated swimSpeed/swimDashSpeed & zero water stamina drain across 14 water mounts plus Xenolord (2700/300) & Astralym (3000) speed data; expanded Mount presets to 9 and removed dead passives across all 41 presets & backline team slots; fixed Field Boss popup copy, added automatic first-clear tracking & auto-hide for all 33 Bounty Targets, and integrated PR #8 stability/data fixes.',
               },
@@ -1117,7 +1136,7 @@ export function getEnglishVersionManifest(appVersion: string, base: VersionManif
           : []),
         {
           version: '1.2.0',
-          date: is121 ? '2026-12-29' : (base.releasedAt || '2026-12-29'),
+          date: (is122 || is121) ? '2026-12-29' : (base.releasedAt || '2026-12-29'),
           title: 'Palbox 5×6 Spatial Locator & Smart Protection, 7 New Atlas Map Layers, Crafting Gap & Active-Skill Breeding',
           summary: 'Added in-game FavoriteIndex lock parsing, 5×6 Palbox spatial grid, 4-layer smart Keep/Gems protection, Hide Locked & searchable Species Picker; 7 new Atlas exploration layers with desktop clustering & custom pins; Ctrl+K global quick search, Tech Tree + recursive crafting gap calculator, Egg/Expedition/Soul/WorldOption reference tables, Active-Skill cross-breeding + task queue, Lv.1–55 catch-&-use combat & mount guides, and sitewide accuracy/layout fixes.',
         },

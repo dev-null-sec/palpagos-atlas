@@ -1722,7 +1722,54 @@ test('1.1 配队与【霸】Boss 双轨备战审计：10 套配队合法性、�
         );
       }
     }
+    // 数学单调性门禁：携带双刃圣剑 (-30%防) 的战斗主C绝不能漏掉更高收益的沉着冷静 (-30%CD/+10%攻)
+    if (bp.passiveIds.includes('WorldTree_ATK')) {
+      assert.ok(
+        bp.passiveIds.includes('CoolTimeReduction_Up_1'),
+        `${bp.id}(${sp.nameZh}) 携带双刃圣剑时不得漏掉沉着冷静（数学倒挂）`
+      );
+    }
   }
+  const byPresetId = new Map(BREEDING_PRESETS.map((p) => [p.id, p]));
+  assert.ok(byPresetId.get('combat_black_centaur')?.passiveIds.includes('CoolTimeReduction_Up_1'), '混沌骑士必须携带沉着冷静');
+  assert.ok(byPresetId.get('mount_poseidon_orca')?.passiveIds.includes('SwimSpeed_up_1'), '海皇鲸应用手术台免费悠然泳姿省蛋糕达满+170%');
+  assert.ok(byPresetId.get('mount_galeclaw_glider')?.passiveIds.includes('MutationPal_Mutant'), '天擒鸟第4槽应默认特殊体质');
+  assert.ok(
+    byPresetId.get('breed_cowpal_ranch')?.passiveIds.includes('WorkSuitabilityAddRank_MonsterFarm_1'),
+    '波霸牛省书流应叠双牧场词条'
+  );
+  assert.ok(
+    byPresetId.get('breed_plesiosaur_egg_speed')?.passiveIds.includes('WorldTree_Sanity'),
+    '梁叶龙纯站桩光环应用仙人(-50%SAN)'
+  );
+  // 校验「夜行与光环打工」覆盖全部 11 个非牧场工种（含此前缺失的采集与制药），且世界树前可跨配主力齐全
+  const workPresets = BREEDING_PRESETS.filter((p) => p.category === 'work');
+  const workSpecies = new Set(workPresets.map((p) => p.speciesId));
+  for (const reqWorker of ['BlueberryFairy', 'LeafPrincess', 'NightBlueHorse', 'IceHorse_Dark', 'LilyQueen_Dark', 'GrimGirl', 'IceWitch', 'BlackPuppy_Ice', 'CatMage_Fire', 'MushroomDragon_Dark']) {
+    assert.ok(workSpecies.has(reqWorker), `夜行与光环打工预设缺少 1.1 关键打工宠 ${reqWorker}`);
+  }
+  assert.equal(workSpecies.has('BirdDragon_Ice'), false, '前期不应诱导玩家花蛋糕配 2 级无光环霜歌龙，应由高基数冰姬灵过渡+后期吃书换冬丸');
+  const coveredWorkJobs = new Set();
+  for (const wp of workPresets) {
+    const sp = spObjMap.get(wp.speciesId);
+    assert.ok(wp.highlightWork && (sp?.workSuitability?.[wp.highlightWork] ?? 0) > 0, `打工预设 ${wp.id} 必须声明有效主分工种 highlightWork`);
+    for (const [k, v] of Object.entries(sp?.workSuitability ?? {})) {
+      if (v > 0 && k !== 'MonsterFarm') coveredWorkJobs.add(k);
+    }
+  }
+  for (const job of ['Handcraft', 'Mining', 'EmitFlame', 'Watering', 'Seeding', 'Collection', 'ProductMedicine', 'GenerateElectricity', 'Transport', 'Deforest', 'Cool']) {
+    assert.ok(coveredWorkJobs.has(job), `夜行与光环打工预设未覆盖工种 ${job}`);
+  }
+  // 校验「配种与牧场」覆盖刷钱梆梆鲶、黄金皮皮鸡、幻悦蝶光环与 1.1 蛋糕/营养剂/挖骨刚需牧场宠
+  const ranchSpecies = new Set(BREEDING_PRESETS.filter((p) => p.category === 'breeding_farm').map((p) => p.speciesId));
+  for (const reqRanch of ['LazyCatfish_Gold', 'ChickenPal_Gold', 'CuteButterfly', 'SweetsSheep', 'SweetsSheep_Ground', 'MushroomDragon', 'CandleGhost']) {
+    assert.ok(ranchSpecies.has(reqRanch), `配种与牧场预设缺少 1.1 核心牧场/刷钱宠 ${reqRanch}`);
+  }
+  assert.equal(
+    byPresetId.get('breed_candle_ghost_bones')?.passiveIds.includes('Nocturnal'),
+    false,
+    '天生暗系夜行恐炬灵不得浪费格子带不眠'
+  );
   const mountPresetSpecies = new Set(BREEDING_PRESETS.filter((p) => p.category === 'mount').map((p) => p.speciesId));
   for (const reqMount of ['JetDragon', 'DarkMechaDragon', 'GhostDragon', 'LegendDeer', 'SaintCentaur', 'FengyunDeeper', 'PoseidonOrca', 'Umihebi', 'Eagle']) {
     assert.ok(mountPresetSpecies.has(reqMount), `海陆空坐骑预设缺少关键毕业坐骑 ${reqMount}`);

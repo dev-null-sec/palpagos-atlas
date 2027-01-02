@@ -608,12 +608,11 @@ function loadPairIntoForward(aId: string, bId: string) {
   lookupMode.value = 'forward';
 }
 
-function topSpeciesWorks(sp?: PalSpecies): Array<{ type: WorkSuitabilityType; level: number; icon: string; label: string }> {
+function allSpeciesWorks(sp?: PalSpecies): Array<{ type: WorkSuitabilityType; level: number; icon: string; label: string }> {
   if (!sp) return [];
   return (Object.entries(sp.workSuitability) as Array<[WorkSuitabilityType, number]>)
     .filter(([, lv]) => lv > 0)
     .sort((a, b) => b[1] - a[1])
-    .slice(0, 3)
     .map(([type, level]) => ({
       type,
       level,
@@ -621,6 +620,28 @@ function topSpeciesWorks(sp?: PalSpecies): Array<{ type: WorkSuitabilityType; le
       label: props.lang === 'zh' ? WORK_META[type].labelZh : WORK_META[type].labelEn,
     }));
 }
+
+function topSpeciesWorks(sp?: PalSpecies): Array<{ type: WorkSuitabilityType; level: number; icon: string; label: string }> {
+  return allSpeciesWorks(sp).slice(0, 3);
+}
+
+function presetHighlightWorkBadge(
+  preset: BreedingPreset
+): { type: WorkSuitabilityType; level: number; icon: string; label: string } | null {
+  if (!preset.highlightWork) return null;
+  const sp = speciesMap.value.get(preset.speciesId);
+  const lv = sp?.workSuitability?.[preset.highlightWork] ?? 0;
+  if (lv <= 0) return null;
+  const meta = WORK_META[preset.highlightWork];
+  return {
+    type: preset.highlightWork,
+    level: lv,
+    icon: meta.icon,
+    label: props.lang === 'zh' ? meta.labelZh : meta.labelEn,
+  };
+}
+
+const targetSpeciesWorks = computed(() => allSpeciesWorks(targetSpeciesObj.value));
 
 const lookupPickerTitle = computed(() => {
   if (!isZh.value) {
@@ -1166,6 +1187,15 @@ const isPartialPassiveResult = computed(() => {
                   :lang="lang"
                 />
                 <span class="wb-preset-chip-name">{{ presetLabel(preset) }}</span>
+                <span
+                  v-if="presetHighlightWorkBadge(preset)"
+                  class="tabular-nums"
+                  :title="`${presetHighlightWorkBadge(preset)!.label} Lv.${presetHighlightWorkBadge(preset)!.level}`"
+                  style="display: inline-flex; align-items: center; gap: 2px; font-size: 11px; color: var(--wb-text-soft); padding-left: 2px;"
+                >
+                  <img :src="presetHighlightWorkBadge(preset)!.icon" alt="" style="width: 13px; height: 13px; object-fit: contain;" />
+                  <span>{{ presetHighlightWorkBadge(preset)!.level }}</span>
+                </span>
               </button>
             </div>
 
@@ -1187,6 +1217,27 @@ const isPartialPassiveResult = computed(() => {
                 :style="{ left: `${hoveredPresetPos.left}px`, top: `${hoveredPresetPos.top}px` }"
               >
                 <strong style="color: var(--wb-text-strong);">{{ presetLabel(hoveredPreset) }} ({{ presetRoleTag(hoveredPreset) }})</strong>
+                <div
+                  v-if="allSpeciesWorks(speciesMap.get(hoveredPreset.speciesId)).length > 0"
+                  style="display: flex; align-items: center; flex-wrap: wrap; gap: 7px; margin: 2px 0;"
+                >
+                  <span
+                    v-for="wk in allSpeciesWorks(speciesMap.get(hoveredPreset.speciesId))"
+                    :key="wk.type"
+                    class="tabular-nums"
+                    style="display: inline-flex; align-items: center; gap: 3px; font-size: 11px;"
+                    :style="wk.type === hoveredPreset.highlightWork ? 'color: var(--wb-emerald-soft); font-weight: 700;' : 'color: var(--wb-text-soft);'"
+                  >
+                    <img :src="wk.icon" alt="" style="width: 13px; height: 13px; object-fit: contain;" />
+                    <span>{{ wk.label }} {{ wk.level }}</span>
+                  </span>
+                  <span
+                    v-if="speciesMap.get(hoveredPreset.speciesId)?.isNocturnal"
+                    style="font-size: 10.5px; color: var(--wb-violet-soft);"
+                  >
+                    {{ isZh ? '· 天生夜行' : '· Nocturnal' }}
+                  </span>
+                </div>
                 <div style="color: var(--wb-text-soft);">{{ presetTip(hoveredPreset) }}</div>
                 <div style="color: var(--wb-accent-soft);">
                   {{ isZh ? '词条：' : 'Passives: ' }}{{ hoveredPreset.passiveIds.map((pid) => (isZh ? passiveMap.get(pid)?.nameZh : passiveMap.get(pid)?.nameEn) ?? pid).join(' · ') }}
@@ -1208,7 +1259,7 @@ const isPartialPassiveResult = computed(() => {
                 <div style="display: flex; align-items: center; gap: 11px; min-width: 0;">
                   <PalAvatar :species="targetSpeciesObj" :species-id="targetSpeciesId" :size="44" :lang="lang" />
                   <div style="min-width: 0;">
-                    <div style="display: flex; align-items: center; gap: 6px;">
+                    <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
                       <span class="wb-pal-name-row">
                         <PalElementIcons :elements="targetSpeciesObj?.elements" :size="14" :lang="lang" />
                         <strong style="font-size: 14.5px; color: var(--wb-text-strong);">
@@ -1218,12 +1269,52 @@ const isPartialPassiveResult = computed(() => {
                       <span v-if="targetSpeciesObj" class="wb-muted tabular-nums" style="font-size: 11.5px;">
                         #{{ targetSpeciesObj.zukanIndex }}
                       </span>
+                      <span
+                        v-if="targetSpeciesObj?.isNocturnal"
+                        style="font-size: 11px; color: var(--wb-violet-soft); font-weight: 600;"
+                      >
+                        {{ isZh ? '天生夜行' : 'Nocturnal' }}
+                      </span>
+                      <span
+                        v-else-if="targetSpeciesWorks.length > 0"
+                        class="wb-muted"
+                        style="font-size: 11px;"
+                      >
+                        {{ isZh ? '昼行(夜班需不眠)' : 'Daytime' }}
+                      </span>
                     </div>
                     <div class="wb-muted" style="font-size: 12px; margin-top: 2px;">
                       {{
                         isZh
                           ? `仓库现有 ${ownedSpeciesCounts[targetSpeciesObj?.id ?? targetSpeciesId] ?? 0} 只 · 配种值 ${targetSpeciesObj?.combiRank ?? '?'} · ${isTargetUnbreedable ? '不可配种孵化（仅捕获/兑换）' : targetSpeciesObj?.allowRegularBreeding ? '常规可合成' : '仅限同种/固定配方'}`
                           : `${ownedSpeciesCounts[targetSpeciesObj?.id ?? targetSpeciesId] ?? 0} owned · Rank ${targetSpeciesObj?.combiRank ?? '?'} · ${isTargetUnbreedable ? 'Unbreedable (capture/exchange only)' : targetSpeciesObj?.allowRegularBreeding ? 'Regular breeding' : 'Same/Unique only'}`
+                      }}
+                    </div>
+                    <div
+                      v-if="targetSpeciesWorks.length > 0"
+                      style="display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 5px;"
+                    >
+                      <span
+                        v-for="wk in targetSpeciesWorks"
+                        :key="wk.type"
+                        class="tabular-nums"
+                        :title="`${wk.label} Lv.${wk.level}`"
+                        style="display: inline-flex; align-items: center; gap: 3px; font-size: 11.5px;"
+                        :style="wk.type === activeMatchedPreset?.highlightWork ? 'color: var(--wb-emerald-soft); font-weight: 700;' : 'color: var(--wb-text-soft);'"
+                      >
+                        <img :src="wk.icon" alt="" style="width: 14px; height: 14px; object-fit: contain;" />
+                        <span>{{ wk.label }} {{ wk.level }}</span>
+                      </span>
+                    </div>
+                    <div
+                      v-else-if="targetSpeciesObj"
+                      class="wb-muted tabular-nums"
+                      style="font-size: 11.5px; margin-top: 4px;"
+                    >
+                      {{
+                        isZh
+                          ? `无工作适性 · 基础三维 HP ${targetSpeciesObj.baseHp} / 攻 ${targetSpeciesObj.baseAttack} / 防 ${targetSpeciesObj.baseDefense}`
+                          : `No work skills · Stats HP ${targetSpeciesObj.baseHp} / ATK ${targetSpeciesObj.baseAttack} / DEF ${targetSpeciesObj.baseDefense}`
                       }}
                     </div>
                   </div>

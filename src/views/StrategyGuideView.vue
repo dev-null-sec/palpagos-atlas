@@ -246,14 +246,23 @@ function jumpPreset(presetId: string, fallbackSpeciesId: string) {
 
 const WORK_PRESET_ICONS: Record<string, string> = {
   work_monochrome_queen: getWorkIcon('Handcraft'),
+  work_grimgirl_handcraft_med: getWorkIcon('Handcraft'),
   work_black_metal_dragon: getWorkIcon('Mining'),
   work_manticore_dark: getWorkIcon('EmitFlame'),
+  work_catmage_fire_aura: getWorkIcon('EmitFlame'),
   work_ghost_anglerfish: getWorkIcon('Watering'),
+  work_blueberry_fairy_seeding: getWorkIcon('Seeding'),
+  work_leaf_princess_growth: getWorkIcon('Seeding'),
   work_flower_prince: getWorkIcon('Seeding'),
+  work_night_blue_horse_collect: getWorkIcon('Collection'),
+  work_ice_horse_dark_collect: getWorkIcon('Collection'),
+  work_lily_queen_dark_med: getWorkIcon('ProductMedicine'),
   work_hades_bird_electric: getWorkIcon('GenerateElectricity'),
   work_ghost_dragon_transport: getWorkIcon('Transport'),
   work_white_deer_dark: getWorkIcon('Deforest'),
-  work_bird_dragon_ice: getWorkIcon('Cool'),
+  work_ice_witch_cool: getWorkIcon('Cool'),
+  work_black_puppy_ice_cool: getWorkIcon('Cool'),
+  work_shroomer_noct_san: getWorkIcon('Seeding'),
 };
 
 const COMBAT_ARCHETYPES = [
@@ -884,18 +893,18 @@ const COMBAT_ARCHETYPES = [
         </div>
       </section>
 
-      <!-- 暗系夜行满书 9 工种收口为按需展开（完整预设库位于配种计算器） -->
+      <!-- 暗系夜行与光环满书 11 工种收口为按需展开（完整预设库位于配种计算器） -->
       <section class="wb-card" style="display: flex; flex-direction: column; gap: 10px;">
         <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
           <div style="display: flex; align-items: center; gap: 8px;">
             <img :src="'./icons/base/factory.webp'" alt="" style="width: 22px; height: 22px;" />
             <div>
-              <strong style="font-size: 13.5px; color: var(--wb-text-strong);">{{ isZh ? '三、暗系夜行满书 9 工种毕业思路（配种锁恶魔手+卓绝，工匠+社畜上手术台）' : '3. Nocturnal Applied-Book Workers (9 Jobs, +245% Speed)' }}</strong>
+              <strong style="font-size: 13.5px; color: var(--wb-text-strong);">{{ isZh ? '三、夜行与光环满书 11 工种毕业思路（配种锁恶魔手+卓绝，工匠/社畜/不眠上手术台）' : '3. Nocturnal & Aura Applied-Book Workers (11 Jobs, +245% Speed)' }}</strong>
             </div>
           </div>
           <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
             <n-button size="tiny" quaternary @click="showNocturnalWorkGrid = !showNocturnalWorkGrid">
-              {{ showNocturnalWorkGrid ? (isZh ? '收起 9 工种快捷卡' : 'Hide 9-Job Grid') : (isZh ? `展开 9 工种快捷入口 (${nocturnalWorkPresets.length})` : `Show 9-Job Shortcuts (${nocturnalWorkPresets.length})`) }}
+              {{ showNocturnalWorkGrid ? (isZh ? '收起 11 工种快捷卡' : 'Hide 11-Job Grid') : (isZh ? `展开 11 工种快捷入口 (${nocturnalWorkPresets.length})` : `Show 11-Job Shortcuts (${nocturnalWorkPresets.length})`) }}
               <template #icon><component :is="showNocturnalWorkGrid ? ChevronUp : ChevronDown" :size="12" /></template>
             </n-button>
             <n-button size="tiny" secondary type="primary" @click="emit('navigate', 'base')">
@@ -921,6 +930,13 @@ const COMBAT_ARCHETYPES = [
               <div style="display: flex; align-items: center; gap: 5px;">
                 <img v-if="WORK_PRESET_ICONS[preset.id]" :src="WORK_PRESET_ICONS[preset.id]" alt="" style="width: 14px; height: 14px;" />
                 <strong style="font-size: 12.5px; color: var(--wb-text-strong);">{{ isZh ? preset.label : (BREEDING_PRESET_EN[preset.id]?.label ?? preset.label) }}</strong>
+                <span
+                  v-if="preset.highlightWork && (speciesMap.get(preset.speciesId)?.workSuitability?.[preset.highlightWork] ?? 0) > 0"
+                  class="tabular-nums"
+                  style="font-size: 11px; color: var(--wb-emerald-soft); font-weight: 600;"
+                >
+                  Lv.{{ speciesMap.get(preset.speciesId)?.workSuitability?.[preset.highlightWork] }}
+                </span>
               </div>
               <div style="font-size: 11px; color: var(--wb-accent-soft); margin-top: 2px;">{{ isZh ? preset.roleTag : (BREEDING_PRESET_EN[preset.id]?.roleTag ?? preset.roleTag) }}</div>
             </div>

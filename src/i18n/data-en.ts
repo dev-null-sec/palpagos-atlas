@@ -7,7 +7,7 @@ import type { TeamTrack } from '@/data/team-presets';
 export const BREEDING_PRESET_CAT_EN: Record<BreedingPresetCategory, string> = {
   hot: 'Featured',
   combat: 'Combat DPS',
-  work: 'Nocturnal Workers',
+  work: 'Nocturnal & Aura Workers',
   breeding_farm: 'Breeding & Ranch',
   mount: 'Mounts',
   support: 'Turret & Buffers',
@@ -22,7 +22,7 @@ export const BREEDING_PRESET_EN: Record<string, { label: string; roleTag: string
   combat_legend_deer_army: {
     label: 'Supreme Army · Hartalis',
     roleTag: 'Light Rain + Apocalypse · Tanky',
-    tip: 'Core 15-Pal arena rotation carry vs Supreme Astralym! Skip glass-cannon Double-Edged Blade (-30% DEF) on base armies—run Diamond Body, Demon God, Immortal, and Savior with Light Rain, Apocalypse, and Sand Twister / Circle Vine.',
+    tip: 'Core 15-Pal arena rotation carry vs Supreme Astralym! Skip glass-cannon Double-Edged Blade (-30% DEF)—run Diamond Body, Demon God, Immortal, and Savior (Palbox-swap rotation resets CDs; for party/field play swap Savior or Immortal for Surgery Table Serenity).',
   },
   combat_ice_horse: {
     label: 'Ice Multi-Hit · Frostallion',
@@ -31,103 +31,183 @@ export const BREEDING_PRESET_EN: Record<string, { label: string; roleTag: string
   },
   combat_wing_golem_fire: {
     label: 'Iron Guard · Knocklem Ignis',
-    roleTag: '+210% Self ATK/DEF',
-    tip: 'Partner Skill grants up to +210% self ATK & DEF. Run Double-Edged Blade, Demon God, and Immortal (lifesteal offsets DEF drop); add Serenity via Surgery Table chip.',
+    roleTag: '+210% Self ATK/DEF · Tanky',
+    tip: 'Partner Skill already gives +210% ATK/DEF (heavy ATK dilution makes Double-Edged Blade -30% DEF poor value). Run Demon God, Diamond Body, Immortal, and Surgery Table Serenity for unstaggerable lifesteal brawling (swap Diamond Body for Double-Edged Blade only in speedruns).',
   },
   combat_blue_sky_dragon: {
     label: 'Dragon Carry · Shaolong',
-    roleTag: 'Dragon Stack · Cross-breed',
-    tip: '1.1 Sky Sovereign (cross-breedable). Scales ATK with Dragon allies in party. Run Double-Edged Blade, Demon God, Invader, and Serenity.',
+    roleTag: 'Dragon Stack · Lifesteal Loop',
+    tip: '1.1 Sky Sovereign (cross-breedable). Scales ATK with Dragon allies: run Demon God, Invader (multiplicative +30% Dragon/Dark), Immortal, and Surgery Table Serenity (swap Immortal for Double-Edged Blade only in speedruns).',
   },
   combat_night_lady_dark: {
     label: 'Nightmare Carry · Bellanoir Libero',
     roleTag: '150 ATK · 2.5× Ult',
-    tip: '150 base ATK paired with 2.5× Nightmare Bloom. Double-Edged Blade, Demon God, Siren of the Void, and Serenity for Raid Bosses and hypercarry Dark squads.',
+    tip: '150 base ATK paired with 2.5× Nightmare Bloom: Demon God, Siren of the Void (+30% Dark/Ice), Immortal, and Surgery Table Serenity balance burst, sustain, and CD uptime (swap Immortal for Double-Edged Blade only for glass-cannon speedruns).',
   },
   combat_ice_horse_dark: {
     label: 'Dark Steed · Frostallion Noct',
     roleTag: 'Dark Convert +40%',
-    tip: '140/140/135 stats and inherits Legend via Frostallion × Helzephyr. Converts player damage to Dark (+40%) while mounted (also Lv.7 Dark Gathering).',
+    tip: '140/140/135 stats and inherits Legend via Frostallion × Helzephyr. Demon God, Legend, Immortal, and Surgery Table Serenity avoid -30% DEF fragility while mounted (also Lv.7 Dark Gathering).',
   },
   combat_black_centaur: {
     label: 'Dual Knight · Necromus',
     roleTag: '145 ATK · Twin Spear',
-    tip: 'Twin Spear Flash summons Paladius for a coordinated volley. Double-Edged Blade, Demon God, Legend, and Immortal balance burst with sustain.',
+    tip: 'Twin Spear Flash summons Paladius for a coordinated volley: Serenity (-30% CD) beats Double-Edged Blade in sustained DPS without -30% DEF! Pair Demon God, Legend, Immortal, and Serenity (never drop Serenity even on glass builds).',
   },
   combat_king_bahamut_dragon: {
     label: 'Magma Raider · Blazamut Ryu',
     roleTag: '150 ATK · Eternal Flame',
-    tip: '150 base ATK with Dragon counter bonus (+40%). Double-Edged Blade, Demon God, Eternal Flame, and Serenity for Dragon teams and raid squads.',
+    tip: '150 base ATK with +40% Dragon counter bonus: Demon God, Eternal Flame (+30% Fire/Elec), Immortal, and Surgery Table Serenity survive heavy raids (swap Immortal for Double-Edged Blade only for short-window speedruns).',
   },
   work_monochrome_queen: {
     label: 'Handiwork · Solenne',
-    roleTag: 'Dark Lv.8 · Book-free',
-    tip: 'Naturally nocturnal Dark type with base Handiwork Lv.8 (no books needed). Breed only Demon Hand + Remarkable Craftsmanship; implant Artisan & Work Slave at the Surgery Table.',
+    roleTag: 'Dark Lv.8 · Early Cross-Breed',
+    tip: 'Naturally nocturnal Dark type with base Handiwork Lv.8 (no books needed). Cross-breedable before World Tree once you catch Frostallion/Neptilius (e.g. Blazamut × Frostallion). Breed Demon Hand + Remarkable Craftsmanship; implant Artisan & Work Slave at the Surgery Table.',
+  },
+  work_grimgirl_handcraft_med: {
+    label: 'Mid Handiwork/Med · Splatterina',
+    roleTag: 'Dark Hand 6 / Med 5 · Easy',
+    tip: 'Go-to pre-Legendary nocturnal Handiwork + Medicine carry (wild Lv.56 Feybreak and fully cross-breedable). Four pure work speed passives (+245%) cover crafting and medicine benches nonstop (or use Gildra earlier at Lv.39).',
   },
   work_black_metal_dragon: {
     label: 'Mining · Astegon',
-    roleTag: 'Dark Lv.7 · 4× Work Speed',
-    tip: 'Highest Dark base Mining (Lv.7; maxed at 4★ or 1 book). Skips Vampiric for +245% pure work speed 24/7.',
+    roleTag: 'Dark Lv.7 · Pre-World-Tree',
+    tip: 'Highest Dark base Mining (Lv.7; Lv.8 at 4★, cap Lv.10 with books & Tetroise aura). Cross-breedable well before World Tree via Blazamut × Celesdir for +245% pure work speed 24/7.',
   },
   work_manticore_dark: {
     label: 'Kindling · Blazehowl Noct',
     roleTag: 'Dark Lv.5 + Books',
-    tip: 'Top breedable Dark Kindler (base Lv.5, cap with Applied Books). Never sleeps, freeing all 4 slots for +245% pure work speed.',
+    tip: 'Top breedable Dark Kindler (base Lv.5 via Blazehowl × Felbat, cap with Applied Books). Never sleeps, freeing all 4 slots for +245% pure work speed.',
+  },
+  work_catmage_fire_aura: {
+    label: 'Kindling Aura · Katress Ignis',
+    roleTag: 'Dark Base Kindling +1',
+    tip: 'Nocturnal 1.1 aura worker (cross-breedable at Lv.25 via Katress × Wixen): grants +1 Kindling suitability to all other base Pals (non-stackable) while running Lv.3 Kindling/Handiwork/Medicine 24/7.',
   },
   work_ghost_anglerfish: {
     label: 'Watering · Ghangler',
     roleTag: 'Dark Lv.5 + Books',
-    tip: 'Top breedable Dark Waterer (base Lv.5, cap with Applied Books). Naturally nocturnal so all 4 slots stack +245% work speed.',
+    tip: 'Top breedable Dark Waterer (wild Lv.30, cross-breedable, cap with books). Naturally nocturnal so all 4 slots stack +245% work speed.',
+  },
+  work_blueberry_fairy_seeding: {
+    label: 'Crop Yield · Prunelia',
+    roleTag: 'Dark S-Size · Harvest +35%',
+    tip: 'True 1.1 farming MVP before AND after World Tree! Naturally nocturnal Dark S-size (never gets stuck) and fully cross-breedable; 4★ boosts base crop harvest yield by +35% (stackable). Even Dandilord cannot replace Prunelia’s yield aura once topped up with books.',
+  },
+  work_leaf_princess_growth: {
+    label: 'Crop Speed · Lullu',
+    roleTag: 'Growth +70% · Pair w/ Prunelia',
+    tip: 'Prunelia’s best partner: 4★ speeds up base crop growth by +70% (stackable), doubling plantation output together. Add free Surgery Table Nocturnal in slot 4 plus 3× work speed.',
   },
   work_flower_prince: {
-    label: 'Planting · Dandilord',
-    roleTag: 'Dark Lv.8 · Book-free',
-    tip: 'Dark/Grass type with base Planting Lv.8 (no books needed). Never sleeps with 4× pure work speed (+245%).',
+    label: 'Post-Tree Planting · Dandilord',
+    roleTag: 'Post-World-Tree · Dark Lv.8',
+    tip: 'World Tree Mid-Boss (self-breed only—build Prunelia first before World Tree). After clearing World Tree, serves as a book-free Lv.8 Planter / Lv.6 Medicine Dark worker at +245% work speed.',
+  },
+  work_night_blue_horse_collect: {
+    label: 'Fast Gathering · Starryon',
+    roleTag: 'Dark Pure Lv.5 · 900 SPD',
+    tip: 'Best pre-World-Tree pure nocturnal Gatherer! Naturally nocturnal, zero distraction jobs, and blistering 900 movement speed across plantations (fully cross-breedable; Omascul is a compact S-size alternative).',
+  },
+  work_ice_horse_dark_collect: {
+    label: 'Gathering · Frostallion Noct',
+    roleTag: 'Dark Pure Lv.7 · Saves 2 Books',
+    tip: 'Highest Dark pure Gathering (base Lv.7, Lv.8 at 4★—saves 2 handbooks; cross-breedable via Frostallion × Helzephyr). Pure single-job focus with +245% work speed.',
+  },
+  work_lily_queen_dark_med: {
+    label: 'Medicine · Lyleen Noct',
+    roleTag: 'Dark Med Lv.7 · Pre-Tree',
+    tip: 'Essential for 1.1 Supplements, Revive Potions, and Elixirs! Tied highest Dark base Medicine (Lv.7, plus Gathering 6 / Handiwork 5) and breedable before World Tree via Lyleen (Petallia × Lullu) × Menasting (Bellanoir Libero also shares Dark Med Lv.7).',
   },
   work_hades_bird_electric: {
     label: 'Electricity · Helzephyr Lux',
     roleTag: 'Dark Lv.4 + Books',
-    tip: 'Top Dark Electricity generator (base Lv.4, cap with books). Never sleeps, powering multiple oil extractors around the clock.',
+    tip: 'Top Dark Electricity generator (Helzephyr × Beakon, cap with books). Never sleeps, powering multiple oil extractors around the clock.',
   },
   work_ghost_dragon_transport: {
     label: 'Transport · Eidrolon',
-    roleTag: 'Dark Pure Lv.6 · +120% SPD',
-    tip: 'Highest Dark Transport (Lv.6) with zero distraction jobs. Breed Dimensional Leap, Swift, and Legend; add Runner via Arena chip at the Surgery Table.',
+    roleTag: 'Dark Pure Lv.6 · Pre-Tree',
+    tip: 'Highest Dark Transport (Lv.6) with zero distraction jobs, cross-breedable before World Tree via Blazamut × Knocklem (use 450-SPD Helzephyr before Lv.55). Breed Dimensional Leap, Swift, and Legend; add Runner via Arena chip.',
   },
   work_white_deer_dark: {
     label: 'Lumbering · Celesdir Noct',
-    roleTag: 'Dark Lv.8 · Book-free',
-    tip: 'Naturally nocturnal Dark type with base Lumbering Lv.8 (no books needed). Four pure work speed passives (+245%) 24/7.',
+    roleTag: 'Dark Lv.8 · Pre-Tree Combo',
+    tip: 'Naturally nocturnal Dark type with base Lumbering Lv.8 (no books needed). Cross-breedable before World Tree via Celesdir × Kitsun Noct (use Bushi Noct Lv.5 before Lv.50) at +245% work speed.',
   },
-  work_bird_dragon_ice: {
-    label: 'Cooling · Vanwyrm Cryst',
-    roleTag: 'Dark Lv.2 + Books',
-    tip: 'Naturally nocturnal Dark cooler (raise with books). Four pure work speed passives keep fridges frozen through the night.',
+  work_ice_witch_cool: {
+    label: 'No-Book Cooling · Icelyn',
+    roleTag: 'S-Size Cool 5 · Skip Lv.2 Dark',
+    tip: 'Before you have Applied Cooling Books, never waste cakes breeding a Lv.2 Dark cooler! Run a high-base daytime Cooler with free Surgery Table Nocturnal instead: S-size Icelyn (base Cool 5, Hand 5 / Med 4, cross-breedable), or catch Wumpo (5 + Transport +1), Whalaska (6), Frostallion (7), or Bastigor (8) until you swap to book-maxed Smokie Cryst.',
+  },
+  work_black_puppy_ice_cool: {
+    label: 'Book-Max Cooling · Smokie Cryst',
+    roleTag: 'Endgame Books · Dark XS · Cool +1',
+    tip: 'Switch to Smokie Cryst once you have Applied Cooling Books! Tiny XS body never clogs fridges, tiny 3 food appetite, cross-breedable via Smokie × Munchill, and gives +1 Cooling to all other base Pals (swap Work Slave for World Tree Nursery if fridge-only).',
+  },
+  work_shroomer_noct_san: {
+    label: 'SAN Shield · Shroomer Noct',
+    roleTag: 'Dark S-Size · Base SAN -15%',
+    tip: 'Must-have for heavy/overclocked bases! Naturally nocturnal Dark S-size, 4★ slows base-wide SAN drain by 15% (stackable) while pitching in on Planting 3 / Gathering 3 / Handiwork 3.',
   },
   breed_plesiosaur_egg_speed: {
     label: 'Egg Rate · Braloha',
     roleTag: 'Base Egg +50% · Babysitter',
-    tip: 'Speeds up all Breeding Farms in base by +50% (4★). Breed Babysitter (+30% egg/hatch), Serene Mind, and World Tree Nursery, then implant default Nocturnal at the Surgery Table (skip Vampiric on non-combat base Pals).',
+    tip: 'Disable farming at the Monitoring Stand so it acts as a pure +50% egg / +30% Babysitter aura bot: Hermit (-50% SAN) + World Tree Nursery (-50% hunger) beat Serene Mind with zero real downside, plus free Surgery Table Nocturnal.',
   },
   breed_thunder_fluffy_hatch: {
     label: 'Hatch Speed · Dynamoff',
     roleTag: 'Base Hatch +40% · Babysitter',
-    tip: 'Speeds up all Egg Incubators in base by +40% (4★). Pair Babysitter, Serene Mind, and World Tree Nursery with Surgery Table Nocturnal—essential on servers without instant hatch.',
+    tip: 'Pure base +40% incubator speed (4★) + Babysitter aura bot: Hermit (-50% SAN), World Tree Nursery, and Surgery Table Nocturnal keep it parked nonstop (swap to Work Speed only if it also generates power).',
+  },
+  breed_dumud_gild_money: {
+    label: 'Gold & Oil · Dumud Gild',
+    roleTag: 'Sell 28k–56k Lv.1 · Ranch 4',
+    tip: 'Best pre-Golden-Chikipi gold printer (Dumud × Eikthyrdeer Terra): implant free Surgery Table Philanthropist + Nocturnal, feed Vegetable Cakes with Grintale/Broncherry Aqua, and sell Lv.1 hatches live to a Pal Merchant with 5 Noble+Fine Furs Pals (~28k normal / ~56k Alpha—never butcher!). For Oil ranching, switch to Dual Ranch + Remarkable + Nocturnal.',
+  },
+  breed_golden_chikipi: {
+    label: '1M Gold Egg · Chikipi (Gold)',
+    roleTag: '1M Gold Egg · Mutated Only',
+    tip: 'Cannot spawn wild or breed directly (two Golden Chikipis hatch normal Chikipi)—only rolls from Radiant Mutated Eggs (boost via Luxury Veggie Cakes + Victor). Lock immediately on hatch and build via implants/Surgery Table (Dual Ranch + Remarkable + Nocturnal; swap to 3× Work Speed + Nocturnal if maxed to Lv.10 via books).',
+  },
+  breed_cute_butterfly_ranch_aura: {
+    label: 'Ranch +1 Aura · Cinnamoth',
+    roleTag: 'Base-Wide Ranch +1 Lv',
+    tip: 'Hidden ranch base MVP (wild Lv.16, easy cross-breed): grants +1 Farming suitability to every other Ranch Pal in the base (Mozzarina, Chikipi, Beegarde, Woolipop, Golden Chikipi). Run Hermit + World Tree Nursery + Remarkable Craftsmanship + Surgery Table Nocturnal.',
   },
   breed_cowpal_ranch: {
     label: 'Cake Milk · Mozzarina',
-    roleTag: 'Ranch Master + Demon Hand + Nocturnal',
-    tip: 'Cake foundation (Milk): breed Ranch Master, Demon Hand, and Remarkable Craftsmanship, then implant Surgery Table Nocturnal for 24/7 Milk without wasting a rainbow slot on Vampiric.',
+    roleTag: 'Dual Ranch +3 · Book-Saver',
+    tip: 'Book-saving steady build: Ranch Master (+2) + Ranch Child (+1) stack to save 3 rare handbooks and stay strong even when you are away from base, paired with Remarkable Craftsmanship + free Surgery Nocturnal. Note: Ranch caps at Lv.10—if already maxed via books, swap Ranch passives to 3× Work Speed + Nocturnal.',
   },
   breed_chicken_ranch: {
     label: 'Cake Eggs · Chikipi',
-    roleTag: 'Ranch Master + Demon Hand + Nocturnal',
-    tip: 'Cake foundation (Eggs): breed Ranch Master, Demon Hand, and Remarkable Craftsmanship, then implant Surgery Table Nocturnal for nonstop Egg supply.',
+    roleTag: 'Dual Ranch +3 · Book-Saver',
+    tip: 'Book-saving steady Egg producer: Ranch Master (+2) + Ranch Child (+1) + Remarkable Craftsmanship + free Surgery Nocturnal (if already Lv.10 via books, switch to 3× Work Speed + Nocturnal to avoid cap overflow).',
   },
   breed_soldier_bee_ranch: {
     label: 'Cake Honey · Beegarde',
-    roleTag: 'Ranch Master + Demon Hand + Nocturnal',
-    tip: 'Cake foundation (Honey): breed Ranch Master, Demon Hand, and Remarkable Craftsmanship, then implant Surgery Table Nocturnal so cake ovens never stall.',
+    roleTag: 'Dual Ranch +3 · Book-Saver',
+    tip: 'Book-saving steady Honey producer (cannot be bought from vendors): Ranch Master (+2) + Ranch Child (+1) + Remarkable Craftsmanship + free Surgery Nocturnal (if already Lv.10 via books, switch to 3× Work Speed + Nocturnal).',
+  },
+  breed_sweets_sheep_cake: {
+    label: 'Luxury Cake · Woolipop',
+    roleTag: 'Cotton Candy ×8 · Hunger -20%',
+    tip: 'Exclusive Ranch source of Cotton Candy required (×8 each) for 1.1 Luxury Veggie Cakes (mutation/Golden Chikipi farming), plus -20% base hunger drain. Dual Ranch + Remarkable + free Surgery Nocturnal (swap to 3× Work Speed + Nocturnal if capped at Lv.10).',
+  },
+  breed_cocoa_sheep_supp: {
+    label: 'Supplements · Woolipop Terra',
+    roleTag: 'Caramel Candy · Hunger -25%',
+    tip: 'Exclusive Ranch source of Caramel Cotton Candy (×18 per 1.1 Supplement; cross-breed Woolipop × Kikit), plus best-in-slot -25% base hunger drain. Dual Ranch + Remarkable + Surgery Nocturnal.',
+  },
+  breed_shroomer_cave_mushroom: {
+    label: 'Cave Shrooms · Shroomer',
+    roleTag: 'Ranch Lv.3 · Meds & Revives',
+    tip: 'Only Pal that farms Cavern Mushrooms in a Ranch (base Lv.3, cross-breedable)—essential for 1.1 Supplements (×10) and Revive Potions (×30) without dungeon grinding. Swap to 3× Work Speed + Nocturnal if capped at Lv.10.',
+  },
+  breed_candle_ghost_bones: {
+    label: 'Nocturnal Bones · Sootseer',
+    roleTag: 'Dark Ranch Lv.2 · 4 Full Slots',
+    tip: 'Naturally nocturnal Dark Rancher (base Lv.2) digging Bones for Cement, Spheres, and Memory Wipes! Saves the Nocturnal slot to run Dual Ranch + Demon Hand + Remarkable Craftsmanship (4× Work Speed if capped at Lv.10).',
   },
   breed_naughty_cat_double_egg: {
     label: 'Double Egg · Grintale',
@@ -137,7 +217,7 @@ export const BREEDING_PRESET_EN: Record<string, { label: string; roleTag: string
   breed_sakura_water_boss_egg: {
     label: 'Alpha Egg · Broncherry Aqua',
     roleTag: '55% Alpha Egg · Philanthropist',
-    tip: '55% chance picked-up eggs upgrade to Alpha eggs (higher HP). Best carried alongside Grintale; just implant Philanthropist and condense to 4★.',
+    tip: '55% chance picked-up eggs upgrade to Alpha eggs (higher HP & 2× Dumud Gild sell price). Best carried alongside Grintale; just implant Philanthropist and condense to 4★.',
   },
   mount_jet_dragon: {
     label: 'Speed Flyer · Jetragon',
@@ -147,7 +227,7 @@ export const BREEDING_PRESET_EN: Record<string, { label: string; roleTag: string
   mount_xenolord: {
     label: 'Endurance Flyer · Xenolord',
     roleTag: '2700 Sprint · 300 Sta King',
-    tip: '1.1 long-distance flyer king: 2700 sprint with 300 stamina (~3× Jetragon) and mounted gunplay! Self-breed raid bosses lack native Legend, so Arena-chip Runner matches its +20% speed for free alongside Eternal Engine (525 max stamina; swap to disposable Legend later if desired).',
+    tip: '1.1 long-distance flyer king: 2700 sprint with 300 stamina (~3× Jetragon) and mounted gunplay! Arena-chip Runner matches Legend’s +20% speed alongside Eternal Engine (525 max stamina; if 300 stamina feels enough, swap Engine for Nimble or disposable Legend for quad speed).',
   },
   mount_ghost_dragon: {
     label: 'Supersonic Flyer · Eidrolon',
@@ -171,18 +251,18 @@ export const BREEDING_PRESET_EN: Record<string, { label: string; roleTag: string
   },
   mount_poseidon_orca: {
     label: 'Water King · Neptilius',
-    roleTag: '2000 Swim · ∞ Stamina',
-    tip: 'True water mounts consume zero stamina while swimming or dashing (skip Eternal Engine!). Stack all 4 speed traits: Dimensional Leap, King of the Waves, Swift, and Arena-chip Ace Swimmer for +170% swim speed (swap Swift for Legend if fighting on water).',
+    roleTag: '2000 Swim · +170% Cake-Saver',
+    tip: 'True water mounts consume zero stamina on water (skip Eternal Engine!), and swim/move passives stack additively to +170%: breed only Dimensional Leap + King of the Waves, then implant both Arena Ace Swimmer (+40%) and free default Sleek Stroke (+30%) at the Surgery Table to save massive cakes (use Swift only for land speed, or Legend for water combat).',
   },
   mount_umihebi_water: {
     label: 'Mid-Late Water · Jormuntide',
-    roleTag: '1800 Swim · Lv.40 Cross-Breed',
-    tip: 'Fastest raw swim dash (1800) before Lv.64 Neptilius saddle—with zero water stamina drain and full regular cross-breeding! Skip Eternal Engine and stack all 4 speed traits (+170%) for early ocean salvage.',
+    roleTag: '1800 Swim · Lv.40 Cake-Saver',
+    tip: 'Fastest raw swim dash (1800) before Lv.64 Neptilius saddle with zero water stamina drain! Lock Dimensional Leap + King of the Waves and implant both Ace Swimmer + free Sleek Stroke at the Surgery Table for full +170% swim speed.',
   },
   mount_galeclaw_glider: {
     label: 'Gun Glider · Galeclaw',
     roleTag: 'Speed Passives Do Nothing · 4 Auras',
-    tip: 'Anti-trap: movement speed passives do NOT affect glider speed (only 4★ condensation scales glide!), and gliding drains player stamina. Fill all 4 slots with Surgery Table player auras: Vanguard, Stronghold Strategist, Reload Master, and Motivational Leader/Fine Furs—or swap Overwork Guard for Mutant regen.',
+    tip: 'Anti-trap: movement speed passives do NOT affect glider speed (only 4★ condensation scales glide!). Run 3 Surgery Table chips (Vanguard, Stronghold Strategist, Reload Master) plus Mutant (active in party & stackable: +50% player HP regen, +25% DEF, poison/burn immune; swap to Overwork Guard for a zero-breed 4-chip setup).',
   },
   support_king_whale_turret: {
     label: 'Raid Turret · Panthalus',
@@ -212,12 +292,12 @@ export const BREEDING_PRESET_EN: Record<string, { label: string; roleTag: string
   support_orserk_stack: {
     label: 'Pal Stacker · Orserk',
     roleTag: 'In-Party 30 Stacks · +150%',
-    tip: 'Pure in-party passive slot (never summoned to tank—self-defense passives do nothing in party!): bullets/Terraprisma stack up to +150% ATK & DEF on active Pals, paired with 4 pure player survival auras (Stronghold Strategist, Overwork Guard, Recovery Coach, and Mutant).',
+    tip: 'Pure in-party passive slot (self-defense passives do nothing while stowed!): core is Mutant (stackable in party: +50% regen / +25% player DEF / poison+burn immune) + Stronghold Strategist + Overwork Guard, with free Surgery chip Recovery Coach filling slot 4 (swap to Vanguard/Reload for gun teams).',
   },
   support_leaf_momonga: {
     label: 'Supreme Revive · Herbil',
     roleTag: 'In-Party Auto-Revive 60% HP',
-    tip: 'Pure in-party Supreme arena lifesaver (self-defense passives do nothing while stowed!): auto-revives downed players at 60% HP at 4★, paired with 4 pure player survival auras (Stronghold Strategist, Overwork Guard, Recovery Coach, and Mutant).',
+    tip: 'Pure in-party Supreme arena lifesaver (self-defense passives do nothing while stowed!): 4★ auto-revive paired with Mutant + Stronghold Strategist + Overwork Guard, plus free Surgery chip Recovery Coach filling slot 4 (swap to Vanguard/Reload in gun teams).',
   },
 };
 
